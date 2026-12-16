@@ -107,8 +107,9 @@ export interface AccountRepository {
    */
   deleteUser(userId: string, now: number): Promise<'deleted' | 'refused' | 'gone'>
   /**
-   * Whether any row still shows this stored image key — a user's photo, a
-   * team's or an event type's logo, or the instance's company logo. Image
+   * Whether any row still shows this stored image key — a user's photo or
+   * booking-page background, a team's logo or background, an event type's
+   * logo, or the instance's company logo. Image
    * keys are content-addressed, so two people uploading the same picture
    * share one object, and only an unreferenced one may be removed.
    */

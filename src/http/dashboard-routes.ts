@@ -2809,8 +2809,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   // Your data: export and account deletion (account-routes.ts).
   mountAccountRoutes(app, {
     ports, requireSession, csrfOk, csrfRejected, cancelBooking, secureCookies,
-    settingsWithError: async (c, message, status) =>
-      c.html(settingsPage({ brandName, baseUrl: ports.config.baseUrl, user: c.get('user'), csrf: c.get('csrf'), emailDelivery, ...(emailProblem ? { emailProblem } : {}), channels: await c.get('repos').channels.listForOwner('user', c.get('user').id), errors: { [DELETE_ERROR_KEY]: message } }), status),
+    settingsWithError: (c, message, status) => renderSettings(c, c.get('user'), { errors: { [DELETE_ERROR_KEY]: message } }, status),
   })
 
   // ===========================================================================

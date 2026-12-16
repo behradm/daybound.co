@@ -38,6 +38,11 @@
  *   slot_locks, slot_holds the user's deleted
  *   polls, poll_participants  the user's polls, and polls on deleted event types, deleted
  *   idempotency_keys       booking replays on deleted event types deleted (no user column)
+ *   team_invitations       sent by the user, addressed to their email, or of a
+ *                          deleted team: deleted
+ *   users / teams look columns (booking_accent, booking_bg_color,
+ *                          booking_bg_image_key) go with their row; the caller
+ *                          removes the image files once nothing uses them
  */
 
 import type { AccountRepository } from '../../ports.js'
@@ -123,6 +128,14 @@ export function createAccountRepository(session: D1DatabaseSession): AccountRepo
           userId,
         ),
 
+        // Before the user row (the email lookup) and the teams (SOLO_TEAMS).
+        q(
+          `DELETE FROM team_invitations
+           WHERE invited_by = ?1
+              OR email = (SELECT lower(email) FROM users WHERE id = ?1)
+              OR team_id IN ${SOLO_TEAMS}`,
+          userId,
+        ),
         q(`DELETE FROM event_type_hosts WHERE (user_id = ?1 OR event_type_id IN ${OWNED_EVENT_TYPES})`, userId),
         q(`DELETE FROM rr_assignments WHERE (user_id = ?1 OR team_id IN ${SOLO_TEAMS})`, userId),
         q(
@@ -172,8 +185,8 @@ export function createAccountRepository(session: D1DatabaseSession): AccountRepo
       const row = await session
         .prepare(
           `SELECT
-             EXISTS (SELECT 1 FROM users WHERE avatar_key = ?1)
-             OR EXISTS (SELECT 1 FROM teams WHERE logo_key = ?1)
+             EXISTS (SELECT 1 FROM users WHERE avatar_key = ?1 OR booking_bg_image_key = ?1)
+             OR EXISTS (SELECT 1 FROM teams WHERE logo_key = ?1 OR booking_bg_image_key = ?1)
              OR EXISTS (SELECT 1 FROM event_types WHERE logo_key = ?1)
              OR EXISTS (SELECT 1 FROM instance_settings WHERE key = ?2 AND value = ?1) AS used`,
         )

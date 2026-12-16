@@ -114,9 +114,26 @@ export function mountAccountRoutes(app: App, deps: AccountRouteDeps): void {
     for (const poll of polls) pollsWithPeople.push({ poll, participants: await repos.polls.participants(poll.id) })
 
     const now = ports.clock.now()
+    const received = await repos.teamInvites.listForEmail(user.email, now)
+    // Sent ones are found through the teams the user is in; an invitation
+    // can only be sent from a team's own page.
+    const sent = []
+    for (const m of memberships) {
+      for (const inv of await repos.teamInvites.listForTeam(m.teamId)) {
+        if (inv.invitedBy === user.id && inv.expiresAt > now) sent.push(inv)
+      }
+    }
+    const teamNames: Record<string, string> = {}
+    for (const { team } of teams) teamNames[team.id] = team.name
+    for (const inv of [...received, ...sent]) {
+      if (teamNames[inv.teamId] !== undefined) continue
+      const team = await repos.teams.byId(inv.teamId)
+      if (team) teamNames[inv.teamId] = team.name
+    }
+
     const body = buildAccountExport({
       user, schedules, eventTypes, bookings, eventTypeTitles, teams, connections, apiKeys, webhooks, channels,
-      polls: pollsWithPeople, now,
+      polls: pollsWithPeople, invitations: { received, sent }, teamNames, now,
     })
     return new Response(JSON.stringify(body, null, 2), {
       headers: {
@@ -215,10 +232,12 @@ export function mountAccountRoutes(app: App, deps: AccountRouteDeps): void {
   async function imageKeys(repos: Repositories, user: User, standings: TeamStanding[]): Promise<string[]> {
     const keys = new Set<string>()
     if (user.avatarKey) keys.add(user.avatarKey)
+    if (user.bookingBackgroundImageKey) keys.add(user.bookingBackgroundImageKey)
     for (const et of await repos.eventTypes.listForUser(user.id)) if (et.logoKey) keys.add(et.logoKey)
     for (const s of standings) {
       if (s.others > 0) continue
       if (s.team.logoKey) keys.add(s.team.logoKey)
+      if (s.team.bookingBackgroundImageKey) keys.add(s.team.bookingBackgroundImageKey)
       for (const et of await repos.eventTypes.listForTeam(s.team.id)) if (et.logoKey) keys.add(et.logoKey)
     }
     return [...keys]

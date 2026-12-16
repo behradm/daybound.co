@@ -16,7 +16,7 @@ export function accountDataSection(d: { csrf: string; email: string; errors: Rec
   return `<section class="pu-card" aria-label="Your data" style="margin-top:1.25rem" id="your-data">
   <h2>Your data</h2>
   <h3 style="font-size:1rem;margin:1rem 0 .25rem">Download my data</h3>
-  <p class="pu-muted">One JSON file with your profile, schedules, event types, bookings (with your guests&rsquo; names, emails and answers), teams, calendar connections, API keys, webhooks, notification channels and polls. Passwords, tokens, keys and secrets are never included.</p>
+  <p class="pu-muted">One JSON file with your profile and booking page look, schedules, event types, bookings (with your guests&rsquo; names, emails and answers), teams, pending team invitations, calendar connections, API keys, webhooks, notification channels and polls. Passwords, tokens, keys and secrets are never included.</p>
   <p><a class="pu-btn pu-btn-ghost" href="/dashboard/settings/export" download>Download my data</a></p>
 
   <h3 style="font-size:1rem;margin:1.5rem 0 .25rem">Delete my account</h3>
@@ -26,7 +26,8 @@ export function accountDataSection(d: { csrf: string; email: string; errors: Rec
       <li>cancels every upcoming booking you host alone, and emails each guest the cancellation;</li>
       <li>takes you off upcoming team bookings you share with other hosts &mdash; those still happen;</li>
       <li>deletes your profile, schedules, event types, past and cancelled bookings you hosted alone, polls, API keys, webhooks, notification channels and calendar connections;</li>
-      <li>deletes any team where you are the only member, with its event types, and removes you from your other teams.</li>
+      <li>deletes any team where you are the only member, with its event types, and removes you from your other teams;</li>
+      <li>deletes the team invitations you sent and any addressed to you.</li>
     </ul>
   </div>
   <form method="post" action="/dashboard/settings/delete-account">

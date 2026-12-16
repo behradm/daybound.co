@@ -38,7 +38,7 @@ describe('confirmsEmail', () => {
 })
 
 describe('blobKeysFor', () => {
-  it('covers the thumbnail, the uncropped sibling and every original candidate', () => {
-    expect(blobKeysFor('abc-thumb.webp')).toEqual(['abc-thumb.webp', 'abc-fit.webp', 'abc.png', 'abc.jpg', 'abc.webp'])
+  it('covers the thumbnail, the uncropped sibling, the background rendering and every original candidate', () => {
+    expect(blobKeysFor('abc-thumb.webp')).toEqual(['abc-thumb.webp', 'abc-fit.webp', 'abc-bg.jpg', 'abc.png', 'abc.jpg', 'abc.webp'])
   })
 })

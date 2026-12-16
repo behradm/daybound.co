@@ -23,6 +23,7 @@ import {
   SESSION_ABSOLUTE_TTL_MS,
   SESSION_COOKIE_NAME,
   SESSION_TTL_MS,
+  sessionCookieName,
 } from '../../src/core/domain/auth-service.js'
 import {
   createFakeBlobStorage,
@@ -70,9 +71,13 @@ const BOB_GUEST = 'bobs-guest-ac@example.test'
 const CONN_ALICE = 'conn_ac_alice'
 const AVATAR = 'aaaaaaaa-thumb.webp'
 const SHARED_IMAGE = 'bbbbbbbb-thumb.webp'
+/** Background keys must pass the column's CHECK: 64 hex digits + "-thumb.webp". */
+const ALICE_BG = `${'c'.repeat(64)}-thumb.webp`
+const SOLO_BG = `${'d'.repeat(64)}-thumb.webp`
+const TEAM_OTHER = 'team_ac_other'
 
 /** Values that must never leave the server, seeded so the export test can look for them. */
-const SECRETS = ['ENC-TOKENS-SECRET', 'APIKEY-HASH-SECRET', 'WEBHOOK-SECRET', 'CHANNEL-CONFIG-SECRET', 'hooks.slack.com/services/SECRETPATH', 'MANAGE-HASH', 'POLL-CODE-SECRET']
+const SECRETS = ['INVITE-TOKEN-HASH', 'ENC-TOKENS-SECRET', 'APIKEY-HASH-SECRET', 'WEBHOOK-SECRET', 'CHANNEL-CONFIG-SECRET', 'hooks.slack.com/services/SECRETPATH', 'MANAGE-HASH', 'POLL-CODE-SECRET']
 
 function keyMaterial(seed: number): string {
   const bytes = new Uint8Array(32)
@@ -214,6 +219,8 @@ beforeAll(async () => {
   await db.prepare(user).bind(ALICE, ALICE_EMAIL, 'Alice Closer', 'UTC', 'alice-ac', AVATAR, 'member', NOW).run()
   await db.prepare(user).bind(BOB, BOB_EMAIL, 'Bob Stays', 'UTC', 'bob-ac', SHARED_IMAGE, 'member', NOW).run()
   await db.prepare(user).bind(CAROL, 'carol-ac@example.test', 'Carol Admin', 'UTC', 'carol-ac', null, 'admin', NOW).run()
+  await db.prepare('UPDATE users SET booking_accent = ?, booking_bg_color = ?, booking_bg_image_key = ? WHERE id = ?')
+    .bind('#112233', '#445566', ALICE_BG, ALICE).run()
   const claim = 'INSERT INTO slug_claims (slug,kind,owner_id,created_at) VALUES (?,?,?,?)'
   await db.prepare(claim).bind('alice-ac', 'user', ALICE, NOW).run()
   await db.prepare(claim).bind('bob-ac', 'user', BOB, NOW).run()
@@ -224,10 +231,22 @@ beforeAll(async () => {
   await db.prepare(team).bind(TEAM_SHARED, 'Shared Team', 'shared-ac', null, NOW).run()
   // Same picture Bob uses as his photo: content-addressed, so one object.
   await db.prepare(team).bind(TEAM_SOLO, 'Solo Team', 'solo-ac', SHARED_IMAGE, NOW).run()
+  await db.prepare(team).bind(TEAM_OTHER, 'Other Team', 'other-ac', null, NOW).run()
+  await db.prepare('UPDATE teams SET booking_accent = ?, booking_bg_image_key = ? WHERE id = ?').bind('#778899', SOLO_BG, TEAM_SOLO).run()
+  // Carol's booking page uses the same picture as the solo team's background, so that file must stay.
+  await db.prepare('UPDATE users SET booking_bg_image_key = ? WHERE id = ?').bind(SOLO_BG, CAROL).run()
   const member = 'INSERT INTO team_members (team_id,user_id,role,rr_weight) VALUES (?,?,?,?)'
   await db.prepare(member).bind(TEAM_SHARED, ALICE, 'member', 1).run()
   await db.prepare(member).bind(TEAM_SHARED, BOB, 'admin', 1).run()
   await db.prepare(member).bind(TEAM_SOLO, ALICE, 'admin', 1).run()
+  await db.prepare(member).bind(TEAM_OTHER, BOB, 'admin', 1).run()
+  const invite = `INSERT INTO team_invitations (id,team_id,email,role,rr_weight,token_hash,invited_by,expires_at,created_at)
+                  VALUES (?,?,?,?,?,?,?,?,?)`
+  // Sent by Alice (one from the team that goes with her, one from the shared team), addressed to Alice, and one that is neither.
+  await db.prepare(invite).bind('inv_ac_solo', TEAM_SOLO, 'newbie-ac@example.test', 'member', 1, 'INVITE-TOKEN-HASH-1', ALICE, NOW + 7 * DAY, NOW).run()
+  await db.prepare(invite).bind('inv_ac_shared', TEAM_SHARED, 'friend-ac@example.test', 'member', 1, 'INVITE-TOKEN-HASH-2', ALICE, NOW + 7 * DAY, NOW).run()
+  await db.prepare(invite).bind('inv_ac_to_alice', TEAM_OTHER, ALICE_EMAIL, 'admin', 1, 'INVITE-TOKEN-HASH-3', BOB, NOW + 7 * DAY, NOW).run()
+  await db.prepare(invite).bind('inv_ac_bob', TEAM_OTHER, 'someone-ac@example.test', 'member', 1, 'INVITE-TOKEN-HASH-4', BOB, NOW + 7 * DAY, NOW).run()
   await db.prepare('INSERT INTO rr_assignments (team_id,user_id,last_assigned_at) VALUES (?,?,?)').bind(TEAM_SHARED, ALICE, NOW).run()
 
   const et = `INSERT INTO event_types (id,owner_user_id,owner_team_id,scheduling_type,slug,title,duration_minutes,location_type,questions_json,active,created_at)
@@ -286,6 +305,10 @@ beforeAll(async () => {
   await blobs.put(AVATAR.replace('-thumb.webp', '-fit.webp'), new Uint8Array([1]), 'image/webp')
   await blobs.put(AVATAR.replace('-thumb.webp', '.png'), new Uint8Array([1]), 'image/png')
   await blobs.put(SHARED_IMAGE, new Uint8Array([2]), 'image/webp')
+  for (const key of [ALICE_BG, SOLO_BG]) {
+    await blobs.put(key, new Uint8Array([3]), 'image/webp')
+    await blobs.put(key.replace('-thumb.webp', '-bg.jpg'), new Uint8Array([3]), 'image/jpeg')
+  }
 })
 
 beforeEach(() => {
@@ -317,6 +340,10 @@ describe('download my data', () => {
     expect(data.webhooks[0]).toMatchObject({ url: 'https://hooks.example.test/alice', events: ['booking.created'] })
     expect(data.notificationChannels).toEqual([expect.objectContaining({ type: 'slack', events: ['booking.created'] })])
     expect(data.polls[0].people[0]).toMatchObject({ email: 'poller-ac@example.test', name: 'Pat Poller' })
+    expect(data.profile.bookingPageLook).toEqual({ accentColour: '#112233', backgroundColour: '#445566', hasBackgroundImage: true })
+    expect(data.teamInvitations.received).toEqual([expect.objectContaining({ id: 'inv_ac_to_alice', teamName: 'Other Team', role: 'admin' })])
+    expect(data.teamInvitations.sent.map((i: { id: string }) => i.id).sort()).toEqual(['inv_ac_shared', 'inv_ac_solo'])
+    expect(text).not.toContain('inv_ac_bob')
 
     // Nobody else's data.
     expect(text).not.toContain(B_BOB)
@@ -404,7 +431,8 @@ describe('delete my account', () => {
     const res = await post('/dashboard/settings/delete-account', { csrf, confirm_email: '  Alice-AC@example.test ' }, cookie)
     expect(res.status).toBe(302)
     expect(res.headers.get('location')).toBe('/dashboard/account-deleted')
-    expect(res.headers.get('set-cookie')).toMatch(new RegExp(`^${SESSION_COOKIE_NAME}=;`))
+    // BASE is plain http, so the cookie cleared is the development name (sign-in fixes).
+    expect(res.headers.get('set-cookie')).toMatch(new RegExp(`^${sessionCookieName(false)}=;`))
     expect(res.headers.get('set-cookie')).toContain('Max-Age=0')
 
     // Upcoming bookings hosted alone: the guest got the normal cancellation, with the reason.
@@ -447,8 +475,13 @@ describe('delete my account', () => {
     expect(await rowsMentioning(ALICE)).toEqual({})
     expect(await rowsMentioning(ALICE_EMAIL)).toEqual({})
 
-    // Bob's data is all still there — the same number of rows name him.
-    expect(await rowsMentioning(BOB)).toEqual(bobBefore)
+    // Invitations: Alice's sent ones and the one to her are gone; Bob's other one stays.
+    const invites = await db.prepare("SELECT id FROM team_invitations WHERE id LIKE 'inv_ac_%' ORDER BY id").all<{ id: string }>()
+    expect(invites.results.map((r) => r.id)).toEqual(['inv_ac_bob'])
+
+    // Bob's data is all still there — the same rows name him, less the
+    // invitation he had sent TO Alice, which went with her.
+    expect(await rowsMentioning(BOB)).toEqual({ ...bobBefore, team_invitations: bobBefore['team_invitations']! - 1 })
     expect((await db.prepare('SELECT status FROM bookings WHERE id = ?').bind(B_BOB).first<{ status: string }>())?.status).toBe('confirmed')
 
     // Her photo's files are gone; the picture Bob also uses stays.
@@ -456,6 +489,12 @@ describe('delete my account', () => {
     expect(blobs.stored.has(AVATAR.replace('-thumb.webp', '-fit.webp'))).toBe(false)
     expect(blobs.stored.has(AVATAR.replace('-thumb.webp', '.png'))).toBe(false)
     expect(blobs.stored.has(SHARED_IMAGE)).toBe(true)
+    // Her booking-page background, every rendering, is gone; the solo
+    // team's background stays because Carol's page shows the same picture.
+    expect(blobs.stored.has(ALICE_BG)).toBe(false)
+    expect(blobs.stored.has(ALICE_BG.replace('-thumb.webp', '-bg.jpg'))).toBe(false)
+    expect(blobs.stored.has(SOLO_BG)).toBe(true)
+    expect(blobs.stored.has(SOLO_BG.replace('-thumb.webp', '-bg.jpg'))).toBe(true)
 
     // The old cookie no longer signs anyone in; the goodbye page needs none.
     const after = await get('/dashboard', cookie)

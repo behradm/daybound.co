@@ -95,7 +95,8 @@ which is the point of a booking.</p>
   <li>Calendar tokens are deleted immediately when you disconnect a calendar.</li>
   <li>Deleting your account cancels your upcoming bookings (each guest is emailed) and deletes
     your profile, availability, event types, calendar connections, API keys, webhooks,
-    notification channels, polls, and the bookings you hosted alone. A booking you shared
+    notification channels, polls, team invitations you sent or received, and the bookings you
+    hosted alone. A booking you shared
     with other hosts stays with them, without you on it. A team where you are the only member
     is deleted; you are removed from your other teams.</li>
   <li>When you delete your account we ask Google to revoke ${escapeHtml(o.brandName)}'s access to

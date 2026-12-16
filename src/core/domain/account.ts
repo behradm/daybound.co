@@ -17,11 +17,12 @@ import type {
   EventType,
   Schedule,
   Team,
+  TeamInvite,
   TeamMember,
   User,
   Webhook,
 } from './types.js'
-import { fitKeyFor, originalKeyCandidates } from './media.js'
+import { backgroundKeyFor, fitKeyFor, originalKeyCandidates } from './media.js'
 
 export const ACCOUNT_EXPORT_FORMAT = 'daybound-account-export/1'
 
@@ -41,6 +42,10 @@ export interface AccountExportInput {
   webhooks: Webhook[]
   channels: NotificationChannel[]
   polls: Array<{ poll: Poll; participants: PollParticipant[] }>
+  /** Unexpired team invitations addressed to the user, and ones they sent. */
+  invitations: { received: TeamInvite[]; sent: TeamInvite[] }
+  /** Team names for the invitations' team ids. */
+  teamNames: Record<string, string>
   now: number
 }
 
@@ -64,6 +69,11 @@ export function buildAccountExport(d: AccountExportInput): Record<string, unknow
       role: u.role,
       morningDigestHour: u.digestHour ?? null,
       hasPhoto: u.avatarKey !== null,
+      bookingPageLook: {
+        accentColour: u.bookingAccent ?? null,
+        backgroundColour: u.bookingBackground ?? null,
+        hasBackgroundImage: (u.bookingBackgroundImageKey ?? null) !== null,
+      },
       createdAt: iso(u.createdAt),
     },
     schedules: d.schedules.map((s) => ({
@@ -154,6 +164,26 @@ export function buildAccountExport(d: AccountExportInput): Record<string, unknow
       active: ch.active,
       createdAt: iso(ch.createdAt),
     })),
+    // Pending only, and never the token hash: the emailed link is the invitee's credential.
+    teamInvitations: {
+      received: d.invitations.received.map((i) => ({
+        id: i.id,
+        teamId: i.teamId,
+        teamName: d.teamNames[i.teamId] ?? null,
+        role: i.role,
+        expiresAt: iso(i.expiresAt),
+        createdAt: iso(i.createdAt),
+      })),
+      sent: d.invitations.sent.map((i) => ({
+        id: i.id,
+        teamId: i.teamId,
+        teamName: d.teamNames[i.teamId] ?? null,
+        email: i.email,
+        role: i.role,
+        expiresAt: iso(i.expiresAt),
+        createdAt: iso(i.createdAt),
+      })),
+    },
     polls: d.polls.map(({ poll, participants }) => ({
       id: poll.id,
       title: poll.title,
@@ -227,9 +257,11 @@ export function bookingHosts(b: Booking): string[] {
 
 /**
  * The R2 objects behind a stored image key: the square thumbnail the row
- * points at, its uncropped sibling and the original upload (whose extension
- * is not stored, so every candidate).
+ * points at, its uncropped sibling, the full-size booking-page background
+ * rendering, and the original upload (whose extension is not stored, so
+ * every candidate). One upload can serve as photo, logo and background at
+ * once, so every rendering goes together, and only when nothing uses the key.
  */
 export function blobKeysFor(thumbKey: string): string[] {
-  return [thumbKey, fitKeyFor(thumbKey), ...originalKeyCandidates(thumbKey)]
+  return [thumbKey, fitKeyFor(thumbKey), backgroundKeyFor(thumbKey), ...originalKeyCandidates(thumbKey)]
 }
