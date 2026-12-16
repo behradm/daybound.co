@@ -1,6 +1,6 @@
 ---
 date_created: 2026-12-16
-date_edited: 2026-12-16T19:45
+date_edited: 2026-12-16T19:50
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
 status: PROGRESS
 series: daybound-booking-app
@@ -82,6 +82,7 @@ pt1 (`dev-docs/2026_12_16-READY4QA-pt1-Daybound_Booking_App.md`) built version 1
 | 10 modern ready-made looks, designed with Fable | Behrad, 16.12.2026 | "create 10 modern ready made looks (use fable for it - modern graphicy and cool)" |
 | Every embed way Calendly and TimeTuna offer | Behrad, 16.12.2026 | "All calendly and timetuna offers + intercome like widget" |
 | pt1 marked for QA | Behrad, 16.12.2026 | "mark as pt1 as for qa" |
+| Looks follow Behrad's reference: vivid blue, cyan, magenta, violet, orange and yellow gradients; bold folded ribbons, curves, zigzag edges and diagonal stripes on an off-white frame | Behrad, 16.12.2026 | "in this color vibe and modern graphic style" (reference image kept outside the public repo: a poster set by another brand, mood only, not copied) |
 
 **Open — Claude's reading, not yet confirmed by Behrad:** video background, own logo, font choice and welcome text (the other rows of the options table he pointed at) are included, because the launcher panel shows "the video or their design".
 
