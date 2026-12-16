@@ -192,13 +192,14 @@ function grain(tone: 'dark' | 'light'): string {
 }
 
 // The palette every look draws from: saturated hues that blend into each
-// other, on a calm off-white (or near-black) frame.
-const BLUE = '#2f6bff'
-const CYAN = '#3cc8ff'
-const MAGENTA = '#f02be0'
-const VIOLET = '#8a3bff'
-const ORANGE = '#ff8a2a'
-const YELLOW = '#ffd23a'
+// other, on a calm off-white (or near-black) frame — the same family of
+// colour as the Daybound homepage artwork, so the two sit together.
+const BLUE = '#2a6dff'
+const CYAN = '#1fd0ff'
+const MAGENTA = '#f21ad6'
+const VIOLET = '#7a35ff'
+const ORANGE = '#ff8a3a'
+const YELLOW = '#ffd21a'
 const PAPER = '#eeedea'
 const NIGHT = '#17171b'
 
