@@ -9,7 +9,7 @@ Scope: the whole engine (Punctual, ~30,000 lines in `src/`) plus Daybound's own 
 
 | # | Severity | Finding | Status | Where fixed |
 |---|---|---|---|---|
-| 1 | Critical | Any team admin could add any user to their team without consent, then rewrite that person's schedules, read their free/busy and book onto their calendar; the person could not leave | ✅ Fixed: invite + accept replaces direct add; "Leave team" added | build-invites e897d80, 14e144b |
+| 1 | Critical | Any team admin could add any user to their team without consent, then rewrite that person's schedules, read their free/busy and book onto their calendar; the person could not leave | ✅ Fixed: invite + accept replaces direct add; "Leave team" added. A required-host flag no longer blocks leaving: the member's host rows go with them and bookings they already host stay theirs | build-invites e897d80, 14e144b |
 | 2 | High (only with Microsoft sign-in) | Microsoft `email` claim trusted → sign in as anyone via own Entra tenant | ✅ Fixed: requires `xms_edov === true` | fix-auth 60c5441 |
 | 3 | High (Daybound code) | `/dev/inbox` (sign-in links) could go live on a deploy with no BASE_URL and no email provider (`BASE_URL` falls back to localhost) | ✅ Fixed: needs `LOCAL_INBOX=1` + local request host; emails not kept otherwise | a22f1c1 |
 | 4 | Medium | Public booking form accepted a `hold` id → anyone with a poll link could book a held time and wipe the poll's hold | ✅ Fixed: public form ignores holds | f6a8bcd |

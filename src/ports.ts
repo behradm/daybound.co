@@ -93,9 +93,10 @@ export interface AccountRepository {
    *
    * Refused — nothing written, `'refused'` — when, at the moment of the
    * write, the user is the instance's last admin, the last admin of a team
-   * that still has other members, or still hosts a confirmed booking that
-   * starts after `now` (the caller cancels those first, through the normal
-   * cancel path, so the guests are told). The guards are evaluated inside
+   * that still has other members, or still hosts, or still has on a meeting type that
+   * goes with the account, a confirmed booking that starts after `now` (the
+   * caller cancels those first, through the normal cancel path, so the
+   * guests are told). The guards are evaluated inside
    * the batch, so a booking or a role change landing between the caller's
    * own checks and this write still stops it.
    *
@@ -106,6 +107,13 @@ export interface AccountRepository {
    * @returns `'gone'` when there was no such user.
    */
   deleteUser(userId: string, now: number): Promise<'deleted' | 'refused' | 'gone'>
+  /**
+   * Confirmed bookings starting after `now` on the meeting types that
+   * `deleteUser` removes — personal ones and those of teams where the user
+   * is the only member — hosted by ANYONE, former members included. The
+   * caller cancels each, and `deleteUser` refuses while one is left.
+   */
+  upcomingBookingIdsOnDeletedEventTypes(userId: string, now: number): Promise<string[]>
   /**
    * Whether any row still shows this stored image key — a user's photo or
    * booking-page background, a team's logo or background, an event type's

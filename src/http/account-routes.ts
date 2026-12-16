@@ -10,10 +10,13 @@
  *
  * Order of the delete, and why:
  *  1. Checks that need no writes (confirmation address, blockers).
- *  2. Upcoming bookings: cancelled (hosted alone) or the host taken off
- *     (shared), and the calendar work for each run NOW rather than queued —
- *     the queued job would find the calendar connection already deleted and
- *     leave the event on the guest's calendar for good.
+ *  2. Upcoming bookings: cancelled (hosted alone, or on a meeting type that
+ *     goes with the account, whoever hosts it) or the host taken off
+ *     (shared) — and for a shared one, its calendar event moved off the
+ *     departing connection onto the new primary host's. The calendar work
+ *     for each runs NOW rather than queued: the queued job would find the
+ *     calendar connection already deleted and leave the event on the
+ *     guest's calendar for good.
  *  3. One D1 batch deletes everything else, re-checking every blocker inside
  *     itself. All or nothing: a failure leaves a whole account, never half.
  *  4. Best-effort clean-up that needs the rows gone first: the provider
@@ -172,6 +175,49 @@ export function mountAccountRoutes(app: App, deps: AccountRouteDeps): void {
     return { message: deletionBlocker(user, admins, standings), standings }
   }
 
+  /** Cancel one upcoming booking the way the host's own Cancel button does, then its calendar delete, now. */
+  async function cancelUpcoming(c: Ctx, booking: Booking): Promise<void> {
+    const done = await deps.cancelBooking(c.get('repos'), booking, {
+      cancelledBy: 'host',
+      actor: c.get('user'),
+      reason: CLOSED_ACCOUNT_NOTE,
+    })
+    if (done) await syncNow(booking.id, 'delete')
+  }
+
+  /**
+   * Take a booking's calendar events off the departing user's connections.
+   * The event lives under the organiser's connection, which goes with the
+   * account — a later cancel would find no way to reach it and drop the id,
+   * leaving it on the guest's calendar for good. So: delete it through
+   * their connection now, forget the reference, and let the sync that
+   * follows create it again under the new primary host's connection (or,
+   * when no remaining host has a calendar, create nothing — Daybound's own
+   * emails still tell the guest).
+   */
+  async function releaseCalendarEvents(c: Ctx, bookingId: string): Promise<void> {
+    const user = c.get('user')
+    const repos = c.get('repos')
+    const booking = await repos.bookings.byId(bookingId)
+    if (!booking) return
+    const keep = { ...booking.externalEventIds }
+    for (const [connId, externalId] of Object.entries(booking.externalEventIds)) {
+      const conn = await repos.connections.byId(connId)
+      if (!conn || conn.userId !== user.id) continue
+      try {
+        if (ports.calendars.available().includes(conn.provider)) await ports.calendars.get(conn.provider).deleteEvent(conn, externalId)
+      } catch (err) {
+        // The connection is deleted in a moment, so there is nothing to retry
+        // through; the reference goes either way rather than point at nothing.
+        console.error(`[punctual] account delete: removing calendar event for ${booking.id} failed`, err)
+      }
+      delete keep[connId]
+    }
+    if (Object.keys(keep).length !== Object.keys(booking.externalEventIds).length) {
+      await repos.bookings.setExternalEventIds(booking.id, keep)
+    }
+  }
+
   /**
    * Free one upcoming booking of this host: cancel it when they are its only
    * host, otherwise take them off it and leave it standing for the others.
@@ -180,10 +226,7 @@ export function mountAccountRoutes(app: App, deps: AccountRouteDeps): void {
   async function releaseUpcoming(c: Ctx, booking: Booking): Promise<void> {
     const user = c.get('user')
     const repos = c.get('repos')
-    const cancel = async () => {
-      const done = await deps.cancelBooking(repos, booking, { cancelledBy: 'host', actor: user, reason: CLOSED_ACCOUNT_NOTE })
-      if (done) await syncNow(booking.id, 'delete')
-    }
+    const cancel = () => cancelUpcoming(c, booking)
 
     if (bookingHosts(booking).every((id) => id === user.id)) return cancel()
 
@@ -200,6 +243,7 @@ export function mountAccountRoutes(app: App, deps: AccountRouteDeps): void {
             { hostUserIds: result.booking.hostUserIds, hostsAdded: [], hostsRemoved: [user.id] },
           ).catch((err) => console.error('[punctual] account delete: host-change webhook failed to queue', err))
         }
+        await releaseCalendarEvents(c, booking.id)
         await syncNow(booking.id, 'update')
         return
       }
@@ -268,7 +312,19 @@ export function mountAccountRoutes(app: App, deps: AccountRouteDeps): void {
     // ---- 2. upcoming bookings, through the normal cancel / host-change paths ----
     const now = ports.clock.now()
     const upcoming = (await repos.bookings.listAllForHost(user.id)).filter((b) => b.status === 'confirmed' && b.startUtc > now)
-    for (const booking of upcoming) await releaseUpcoming(c, booking)
+    // Bookings on a meeting type that goes with the account — a team where
+    // they are the only member, or their own — are cancelled whoever hosts
+    // them, a former member included: nobody is left to take them over.
+    const doomed = new Set(await repos.account.upcomingBookingIdsOnDeletedEventTypes(user.id, now))
+    for (const booking of upcoming) {
+      if (doomed.has(booking.id)) await cancelUpcoming(c, booking)
+      else await releaseUpcoming(c, booking)
+      doomed.delete(booking.id)
+    }
+    for (const id of doomed) {
+      const booking = await repos.bookings.byId(id)
+      if (booking && booking.status === 'confirmed' && booking.startUtc > now) await cancelUpcoming(c, booking)
+    }
 
     // Read before the rows go: the grants to revoke and the images to check.
     const connections = await repos.connections.listForUser(user.id)

@@ -31,7 +31,11 @@
  *   notification_channels  the user's, and those of deleted teams, deleted
  *   slug_claims            the user's, and those of deleted teams, deleted
  *   bookings               hosted by the user alone: deleted (the caller has
- *                          already cancelled the future ones). Shared with
+ *                          already cancelled the future ones). On a meeting
+ *                          type that goes with the account, hosted by anyone:
+ *                          upcoming ones are cancelled by the caller first
+ *                          (the batch refuses while one is left); past ones
+ *                          of OTHER hosts are kept, their meeting type gone. Shared with
  *                          other hosts: kept, the user removed from
  *                          `host_user_ids_json` and, if they were the primary
  *                          host, the next host made primary
@@ -86,6 +90,12 @@ export function createAccountRepository(session: D1DatabaseSession): AccountRepo
              OR EXISTS (
                SELECT 1 FROM bookings
                WHERE status = 'confirmed' AND start_utc > ?2 AND ${HOSTS_BOOKING}
+             )
+             -- Any host, including a former member's: the meeting types that
+             -- go with the account must not leave a live booking behind.
+             OR EXISTS (
+               SELECT 1 FROM bookings
+               WHERE status = 'confirmed' AND start_utc > ?2 AND event_type_id IN ${OWNED_EVENT_TYPES}
              )
            )`,
           userId, now,
@@ -179,6 +189,18 @@ export function createAccountRepository(session: D1DatabaseSession): AccountRepo
         throw err
       }
       return 'deleted'
+    },
+
+    async upcomingBookingIdsOnDeletedEventTypes(userId, now) {
+      const rows = await session
+        .prepare(
+          `SELECT id FROM bookings
+           WHERE status = 'confirmed' AND start_utc > ?2 AND event_type_id IN ${OWNED_EVENT_TYPES}
+           ORDER BY start_utc`,
+        )
+        .bind(userId, now)
+        .all<{ id: string }>()
+      return rows.results.map((r) => r.id)
     },
 
     async imageInUse(key) {

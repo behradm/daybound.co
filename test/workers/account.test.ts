@@ -443,9 +443,13 @@ describe('delete my account', () => {
       expect(m.message.subject.toLowerCase()).toContain('cancel')
       expect(m.message.text).toContain(CLOSED_ACCOUNT_NOTE)
     }
-    // Calendar work ran before the connection went: the event deleted, the shared one updated.
-    expect(calls.deleted).toEqual(['evt_alone'])
-    expect(calls.updated).toContain('evt_shared')
+    // Calendar work ran before the connection went: the event deleted, and the
+    // shared one taken off her connection too (Bob has no calendar, so it is
+    // not re-created and the booking no longer points at it).
+    expect(calls.deleted.sort()).toEqual(['evt_alone', 'evt_shared'])
+    expect(calls.updated).toEqual([])
+    const sharedRow = await db.prepare('SELECT external_event_ids_json FROM bookings WHERE id = ?').bind(B_FUTURE_SHARED).first<{ external_event_ids_json: string }>()
+    expect(JSON.parse(sharedRow!.external_event_ids_json)).toEqual({})
     expect(calls.revoked).toEqual([CONN_ALICE])
 
     // The shared upcoming booking still happens, with Bob alone as host.
