@@ -42,7 +42,7 @@ related_files:
   - dev-docs/evidence/pt1-Daybound_Booking_App/2026_12_16-Security_Review.md
   - dev-docs/lessons.md
   - dev-docs/transcripts/2026_12_16-PROGRESS-pt1-Daybound_Booking_App-transcrpt.md
-  - dev-docs/2026_12_16-SCOPE-pt2-DBA_Looks_And_Embeds.md
+  - dev-docs/2026_12_16-PROGRESS-pt2-DBA_Looks_And_Embeds.md
   - /Users/abm/CascadeProjects/claude_brain/dev-docs/evidence/what_to_build/README.md
 claude_plans:
   - ~/.claude/plans/daybound-pt1-build-review.md
@@ -178,7 +178,7 @@ npm run dev            # http://localhost:8787
 ### 2026-12-16 — Claude (ready for QA)
 
 - **State:** merged and pushed (main 84d07ee, CI green); running on localhost; not deployed; not yet QA'd.
-- **Changed:** Behrad: "mark as pt1 as for qa". Status PROGRESS → READY4QA; QA steps in `solutions`. The design row of version 1 (ready-made looks, video background, embed styles) continues in pt2 `dev-docs/2026_12_16-SCOPE-pt2-DBA_Looks_And_Embeds.md`.
+- **Changed:** Behrad: "mark as pt1 as for qa". Status PROGRESS → READY4QA; QA steps in `solutions`. The design row of version 1 (ready-made looks, video background, embed styles) continues in pt2 `dev-docs/2026_12_16-PROGRESS-pt2-DBA_Looks_And_Embeds.md`.
 - **Proof:** see the Codex build review entry below.
 - **Owner:** Behrad (QA)
 - **Blocker:** none
