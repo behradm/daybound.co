@@ -2124,9 +2124,11 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
    * can take off a team. Joining takes the person's consent (the invitation
    * flow above); leaving does not need anyone else's.
    *
-   * The same guarded delete as an admin's Remove, so the same three refusals
-   * apply, and each is named: a required host on one of the team's active
-   * event types, the team's only member, its last admin.
+   * The same guarded delete as an admin's Remove, except that being a
+   * required host does not hold anyone back (an admin cannot keep a member
+   * on a team by leaving them required): their host rows go with them and
+   * the bookings they already host stay theirs. Two refusals remain, each
+   * named: the team's only member, its last admin.
    */
   app.post('/dashboard/teams/:id/leave', requireSession, async (c) => {
     const form = await c.req.formData()
@@ -2141,18 +2143,15 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const team = membership ? await repos.teams.byId(teamId) : null
     if (!membership || !team) return notFound(c)
 
-    const left = await repos.teams.removeMemberGuarded(team.id, user.id)
+    const left = await repos.teams.removeMemberGuarded(team.id, user.id, { ignoreRequiredHost: true })
     if (!left) {
       const members = await repos.teams.members(team.id)
       // Already gone — a double submit, or an admin removed them meanwhile.
       if (!members.some((m) => m.userId === user.id)) return c.html(teamsPage(await teamsData(c)))
-      const requiredOn = await repos.eventTypeHosts.requiredOn(team.id, user.id)
       const reason =
-        requiredOn.length > 0
-          ? `You can't leave yet: you are a required host on ${requiredOn.map((et) => `"${et.title}"`).join(', ')}. Ask a team admin to take you off it, or make you optional, first.`
-          : members.length <= 1
-            ? `You can't leave ${team.name}: you are its only member.`
-            : `You can't leave ${team.name}: you are its last admin. Make someone else an admin first.`
+        members.length <= 1
+          ? `You can't leave ${team.name}: you are its only member.`
+          : `You can't leave ${team.name}: you are its last admin. Make someone else an admin first.`
       return c.html(teamsPage({ ...(await teamsData(c)), errors: { [`members-${team.id}`]: reason } }), 400)
     }
     await advanceBookmark(c)

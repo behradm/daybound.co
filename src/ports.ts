@@ -256,7 +256,7 @@ export interface EventTypeHostRepository {
   setSchedule(eventTypeId: string, userId: string, scheduleId: string | null): Promise<boolean>
   /**
    * Active event types of `teamId` on which `userId` is a REQUIRED host —
-   * the ones that block removing them from the team (`TeamRepository.removeMemberGuarded`).
+   * the ones that block an admin removing them from the team (`TeamRepository.removeMemberGuarded`); leaving is never blocked.
    */
   requiredOn(teamId: string, userId: string): Promise<EventType[]>
 }
@@ -518,7 +518,7 @@ export interface TeamRepository {
    * count and leave the team with nobody who can manage it.
    * @returns false when refused: not a member, the last member, or the last admin.
    */
-  removeMemberGuarded(teamId: string, userId: string): Promise<boolean>
+  removeMemberGuarded(teamId: string, userId: string, opts?: { ignoreRequiredHost?: boolean }): Promise<boolean>
   /**
    * Change a member's role. Demoting the team's last admin is refused inside
    * the UPDATE itself, same discipline as `UserRepository.demoteAdmin`: an

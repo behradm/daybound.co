@@ -10,6 +10,7 @@ import { env } from 'cloudflare:test'
 import { beforeAll, describe, expect, it } from 'vitest'
 
 import { buildDashboardRoutes } from '../../src/http/dashboard-routes.js'
+import { buildRouter } from '../../src/http/router.js'
 import { createD1Repositories } from '../../src/adapters/d1/repositories.js'
 import { createWebCrypto } from '../../src/adapters/crypto/webcrypto.js'
 import { SESSION_ABSOLUTE_TTL_MS, SESSION_COOKIE_NAME, SESSION_TTL_MS } from '../../src/core/domain/auth-service.js'
@@ -493,21 +494,44 @@ describe('leaving a team', () => {
     expect(n?.n).toBe(3)
   })
 
-  it('a required host on an active event type is refused, and told why', async () => {
-    const res = await leave(BOB.id)
-    expect(res.status).toBe(400)
-    expect(await res.text()).toContain('You can&#39;t leave yet: you are a required host on &quot;Crew sync&quot;.')
-    expect(await memberRow(TEAM_ID, BOB.id)).not.toBeNull()
-  })
+  it('a required host can leave without anyone\'s permission; their host rows go, their upcoming booking stays theirs', async () => {
+    // Bob also hosts an upcoming booking of this event type.
+    await db
+      .prepare(
+        `INSERT INTO bookings (id,event_type_id,host_user_id,host_user_ids_json,guest_name,guest_email,guest_timezone,
+          start_utc,end_utc,local_date,status,answers_json,external_event_ids_json,manage_token_hash,created_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      )
+      .bind(
+        'bk_inv_bob', ET, BOB.id, JSON.stringify([BOB.id]), 'Gia Guest', 'gia-inv@example.test', 'UTC',
+        clock + 3 * 86_400_000, clock + 3 * 86_400_000 + 1_800_000, new Date(clock + 3 * 86_400_000).toISOString().slice(0, 10),
+        'confirmed', '{}', '{}', 'MANAGE-HASH-inv-bob', clock,
+      )
+      .run()
 
-  it('once optional they can leave, and their optional host row goes with them', async () => {
-    await db.prepare('UPDATE event_type_hosts SET required = 0 WHERE event_type_id = ? AND user_id = ?').bind(ET, BOB.id).run()
     const res = await leave(BOB.id)
     expect(res.status).toBe(200)
     expect(await res.text()).toContain('You left Crew &lt;img src=x onerror=alert(1)&gt;.')
     expect(await memberRow(TEAM_ID, BOB.id)).toBeNull()
+    // Required or not, every host row of theirs on the team's event types is gone.
     const host = await db.prepare('SELECT 1 FROM event_type_hosts WHERE event_type_id = ? AND user_id = ?').bind(ET, BOB.id).first()
     expect(host).toBeNull()
+
+    // The meeting they still host is still theirs: listed, openable, cancellable.
+    const cookie = await seedSession(BOB.id)
+    expect(await (await get('/dashboard/bookings', cookie)).text()).toContain('Gia Guest')
+    const detail = await get('/dashboard/bookings/bk_inv_bob', cookie)
+    expect(detail.status).toBe(200)
+    const csrf = csrfIn(await detail.text())
+    const cancelled = await post('/dashboard/bookings/bk_inv_bob/cancel', { csrf }, cookie)
+    expect(cancelled.status).toBeLessThan(400)
+    expect((await db.prepare('SELECT status FROM bookings WHERE id = ?').bind('bk_inv_bob').first<{ status: string }>())?.status).toBe('cancelled')
+  })
+
+  it('the event type left without its required host still renders its booking page', async () => {
+    const publicApp = buildRouter(ports, slots)
+    const page = await publicApp.fetch(new Request(`${BASE}/inv-crew/inv-sync`))
+    expect(page.status).toBeLessThan(500)
   })
 
   it('the last admin is refused, and told to make someone else an admin first', async () => {

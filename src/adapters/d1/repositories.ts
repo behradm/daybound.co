@@ -1265,7 +1265,8 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
     async removeMember(teamId, userId) {
       await run('DELETE FROM team_members WHERE team_id = ? AND user_id = ?', teamId, userId)
     },
-    async removeMemberGuarded(teamId, userId) {
+    async removeMemberGuarded(teamId, userId, opts) {
+      const ignoreRequiredHost = opts?.ignoreRequiredHost === true ? 1 : 0
       // One statement, same discipline as `demoteAdmin`: both counts are
       // evaluated inside the delete, so concurrent removals cannot both pass
       // a separate check and leave the team with zero members — or with
@@ -1273,8 +1274,11 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
       // Third guard, same statement: a REQUIRED host of one of the team's
       // active event types stays until the admin takes them off it — a
       // collective event whose required host silently vanished would offer
-      // slots nobody can attend. Optional-host rows and rows on inactive
-      // event types go with the membership, in the same batch.
+      // slots nobody can attend. It applies to an admin's Remove only: a
+      // member LEAVING (`ignoreRequiredHost`) is never held by it, since
+      // nobody may keep a person on a team. Every host row of theirs on the
+      // team's event types, required or not, goes with the membership, in
+      // the same batch.
       const [res] = await session.batch([
         q(
           `DELETE FROM team_members
@@ -1285,12 +1289,12 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
                OR (SELECT COUNT(*) FROM team_members
                    WHERE team_id = ? AND role IN ('owner', 'admin') AND user_id != ?) > 0
              )
-             AND NOT EXISTS (
+             AND (? = 1 OR NOT EXISTS (
                SELECT 1 FROM event_type_hosts eh
                JOIN event_types et ON et.id = eh.event_type_id
                WHERE eh.user_id = ? AND eh.required = 1 AND et.owner_team_id = ? AND et.active = 1
-             )`,
-          teamId, userId, teamId, teamId, userId, userId, teamId,
+             ))`,
+          teamId, userId, teamId, teamId, userId, ignoreRequiredHost, userId, teamId,
         ),
         q(
           `DELETE FROM event_type_hosts
