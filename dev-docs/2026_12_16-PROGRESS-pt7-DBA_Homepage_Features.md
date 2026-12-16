@@ -53,6 +53,7 @@ tags: [dev-docs, homepage, features]
 | Decision | By | Why |
 |---|---|---|
 | Features section between pricing and FAQ, built by an Opus agent | Behrad, 16.12.2026 | quoted in Scope |
+| The agent breaks down the feature set (content, claims checked); graphics minimal with placeholders; the design agent completes the visuals later on this feature branch | Behrad, 16.12.2026 | "don't spend so much on graphic. reason i pulled you in this to break down the feature set properly. i ask the design agent to complete. in a feature branch much better" |
 
 ## Progress
 
