@@ -1953,7 +1953,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
 
   /** The visitor's session, if any — `requireSession` without the redirect. */
   async function optionalSession(c: Ctx): Promise<{ user: User; repos: Repositories; csrf: string } | null> {
-    const cookie = readCookie(c.req.header('cookie'), SESSION_COOKIE_NAME)
+    const cookie = readSessionCookie(c)
     if (!cookie) return null
     const auth = await validateSession(
       { repos: ports.repositories({ consistency: 'bookmark' }), crypto: ports.crypto },
