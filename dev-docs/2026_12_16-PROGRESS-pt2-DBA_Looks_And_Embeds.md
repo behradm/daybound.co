@@ -1,6 +1,6 @@
 ---
 date_created: 2026-12-16
-date_edited: 2026-12-16T19:50
+date_edited: 2026-12-16T20:00
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
 status: PROGRESS
 series: daybound-booking-app
@@ -61,7 +61,7 @@ tags: [dev-docs, booking, design, embed, christmas-2026]
 6. **Bottom-right launcher, Intercom style:** a round button in the corner of the customer's website; clicking it opens a panel showing the customer's look or video and welcome text; the guest clicks through and sees the available dates and books inside the panel.
 7. **"Copy embed code"** in the dashboard: pick a style, see a preview, copy the code.
 
-**Not in scope:** payments, a website builder, stock videos or images we don't own the rights to.
+**Not in scope:** landing page or app (dashboard) redesign — only the booking-page looks plus the controls to set them (Behrad, 16.12.2026: "no landing page or app redesign. jus tthe looks we need for now"); payments, a website builder, stock videos or images we don't own the rights to.
 
 **Done when:** all 10 looks and the video background show on a booking page; each embed style works on a plain test web page on localhost, on desktop and phone sizes; tests, typecheck and the cli suite pass; Codex reviews the build.
 
