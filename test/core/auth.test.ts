@@ -212,12 +212,12 @@ describe('magic link request (ADR-0005 §3)', () => {
     expect(h.email.sent.every((m) => m.text.includes('/auth/callback?token='))).toBe(true)
   })
 
-  it('rate-limits per email AND per IP', async () => {
+  it('rate-limits per IP AND per email — IP first', async () => {
     const h = harness()
     await requestMagicLink(h, { email: 'a@example.com', ip: '203.0.113.1', userAgent: 'UA', now: NOW })
-    expect(h.rateLimiter.calls.map((c) => c.scope)).toEqual(['magic_link_email', 'magic_link_ip'])
-    expect(h.rateLimiter.calls[0]?.identifier).toBe('a@example.com')
-    expect(h.rateLimiter.calls[1]?.identifier).toBe('203.0.113.1')
+    expect(h.rateLimiter.calls.map((c) => c.scope)).toEqual(['magic_link_ip', 'magic_link_email'])
+    expect(h.rateLimiter.calls[0]?.identifier).toBe('203.0.113.1')
+    expect(h.rateLimiter.calls[1]?.identifier).toBe('a@example.com')
   })
 
   it('sends nothing when the email limit denies', async () => {
@@ -247,7 +247,7 @@ describe('magic link request (ADR-0005 §3)', () => {
     expect(stored[0]).not.toBe(token)
   })
 
-  it('states the requesting IP and user agent, escaping the agent into HTML', async () => {
+  it('states the requesting IP and a browser summary, never the raw user agent', async () => {
     const h = harness()
     await requestMagicLink(h, {
       email: 'a@example.com',
@@ -257,8 +257,9 @@ describe('magic link request (ADR-0005 §3)', () => {
     })
     const sent = h.email.sent[0]!
     expect(sent.text).toContain('203.0.113.9')
-    expect(sent.html).toContain('&lt;img src=x onerror=alert(1)&gt;')
+    expect(sent.text).toContain('using an unrecognised browser')
     expect(sent.html).not.toContain('<img')
+    expect(sent.html).not.toContain('onerror')
   })
 
   it('rejects a malformed address without pretending to have sent anything', async () => {

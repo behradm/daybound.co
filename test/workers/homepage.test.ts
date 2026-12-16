@@ -46,9 +46,9 @@ const HOST_EMAIL = 'homehost@example.test'
 
 
 const crypto_ = createWebCrypto({
-  keys: { 1: 'dGVzdC1lbmNyeXB0aW9uLWtleS0zMi1ieXRlcy0hIQ==' },
+  keys: { 1: 'dGVzdC1lbmNyeXB0aW9uLWtleS0zMi1ieXRlcy0hISE=' },
   currentVersion: 1,
-  signingKey: 'dGVzdC1zaWduaW5nLWtleS0zMi1ieXRlcy1sb25nLi4h',
+  signingKey: 'dGVzdC1zaWduaW5nLWtleS0zMi1ieXRlcy1sb25nLi4=',
 })
 
 const calendars: CalendarProviders = {

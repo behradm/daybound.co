@@ -28,7 +28,35 @@ export const SESSION_ABSOLUTE_TTL_MS = 90 * 24 * 60 * 60 * 1000
  */
 export const SESSION_SLIDE_INTERVAL_MS = 60 * 60 * 1000
 
-export const SESSION_COOKIE_NAME = 'punctual_session'
+/**
+ * The session cookie's name on an https deployment.
+ *
+ * The `__Host-` prefix makes the browser refuse the cookie unless it is
+ * Secure, has `Path=/` and carries no `Domain` — so a sibling subdomain or a
+ * plain-http response on the same host cannot plant or overwrite it (cookie
+ * tossing). The prefix is only honoured over https, so a `http://localhost`
+ * development instance uses `DEV_SESSION_COOKIE_NAME` instead.
+ */
+export const SESSION_COOKIE_NAME = '__Host-daybound_session'
+
+/** The name on a plain-http (local development) deployment, where `__Host-` cannot apply. */
+export const DEV_SESSION_COOKIE_NAME = 'daybound_session'
+
+/** The name new sessions are written under, from whether cookies are Secure. */
+export function sessionCookieName(secure: boolean): string {
+  return secure ? SESSION_COOKIE_NAME : DEV_SESSION_COOKIE_NAME
+}
+
+/**
+ * The names a request's session cookie is read from, in order.
+ *
+ * Over https, ONLY the `__Host-` name: accepting the unprefixed one there
+ * would re-open exactly the cookie-tossing gap the prefix closes. Over plain
+ * http neither name carries the guarantee, so both are read.
+ */
+export function sessionCookieNamesToRead(secure: boolean): readonly string[] {
+  return secure ? [SESSION_COOKIE_NAME] : [DEV_SESSION_COOKIE_NAME, SESSION_COOKIE_NAME]
+}
 
 export interface SessionCookieOptions {
   name: string
@@ -55,7 +83,7 @@ export interface SessionCookieOptions {
  */
 export function sessionCookieOptions(secure: boolean): SessionCookieOptions {
   return {
-    name: SESSION_COOKIE_NAME,
+    name: sessionCookieName(secure),
     httpOnly: true,
     secure,
     sameSite: 'Lax',
@@ -109,6 +137,67 @@ export function shouldSlideSession(session: Session, now: number): boolean {
  * that a leaked mailbox archive is not a standing key.
  */
 export const MAGIC_LINK_TTL_MS = 15 * 60 * 1000
+
+/**
+ * The mailbox an address delivers to, for RATE LIMITING ONLY: lowercased,
+ * with a `+tag` dropped from the local part. Without it `victim+1@x`,
+ * `victim+2@x`, … each get their own per-address budget while every link
+ * lands in the same inbox, so the per-address limit would bound nothing.
+ * Never used as the account's address — `a+b@x` and `a@x` stay two accounts.
+ */
+export function rateLimitMailbox(email: string): string {
+  const normalised = (email ?? '').trim().toLowerCase()
+  const at = normalised.lastIndexOf('@')
+  if (at <= 0) return normalised
+  const local = normalised.slice(0, at)
+  const plus = local.indexOf('+')
+  // A local part that IS only a tag ("+x@d") keeps it rather than becoming empty.
+  return plus > 0 ? `${local.slice(0, plus)}${normalised.slice(at)}` : normalised
+}
+
+/**
+ * A short "Browser on OS" for the sign-in email, from a raw User-Agent.
+ *
+ * The header is attacker-chosen, and the sign-in email goes to an address
+ * the requester also chose — so relaying it verbatim lets anyone put up to
+ * a few kilobytes of their own text (a URL, a "call this number" line) into
+ * a mail sent from this instance's domain. Only names from the fixed lists
+ * below can come out; anything unrecognised becomes a fixed phrase.
+ */
+export function describeUserAgent(userAgent: string | null | undefined): string {
+  const ua = userAgent ?? ''
+  // Order matters: Edge and Opera also say "Chrome", Chrome also says "Safari".
+  const browser = /Edg(e|A|iOS)?\//.test(ua)
+    ? 'Edge'
+    : /OPR\/|Opera/.test(ua)
+      ? 'Opera'
+      : /Firefox\/|FxiOS\//.test(ua)
+        ? 'Firefox'
+        : /SamsungBrowser\//.test(ua)
+          ? 'Samsung Internet'
+          : /Chrome\/|CriOS\//.test(ua)
+            ? 'Chrome'
+            : /Version\/[\d.]+.*Safari\//.test(ua)
+              ? 'Safari'
+              : null
+  const os = /iPhone|iPad|iPod/.test(ua)
+    ? 'iOS'
+    : /Android/.test(ua)
+      ? 'Android'
+      : /CrOS/.test(ua)
+        ? 'ChromeOS'
+        : /Windows/.test(ua)
+          ? 'Windows'
+          : /Mac OS X|Macintosh/.test(ua)
+            ? 'macOS'
+            : /Linux/.test(ua)
+              ? 'Linux'
+              : null
+  if (browser && os) return `${browser} on ${os}`
+  if (browser) return browser
+  if (os) return `a browser on ${os}`
+  return 'an unrecognised browser'
+}
 
 // ---------------------------------------------------------------------------
 // Guest manage tokens

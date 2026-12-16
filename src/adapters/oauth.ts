@@ -87,6 +87,27 @@ export const OAUTH_ENDPOINTS: Record<CalendarProviderName, { authorize: string; 
 }
 
 // ---------------------------------------------------------------------------
+// PKCE (RFC 7636)
+// ---------------------------------------------------------------------------
+
+/**
+ * The S256 `code_challenge` for a `code_verifier`: base64url(SHA-256(verifier)),
+ * unpadded. The verifier itself must be 43–128 characters of
+ * `[A-Za-z0-9-._~]`; `crypto.randomToken(32)` (43 base64url characters) is.
+ *
+ * PKCE binds the authorization code to the browser that started the flow: a
+ * code intercepted on its way back (a leaky proxy log, a mis-registered
+ * redirect) is useless without the verifier, which never leaves our HttpOnly
+ * state cookie and the server-to-server token request.
+ */
+export async function pkceChallengeS256(verifier: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)))
+  let binary = ''
+  for (let i = 0; i < digest.length; i++) binary += String.fromCharCode(digest[i]!)
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+// ---------------------------------------------------------------------------
 // Credentials from the environment
 // ---------------------------------------------------------------------------
 

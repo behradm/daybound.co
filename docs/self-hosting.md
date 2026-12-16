@@ -57,6 +57,12 @@ openssl rand -base64 32 | npx wrangler secret put SIGNING_KEY
 `ENCRYPTION_KEY_V1` encrypts calendar refresh tokens at rest (AES-GCM).
 `SIGNING_KEY` signs the reschedule and cancel links in your emails.
 
+Each must decode to exactly 32 bytes (what the command above produces); the
+Worker refuses to start otherwise. It also refuses to start with the public
+development keys from `.dev.vars.example` unless `BASE_URL` is
+`http://localhost` or `http://127.0.0.1` — those values are in the repository
+for anyone to read.
+
 **Keep both.** Losing `ENCRYPTION_KEY_V1` means every host must reconnect their
 calendar. Rotating it later is supported — add `ENCRYPTION_KEY_V2` and the
 engine decrypts with the old key while encrypting with the new one.
@@ -132,7 +138,17 @@ screen shows an "unverified app" warning; for an internal team that is fine.
    → Microsoft Graph → Delegated): `openid`, `email`, `profile` (usually
    already present), `offline_access`, `Calendars.ReadWrite`. No admin
    consent needed — these are all per-user delegated grants.
-4. Set `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET` the same way.
+4. **Required for "Continue with Microsoft" sign-in:** add the `xms_edov`
+   optional claim. **Token configuration** → **Add optional claim** → token
+   type **ID** → tick `email` and `xms_edov` → Add (accept the prompt to add
+   the Graph `email` permission). `xms_edov` ("email domain owner verified")
+   is `true` only when Microsoft has verified that the account's tenant owns
+   its email domain. Without it the email in the token proves nothing — any
+   Entra tenant can set a user's address to someone else's — so Daybound
+   refuses a Microsoft sign-in whose ID token lacks `xms_edov: true` and tells
+   the person to use the email link instead. Connecting a Microsoft
+   *calendar* from a signed-in account does not depend on it.
+5. Set `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET` the same way.
 
 ## 6. Email (optional, but you want it)
 
@@ -208,10 +224,15 @@ no email at all.
 
 Everything a guest sees can carry your identity instead of the defaults.
 
-1. **Sign in first — you're the admin.** The first account created on a
-   fresh deployment gets the admin role: an **Admin** page appears in the
-   dashboard with the user list (grant or remove admin; the last admin can
-   never be demoted) and the sign-up policy — open, closed, or an allowlist
+1. **Sign in first — you're the admin.** Set `ADMIN_EMAIL` to your own
+   address before the first deploy (`[vars]` or a secret): then the account
+   created for that exact address is the admin, and nobody else becomes one
+   on sign-up — on an instance strangers can sign up to, that is the
+   setting you want. Without `ADMIN_EMAIL`, the first account created on a
+   fresh deployment gets the admin role (fine for local development; on a
+   public instance it is whoever signs in first). Either way, an **Admin**
+   page appears in the admin's dashboard with the user list (grant or remove
+   admin; the last admin can never be demoted) and the sign-up policy — open, closed, or an allowlist
    of emails and `@domains`. When everyone who should have an account has
    one, close sign-ups there. Existing users keep signing in.
 
@@ -322,11 +343,12 @@ Two features need a paid plan, and both degrade gracefully:
 | `FROM_EMAIL` / `FROM_NAME` | `[vars]` | Sender identity |
 | `SUPPORT_EMAIL` | `[vars]` | Reply-to on outbound mail |
 | `TELEMETRY_ENABLED` | `[vars]` | `0` by default. See below |
+| `ADMIN_EMAIL` | secret or `[vars]` | The operator's address. When set, only the account created for exactly this address is made admin — nobody else on sign-up, even the first account. Unset: the first account created becomes admin. Applies at account creation only; it does not promote an existing account |
 | `SIGNUPS` | secret or `[vars]` | Pins the sign-up policy: `open`, `closed`, or a comma list of emails and `@domains`. Unset (the default), admins manage it from the dashboard's Admin page instead — existing users always sign in either way |
 | `DEMO_BOOKING_PATH` | `[vars]` | A live booking page on this deployment (e.g. `/jo/30min`), embedded on the landing page. Unset: no demo section |
 | `GA_MEASUREMENT_ID` | `[vars]` | Unset by default. A GA4 id (`G-XXXXXXXXXX`) loads Google Analytics on the marketing/docs pages ONLY — never on a booking page or the dashboard |
-| `ENCRYPTION_KEY_V1` | secret | AES-GCM key for calendar tokens |
-| `SIGNING_KEY` | secret | HMAC key for guest manage links |
+| `ENCRYPTION_KEY_V1` | secret | AES-GCM key for calendar tokens. Exactly 32 bytes, base64 |
+| `SIGNING_KEY` | secret | HMAC key for guest manage links. Exactly 32 bytes, base64 |
 | `GOOGLE_CLIENT_ID` / `_SECRET` | secret | Your Google OAuth app |
 | `MICROSOFT_CLIENT_ID` / `_SECRET` | secret | Your Microsoft app |
 | `[[send_email]]` | binding | Cloudflare Email Service — no key. Used when neither API key is set. Needs the sending domain onboarded (Compute → Email Service) and Workers Paid; until then guest sends fail while `/health` still reads healthy |

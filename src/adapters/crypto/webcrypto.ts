@@ -44,6 +44,14 @@ export function createWebCrypto(opts: WebCryptoOptions): CryptoPort {
   if (!opts.signingKey) {
     throw new Error('crypto: SIGNING_KEY is required')
   }
+  // Exactly 32 bytes each, checked at start rather than at first use: AES-GCM
+  // would reject a 31-byte key only when the first refresh token is
+  // encrypted, and HMAC accepts any length — a 4-byte "key" typed by hand
+  // would sign every manage link and OAuth state with something guessable.
+  for (const [version, material] of Object.entries(opts.keys)) {
+    assertKeyLength(material, `ENCRYPTION_KEY_V${version}`)
+  }
+  assertKeyLength(opts.signingKey, 'SIGNING_KEY')
 
   // Key import is async and not free; cache the promise so N concurrent
   // decrypts in one request import once rather than N times.
@@ -142,6 +150,23 @@ export function createWebCrypto(opts: WebCryptoOptions): CryptoPort {
       const digest = await crypto.subtle.digest('SHA-256', encoder.encode(value))
       return toHex(new Uint8Array(digest))
     },
+  }
+}
+
+/** The key length every key here must have: 256 bits, what `openssl rand -base64 32` prints. */
+export const KEY_BYTES = 32
+
+function assertKeyLength(material: string, name: string): void {
+  let length: number
+  try {
+    length = decodeBase64(material).length
+  } catch {
+    throw new Error(`crypto: ${name} is not valid base64. Generate one with: openssl rand -base64 32`)
+  }
+  if (length !== KEY_BYTES) {
+    throw new Error(
+      `crypto: ${name} must decode to exactly ${KEY_BYTES} bytes (got ${length}). Generate one with: openssl rand -base64 32`,
+    )
   }
 }
 

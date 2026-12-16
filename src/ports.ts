@@ -503,6 +503,8 @@ export interface SessionRepository {
   createMagicLink(token: MagicLinkToken): Promise<void>
   /** Single-use by construction: an atomic conditional delete. A replay finds nothing. */
   consumeMagicLink(tokenHash: string, now: number): Promise<MagicLinkToken | null>
+  /** Read an unexpired link WITHOUT consuming it — the confirm page a GET of the link shows. */
+  peekMagicLink(tokenHash: string, now: number): Promise<MagicLinkToken | null>
 }
 
 export interface ApiKeyRepository {
@@ -951,6 +953,13 @@ export interface EngineConfig {
   rateLimits?: Partial<Record<string, { limit: number; windowSeconds: number }>>
   /** Who may create an account here — see `SignupPolicy`. Unset = open. */
   signupPolicy?: SignupPolicy
+  /**
+   * `ADMIN_EMAIL`, normalised (trimmed, lowercased). When set, only the
+   * account created for exactly this address is created as admin — nobody
+   * else, even the instance's first sign-up. Unset = the first account
+   * becomes admin (local development, private instances).
+   */
+  adminEmail?: string
   /**
    * A GA4 measurement id (`G-XXXXXXXXXX`), loaded ONLY on the marketing/docs
    * pages (landing, /calendly-alternative, /docs and its sub-pages) — never

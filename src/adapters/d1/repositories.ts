@@ -26,6 +26,7 @@ import type {
   CalendarConnection,
   EventType,
   EventTypeHost,
+  MagicLinkToken,
   Schedule,
   Team,
   TeamMember,
@@ -1415,14 +1416,15 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
         'DELETE FROM magic_link_tokens WHERE token_hash = ? AND expires_at > ? RETURNING *',
         tokenHash, now,
       )
-      if (!row) return null
-      return {
-        tokenHash: String(row['token_hash']),
-        email: String(row['email']),
-        expiresAt: Number(row['expires_at']),
-        createdAt: Number(row['created_at']),
-        timezone: row['timezone'] == null ? null : String(row['timezone']),
-      }
+      return row ? magicLinkFromRow(row) : null
+    },
+    /** A plain read: the confirm page must leave the link redeemable. */
+    async peekMagicLink(tokenHash, now) {
+      const row = await first<Record<string, unknown>>(
+        'SELECT * FROM magic_link_tokens WHERE token_hash = ? AND expires_at > ?',
+        tokenHash, now,
+      )
+      return row ? magicLinkFromRow(row) : null
     },
   }
 
@@ -1821,5 +1823,15 @@ function mapWebhook(row: Record<string, unknown> | null): Webhook | null {
     events: JSON.parse(String(row['events_json'] ?? '[]')),
     active: Number(row['active']) === 1,
     createdAt: Number(row['created_at']),
+  }
+}
+
+function magicLinkFromRow(row: Record<string, unknown>): MagicLinkToken {
+  return {
+    tokenHash: String(row['token_hash']),
+    email: String(row['email']),
+    expiresAt: Number(row['expires_at']),
+    createdAt: Number(row['created_at']),
+    timezone: row['timezone'] == null ? null : String(row['timezone']),
   }
 }

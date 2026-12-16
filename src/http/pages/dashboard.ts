@@ -317,6 +317,41 @@ export function loginPage(d: LoginPageData): string {
   )
 }
 
+export interface ConfirmSignInPageData {
+  brandName: string
+  /** The address the link signs in as — shown so a person sent someone else's link can tell. */
+  email: string
+  /** The link's own token, posted back to redeem it. */
+  token: string
+  /** Binds the POST to this browser's GET (see the sign-in routes). */
+  nonce: string
+  /** The path the link was opened at, so the form posts back to the same one. */
+  action: '/auth/callback' | '/auth/verify'
+}
+
+/**
+ * What opening an emailed sign-in link shows: one button, no automatic
+ * redemption. Mail scanners fetch links but do not submit forms, so the link
+ * survives them; and a person sent someone else's link sees whose account it
+ * is before anything happens.
+ */
+export function confirmSignInPage(d: ConfirmSignInPageData): string {
+  const mark = `<a class="pu-mark" href="/" style="display:inline-block;margin-bottom:1rem">${escapeHtml(d.brandName.toLowerCase())}<span>:</span></a>`
+  return (
+    shellHead({ title: `Sign in · ${d.brandName}`, brandName: d.brandName }) +
+    `<section class="pu-card" style="max-width:26rem;margin:3rem auto">${mark}
+  <h1>Sign in as ${escapeHtml(d.email)}?</h1>
+  <p class="pu-muted">If you did not ask for this link, close this page &mdash; nothing happens until you continue.</p>
+  <form method="post" action="${d.action}">
+    <input type="hidden" name="token" value="${escapeHtml(d.token)}">
+    <input type="hidden" name="nonce" value="${escapeHtml(d.nonce)}">
+    <div style="margin-top:1.25rem"><button class="pu-btn" type="submit">Continue</button></div>
+  </form>
+</section>` +
+    shellFoot()
+  )
+}
+
 function providerLabel(p: CalendarProviderName): string {
   return p === 'google' ? 'Google' : 'Microsoft'
 }
@@ -2451,6 +2486,14 @@ export function settingsPage(d: SettingsPageData): string {
   <h2>Notifications</h2>
   <p class="pu-muted">Besides email: post your bookings to a Slack channel or a Telegram chat. A team's channels are set on its card under Teams.</p>
   ${channelsPanel({ csrf: d.csrf, action: '/dashboard/notifications', channels: d.channels, errorKey: 'channel', errors, draft: d.channelDraft, idPrefix: 'ch' })}
+</section>
+<section class="pu-card" aria-label="Sign-in sessions" style="margin-top:1.25rem">
+  <h2>Sign out everywhere</h2>
+  <p class="pu-muted">Ends every session of this account &mdash; other browsers and devices, and this one too. Use it if you signed in somewhere you no longer control.</p>
+  <form method="post" action="/logout/everywhere">
+    ${csrfField(d.csrf)}
+    <div style="margin-top:1rem"><button class="pu-btn pu-btn-ghost" type="submit">Sign out everywhere</button></div>
+  </form>
 </section>
 </section>` +
     shellBottom(d.brandName)

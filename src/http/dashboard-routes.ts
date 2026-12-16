@@ -55,11 +55,11 @@ import type { WebhookEvent, CompanyLogo,
   User,
 } from '../core/domain/types.js'
 import {
-  SESSION_COOKIE_NAME,
   constantTimeEqual,
   csrfTokenFor,
   parseManageToken,
   serializeSessionCookie,
+  sessionCookieNamesToRead,
   sessionCookieOptions,
   verifyCsrf,
   type ManageTokenPurpose,
@@ -69,12 +69,14 @@ import {
   defaultSchedule,
   parseSignupPolicy,
   createApiKey,
+  peekMagicLink,
   requestMagicLink,
+  revokeAllSessions,
   revokeSession,
   validateSession,
   verifyManageToken,
 } from '../core/domain/auth-flows.js'
-import { OAUTH_ENDPOINTS, needsSetup, scopesFor, type OAuthPurpose } from '../adapters/oauth.js'
+import { OAUTH_ENDPOINTS, needsSetup, pkceChallengeS256, scopesFor, type OAuthPurpose } from '../adapters/oauth.js'
 import { dayRange } from '../engine.js'
 import { formatInZone, isValidTimeZone, localDateString } from '../core/time/zone.js'
 import { validateSlug } from '../core/domain/slugs.js'
@@ -114,6 +116,7 @@ import {
   hostChangeFailureMessage,
   hostReschedulePage,
   eventTypeForm,
+  confirmSignInPage,
   loginPage,
   manageLinkErrorPage,
   parseOverrides,
@@ -170,8 +173,23 @@ const RESERVED_SLUGS = new Set([
 /** How far ahead the dashboard lists bookings. */
 const UPCOMING_WINDOW_MS = 30 * 24 * 60 * 60 * 1000
 
-const OAUTH_STATE_COOKIE = 'punctual_oauth'
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000
+
+/** How long the "Sign in as …?" page stays good for. The link's own 15-minute expiry still applies. */
+const SIGNIN_CONFIRM_TTL_S = 15 * 60
+
+/**
+ * A short-lived cookie's name: `__Host-` on https, for the same reason as the
+ * session cookie (see `SESSION_COOKIE_NAME`), plain on http localhost.
+ */
+function flowCookieName(base: string, secure: boolean): string {
+  return secure ? `__Host-${base}` : base
+}
+
+/** `Set-Cookie` for one of those cookies. Path=/ always — `__Host-` requires it. Max-Age 0 clears. */
+function flowCookie(name: string, value: string, maxAgeSeconds: number, secure: boolean): string {
+  return `${name}=${value}; Path=/; SameSite=Lax; Max-Age=${maxAgeSeconds}; HttpOnly${secure ? '; Secure' : ''}`
+}
 
 export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): App {
   const app: App = new Hono<{ Bindings: Env; Variables: Vars }>()
@@ -182,6 +200,18 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   const emailProblem = ports.config.emailProblem
   const secureCookies = ports.config.baseUrl.startsWith('https://')
   const hash = (value: string): Promise<string> => ports.crypto.hash(value)
+  const oauthStateCookie = flowCookieName('daybound_oauth', secureCookies)
+  const signinCookie = flowCookieName('daybound_signin', secureCookies)
+
+  /** This request's session cookie, under whichever name this deployment reads (`sessionCookieNamesToRead`). */
+  function readSessionCookie(c: Ctx): string | null {
+    const header = c.req.header('cookie')
+    for (const name of sessionCookieNamesToRead(secureCookies)) {
+      const value = readCookie(header, name)
+      if (value) return value
+    }
+    return null
+  }
 
   // ===========================================================================
   // Session middleware
@@ -197,7 +227,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
    * — and everything after it uses the session's own bookmark (ADR-0007 §2).
    */
   const requireSession: MiddlewareHandler<{ Bindings: Env; Variables: Vars }> = async (c, next) => {
-    const cookie = readCookie(c.req.header('cookie'), SESSION_COOKIE_NAME)
+    const cookie = readSessionCookie(c)
     const bootstrap = ports.repositories({ consistency: 'bookmark' })
     const auth = await validateSession(
       { repos: bootstrap, crypto: ports.crypto },
@@ -343,49 +373,118 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   })
 
   /**
-   * Redeem a magic link.
+   * Open an emailed sign-in link: show "Sign in as …?", redeem nothing.
    *
    * Registered at two paths on purpose: `/auth/verify` is the name the
    * dashboard uses, and `/auth/callback` is the path baked into the link that
-   * `requestMagicLink` emails. Both are the same handler so old mail keeps
-   * working.
+   * `requestMagicLink` emails. Both keep working for old mail.
+   *
+   * A GET must not redeem: mail scanners and link previews fetch every URL
+   * in a message, burning the link before the person clicks, and a GET that
+   * signs in lets an attacker send someone their OWN link (or embed it) and
+   * sign the victim in to the attacker's account. So the GET only peeks, and
+   * the POST below redeems.
    */
-  const verifyMagicLink = async (c: Ctx): Promise<Response> => {
+  const showMagicLink = async (c: Ctx): Promise<Response> => {
     const token = c.req.query('token') ?? ''
     const repos = ports.repositories({ consistency: 'bookmark' })
-    const result = await consumeMagicLink(
-      { repos, crypto: ports.crypto, signupPolicy: await effectiveSignupPolicy(repos) },
-      { token, now: ports.clock.now(), timezone: timezoneHint(c) },
+    const peek = await peekMagicLink({ repos, crypto: ports.crypto }, { token, now: ports.clock.now() })
+    if (!peek.ok) return magicLinkFailed(c, 'invalid_or_expired')
+
+    // The POST must come from THIS browser's visit to this page. Without
+    // the binding, an attacker's site could auto-submit a form carrying the
+    // attacker's own token and sign the visitor in to the attacker's account
+    // (login CSRF) — the POST alone would only move that attack, not stop
+    // it. SameSite=Lax keeps the cookie off a cross-site POST.
+    const nonce = ports.crypto.randomToken(16)
+    c.header('set-cookie', flowCookie(signinCookie, nonce, SIGNIN_CONFIRM_TTL_S, secureCookies))
+    // The URL carries a bearer token: keep it out of caches and Referer.
+    c.header('cache-control', 'no-store')
+    c.header('referrer-policy', 'no-referrer')
+    return c.html(
+      confirmSignInPage({
+        brandName,
+        email: peek.email,
+        token,
+        nonce,
+        action: c.req.path === '/auth/verify' ? '/auth/verify' : '/auth/callback',
+      }),
     )
-    if (!result.ok) {
+  }
+
+  /** Redeem a sign-in link from the confirm page's Continue button. */
+  const redeemMagicLink = async (c: Ctx): Promise<Response> => {
+    const form = await c.req.formData()
+    const token = String(form.get('token') ?? '')
+    const nonce = String(form.get('nonce') ?? '')
+    const cookieNonce = readCookie(c.req.header('cookie'), signinCookie)
+    if (!cookieNonce || nonce === '' || !constantTimeEqual(cookieNonce, nonce)) {
+      // Not redeemed, so the link still works from the email.
       return c.html(
         loginPage({
           ...(await loginChrome()),
-          error:
-            result.reason === 'signups_closed'
-              ? 'Sign-ups are closed on this instance. Ask its operator for access.'
-              : 'That link has expired or was already used. Request a new one.',
+          error: 'This sign-in could not be confirmed. Open the link from your email again.',
         }),
         400,
       )
     }
+    const repos = ports.repositories({ consistency: 'bookmark' })
+    const result = await consumeMagicLink(
+      {
+        repos,
+        crypto: ports.crypto,
+        signupPolicy: await effectiveSignupPolicy(repos),
+        ...(ports.config.adminEmail ? { adminEmail: ports.config.adminEmail } : {}),
+      },
+      { token, now: ports.clock.now(), timezone: timezoneHint(c) },
+    )
+    if (!result.ok) return magicLinkFailed(c, result.reason)
+    c.header('set-cookie', flowCookie(signinCookie, '', 0, secureCookies), { append: true })
     return startSession(c, result.sessionToken)
   }
 
-  app.get('/auth/verify', verifyMagicLink)
-  app.get('/auth/callback', verifyMagicLink)
+  async function magicLinkFailed(c: Ctx, reason: 'invalid_or_expired' | 'signups_closed'): Promise<Response> {
+    return c.html(
+      loginPage({
+        ...(await loginChrome()),
+        error:
+          reason === 'signups_closed'
+            ? 'Sign-ups are closed on this instance. Ask its operator for access.'
+            : 'That link has expired or was already used. Request a new one.',
+      }),
+      400,
+    )
+  }
+
+  app.get('/auth/verify', showMagicLink)
+  app.get('/auth/callback', showMagicLink)
+  app.post('/auth/verify', redeemMagicLink)
+  app.post('/auth/callback', redeemMagicLink)
 
   app.post('/logout', requireSession, async (c) => {
     const form = await c.req.formData()
     if (!(await csrfOk(c, form))) return csrfRejected(c)
-    const cookie = readCookie(c.req.header('cookie'), SESSION_COOKIE_NAME)
+    const cookie = readSessionCookie(c)
     if (cookie) await revokeSession({ repos: c.get('repos'), crypto: ports.crypto }, cookie)
     c.header('set-cookie', serializeSessionCookie('', sessionCookieOptions(secureCookies), 0))
     return c.redirect('/login', 302)
   })
 
+  /**
+   * "Sign out everywhere": every session of this account, this one included.
+   * For a host who signed in on a machine they no longer control — the only
+   * other way to end that session was to wait out its 30–90 days.
+   */
+  app.post('/logout/everywhere', requireSession, async (c) => {
+    const form = await c.req.formData()
+    if (!(await csrfOk(c, form))) return csrfRejected(c)
+    await revokeAllSessions({ repos: c.get('repos') }, c.get('user').id)
+    c.header('set-cookie', serializeSessionCookie('', sessionCookieOptions(secureCookies), 0))
+    return c.redirect('/login', 302)
+  })
+
   function startSession(c: Ctx, sessionToken: string): Response {
-    c.header('set-cookie', serializeSessionCookie(sessionToken, sessionCookieOptions(secureCookies)))
+    c.header('set-cookie', serializeSessionCookie(sessionToken, sessionCookieOptions(secureCookies)), { append: true })
     return c.redirect('/dashboard', 302)
   }
 
@@ -415,15 +514,16 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
 
     // State is signed AND bound to a cookie: the signature stops a forged state
     // and the cookie stops an attacker completing their own authorization in
-    // the victim's browser.
+    // the victim's browser. The PKCE verifier rides in the same HttpOnly
+    // cookie: only its S256 hash goes to the provider, and the token request
+    // must present the verifier itself, so an intercepted code is useless.
     const nonce = ports.crypto.randomToken(16)
+    const verifier = ports.crypto.randomToken(32)
     const exp = ports.clock.now() + OAUTH_STATE_TTL_MS
     const state = await signState(provider, purpose, exp, nonce)
     c.header(
       'set-cookie',
-      `${OAUTH_STATE_COOKIE}=${nonce}; Path=/auth; SameSite=Lax; Max-Age=${OAUTH_STATE_TTL_MS / 1000}; HttpOnly${
-        secureCookies ? '; Secure' : ''
-      }`,
+      flowCookie(oauthStateCookie, `${nonce}.${verifier}`, OAUTH_STATE_TTL_MS / 1000, secureCookies),
     )
 
     const url = new URL(OAUTH_ENDPOINTS[provider].authorize)
@@ -432,6 +532,8 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     url.searchParams.set('response_type', 'code')
     url.searchParams.set('scope', scopesFor(provider, purpose).join(' '))
     url.searchParams.set('state', state)
+    url.searchParams.set('code_challenge', await pkceChallengeS256(verifier))
+    url.searchParams.set('code_challenge_method', 'S256')
     if (provider === 'google' && purpose === 'calendar') {
       // Only the calendar flow needs a refresh token, and Google issues one
       // only with offline access plus an explicit consent prompt.
@@ -457,17 +559,18 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     if (c.req.query('error')) return oauthError(c, 'The permission request was declined.')
 
     const state = c.req.query('state') ?? ''
-    const nonce = readCookie(c.req.header('cookie'), OAUTH_STATE_COOKIE)
-    if (!(await verifyState(provider, purpose, state, nonce))) {
+    // `<nonce>.<PKCE verifier>`, both base64url (no dots), set at /start.
+    const [nonce, verifier] = (readCookie(c.req.header('cookie'), oauthStateCookie) ?? '').split('.')
+    if (!verifier || !(await verifyState(provider, purpose, state, nonce ?? null))) {
       return oauthError(c, 'This sign-in attempt could not be verified. Start again.')
     }
     // One state, one use.
-    c.header('set-cookie', `${OAUTH_STATE_COOKIE}=; Path=/auth; SameSite=Lax; Max-Age=0; HttpOnly`)
+    c.header('set-cookie', flowCookie(oauthStateCookie, '', 0, secureCookies))
 
     const code = c.req.query('code') ?? ''
     if (code === '') return oauthError(c, 'The provider returned no authorization code.')
 
-    const tokens = await exchangeCode(provider, purpose, code)
+    const tokens = await exchangeCode(provider, purpose, code, verifier)
     if (!tokens) return oauthError(c, 'The provider rejected the sign-in. Please try again.')
 
     return purpose === 'identity'
@@ -491,8 +594,16 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     provider: CalendarProviderName,
     tokens: TokenResponse,
   ): Promise<Response> {
-    const email = emailFromIdToken(tokens.idToken, provider)
-    if (!email) return oauthError(c, 'The provider did not share an email address.')
+    const identity = identityEmailFromIdToken(tokens.idToken, provider)
+    if (!identity.ok) {
+      return oauthError(
+        c,
+        identity.reason === 'unverified_domain'
+          ? 'Microsoft could not confirm that this account owns its email address. Use the email link instead.'
+          : 'The provider did not share an email address.',
+      )
+    }
+    const email = identity.email
 
     const now = ports.clock.now()
     const repos = ports.repositories({ consistency: 'bookmark' })
@@ -510,7 +621,12 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       createdAt: now,
     })
     const result = await consumeMagicLink(
-      { repos, crypto: ports.crypto, signupPolicy: await effectiveSignupPolicy(repos) },
+      {
+        repos,
+        crypto: ports.crypto,
+        signupPolicy: await effectiveSignupPolicy(repos),
+        ...(ports.config.adminEmail ? { adminEmail: ports.config.adminEmail } : {}),
+      },
       { token: linkToken, now, timezone: timezoneHint(c) },
     )
     if (!result.ok) {
@@ -3424,7 +3540,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   async function currentSession(c: Ctx): Promise<{ session: Session; user: User } | null> {
     return validateSession(
       { repos: ports.repositories({ consistency: 'bookmark' }), crypto: ports.crypto },
-      readCookie(c.req.header('cookie'), SESSION_COOKIE_NAME),
+      readSessionCookie(c),
       ports.clock.now(),
     )
   }
@@ -3485,6 +3601,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     provider: CalendarProviderName,
     purpose: OAuthPurpose,
     code: string,
+    codeVerifier: string,
   ): Promise<TokenResponse | null> {
     const creds = ports.oauth.forProvider(provider)
     if (!creds) return null
@@ -3497,6 +3614,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       redirect_uri: ports.oauth.redirectUri(provider, purpose),
       client_id: creds.clientId,
       client_secret: creds.clientSecret,
+      code_verifier: codeVerifier,
     })
 
     const res = await fetch(OAUTH_ENDPOINTS[provider].token, {
@@ -3587,30 +3705,65 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * The email an OIDC provider asserted, from the id_token payload.
+ * The email an OIDC provider asserted, from the id_token payload — as a
+ * LABEL only (which account a calendar connection belongs to). Never use it
+ * to decide who someone is: that is `identityEmailFromIdToken`.
  *
  * Decoded without verifying the signature — see `completeIdentity` for why
  * that is sound here, and why it would not be if the token arrived any other
  * way.
  */
 function emailFromIdToken(idToken: string, provider: CalendarProviderName): string | null {
+  const payload = idTokenPayload(idToken)
+  if (!payload) return null
+  const email = payload['email']
+  if (typeof email !== 'string' || email.trim() === '') return null
+  if (provider === 'google') {
+    if (payload['email_verified'] !== true && payload['email_verified'] !== 'true') return null
+  }
+  return email.trim().toLowerCase()
+}
+
+export type IdentityEmailResult =
+  | { ok: true; email: string }
+  | { ok: false; reason: 'no_email' | 'unverified_domain' }
+
+/**
+ * The address an identity sign-in may sign in AS — the account it opens.
+ *
+ * Google: `email_verified` must be true.
+ *
+ * Microsoft: the `email` claim alone proves nothing. The authorize URL is
+ * `/common`, so any Entra tenant can sign in, and a tenant's admin can set a
+ * user's mail attribute to ANY address — someone else's included. Microsoft
+ * says never to use `email` for authorization. The optional claim
+ * `xms_edov` ("email domain owner verified") is true only when the address's
+ * domain is verified as owned by that tenant (or the account is a Microsoft
+ * account); without it, the address is unproven and sign-in is refused, fail
+ * closed. The app registration must add `xms_edov` as an optional ID-token
+ * claim (docs/self-hosting.md) or every Microsoft sign-in is refused.
+ */
+export function identityEmailFromIdToken(idToken: string, provider: CalendarProviderName): IdentityEmailResult {
+  const payload = idTokenPayload(idToken)
+  if (!payload) return { ok: false, reason: 'no_email' }
+  const email = payload['email']
+  if (typeof email !== 'string' || email.trim() === '') return { ok: false, reason: 'no_email' }
+  if (provider === 'google') {
+    if (payload['email_verified'] !== true && payload['email_verified'] !== 'true') {
+      return { ok: false, reason: 'no_email' }
+    }
+  } else if (payload['xms_edov'] !== true) {
+    return { ok: false, reason: 'unverified_domain' }
+  }
+  return { ok: true, email: email.trim().toLowerCase() }
+}
+
+function idTokenPayload(idToken: string): Record<string, unknown> | null {
   const parts = idToken.split('.')
   if (parts.length !== 3) return null
   try {
     const payload: unknown = JSON.parse(base64UrlDecode(parts[1]!))
-    if (!isRecord(payload)) return null
-    const email = payload['email']
-    if (typeof email !== 'string' || email.trim() === '') return null
-    // Google puts `email_verified` on every id_token and we require it there.
-    // Microsoft's v2.0 id_tokens never carry this claim at all — for any
-    // account type — so requiring it made every Microsoft sign-in fail
-    // regardless of the `email` claim's presence. Microsoft only populates
-    // `email` when the directory/account has a validated addressable mailbox,
-    // so for Microsoft the claim's presence is itself the verification.
-    if (provider === 'google') {
-      if (payload['email_verified'] !== true && payload['email_verified'] !== 'true') return null
-    }
-    return email.trim().toLowerCase()
+    return isRecord(payload) ? payload : null
   } catch {
     return null
   }

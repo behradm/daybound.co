@@ -32,6 +32,7 @@ import {
   SESSION_TTL_MS,
   apiKeyHashInput,
   constantTimeEqual,
+  describeUserAgent,
   formatManageToken,
   generateApiKey,
   isSessionValid,
@@ -39,6 +40,7 @@ import {
   nextSessionExpiry,
   parseApiKey,
   parseManageToken,
+  rateLimitMailbox,
   shouldSlideSession,
   type ManageTokenPurpose,
 } from './auth-service.js'
@@ -128,13 +130,27 @@ export async function requestMagicLink(
 
   // Per email AND per IP: the email limit stops one mailbox being flooded, the
   // IP limit stops one host walking a list of addresses. Either alone is a gap.
-  const perEmail = limitFor(deps.config, 'magic_link_email', MAGIC_LINK_EMAIL_LIMIT)
-  const emailCheck = await deps.rateLimiter.check('magic_link_email', email, perEmail.limit, perEmail.windowSeconds)
-  if (!emailCheck.allowed) return rateLimited(emailCheck.resetAt, req.now)
-
+  //
+  // IP FIRST. Each check spends a token when it allows, so with the email
+  // check first a host already over its IP limit could still drain any
+  // address's budget — every request spent the address's token, then failed
+  // on the IP — and lock any number of people out of email sign-in. In this
+  // order a request refused on its IP spends nothing else, so one IP can
+  // spend at most its own IP budget on address budgets.
   const perIp = limitFor(deps.config, 'magic_link_ip', MAGIC_LINK_IP_LIMIT)
   const ipCheck = await deps.rateLimiter.check('magic_link_ip', req.ip, perIp.limit, perIp.windowSeconds)
   if (!ipCheck.allowed) return rateLimited(ipCheck.resetAt, req.now)
+
+  // Keyed on the mailbox, not the exact address, so `+tag` variants of one
+  // inbox share one budget (see `rateLimitMailbox`).
+  const perEmail = limitFor(deps.config, 'magic_link_email', MAGIC_LINK_EMAIL_LIMIT)
+  const emailCheck = await deps.rateLimiter.check(
+    'magic_link_email',
+    rateLimitMailbox(email),
+    perEmail.limit,
+    perEmail.windowSeconds,
+  )
+  if (!emailCheck.allowed) return rateLimited(emailCheck.resetAt, req.now)
 
   // Under a closed policy or an allowlist, an address that cannot sign in
   // is sent NOTHING. Two earlier versions mailed it anyway — first a link
@@ -180,6 +196,28 @@ export interface SessionDeps {
   crypto: Crypto
   /** Gates the create branch of `consumeMagicLink` only. Unset = open. */
   signupPolicy?: SignupPolicy
+  /**
+   * `ADMIN_EMAIL`, already normalised. When set, the account created for
+   * exactly this address is the only one ever created as admin; when unset,
+   * the instance's first account is (see the create branch below).
+   */
+  adminEmail?: string
+}
+
+/**
+ * Look a link up WITHOUT redeeming it — for the "Sign in as …?" page a GET
+ * of the emailed link shows. Mail scanners and link previewers fetch every
+ * URL in a message; if that GET redeemed the link, the scanner would burn it
+ * before the person clicked, and an attacker could send someone their OWN
+ * link to sign them in to the attacker's account. Redemption is the POST.
+ */
+export async function peekMagicLink(
+  deps: Pick<SessionDeps, 'repos' | 'crypto'>,
+  input: { token: string; now: number },
+): Promise<{ ok: true; email: string } | { ok: false }> {
+  if (!input.token) return { ok: false }
+  const record = await deps.repos.sessions.peekMagicLink(await deps.crypto.hash(input.token), input.now)
+  return record ? { ok: true, email: normaliseEmail(record.email) } : { ok: false }
 }
 
 export type ConsumeMagicLinkResult =
@@ -219,13 +257,17 @@ export async function consumeMagicLink(
     // (magic link AND OAuth identity, which redeems a synthetic link) funnels
     // through this branch, so a policy check anywhere else is only UX.
     if (!signupAllowed(email, deps.signupPolicy)) return { ok: false, reason: 'signups_closed' }
-    // The instance's very first user bootstraps as admin — someone has to be
-    // able to close signups and manage the rest, and on a fresh deployment
-    // that is its operator by definition. Read-then-create, so two truly
-    // simultaneous first signups could both win admin; on a fresh instance
-    // both are the operator's own attempts, and an admin can demote the
-    // duplicate — a lockout (no admin at all) is the failure this avoids.
-    const isFirstUser = (await deps.repos.users.count()) === 0
+    // Who is created as admin. With ADMIN_EMAIL set, exactly that address
+    // and nobody else — on a shared instance strangers sign up, and "first
+    // account wins" hands the instance to whoever beats the operator to the
+    // sign-in form after a deploy. Without it (local development, a private
+    // instance), the very first user bootstraps as admin: someone has to be
+    // able to close signups and manage the rest. That branch is
+    // read-then-create, so two truly simultaneous first signups could both
+    // win admin; an admin can demote the duplicate — a lockout (no admin at
+    // all) is the failure it avoids.
+    const adminEmail = deps.adminEmail ? normaliseEmail(deps.adminEmail) : ''
+    const makeAdmin = adminEmail !== '' ? email === adminEmail : (await deps.repos.users.count()) === 0
     // `create` returns null on ANY constraint loss, not only `slug` losing
     // a race against a concurrent claim — the same batch also
     // carries the `users_email_idx` insert, so two concurrent redemptions
@@ -247,7 +289,7 @@ export async function consumeMagicLink(
         company: null,
         jobTitle: null,
         companyUrl: null,
-        role: isFirstUser ? 'admin' : 'member',
+        role: makeAdmin ? 'admin' : 'member',
       })
       // A concurrent request for this exact email won in between — use the
       // account it created rather than looping on a slug retry that could
@@ -606,8 +648,10 @@ async function uniqueSlug(deps: SessionDeps, email: string): Promise<string> {
 }
 
 /**
- * The email states the requesting IP and user agent (ADR-0005 §3) — that is
- * what turns "I did not ask for this" from a suspicion into a report.
+ * The email states the requesting IP and browser (ADR-0005 §3) — that is
+ * what turns "I did not ask for this" from a suspicion into a report. The
+ * browser is a fixed-vocabulary summary of the User-Agent, never the header
+ * itself (see `describeUserAgent`).
  */
 function magicLinkText(config: EngineConfig, link: string, req: MagicLinkRequest): string {
   return [
@@ -617,7 +661,7 @@ function magicLinkText(config: EngineConfig, link: string, req: MagicLinkRequest
     '',
     'This link works once and expires in 15 minutes.',
     '',
-    `Requested from ${req.ip || 'an unknown address'} using ${req.userAgent || 'an unknown browser'}.`,
+    `Requested from ${req.ip || 'an unknown address'} using ${describeUserAgent(req.userAgent)}.`,
     `If that was not you, ignore this email — nothing has changed. Questions: ${config.supportEmail}`,
   ].join('\n')
 }
@@ -627,13 +671,13 @@ function magicLinkHtml(config: EngineConfig, link: string, req: MagicLinkRequest
     `<p>Sign in to ${escapeHtml(config.brandName)}:</p>`,
     `<p><a href="${escapeHtml(link)}">Sign in</a></p>`,
     '<p>This link works once and expires in 15 minutes.</p>',
-    `<p>Requested from ${escapeHtml(req.ip || 'an unknown address')} using ${escapeHtml(req.userAgent || 'an unknown browser')}.`,
+    `<p>Requested from ${escapeHtml(req.ip || 'an unknown address')} using ${escapeHtml(describeUserAgent(req.userAgent))}.`,
     ` If that was not you, ignore this email — nothing has changed.</p>`,
     `<p>Questions: ${escapeHtml(config.supportEmail)}</p>`,
   ].join('')
 }
 
-/** The user agent is attacker-controlled and lands in an HTML email. */
+/** Defence in depth: the values interpolated into the HTML email are request-derived. */
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')

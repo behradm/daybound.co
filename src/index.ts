@@ -49,6 +49,8 @@ export interface Env {
   GA_MEASUREMENT_ID?: string
   /** Signup policy: unset/"open", "closed", or a comma list of emails/@domains — see `SignupPolicy` in ports.ts. Set as a secret/var per deployment; never a public-repo default, which would lock a fresh self-hoster out of their own instance. */
   SIGNUPS?: string
+  /** The operator's address. When set, only the account created for it becomes admin — see `EngineConfig.adminEmail`. */
+  ADMIN_EMAIL?: string
   FROM_EMAIL?: string
   FROM_NAME?: string
   SUPPORT_EMAIL?: string
@@ -100,7 +102,12 @@ export function buildPorts(env: Env): EnginePorts {
 
   // Key material. A missing key is a hard failure rather than a silent
   // fallback: silently encrypting refresh tokens with a default key would be
-  // worse than refusing to start.
+  // worse than refusing to start. So is the PUBLIC dev key from
+  // .dev.vars.example anywhere but a local address — `npm run dev` copies
+  // that file, and a deploy that inherited it would encrypt every refresh
+  // token and sign every manage link with a key anyone can read on GitHub.
+  // (Length is checked in `createWebCrypto`.)
+  assertNoPublicDevKeys(env, baseUrl)
   const keys: Record<number, string> = {}
   if (env.ENCRYPTION_KEY_V1) keys[1] = env.ENCRYPTION_KEY_V1
   if (env.ENCRYPTION_KEY_V2) keys[2] = env.ENCRYPTION_KEY_V2
@@ -216,6 +223,7 @@ export function buildPorts(env: Env): EnginePorts {
       ...(env.DEMO_BOOKING_PATH ? { demoBookingPath: env.DEMO_BOOKING_PATH } : {}),
       ...(env.GA_MEASUREMENT_ID ? { analyticsId: env.GA_MEASUREMENT_ID } : {}),
       ...(env.SIGNUPS ? { signupPolicy: parseSignupPolicy(env.SIGNUPS) } : {}),
+      ...(env.ADMIN_EMAIL?.trim() ? { adminEmail: env.ADMIN_EMAIL.trim().toLowerCase() } : {}),
       supportEmail: env.SUPPORT_EMAIL ?? 'hello@example.com',
       fromEmail: env.FROM_EMAIL ?? 'hello@example.com',
       fromName: env.FROM_NAME ?? 'Daybound',
@@ -236,6 +244,39 @@ export function buildPorts(env: Env): EnginePorts {
   })
 
   return ports
+}
+
+/**
+ * The two key values `.dev.vars.example` ships. They are public — anyone can
+ * read them in the repository — so they are acceptable only where the data is
+ * throwaway: an instance whose BASE_URL is the developer's own machine.
+ */
+export const PUBLIC_DEV_KEYS: Readonly<Record<'ENCRYPTION_KEY_V1' | 'SIGNING_KEY', string>> = {
+  ENCRYPTION_KEY_V1: 'ZGV2LW9ubHktZW5jcnlwdGlvbi1rZXktMzItYnl0ZXM=',
+  SIGNING_KEY: 'ZGV2LW9ubHktc2lnbmluZy1rZXktLTMyLWJ5dGVzISE=',
+}
+
+/** `http://localhost` / `http://127.0.0.1`, any port — never anything reachable by others. */
+export function isLocalBaseUrl(baseUrl: string): boolean {
+  try {
+    const url = new URL(baseUrl)
+    return url.protocol === 'http:' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1')
+  } catch {
+    return false
+  }
+}
+
+function assertNoPublicDevKeys(env: Env, baseUrl: string): void {
+  if (isLocalBaseUrl(baseUrl)) return
+  for (const name of ['ENCRYPTION_KEY_V1', 'SIGNING_KEY'] as const) {
+    if ((env[name] ?? '').trim() === PUBLIC_DEV_KEYS[name]) {
+      throw new Error(
+        `${name} is the public development key from .dev.vars.example, and BASE_URL (${baseUrl}) is not ` +
+          'a local address. Set a real secret: openssl rand -base64 32 | npx wrangler secret put ' +
+          `${name} — see docs/self-hosting.md §3.`,
+      )
+    }
+  }
 }
 
 export default {

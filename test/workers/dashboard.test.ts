@@ -26,6 +26,7 @@ import {
   createFakeRateLimiter,
   fakeConfig,
 } from '../../src/testing/fakes.js'
+import { redeemLink } from './redeem-link.js'
 import type { SlotService } from '../../src/engine.js'
 import type {
   BlobCache,
@@ -247,7 +248,7 @@ describe('magic link request', () => {
     const token = decodeURIComponent(/token=([A-Za-z0-9_%-]+)/.exec(mail?.text ?? '')?.[1] ?? '')
     expect(token).not.toBe('')
 
-    const res = await get(`/auth/callback?token=${encodeURIComponent(token)}`)
+    const res = await redeemLink(app, BASE, token)
     expect(res.status).toBe(302)
 
     const user = await db.prepare('SELECT id, tz FROM users WHERE email = ?').bind(address).first<{ id: string; tz: string }>()
@@ -1256,7 +1257,7 @@ describe('signup policy', () => {
     // a crafted OAuth identity redemption) — the create branch must still
     // refuse; the request-time check is UX, this is the security boundary.
     const token = await seedLink('brand-new-closed@example.test')
-    const res = await closedApp.fetch(new Request(`${BASE}/auth/callback?token=${encodeURIComponent(token)}`))
+    const res = await redeemLink(closedApp, BASE, token)
     expect(res.status).toBe(400)
     expect(await res.text()).toContain('Sign-ups are closed')
 
@@ -1269,7 +1270,7 @@ describe('signup policy', () => {
 
   it('an existing user still signs in on a closed instance', async () => {
     const token = await seedLink(HOST_EMAIL)
-    const res = await closedApp.fetch(new Request(`${BASE}/auth/callback?token=${encodeURIComponent(token)}`))
+    const res = await redeemLink(closedApp, BASE, token)
     expect(res.status).toBe(302)
     expect(res.headers.get('location')).toBe('/dashboard')
   })
@@ -1285,11 +1286,11 @@ describe('signup policy', () => {
     const allowApp = buildDashboardRoutes(allowPorts, slots)
 
     const inToken = await seedLink('newhire@allowed.test')
-    const ok = await allowApp.fetch(new Request(`${BASE}/auth/callback?token=${encodeURIComponent(inToken)}`))
+    const ok = await redeemLink(allowApp, BASE, inToken)
     expect(ok.status).toBe(302)
 
     const outToken = await seedLink('stranger@elsewhere.test')
-    const no = await allowApp.fetch(new Request(`${BASE}/auth/callback?token=${encodeURIComponent(outToken)}`))
+    const no = await redeemLink(allowApp, BASE, outToken)
     expect(no.status).toBe(400)
     expect(await no.text()).toContain('Sign-ups are closed')
   })
@@ -1350,17 +1351,13 @@ describe('admin — instance administration', () => {
     expect(closed.status).toBe(200)
     expect(await closed.text()).toContain('Sign-up policy saved')
 
-    const refused = await app.fetch(
-      new Request(`${BASE}/auth/callback?token=${encodeURIComponent(await seedLink('ui-closed@example.test'))}`),
-    )
+    const refused = await redeemLink(app, BASE, await seedLink('ui-closed@example.test'))
     expect(refused.status).toBe(400)
     expect(await refused.text()).toContain('Sign-ups are closed')
 
     csrf = await adminCsrf(cookie)
     await post('/dashboard/admin/signups', { mode: 'open', csrf }, cookie)
-    const admitted = await app.fetch(
-      new Request(`${BASE}/auth/callback?token=${encodeURIComponent(await seedLink('ui-open@example.test'))}`),
-    )
+    const admitted = await redeemLink(app, BASE, await seedLink('ui-open@example.test'))
     expect(admitted.status).toBe(302)
   })
 
