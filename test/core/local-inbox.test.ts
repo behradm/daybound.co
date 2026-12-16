@@ -63,6 +63,26 @@ describe('console sender keeps emails only for an allowed local inbox', () => {
     expect(localInboxEntries().map((e) => e.subject)).toEqual(['Second', 'First'])
   })
 
+  it('keeps the .ics attachment and offers it for download', async () => {
+    const ics = 'BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nEND:VCALENDAR\r\n'
+    const content = btoa(ics)
+    await createConsoleSender({ keepForLocalInbox: true }).send({
+      to: 'guest@example.com',
+      subject: 'Booked',
+      html: '',
+      text: 'You are booked',
+      attachments: [{ filename: 'invite.ics', content, contentType: 'text/calendar; method=REQUEST' }],
+    })
+    const [entry] = localInboxEntries()
+    expect(entry?.attachments).toEqual([{ filename: 'invite.ics', content, contentType: 'text/calendar; method=REQUEST' }])
+    const html = localInboxPage('Daybound', localInboxEntries())
+    expect(html).toContain(`<a download="invite.ics" href="data:text/calendar;base64,${content}">invite.ics</a>`)
+    // Anything that is not plain base64 is never put into an href.
+    const odd = localInboxPage('Daybound', [{ ...entry!, attachments: [{ filename: 'x.ics', content: '"><script>', contentType: 'text/calendar' }] }])
+    expect(odd).not.toContain('<script>')
+    expect(odd).not.toContain('Attachments:')
+  })
+
   it('keeps nothing by default', async () => {
     await createConsoleSender().send({ to: 'a@example.com', subject: 'Sign in', html: '', text: 'secret link' })
     expect(localInboxEntries()).toEqual([])

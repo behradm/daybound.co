@@ -28,6 +28,12 @@ export interface LocalInboxEntry {
   to: string
   subject: string
   text: string
+  /**
+   * The .ics invitations booking emails carry, base64 as sent. Kept so the
+   * inbox can offer them for download: without them, nothing local showed
+   * what a guest's calendar would receive.
+   */
+  attachments?: Array<{ filename: string; content: string; contentType: string }>
 }
 
 const MAX_ENTRIES = 50
