@@ -31,6 +31,7 @@ import type { WebhookEvent,
   Session,
   SlotHold,
   Team,
+  TeamInvite,
   TeamMember,
   TeamRole,
   User,
@@ -57,6 +58,7 @@ export interface Repositories {
   bookings: BookingRepository
   slotLocks: SlotLockRepository
   teams: TeamRepository
+  teamInvites: TeamInviteRepository
   eventTypeHosts: EventTypeHostRepository
   connections: CalendarConnectionRepository
   sessions: SessionRepository
@@ -473,6 +475,39 @@ export interface TeamRepository {
    * the opposite of what ADR-0004 §5 specifies.
    */
   recordAssignment(teamId: string, userId: string, at: number): Promise<void>
+}
+
+/**
+ * Pending team invitations (core/domain/team-invites.ts). Accept, decline
+ * and revoke are each ONE conditional statement (or one batch), so a
+ * second request for the same invitation finds nothing — the same
+ * single-use discipline as `SessionRepository.consumeMagicLink`.
+ */
+export interface TeamInviteRepository {
+  /**
+   * Store `invite`, replacing any earlier invitation for the same team and
+   * address in the same batch — the earlier token stops working.
+   */
+  replace(invite: TeamInvite): Promise<void>
+  /** The unexpired invitation whose token hashes to `tokenHash`, or null. */
+  byTokenHash(tokenHash: string, now: number): Promise<TeamInvite | null>
+  /** Every invitation of a team, expired ones included, oldest first — the admins' list. */
+  listForTeam(teamId: string): Promise<TeamInvite[]>
+  /** Unexpired invitations addressed to `email`, oldest first — the invited person's own list. */
+  listForEmail(email: string, now: number): Promise<TeamInvite[]>
+  /**
+   * Delete the invitation and add `userId` to its team with its role and
+   * weight, in one batch — only while it is unexpired AND addressed to
+   * `email`. An existing membership is left as it is (role changes go
+   * through `TeamRepository.setRole` alone).
+   * @returns the invitation as it was, or null when refused: unknown id,
+   *          expired, already used, or a different address.
+   */
+  accept(inviteId: string, email: string, userId: string, now: number): Promise<TeamInvite | null>
+  /** Delete without joining; same conditions and return as `accept`. */
+  decline(inviteId: string, email: string, now: number): Promise<TeamInvite | null>
+  /** An admin withdraws an invitation. @returns false when it was not there (already used, or another team's). */
+  revoke(teamId: string, inviteId: string): Promise<boolean>
 }
 
 export interface CalendarConnectionRepository {
