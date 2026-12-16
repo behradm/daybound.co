@@ -1,21 +1,19 @@
 ---
 date_created: 2026-12-16
-date_edited: 2026-12-16T18:05
+date_edited: 2026-12-16T19:45
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
-status: PROGRESS
+status: READY4QA
 series: daybound-booking-app
 part: 1
 lineage: []
 progress:
-  start_line: 173
+  start_line: 176
   start_heading: "## Progress"
   updated_by: Claude
   summary: >
-    Version 1 features except Behrad's design are built, on main and on GitHub (CI green),
-    running on localhost:8787: team invites with consent, per-customer colours and background,
-    Daybound name, security review fixes, account delete and data export, and 3 fixes from a
-    Codex build review (dual-plan PASS in round 3). 1173 tests + 43 cli tests pass. Nothing
-    online. Next: Behrad's design.
+    Version 1 except Behrad's design is built, on main (84d07ee) and GitHub (CI green), running
+    on localhost:8787, awaiting Behrad's QA. Not online. The design work (ready-made looks,
+    video background, embed styles) moved to pt2 (DBA_Looks_And_Embeds).
 executive_summary: >
   Daybound is a booking app (a Calendly replacement) for one-person businesses and small
   teams, built over Christmas 2026 on the open source project Punctual. This part gets it
@@ -30,16 +28,21 @@ evidence: >
   Punctual code read at upstream 379d67d, 968/968 tests passing, and a full local booking
   loop on localhost:8787. See dev-docs/evidence/pt1-Daybound_Booking_App/.
 solutions: >
-  PROGRESS → Base: CCCrafts/punctual (MIT, v0.3.0). Built on feat/pt1-Daybound_Booking_App:
-  team invites (accept required, leave team), per-customer accent/background, Daybound name,
-  security fixes (see evidence Security_Review), account delete and data export. Then:
-  Behrad's design, hosting on Cloudflare with an email provider and the launch settings
-  below, free launch to the first 100 users. Payments, calls, notes and signing are out.
+  READY4QA → Shipped on main 84d07ee (GitHub behradm/daybound.co, CI green): Punctual base
+  renamed Daybound, team invites (accept required, leave team), per-customer accent,
+  background colour and photo, security review fixes, account delete and data export, 3 Codex
+  review fixes (b140151, 0651c04, a889fd3). Tests: 1173 + 43 cli pass. How to QA on
+  localhost:8787 — 1) sign up by email (link at /dev/inbox), 2) connect Google calendar,
+  3) create a meeting type and book it as a guest in a private window, 4) reschedule and
+  cancel it, 5) create a team, invite a second email, accept, book a team meeting, leave the
+  team, 6) Settings → Booking page look: set colours and a photo, check the booking page,
+  7) Settings → Your data: download, then delete the second account. Design work is pt2.
 related_files:
   - dev-docs/evidence/pt1-Daybound_Booking_App/2026_12_16-Open_Source_Repo_Check.md
   - dev-docs/evidence/pt1-Daybound_Booking_App/2026_12_16-Security_Review.md
   - dev-docs/lessons.md
   - dev-docs/transcripts/2026_12_16-PROGRESS-pt1-Daybound_Booking_App-transcrpt.md
+  - dev-docs/2026_12_16-SCOPE-pt2-DBA_Looks_And_Embeds.md
   - /Users/abm/CascadeProjects/claude_brain/dev-docs/evidence/what_to_build/README.md
 claude_plans:
   - ~/.claude/plans/daybound-pt1-build-review.md
@@ -171,6 +174,15 @@ npm run dev            # http://localhost:8787
 - Old Punctual names remain in internal identifiers that users don't see (webhook header `x-punctual-*`, Worker name `punctual` in `wrangler.toml`, test fixtures).
 
 ## Progress
+
+### 2026-12-16 — Claude (ready for QA)
+
+- **State:** merged and pushed (main 84d07ee, CI green); running on localhost; not deployed; not yet QA'd.
+- **Changed:** Behrad: "mark as pt1 as for qa". Status PROGRESS → READY4QA; QA steps in `solutions`. The design row of version 1 (ready-made looks, video background, embed styles) continues in pt2 `dev-docs/2026_12_16-SCOPE-pt2-DBA_Looks_And_Embeds.md`.
+- **Proof:** see the Codex build review entry below.
+- **Owner:** Behrad (QA)
+- **Blocker:** none
+- **Next:** Behrad runs the QA steps in `solutions`.
 
 ### 2026-12-16 — Claude (Codex build review)
 
