@@ -21,6 +21,7 @@ import type { HomeOwner } from '../../core/domain/home.js'
 import type { NotificationChannel } from '../../core/domain/chat-notify.js'
 import { createPollRepository } from './polls.js'
 import { createTeamInviteRepository } from './team-invites.js'
+import { createAccountRepository } from './account.js'
 import type {
   ApiKey,
   Booking,
@@ -663,6 +664,17 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
         hostUserId,
         range.end,
         range.start,
+      )
+      return rows.map((r) => mapBooking(r)!).filter(Boolean)
+    },
+    async listAllForHost(hostUserId) {
+      // Same primary-OR-co-host match as `listForHost`.
+      const rows = await all<Record<string, unknown>>(
+        `SELECT * FROM bookings
+         WHERE host_user_id = ? OR host_user_ids_json LIKE '%"' || ? || '"%'
+         ORDER BY start_utc DESC`,
+        hostUserId,
+        hostUserId,
       )
       return rows.map((r) => mapBooking(r)!).filter(Boolean)
     },
@@ -1621,6 +1633,7 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
     sessions, apiKeys, webhooks, channels, idempotency, settings,
     polls: createPollRepository(session),
     teamInvites: createTeamInviteRepository(session),
+    account: createAccountRepository(session),
     async telemetryCounts() {
       const row = await first<{ users: number; event_types: number; bookings: number }>(
         `SELECT

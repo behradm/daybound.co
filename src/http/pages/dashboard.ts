@@ -55,6 +55,7 @@ import { slotStateClassName } from '../../core/slot-state.js'
 import { slugify } from '../../core/domain/booking-service.js'
 import { formatInZone, localDateString, offsetLabel } from '../../core/time/zone.js'
 import type { ResolvedHost } from '../../core/domain/hosts.js'
+import { accountDataSection } from './account.js'
 import { avatarHtml, escapeHtml, hostsSentence, joinNames, logoHtml, shellFoot, shellHead } from './booking.js'
 import { LOOK_PICKER_DEFAULTS, lookOf, parseHexColor, type BookingLook, type LookFields } from '../../core/domain/booking-look.js'
 
@@ -2782,6 +2783,7 @@ export function settingsPage(d: SettingsPageData): string {
     <div style="margin-top:1rem"><button class="pu-btn pu-btn-ghost" type="submit">Sign out everywhere</button></div>
   </form>
 </section>
+${accountDataSection({ csrf: d.csrf, email: d.user.email, errors })}
 </section>` +
     shellBottom(d.brandName)
   )

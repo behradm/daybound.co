@@ -93,13 +93,23 @@ which is the point of a booking.</p>
 <ul>
   <li>Bookings are kept while your account exists, so you have a record of your meetings.</li>
   <li>Calendar tokens are deleted immediately when you disconnect a calendar.</li>
-  <li>Deleting your account deletes your bookings, availability and connections.</li>
+  <li>Deleting your account cancels your upcoming bookings (each guest is emailed) and deletes
+    your profile, availability, event types, calendar connections, API keys, webhooks,
+    notification channels, polls, and the bookings you hosted alone. A booking you shared
+    with other hosts stays with them, without you on it. A team where you are the only member
+    is deleted; you are removed from your other teams.</li>
+  <li>When you delete your account we ask Google to revoke ${escapeHtml(o.brandName)}'s access to
+    your Google calendar. Microsoft offers no way for us to revoke a single grant, so remove
+    ${escapeHtml(o.brandName)} from your Microsoft account's app permissions yourself if you
+    connected Outlook.</li>
 </ul>
 
 <h2>Your rights</h2>
 
-<p>You can export or delete your data, and revoke calendar access at any time —
-from your ${escapeHtml(o.brandName)} settings, and independently from your
+<p>From your ${escapeHtml(o.brandName)} settings you can download your data as a
+JSON file and delete your account. You can disconnect a calendar at any time
+from the Calendars page, which deletes its tokens, and revoke access
+independently from your
 <a href="https://myaccount.google.com/permissions">Google account permissions</a>
 page. If you are a guest and want your booking data removed, email us and we
 will remove it.</p>

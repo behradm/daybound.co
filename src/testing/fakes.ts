@@ -478,6 +478,7 @@ export function createFakeRepositories(): FakeRepositories {
       },
     },
     polls: unimplemented('polls'),
+    account: unimplemented('account'),
     idempotency: unimplemented('idempotency'),
     settings: createFakeSettings(),
     bookmark() {
@@ -584,6 +585,9 @@ export function createFakeBlobStorage(): FakeBlobStorage {
     },
     async put(key, bytes, contentType) {
       stored.set(key, { bytes, contentType })
+    },
+    async delete(key) {
+      stored.delete(key)
     },
   }
 }

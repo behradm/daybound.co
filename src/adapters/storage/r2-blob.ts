@@ -22,5 +22,9 @@ export function createR2BlobStorage(bucket: R2Bucket): BlobStorage {
     async put(key: string, value: Uint8Array, contentType: string) {
       await bucket.put(key, value, { httpMetadata: { contentType } })
     },
+
+    async delete(key: string) {
+      await bucket.delete(key)
+    },
   }
 }
