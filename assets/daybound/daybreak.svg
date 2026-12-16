@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 260" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="ridge" x1=".1" x2="1" y1=".4" y2=".5">
+      <stop stop-color="#ff8def"/>
+      <stop offset=".48" stop-color="#9c27ff"/>
+      <stop offset="1" stop-color="#2763ff"/>
+    </linearGradient>
+    <linearGradient id="fold" x1=".1" x2="1" y1=".3" y2=".8">
+      <stop stop-color="#233bff"/>
+      <stop offset=".6" stop-color="#bc36ff"/>
+      <stop offset="1" stop-color="#ff85da"/>
+    </linearGradient>
+    <linearGradient id="wave" x1=".12" x2="1" y1=".8" y2=".44">
+      <stop stop-color="#ffd219"/>
+      <stop offset=".36" stop-color="#ff884c"/>
+      <stop offset=".76" stop-color="#ff156d"/>
+      <stop offset="1" stop-color="#fa04d0"/>
+    </linearGradient>
+    <linearGradient id="pool" x1=".05" x2="1" y1=".7" y2=".35">
+      <stop stop-color="#852afa"/>
+      <stop offset=".55" stop-color="#345fff"/>
+      <stop offset="1" stop-color="#09cfff"/>
+    </linearGradient>
+    <linearGradient id="cut" x1=".03" x2=".95" y1=".75" y2=".28">
+      <stop stop-color="#ffed57"/>
+      <stop offset=".6" stop-color="#ff74c5"/>
+      <stop offset="1" stop-color="#f309cf"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#ridge)" d="M142 260C316 202 388 204 539 112S708 12 770 5V265H142Z"/>
+  <path fill="url(#fold)" d="M387 208C462 198 624 38 679 82L775 165V265H387Z"/>
+  <path fill="url(#wave)" d="M67 265C282 247 326 107 464 136C550 154 621 208 775 197V265Z"/>
+  <path fill="url(#pool)" d="M453 261C547 238 708 96 770 79V267H453Z"/>
+  <path fill="url(#cut)" d="M215 263C370 235 390 120 464 136C567 158 499 217 454 263Z"/>
+  <path fill="url(#wave)" d="M355 265C554 248 655 177 764 153V266Z"/>
+</svg>

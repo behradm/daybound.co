@@ -55,7 +55,9 @@ import { slotStateClassName } from '../../core/slot-state.js'
 import { slugify } from '../../core/domain/booking-service.js'
 import { formatInZone, localDateString, offsetLabel } from '../../core/time/zone.js'
 import type { ResolvedHost } from '../../core/domain/hosts.js'
-import { accountDataSection } from './account.js'
+import { accountDataSection, DELETE_ERROR_KEY } from './account.js'
+import { appIcon } from './dashboard-icons.js'
+import { publicMeetingTypes } from './profile.js'
 import { avatarHtml, escapeHtml, hostsSentence, joinNames, logoHtml, shellFoot, shellHead } from './booking.js'
 import { HEADLINE_MAX, LOOK_PICKER_DEFAULTS, NOTE_MAX, lookLogoUrl, lookOf, lookVideoUrl, parseHexColor, type BookingLook, type LookFields } from '../../core/domain/booking-look.js'
 import { LOOK_FONTS, LOOK_PRESETS, lookFont, lookPreset } from '../../core/domain/look-presets.js'
@@ -70,20 +72,27 @@ export const CSRF_FIELD = 'csrf'
 
 export type NavKey = 'events' | 'bookings' | 'polls' | 'insights' | 'availability' | 'teams' | 'connections' | 'keys' | 'settings' | 'admin'
 
-const NAV: ReadonlyArray<{ key: NavKey; href: string; label: string }> = [
-  { key: 'events', href: '/dashboard', label: 'Event types' },
-  { key: 'bookings', href: '/dashboard/bookings', label: 'Bookings' },
-  { key: 'polls', href: '/dashboard/polls', label: 'Polls' },
-  { key: 'insights', href: '/dashboard/insights', label: 'Insights' },
-  { key: 'availability', href: '/dashboard/availability', label: 'Availability' },
-  { key: 'teams', href: '/dashboard/teams', label: 'Teams' },
-  { key: 'connections', href: '/dashboard/connections', label: 'Calendars' },
-  { key: 'keys', href: '/dashboard/api-keys', label: 'API keys' },
-  { key: 'settings', href: '/dashboard/settings', label: 'Settings' },
-  // Rendered for admins only (shellTop filters on chrome.user.role); the
-  // routes behind it are gated separately — hiding a link is not access
-  // control.
-  { key: 'admin', href: '/dashboard/admin', label: 'Admin' },
+const NAV: ReadonlyArray<{ group: string; links: { key: NavKey; href: string; label: string }[] }> = [
+  {
+    group: 'Workspace',
+    links: [
+      { key: 'events', href: '/dashboard', label: 'Overview' },
+      { key: 'bookings', href: '/dashboard/bookings', label: 'Bookings' },
+      { key: 'availability', href: '/dashboard/availability', label: 'Availability' },
+      { key: 'polls', href: '/dashboard/polls', label: 'Polls' },
+      { key: 'insights', href: '/dashboard/insights', label: 'Insights' },
+    ],
+  },
+  {
+    group: 'Manage',
+    links: [
+      { key: 'connections', href: '/dashboard/connections', label: 'Calendars' },
+      { key: 'teams', href: '/dashboard/teams', label: 'Teams' },
+      { key: 'keys', href: '/dashboard/api-keys', label: 'API keys' },
+      { key: 'settings', href: '/dashboard/settings', label: 'Settings' },
+      { key: 'admin', href: '/dashboard/admin', label: 'Admin' },
+    ],
+  },
 ]
 
 /** Common shape of every authenticated page. */
@@ -128,13 +137,15 @@ function emailWarningBanner(chrome: DashboardChrome): string {
 </div>`
   }
   return `<div role="alert" class="pu-callout" style="margin:0 0 1.25rem">
-  <p style="margin:0"><strong>Email is not configured — no one is receiving confirmations.</strong>
-    ${chrome.emailProblem ? `${escapeHtml(chrome.emailProblem)}.` : ''}
+  <details class="db-delivery">
+    <summary><strong>Email is not configured — no one is receiving confirmations.</strong></summary>
+    <p>${chrome.emailProblem ? `${escapeHtml(chrome.emailProblem)}.` : ''}
     Bookings are being saved and synced to calendars, but every confirmation, reschedule notice,
     cancellation and reminder is written to the log instead of sent. Add a
     <code>[[send_email]]</code> binding for Cloudflare Email Service, or set
     <code>RESEND_API_KEY</code> or <code>BREVO_API_KEY</code> as a secret, then redeploy
     &mdash; see <a href="/docs/self-hosting">self-hosting</a>.</p>
+  </details>
 </div>`
 }
 
@@ -149,27 +160,44 @@ export function csrfField(csrf: string): string {
  * any `<img>` on any page on the internet, and the CSRF token cannot travel on
  * a link the user might bookmark.
  */
-function shellTop(chrome: DashboardChrome, title: string, active: NavKey | null): string {
-  const links = NAV.filter((item) => item.key !== 'admin' || chrome.user.role === 'admin')
-    .map((item) => {
-      const current = item.key === active ? ' aria-current="page"' : ''
-      return `<a class="pu-nav-link" href="${item.href}"${current}>${escapeHtml(item.label)}</a>`
-    })
-    .join('\n      ')
+function shellTop(chrome: DashboardChrome, title: string, active: NavKey | null, overview = false): string {
+  const { user, brandName } = chrome
+  const links = NAV.map(({ group, links }) => {
+    const items = links.filter((item) => item.key !== 'admin' || user.role === 'admin')
+      .map(({ key, href, label }) => {
+        const current = key === active ? ' aria-current="page"' : ''
+        return `<div class="db-destination"><a class="pu-nav-link" href="${href}"${current}>${label}</a>${appIcon(key, 19)}</div>`
+      }).join('\n')
+    return `<div class="db-group"><p>${group}</p>${items}</div>`
+  }).join('\n')
 
   return (
-    shellHead({ title: `${title} · ${chrome.brandName}`, brandName: chrome.brandName }) +
-    `<header class="pu-dash-header">
-  <a class="pu-mark" href="/dashboard">${escapeHtml(chrome.brandName.toLowerCase())}<span>:</span></a>
-  <nav class="pu-nav" aria-label="Dashboard">
+    shellHead({ title: `${title} · ${brandName}`, brandName, themeColor: '#faf9f6', dashboard: active === 'settings' ? 'settings' : true }) +
+    `<a class="db-skip" href="#workspace">Skip to content</a>
+<header class="pu-dash-header">
+  <a class="db-brand" href="/dashboard"><img src="/daybound/mark.svg" width="29" height="27" alt="">${escapeHtml(brandName.toLowerCase())}</a>
+  <details class="db-toggle">
+    <summary aria-controls="db-rail"><span class="pu-sr">Dashboard menu</span>${appIcon('menu', 24)}${appIcon('close', 24)}</summary>
+  </details>
+  <div id="db-rail">
+    <nav class="pu-nav" aria-label="Dashboard">
       ${links}
-  </nav>
-  <form class="pu-dash-signout" method="post" action="/logout">
-    ${csrfField(chrome.csrf)}
-    <button class="pu-btn pu-btn-ghost" type="submit" style="padding:.4rem .8rem;font-size:.875rem">Sign out</button>
-  </form>
+    </nav>
+    <div class="db-account">
+      <a href="/dashboard/settings">
+        ${avatarHtml({ key: user.avatarKey, name: user.name, size: 36, alt: '' })}
+        <span><strong>${escapeHtml(user.name.trim() || 'Your profile')}</strong>
+        <span class="pu-sr">Signed in as </span><span>${escapeHtml(user.email)}</span></span>
+      </a>
+      <form class="pu-dash-signout" method="post" action="/logout">
+        ${csrfField(chrome.csrf)}
+        <button type="submit" title="Sign out">${appIcon('logout')}<span class="pu-sr">Sign out</span></button>
+      </form>
+    </div>
+  </div>
 </header>
-<p class="pu-sr">Signed in as ${escapeHtml(chrome.user.email)}</p>` +
+<div class="db-page${overview ? ' db-overview' : ''}">
+<main id="workspace" tabindex="-1">` +
     emailWarningBanner(chrome) +
     blankNameNotice(chrome, active)
   )
@@ -188,26 +216,20 @@ function blankNameNotice(chrome: DashboardChrome, active: NavKey | null): string
 }
 
 function shellBottom(brandName: string): string {
-  // A utility footer, not the marketing one: the host already knows what
-  // powers this — what they reach for down here is the documentation. The
-  // wordmark links home; every other link is a page the engine serves
-  // unconditionally, so this needs no per-deployment config.
-  return (
-    `</div>
+  return `</main>
 <footer class="pu-dash-foot">
-  <div class="pu-wrap pu-dash-foot-row">
-    <a class="pu-mark" href="/">${escapeHtml(brandName.toLowerCase())}<span>:</span></a>
-    <nav aria-label="Dashboard footer">
-      <a href="/docs">Docs</a>
-      <a href="/docs/api">API</a>
-      <a href="/docs/mcp">MCP</a>
-      <a href="/privacy">Privacy</a>
-      <a href="/terms">Terms</a>
-    </nav>
-  </div>
+  <a href="/">${escapeHtml(brandName)} ${appIcon('preview', 13)}</a>
+  <nav aria-label="Dashboard footer">
+    <button class="db-theme" type="button" aria-pressed="false" hidden>Dark mode</button>
+    <a href="/docs">Docs</a>
+    <a href="/docs/api">API</a>
+    <a href="/docs/mcp">MCP</a>
+    <a href="/privacy">Privacy</a>
+    <a href="/terms">Terms</a>
+  </nav>
 </footer>
+</div></div>
 </body></html>`
-  )
 }
 
 /** A status strip. Not an error — errors use `.pu-err` — and not a success badge either. */
@@ -392,6 +414,8 @@ export interface EventTypeListItem {
 }
 
 export interface DashboardHomeData extends DashboardChrome {
+  /** Render the heading and timezone at the instant used to select bookings. */
+  now?: number
   eventTypes: EventTypeListItem[]
   upcomingBookings: UpcomingBooking[]
   /** Public origin, so the copyable URL is the one a guest would receive. */
@@ -409,41 +433,57 @@ export interface DashboardHomeData extends DashboardChrome {
 }
 
 export function dashboardHome(d: DashboardHomeData): string {
-  const events =
-    d.eventTypes.length === 0
-      ? setupChecklist(d)
-      : d.eventTypes.map((item) => eventTypeCard(d, item)).join('\n')
+  const now = d.now ?? Date.now()
+  const date = formatInZone(now, d.user.tz, { weekday: 'long', month: 'long', day: 'numeric' }, 'en-GB')
+  const firstName = d.user.name.trim().split(/\s+/)[0]
+  const profile = `${trimSlash(d.baseUrl)}/${encodeURIComponent(d.user.slug)}`
+  const published = publicMeetingTypes(
+    { kind: 'user', user: d.user },
+    d.eventTypes.map((row) => row.eventType),
+  ).length > 0
+  const events = d.eventTypes.length === 0
+    ? setupChecklist(d)
+    : `<div class="db-section-heading">
+      <h2>Event types</h2>
+      <a class="pu-btn" href="/dashboard/event-types/new">${appIcon('plus')}New event type</a>
+    </div>
+    <div class="db-event-list">${d.eventTypes.map((item, index) => eventTypeCard(d, item, index)).join('\n')}</div>`
 
-  const upcoming =
-    d.upcomingBookings.length === 0
-      ? `<p class="pu-muted">Nothing booked yet.</p>`
-      : `<ul class="pu-upcoming" style="list-style:none;padding:0;margin:0;display:grid;gap:.75rem">
-      ${d.upcomingBookings.map((u) => upcomingRow(u, d.user.tz)).join('\n      ')}
-    </ul>`
+  const formatSlot = bookingFormatter(d.user.tz, 'short')
+  const upcoming = d.upcomingBookings.length === 0
+    ? `<div class="db-clear">${appIcon('bookings', 27)}<strong>Nothing booked yet.</strong>
+        <span>New bookings will appear here.</span></div>`
+    : `<ul class="pu-upcoming">${d.upcomingBookings.map((u) => upcomingRow(u, formatSlot)).join('\n')}</ul>`
 
   return (
-    shellTop(d, 'Dashboard', 'events') +
+    shellTop(d, 'Dashboard', 'events', true) +
     (d.notice ? notice(d.notice) : '') +
-    `<div class="pu-grid" style="grid-template-columns:1fr">
-  <section aria-label="Event types">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:.75rem">
-      <h1 style="margin:0">Event types</h1>
-      <span style="display:flex;gap:.5rem;flex-wrap:wrap">
-        <a class="pu-btn pu-btn-ghost" href="/dashboard/embed">Embed all on your website</a>
-        <a class="pu-btn" href="/dashboard/event-types/new">New event type</a>
-      </span>
-    </div>
-    <div style="display:grid;gap:1rem">${events}</div>
-  </section>
-  <section class="pu-card" aria-label="Upcoming bookings">
-    <div class="pu-card-title">
-      <h2>Upcoming</h2>
-      <a class="pu-card-title-action" href="/dashboard/bookings">See all</a>
-    </div>
-    <p class="pu-muted" style="font-size:.8125rem">Times in ${escapeHtml(d.user.tz)} (${escapeHtml(offsetLabel(Date.now(), d.user.tz))})</p>
-    ${upcoming}
-  </section>
-</div>` +
+    `<div class="db-welcome">
+    <p>${escapeHtml(date)}</p>
+    <h1>${firstName ? `Hello, ${escapeHtml(firstName)}.` : 'Welcome.'}</h1>
+    ${published ? `<div class="db-profile">
+      <a href="${escapeHtml(profile)}" target="_blank" rel="noopener" title="Open your booking page">${escapeHtml(profile.replace(/^https?:\/\//i, ''))} ${appIcon('preview', 15)}</a>
+      ${quickCopy(profile, 'your booking page')}
+    </div>` : `<a class="db-customize" href="/dashboard/settings#appearance">Personalise your booking page ${appIcon('next', 14)}</a>`}
+  </div>
+  <div class="db-columns">
+    <section aria-label="Event types">
+      ${events}
+      <div class="db-tools">
+        ${published ? `<span>${appIcon('brush')}<a href="/dashboard/settings#appearance">Personalise your page</a></span>` : ''}
+        <span>${appIcon('embed')}<a href="/dashboard/embed">Embed all on your website</a></span>
+      </div>
+    </section>
+    <section class="db-agenda" aria-label="Upcoming bookings">
+      <div class="db-section-heading">
+        <h2>Upcoming</h2>
+        <a href="/dashboard/bookings">See all</a>
+      </div>
+      ${upcoming}
+      <p class="db-zone" title="Times in ${escapeHtml(d.user.tz)}">${appIcon('globe', 15)}
+        ${escapeHtml(d.user.tz)} (${escapeHtml(offsetLabel(now, d.user.tz))})</p>
+    </section>
+  </div>` +
     shellBottom(d.brandName)
   )
 }
@@ -500,8 +540,10 @@ function setupChecklist(d: DashboardHomeData): string {
     )
     .join('\n      ')
   return `<section class="pu-card" aria-labelledby="setup-title">
-  <h2 id="setup-title" style="margin-top:0">Get set up</h2>
-  <p class="pu-muted">Four steps and your booking page is live.</p>
+  <div class="db-setup-heading">
+    <h2 id="setup-title">Get set up</h2>
+    <span class="pu-muted">${steps.filter((step) => step.done).length} of ${steps.length} complete</span>
+  </div>
   <ol class="pu-setup-steps">
       ${items}
   </ol>
@@ -550,58 +592,82 @@ export function copyButton(value: string): string {
     onclick="var b=this,f=function(){var i=b.parentElement.querySelector('input');i.focus();i.select()};if(navigator.clipboard){navigator.clipboard.writeText(b.dataset.copy).then(function(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy'},1500)}).catch(f)}else{f()}">Copy</button>`
 }
 
-function eventTypeCard(d: DashboardHomeData, item: EventTypeListItem): string {
+/** The URL remains selectable in the link menu even without clipboard access. */
+function quickCopy(url: string, label: string): string {
+  const title = `Copy link for ${escapeHtml(label)}`
+  return `<button type="button" class="db-copy" hidden data-copy="${escapeHtml(url)}" title="${title}" aria-label="${title}">
+    ${appIcon('copy', 16)}${appIcon('tick', 16)}<span aria-live="polite">Copy link</span>
+  </button>`
+}
+
+const COVERS = ['ribbon', 'tide', 'solar', 'prism', 'grove'] as const
+
+function eventTypeCard(d: DashboardHomeData, item: EventTypeListItem, index: number): string {
   const et = item.eventType
-  const logo = et.logoKey ? logoHtml({ key: et.logoKey, shape: et.logoShape, name: et.title, size: 28 }) : ''
+  const name = escapeHtml(et.title)
+  const logo = et.logoKey
+    ? logoHtml({ key: et.logoKey, shape: et.logoShape, name: et.title, size: 48, alt: '' })
+    : `<img class="db-print" width="56" height="56" src="/daybound/${COVERS[index % COVERS.length]}.svg" alt="">`
   const url = `${trimSlash(d.baseUrl)}/${encodeURIComponent(item.ownerSlug)}/${encodeURIComponent(et.slug)}`
-  const inputId = `url-${escapeHtml(et.id)}`
-  // Edit and Preview sit in the header beside the badges, and the link row
-  // has no visible caption: a list of ten event types is scanned, not read,
-  // and a card three rows tall keeps the whole list on one screen.
-  const edit =
-    item.canEdit === false
-      ? '<span class="pu-muted" style="font-size:.8125rem">Managed by the team&rsquo;s admins</span>'
-      : `<a class="pu-btn pu-btn-ghost" href="/dashboard/event-types/${encodeURIComponent(et.id)}">Edit</a>
-      <a class="pu-btn pu-btn-ghost" href="/dashboard/event-types/${encodeURIComponent(et.id)}/embed">Embed</a>`
+  const editor = `/dashboard/event-types/${encodeURIComponent(et.id)}`
+  const edit = item.canEdit === false
+    ? '<span class="pu-muted">Managed by the team&rsquo;s admins</span>'
+    : `<a href="${editor}">Edit</a><a href="${editor}/embed">Embed</a>`
+  const title = item.canEdit === false ? name : `<a href="${editor}" title="Edit ${name}">${name}</a>`
+  const location = et.locationType === 'custom_link' ? 'Online' : locationLabel(et)
+  const teamDetails = item.teamName && item.teamName !== location
+    ? `${item.teamName} · ${schedulingLabel(et)}`
+    : schedulingLabel(et)
+  const team = item.teamName ? `<li>${escapeHtml(teamDetails)}</li>` : ''
   return `<article class="pu-card pu-et-card">
+  <div class="db-cover">${logo}</div>
   <div class="pu-et-head">
-    <h2 style="display:flex;align-items:center;gap:.5rem">${logo}${escapeHtml(et.title)}</h2>
+    <h3>${title}${et.active ? '' : '<span class="db-hidden">Hidden</span>'}</h3>
     <div class="pu-et-actions">
-      ${item.teamName ? `<span class="pu-badge">${escapeHtml(item.teamName)}</span>` : ''}
-      ${et.active ? '' : '<span class="pu-badge" style="background:var(--pu-paper-dim);color:var(--pu-ink-500)">Hidden</span>'}
-      ${edit}
-      <a class="pu-btn pu-btn-ghost" href="${escapeHtml(url)}">Preview</a>
+      ${et.active ? quickCopy(url, et.title) : ''}
+      <details class="db-more" name="event-actions">
+        <summary title="Event options">${appIcon('more', 20)}<span class="pu-sr">Options for ${name}</span></summary>
+        <div>
+          ${edit}
+          ${et.active ? `<a target="_blank" rel="noopener" href="${escapeHtml(url)}">Preview</a>` : ''}
+          <input readonly value="${escapeHtml(url)}" onclick="this.select()" aria-label="Public link for ${name}">
+        </div>
+      </details>
     </div>
   </div>
   <ul class="pu-meta pu-et-meta">
-    <li>${et.durationMinutes} min</li>
-    <li>${escapeHtml(schedulingLabel(et))}</li>
-    <li>${escapeHtml(locationLabel(et))}</li>
+    <li>${et.durationMinutes} min</li><li>${escapeHtml(location)}</li>${team}
   </ul>
-  <div class="pu-url pu-et-url">
-    <input id="${inputId}" class="pu-url-input" readonly value="${escapeHtml(url)}" onclick="this.select()"
-           aria-label="Public link for ${escapeHtml(et.title)}">
-    ${copyButton(url)}
-  </div>
 </article>`
 }
 
-function upcomingRow(u: UpcomingBooking, tz: string): string {
-  const when = formatInZone(u.booking.startUtc, tz, {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
+// Reuse formatters across a host's list. Dates and start times must cross
+// midnight together, especially if the guest booked from a different zone.
+function bookingFormatter(timeZone: string, weekday: 'short' | 'long') {
+  const month = new Intl.DateTimeFormat('en-US', { timeZone, month: 'short' })
+  const day = new Intl.DateTimeFormat('en-US', { timeZone, day: 'numeric' })
+  const week = new Intl.DateTimeFormat('en-US', { timeZone, weekday })
+  const clock = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' })
+  return (ts: number) => ({
+    date: `<time class="db-date" datetime="${new Date(ts).toISOString()}"><span>${escapeHtml(month.format(ts))}</span>${escapeHtml(day.format(ts))}</time>`,
+    weekday: escapeHtml(week.format(ts)),
+    time: escapeHtml(clock.format(ts)),
   })
-  // The whole row is the link: a host scanning the list taps the row, not
-  // a word inside it. The booking page is where cancel/reschedule live.
-  return `<li style="border-bottom:1px solid var(--pu-line);padding-bottom:.75rem">
-        <a class="pu-booking-link" href="/dashboard/bookings/${encodeURIComponent(u.booking.id)}">
-        <strong class="pu-time">${escapeHtml(when)}</strong><br>
-        ${escapeHtml(u.eventTitle)} — ${escapeHtml(u.booking.guestName)}
-        <span class="pu-muted">(${escapeHtml(u.booking.guestEmail)})</span></a>
-      </li>`
+}
+
+function upcomingRow(u: UpcomingBooking, formatSlot: ReturnType<typeof bookingFormatter>): string {
+  const b = u.booking
+  const when = formatSlot(b.startUtc)
+  return `<li>
+    <a class="pu-booking-link" href="/dashboard/bookings/${encodeURIComponent(b.id)}">
+      ${when.date}
+      <span class="db-appointment">
+        <strong>${escapeHtml(b.guestName)}</strong>
+        <span>${when.weekday}, ${when.time} · ${escapeHtml(u.eventTitle)}</span>
+        <span class="pu-sr">${escapeHtml(b.guestEmail)}</span>
+      </span>${appIcon('next', 16)}
+    </a>
+  </li>`
 }
 
 function schedulingLabel(et: EventType): string {
@@ -2430,34 +2496,6 @@ export function apiKeysPage(d: ApiKeysPageData): string {
   )
 }
 
-/** Apps that signed in with OAuth, each with a Disconnect. Nothing when there are none. */
-function connectedApps(d: ApiKeysPageData): string {
-  const apps = d.apps ?? []
-  if (apps.length === 0) return ''
-  const rows = apps.map((g) => {
-    const since = formatInZone(g.createdAt, d.user.tz, { month: 'short', day: 'numeric', year: 'numeric' })
-    const used = g.lastUsedAt === null ? 'not used yet' : `last used ${formatInZone(g.lastUsedAt, d.user.tz, { month: 'short', day: 'numeric' })}`
-    const access = g.scopes.includes('write') ? 'read and change' : 'read only'
-    const prompt = `Disconnect ${g.clientName}? It stops working at once.`
-    return `<li class="pu-card" style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap">
-        <div>
-          <strong>${escapeHtml(g.clientName)}</strong><br>
-          <span class="pu-muted">${escapeHtml(access)} · connected ${escapeHtml(since)} · ${escapeHtml(used)}</span>
-        </div>
-        <form method="post" action="/dashboard/api-keys/apps/${encodeURIComponent(g.id)}/delete" style="margin:0"
-              onsubmit="return confirm(${escapeHtml(JSON.stringify(prompt))})">
-          ${csrfField(d.csrf)}
-          <button class="pu-btn pu-btn-danger" type="submit" style="padding:.4rem .8rem;font-size:.875rem">Disconnect</button>
-        </form>
-      </li>`
-  })
-  return `<h2 style="margin-top:1.5rem">Connected apps</h2>
-  <p class="pu-muted">Apps you approved through "Connect" (for example Claude or ChatGPT). Each acts with the access shown.</p>
-  <ul style="list-style:none;padding:0;margin:0;display:grid;gap:.75rem">
-      ${rows.join('\n      ')}
-  </ul>`
-}
-
 function apiKeyRow(d: ApiKeysPageData, k: ApiKey): string {
   const created = formatInZone(k.createdAt, d.user.tz, { month: 'short', day: 'numeric', year: 'numeric' })
   const used =
@@ -2528,7 +2566,11 @@ export function revokeKeyPage(d: RevokeKeyPageData): string {
 // Settings — the host's own slug
 // ---------------------------------------------------------------------------
 
+type LookGroup = 'preset' | 'colours' | 'media' | 'logo' | 'text'
+
 export interface SettingsPageData extends DashboardChrome {
+  section?: 'profile' | 'appearance' | 'notifications' | 'account'
+  lookGroup?: LookGroup
   /**
    * What the slug field shows. Defaults to the current slug. Set to the raw
    * typed value on a failed submit, same reasoning as `readEventTypeForm`:
@@ -2551,7 +2593,7 @@ export interface SettingsPageData extends DashboardChrome {
   channelDraft?: { kind?: string; webhookUrl?: string; chatId?: string; events?: string[] }
   errors?: Record<string, string>
   notice?: string
-  /** A look action just ran: the page returns to the look panel and shows the result there too. */
+  /** Reopen Appearance after a personal look action. */
   lookFocus?: boolean
 }
 
@@ -2594,7 +2636,7 @@ export function channelsPanel(o: {
   ).join('')
   return `${list}
   <details class="pu-channel-add"${o.errors[o.errorKey] ? ' open' : ''}>
-    <summary>Add a Slack or Telegram channel</summary>
+    <summary>Add a Slack or Telegram channel${o.errorKey === 'channel' ? appIcon('next', 16) : ''}</summary>
     <form method="post" action="${escapeHtml(o.action)}" style="margin-top:.75rem">
       ${csrfField(o.csrf)}
       ${fieldError(o.errorKey, o.errors)}
@@ -2603,20 +2645,24 @@ export function channelsPanel(o: {
         <label style="display:inline-flex;align-items:center;gap:.3rem;margin-right:1rem;font-weight:400"><input type="radio" name="kind" value="slack"${kind === 'slack' ? ' checked' : ''}> Slack</label>
         <label style="display:inline-flex;align-items:center;gap:.3rem;font-weight:400"><input type="radio" name="kind" value="telegram"${kind === 'telegram' ? ' checked' : ''}> Telegram</label>
       </fieldset>
-      <label for="${p}-webhook">Slack incoming webhook URL</label>
-      <input id="${p}-webhook" name="webhook_url" type="url" inputmode="url" maxlength="300" placeholder="https://hooks.slack.com/services/T…/B…/…" value="${escapeHtml(draft.webhookUrl ?? '')}" autocomplete="off">
-      <p class="pu-muted" style="font-size:.8125rem;margin:.25rem 0 .75rem">Slack: your workspace → Apps → Incoming Webhooks → Add to a channel, then paste the URL. Leave blank for Telegram.</p>
-      <div class="pu-grid" style="grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:0 1rem">
-        <div>
-          <label for="${p}-token">Telegram bot token</label>
-          <input id="${p}-token" name="bot_token" type="password" maxlength="100" placeholder="123456789:AAH…" autocomplete="off">
-        </div>
-        <div>
-          <label for="${p}-chat">Telegram chat id</label>
-          <input id="${p}-chat" name="chat_id" maxlength="40" placeholder="-1001234567890 or @channel" value="${escapeHtml(draft.chatId ?? '')}" autocomplete="off">
-        </div>
+      <div data-service="slack">
+        <label for="${p}-webhook">Slack incoming webhook URL</label>
+        <input id="${p}-webhook" name="webhook_url" type="url" inputmode="url" maxlength="300" placeholder="https://hooks.slack.com/services/T…/B…/…" value="${escapeHtml(draft.webhookUrl ?? '')}" autocomplete="off">
+        <p class="pu-muted" style="font-size:.8125rem;margin:.25rem 0 .75rem">In Slack, open Incoming Webhooks under Apps. Add a channel and paste its URL here.</p>
       </div>
-      <p class="pu-muted" style="font-size:.8125rem;margin:.25rem 0 .75rem">Telegram: make a bot with @BotFather, add it to the group or channel, and get the chat id from @userinfobot or the bot's getUpdates. Leave blank for Slack.</p>
+      <div data-service="telegram">
+        <div class="pu-grid" style="grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:0 1rem">
+          <div>
+            <label for="${p}-token">Telegram bot token</label>
+            <input id="${p}-token" name="bot_token" type="password" maxlength="100" placeholder="123456789:AAH…" autocomplete="off">
+          </div>
+          <div>
+            <label for="${p}-chat">Telegram chat id</label>
+            <input id="${p}-chat" name="chat_id" maxlength="40" placeholder="-1001234567890 or @channel" value="${escapeHtml(draft.chatId ?? '')}" autocomplete="off">
+          </div>
+        </div>
+        <p class="pu-muted" style="font-size:.8125rem;margin:.25rem 0 .75rem">Create a bot with @BotFather and add it to your chat. Find the chat ID with @userinfobot or getUpdates.</p>
+      </div>
       <p style="font-weight:600;margin:0 0 .25rem">Tell me about</p>
       <div>${events}</div>
       <div style="margin-top:.75rem"><button class="pu-btn" type="submit">Add channel</button></div>
@@ -2678,6 +2724,7 @@ each(document.querySelectorAll('.pu-look'),function(root){
   var base=root.getAttribute('data-preview'),mode='desktop',timer;
   function fit(){
     var w=frame.clientWidth,h=frame.clientHeight;
+    if(!w||!h)return;
     if(mode==='phone'){var pw=Math.min(390,w);iframe.style.cssText='width:'+pw+'px;height:'+h+'px;margin:0 auto;transform:none';return}
     var s=Math.min(1,w/1100);
     iframe.style.cssText='width:'+(w/s)+'px;height:'+(h/s)+'px;transform:scale('+s+')';
@@ -2686,6 +2733,7 @@ each(document.querySelectorAll('.pu-look'),function(root){
   if(modes){modes.hidden=false;each(modes.querySelectorAll('button'),function(b){b.addEventListener('click',function(){
     mode=b.value;each(modes.querySelectorAll('button'),function(x){x.setAttribute('aria-pressed',x===b?'true':'false')});fit()})})}
   fit();window.addEventListener('resize',fit);
+  if(typeof ResizeObserver!=='undefined')new ResizeObserver(fit).observe(frame);
   if(root.closest('details'))root.closest('details').addEventListener('toggle',fit);
   function refresh(){
     var q=[];
@@ -2706,14 +2754,14 @@ if(go&&go.scrollIntoView)go.scrollIntoView({block:'start'});
 /**
  * "Booking page look" — the look picker (core/domain/booking-look.ts,
  * look-presets.ts). A host's own on Settings, a team's inside its settings
- * on Teams. Top to bottom: the 10 ready-made looks as tiles (one click
+ * on Teams. Shared controls include the 10 ready-made looks as tiles (one click
  * posts `${action}/preset`), a live preview of the real booking page,
  * then the overrides — colours (post together to `action`, each with its
  * own Remove), background image (`${action}/image`), background video
  * (`${action}/video`), logo (`${action}/logo`), and the font and welcome
  * text (`${action}/text`). `suffix` keeps ids and error keys apart when
- * several panels share a page; `focus` marks the panel a look action just
- * came from, so the page returns to it and shows the result there.
+ * several panels share a page. `focus` returns to a team panel after a save.
+ * `editor` opens a group in the two-column personal settings editor.
  * The page must include `lookPickerAssets()` once.
  */
 export function lookPanel(o: {
@@ -2722,6 +2770,7 @@ export function lookPanel(o: {
   fields: LookFields
   errors: Record<string, string>
   suffix: string
+  editor?: LookGroup
   focus?: boolean
   notice?: string
 }): string {
@@ -2774,13 +2823,12 @@ export function lookPanel(o: {
   // Photo and video sit on top of a look's own background, so say so rather than let the tile and the page disagree.
   const covered =
     preset && (imageKey || videoUrl)
-      ? `<p class="pu-muted" style="${hint}">Your background ${videoUrl ? 'video' : 'image'} shows in place of the ${escapeHtml(preset.name)} background. Remove it below to see the look&rsquo;s own.</p>`
+      ? `<p class="pu-muted" style="${hint}">Your background ${videoUrl ? 'video' : 'image'} shows in place of the ${escapeHtml(preset.name)} background. Remove it to see the theme background.</p>`
       : ''
 
-  return `<div class="pu-look" id="look${escapeHtml(o.suffix)}" data-preview="${action}/preview"${o.focus ? ' data-focus="1"' : ''}>
-  ${o.focus && o.notice ? notice(o.notice) : ''}
+  const presets = `
   <p class="pu-look-h" style="margin-top:.5rem">Ready-made looks</p>
-  <p class="pu-muted" style="${hint}">One click applies a whole look: colours, background, font and card style. You can still change the colours afterwards.</p>
+  <p class="pu-muted" style="${hint}">Select a theme to apply it immediately.</p>
   <form method="post" action="${action}/preset">
     ${csrfField(o.csrf)}
     <div class="pu-lt-grid" role="group" aria-label="Ready-made looks">
@@ -2793,16 +2841,17 @@ export function lookPanel(o: {
     </div>
   </form>
   ${fieldError(presetId, o.errors)}
-  ${covered}
-
-  <p class="pu-look-h">Preview</p>
+  ${covered}`
+  const preview = `
+  <div class="db-preview-head"><p class="pu-look-h">${o.editor ? "Booking page preview" : "Preview"}</p>
   <div class="pu-look-modes" hidden>
     <button class="pu-btn pu-btn-ghost" type="button" value="desktop" aria-pressed="true">Desktop</button>
     <button class="pu-btn pu-btn-ghost" type="button" value="phone" aria-pressed="false">Phone</button>
   </div>
+  </div>
   <div class="pu-look-frame"><iframe src="${action}/preview" title="Preview of the booking page" loading="lazy"></iframe></div>
-  <p class="pu-muted" style="${hint}">The real booking page, with sample times. It follows the colours, font and welcome text as you change them; nothing is saved until you press a Save button.</p>
-
+  <p class="pu-muted" style="${hint}">Sample times. Preview colours, font and text as you edit.</p>`
+  const colours = `
   <p class="pu-look-h">Colours</p>
   <form method="post" action="${action}">
     ${csrfField(o.csrf)}
@@ -2811,7 +2860,8 @@ export function lookPanel(o: {
       ${colour('background', 'Background colour', 'Around the booking card. The card itself keeps its normal colours.', background)}
     </div>
     <div style="margin-top:.75rem"><button class="pu-btn pu-btn-ghost" type="submit">Save colours</button></div>
-  </form>
+  </form>`
+  const media = `
   <div style="margin-top:1.25rem">
     <p style="font-weight:600;margin:0 0 .4rem">Background image</p>
     <div style="display:flex;gap:1rem;align-items:center;flex-wrap:wrap">
@@ -2870,9 +2920,10 @@ export function lookPanel(o: {
     </div>
     <p class="pu-muted" id="${escapeHtml(videoId)}-hint" style="${hint}">MP4 (H.264) or WebM, up to 20&nbsp;MB. Plays silently on a loop behind the booking card. Guests who ask their device for less motion or less data see your background image or colour instead.</p>
     ${fieldError(videoId, o.errors)}
-  </div>
+  </div>`
+  const logo = `
   <div style="margin-top:1.25rem">
-    <p style="font-weight:600;margin:0 0 .4rem">Logo</p>
+    <p class="db-group-title" style="font-weight:600;margin:0 0 .4rem">Logo</p>
     <div style="display:flex;gap:1rem;align-items:center;flex-wrap:wrap">
       ${logoUrl ? `<img src="${logoUrl}" alt="Current logo" height="40" style="height:40px;width:auto;max-width:160px;object-fit:contain;display:block;flex:none" loading="lazy">` : ''}
       <form method="post" action="${action}/logo" enctype="multipart/form-data" style="margin:0">
@@ -2894,10 +2945,11 @@ export function lookPanel(o: {
     </div>
     <p class="pu-muted" style="${hint}">PNG, JPEG or WebP, up to 5&nbsp;MB. Shown at the top of the booking card in its own proportions. A transparent PNG works best.</p>
     ${fieldError(logoId, o.errors)}
-  </div>
+  </div>`
+  const text = `
   <form method="post" action="${action}/text" style="margin-top:1.25rem">
     ${csrfField(o.csrf)}
-    <p style="font-weight:600;margin:0">Font and welcome text</p>
+    <p class="db-group-title" style="font-weight:600;margin:0">Font and welcome text</p>
     <div class="pu-grid" style="grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:0 1rem">
       <div style="min-width:0">
         <label for="${escapeHtml(fontFieldId)}">Font</label>
@@ -2921,7 +2973,29 @@ export function lookPanel(o: {
     <p class="pu-muted" style="${hint}">A short note under the headline. Plain text, up to ${NOTE_MAX} characters.</p>
     ${fieldError(noteId, o.errors)}
     <div style="margin-top:.75rem"><button class="pu-btn pu-btn-ghost" type="submit">Save font and welcome text</button></div>
-  </form>
+  </form>`
+
+  // Teams use the same forms inside their own expandable cards.
+  const group = (id: LookGroup, title: string, controls: string) => `
+    <details class="db-control" name="booking-design"${o.editor === id ? ' open' : ''}>
+      <summary>${title}${appIcon('next', 16)}</summary>
+      <div>${controls}</div>
+    </details>`
+  const content = o.editor
+    ? `<div class="db-design">
+        <div class="db-controls">
+          ${group('preset', 'Themes', presets)}
+          ${group('colours', 'Colours', colours)}
+          ${group('media', 'Photo &amp; video', media)}
+          ${group('logo', 'Logo', logo)}
+          ${group('text', 'Font &amp; welcome', text)}
+        </div>
+        <div class="db-preview">${preview}</div>
+      </div>`
+    : presets + preview + colours + media + logo + text
+  return `<div class="pu-look" id="look${escapeHtml(o.suffix)}" data-preview="${action}/preview"${o.focus ? ' data-focus="1"' : ''}>
+  ${o.focus && o.notice ? notice(o.notice) : ''}
+  ${content}
 </div>`
 }
 
@@ -2933,123 +3007,171 @@ export function settingsPage(d: SettingsPageData): string {
   const companyValue = d.companyValue ?? d.user.company ?? ''
   const companyUrlValue = d.companyUrlValue ?? d.user.companyUrl ?? ''
 
+  const section = d.section ?? (d.lookFocus ? 'appearance'
+    : errors[DELETE_ERROR_KEY] ? 'account'
+    : errors.channel || errors.digest_hour || d.channelDraft ? 'notifications'
+    : 'profile')
+  const bookingUrl = `${trimSlash(d.baseUrl)}/${encodeURIComponent(d.user.slug)}`
+  const preset = lookPreset(lookOf(d.user)?.preset)
+  const sections = [
+    ['profile', 'Profile', 'person'],
+    ['appearance', 'Appearance', 'brush'],
+    ['notifications', 'Notifications', 'bell'],
+    ['account', 'Account', 'admin'],
+  ] as const
+  // Postbacks can come from several nested paths. Link back to the canonical
+  // GET there, and use local fragments elsewhere so switching keeps drafts.
+  const path = d.notice || Object.keys(errors).length ? '/dashboard/settings' : ''
+  const tabs = sections.map(([id, label, icon]) =>
+    `<a href="${path}#${id}">${appIcon(icon, 17)}${label}</a>`,
+  ).join('')
+  const result = (id: typeof section) => d.notice && section === id ? notice(d.notice) : ''
+  const pane = (id: typeof section) =>
+    `class="db-pane" id="${id}" tabindex="-1"${section === id ? ' data-current' : ''}`
+
   return (
     shellTop(d, 'Settings', 'settings') +
-    (d.notice ? notice(d.notice) : '') +
-    // The page title and its one-line lede sit above the cards, as on
-    // Calendars and API keys — inside the first card they read as that
-    // card's own heading, and the slug card below looked like a footnote.
-    //
-    // One profile panel, one identity: the photo IS part of the profile, and
-    // split cards read as two unrelated features. Photo column left (the
-    // file input is visually hidden — the styled label is the whole control,
-    // and choosing a file submits immediately, so there is no separate
-    // Upload step to explain), fields right.
-    `<section aria-label="Settings">
+    `<section class="db-settings" aria-label="Settings" data-section="${section}">
   <h1>Settings</h1>
-  <p class="pu-muted">Who guests see when they book with you, and the address your booking links start with.</p>
-<section class="pu-card" aria-label="Your profile" style="margin-bottom:1.25rem">
-  <h2>Your profile</h2>
-  <p class="pu-muted">Shown on your booking page and in confirmation emails.</p>
-  <p style="margin:.75rem 0 0">Signed in as <code>${escapeHtml(d.user.email)}</code><br>
-    <span class="pu-muted" style="font-size:.8125rem">The sign-in address can&rsquo;t be changed here.</span></p>
-  <div class="pu-profile">
-    <div class="pu-profile-photo">
-      ${avatarHtml({ key: d.user.avatarKey, name: d.user.name, size: 88 })}
-      <form method="post" action="/dashboard/settings/avatar" enctype="multipart/form-data">
-        ${csrfField(d.csrf)}
-        <label class="pu-btn pu-btn-ghost pu-file-btn">Upload photo
-          <input type="file" name="avatar" accept="image/png,image/jpeg,image/webp" class="pu-sr"
-                 aria-label="Choose a photo" onchange="this.form.submit()"${describedBy('avatar', errors)}>
-        </label>
-        <noscript><button class="pu-btn" type="submit" style="margin-top:.5rem">Upload</button></noscript>
-      </form>
-      ${
-        d.user.avatarKey
-          ? `<form method="post" action="/dashboard/settings/avatar/delete">
-        ${csrfField(d.csrf)}
-        <button class="pu-btn-plain" type="submit">Remove</button>
-      </form>`
-          : ''
-      }
-      <p class="pu-muted" style="font-size:.75rem;margin:0;text-align:center">PNG, JPEG or WebP,<br>up to 5&nbsp;MB</p>
-      ${fieldError('avatar', errors)}
+  <nav class="db-tabs" aria-label="Settings sections">${tabs}</nav>
+  <div ${pane('profile')}>
+    ${result('profile')}
+    <div class="db-profile-layout">
+      <section class="pu-card" aria-label="Your profile">
+        <h2>Your profile</h2>
+        <p class="pu-muted">What guests see on your booking page and in emails.</p>
+        <div class="db-photo">
+          ${avatarHtml({ key: d.user.avatarKey, name: nameValue, size: 64, alt: '' })}
+          <div>
+            <div class="db-photo-actions">
+              <form method="post" action="/dashboard/settings/avatar" enctype="multipart/form-data">
+                ${csrfField(d.csrf)}
+                <label class="pu-btn pu-btn-ghost pu-file-btn">Upload photo
+                  <input type="file" name="avatar" accept="image/png,image/jpeg,image/webp" class="pu-sr"
+                         aria-label="Choose a photo" onchange="this.form.submit()"${describedBy('avatar', errors)}>
+                </label>
+                <noscript><button class="pu-btn" type="submit" style="margin-top:.5rem">Upload</button></noscript>
+              </form>
+              ${
+                d.user.avatarKey
+                  ? `<form method="post" action="/dashboard/settings/avatar/delete">
+                ${csrfField(d.csrf)}
+                <button class="pu-btn-plain" type="submit">Remove</button>
+              </form>`
+                  : ''
+              }
+            </div>
+            <p class="pu-muted">PNG, JPEG or WebP, up to 5&nbsp;MB</p>
+            ${fieldError('avatar', errors)}
+          </div>
+        </div>
+        <form method="post" action="/dashboard/settings/profile" class="db-profile-fields">
+          ${csrfField(d.csrf)}
+          <div>
+            <label for="name">Name</label>
+            <input id="name" name="name" required aria-required="true" maxlength="120"
+                   placeholder="Your name, as guests will see it"
+                   value="${escapeHtml(nameValue)}"${describedBy('name', errors)}>
+            ${fieldError('name', errors)}
+          </div>
+          <div>
+            <label for="job_title">Position</label>
+            <input id="job_title" name="job_title" maxlength="120" placeholder="Optional"
+                   value="${escapeHtml(jobTitleValue)}"${describedBy('job_title', errors)}>
+            ${fieldError('job_title', errors)}
+          </div>
+          <div>
+            <label for="company">Company</label>
+            <input id="company" name="company" maxlength="120" placeholder="Optional"
+                   value="${escapeHtml(companyValue)}"${describedBy('company', errors)}>
+            ${fieldError('company', errors)}
+          </div>
+          <div>
+            <label for="company_url">Company link</label>
+            <input id="company_url" name="company_url" type="url" maxlength="200" placeholder="https://…"
+                   value="${escapeHtml(companyUrlValue)}"${describedBy('company_url', errors)}>
+            ${fieldError('company_url', errors)}
+          </div>
+          <div><button class="pu-btn" type="submit">Save profile</button></div>
+        </form>
+      </section>
+      <section class="pu-card db-identity" aria-label="Your booking page">
+        <div class="db-card-art" aria-hidden="true">
+          ${preset ? `<span class="pu-lt-art pu-lt-art-${preset.id}"><i></i><i></i><i></i></span>` : ''}
+        </div>
+        <div class="db-business-card">
+          ${avatarHtml({ key: d.user.avatarKey, name: nameValue, size: 72, alt: '' })}
+          <h2 data-display="name">${escapeHtml(nameValue)}</h2>
+          <p class="pu-muted" data-display="role">${escapeHtml([jobTitleValue, companyValue].filter(Boolean).join(' · '))}</p>
+          <div class="db-address">
+            <span>${escapeHtml(bookingUrl.replace(/^https?:\/\//, ''))}</span>
+            ${quickCopy(bookingUrl, 'your booking page')}
+          </div>
+          <div class="db-view-link"><a href="${escapeHtml(bookingUrl)}">View your booking page</a>${appIcon('preview', 15)}</div>
+          <details id="booking-link"${d.slugValue !== undefined || errors.slug ? ' open' : ''}>
+            <summary>Change booking link${appIcon('next', 16)}</summary>
+            <div class="pu-callout pu-callout-warn" role="note">
+              Changing your slug breaks every shared link and QR code. There is no
+              redirect from <code>/${escapeHtml(d.user.slug)}</code>.
+            </div>
+            <form method="post" action="/dashboard/settings">
+              ${csrfField(d.csrf)}
+              <label for="slug">Slug</label>
+              <input id="slug" name="slug" required aria-required="true" minlength="2" maxlength="40" pattern="[a-z0-9\\-]+"
+                     value="${escapeHtml(slugValue)}"${describedBy('slug', errors)}>
+              <p class="pu-muted">Use 2&ndash;40 lowercase letters, numbers or hyphens.</p>
+              ${fieldError('slug', errors)}
+              <button class="pu-btn" type="submit">Save slug</button>
+            </form>
+          </details>
+        </div>
+      </section>
     </div>
-    <form method="post" action="/dashboard/settings/profile" class="pu-profile-fields">
-      ${csrfField(d.csrf)}
-      <label for="name">Name</label>
-      <input id="name" name="name" required aria-required="true" maxlength="120"
-             placeholder="Your name, as guests will see it"
-             value="${escapeHtml(nameValue)}"${describedBy('name', errors)}>
-      ${fieldError('name', errors)}
-      <label for="job_title">Position</label>
-      <input id="job_title" name="job_title" maxlength="120" placeholder="Optional"
-             value="${escapeHtml(jobTitleValue)}"${describedBy('job_title', errors)}>
-      ${fieldError('job_title', errors)}
-      <label for="company">Company</label>
-      <input id="company" name="company" maxlength="120" placeholder="Optional"
-             value="${escapeHtml(companyValue)}"${describedBy('company', errors)}>
-      ${fieldError('company', errors)}
-      <label for="company_url">Company link</label>
-      <input id="company_url" name="company_url" type="url" maxlength="200" placeholder="https://… (optional)"
-             value="${escapeHtml(companyUrlValue)}"${describedBy('company_url', errors)}>
-      <p class="pu-muted" style="font-size:.8125rem;margin:.25rem 0 0">Wraps the company name on your booking page.</p>
-      ${fieldError('company_url', errors)}
-      <label for="digest_hour" style="margin-top:.75rem">Morning digest</label>
-      <select id="digest_hour" name="digest_hour">
-        <option value="off"${d.user.digestHour == null ? ' selected' : ''}>Off</option>
-        ${DIGEST_HOURS.map((h) => `<option value="${h}"${d.user.digestHour === h ? ' selected' : ''}>${h}:00 — today's meetings, by email</option>`).join('')}
-      </select>
-      <p class="pu-muted" style="font-size:.8125rem;margin:.25rem 0 0">In your timezone (${escapeHtml(d.user.tz)}). Nothing is sent on a day with no meetings.</p>
+  </div>
+  <div ${pane('appearance')}>
+    ${result('appearance')}
+    <div class="pu-sr"><h2>Booking page look</h2></div>
+    ${lookPickerAssets()}
+    ${lookPanel({ csrf: d.csrf, action: '/dashboard/settings/look', fields: d.user, errors, suffix: '', editor: d.lookGroup ?? 'preset' })}
+  </div>
+  <div ${pane('notifications')}>
+    ${result('notifications')}
+    <section class="pu-card" aria-label="Morning digest">
+      <h2>Morning digest</h2>
+      <p class="pu-muted">Get your day&rsquo;s meetings by email. We skip days with no meetings.</p>
+      <form method="post" action="/dashboard/settings/digest" class="db-digest">
+        ${csrfField(d.csrf)}
+        <div>
+          <label for="digest_hour">Delivery time · ${escapeHtml(d.user.tz)}</label>
+          <select id="digest_hour" name="digest_hour"${describedBy('digest_hour', errors)}>
+            <option value="off"${d.user.digestHour == null ? ' selected' : ''}>Off</option>
+            ${DIGEST_HOURS.map((h) => `<option value="${h}"${d.user.digestHour === h ? ' selected' : ''}>${String(h).padStart(2, '0')}:00</option>`).join('')}
+          </select>
+        </div>
+        <button class="pu-btn" type="submit">Save digest</button>
+      </form>
       ${fieldError('digest_hour', errors)}
-      <div style="margin-top:1.25rem"><button class="pu-btn" type="submit">Save profile</button></div>
-    </form>
+    </section>
+    <section class="pu-card" aria-label="Notifications">
+      <h2>Chat notifications</h2>
+      <p class="pu-muted">Send booking updates to Slack or Telegram. Manage team channels under <a href="/dashboard/teams">Teams</a>.</p>
+      ${channelsPanel({ csrf: d.csrf, action: '/dashboard/notifications', channels: d.channels, errorKey: 'channel', errors, draft: d.channelDraft, idPrefix: 'ch' })}
+    </section>
   </div>
-</section>
-<section class="pu-card" aria-label="Booking page look" style="margin-bottom:1.25rem">
-  <h2>Booking page look</h2>
-  <p class="pu-muted">Pick a ready-made look, or set your own colours, background, logo, font and welcome
-    text. It shows on your booking pages, and on the confirm, booked and reschedule or cancel pages your
-    guests see. Team event types use their team&rsquo;s look. Nothing set keeps the standard look.</p>
-  ${lookPickerAssets()}
-  ${lookPanel({ csrf: d.csrf, action: '/dashboard/settings/look', fields: d.user, errors, suffix: '', focus: d.lookFocus === true, ...(d.notice ? { notice: d.notice } : {}) })}
-</section>
-<section class="pu-card" aria-label="Account settings">
-  <h2>Your booking page slug</h2>
-  <p class="pu-muted">Every one of your event types is published at
-    <code>/${escapeHtml(d.user.slug)}/&lt;event&gt;</code>. Changing your slug moves the address of
-    <strong>every</strong> event type at once.
-    <a href="${escapeHtml(`${trimSlash(d.baseUrl)}/${encodeURIComponent(d.user.slug)}`)}">View your booking page</a></p>
-  <div class="pu-callout pu-callout-warn" role="note" style="margin:.75rem 0">
-    <p style="margin:0">Changing it breaks every link and QR code you have already shared &mdash; there is no
-      redirect from <code>/${escapeHtml(d.user.slug)}</code>.</p>
+  <div ${pane('account')}>
+    ${result('account')}
+    <section class="pu-card" aria-label="Sign-in sessions">
+      <h2>Sign-in &amp; sessions</h2>
+      <p>Signed in as <code>${escapeHtml(d.user.email)}</code><br>
+        <span class="pu-muted">The sign-in address can&rsquo;t be changed here.</span></p>
+      <form class="db-sessions" method="post" action="/logout/everywhere">
+        ${csrfField(d.csrf)}
+        <button class="pu-btn pu-btn-ghost" type="submit">Sign out everywhere</button>
+        <span class="pu-muted">Includes this device.</span>
+      </form>
+    </section>
+    ${accountDataSection({ csrf: d.csrf, email: d.user.email, errors })}
   </div>
-  <form method="post" action="/dashboard/settings">
-    ${csrfField(d.csrf)}
-    <label for="slug">Slug</label>
-    <input id="slug" name="slug" required aria-required="true" maxlength="40" pattern="[a-z0-9\-]+"
-           value="${escapeHtml(slugValue)}"${describedBy('slug', errors)}>
-    <p class="pu-muted" style="font-size:.8125rem;margin:.25rem 0 0">
-      Lowercase letters, numbers and hyphens only, 2&ndash;40 characters. It becomes the first part of
-      every one of your booking links: /&lt;slug&gt;/&lt;event&gt;.</p>
-    ${fieldError('slug', errors)}
-    <div style="margin-top:1.25rem"><button class="pu-btn" type="submit">Save slug</button></div>
-  </form>
-</section>
-<section class="pu-card" aria-label="Notifications" style="margin-top:1.25rem">
-  <h2>Notifications</h2>
-  <p class="pu-muted">Besides email: post your bookings to a Slack channel or a Telegram chat. A team's channels are set on its card under Teams.</p>
-  ${channelsPanel({ csrf: d.csrf, action: '/dashboard/notifications', channels: d.channels, errorKey: 'channel', errors, draft: d.channelDraft, idPrefix: 'ch' })}
-</section>
-<section class="pu-card" aria-label="Sign-in sessions" style="margin-top:1.25rem">
-  <h2>Sign out everywhere</h2>
-  <p class="pu-muted">Ends every session of this account &mdash; other browsers and devices, and this one too. Use it if you signed in somewhere you no longer control.</p>
-  <form method="post" action="/logout/everywhere">
-    ${csrfField(d.csrf)}
-    <div style="margin-top:1rem"><button class="pu-btn pu-btn-ghost" type="submit">Sign out everywhere</button></div>
-  </form>
-</section>
-${accountDataSection({ csrf: d.csrf, email: d.user.email, errors })}
 </section>` +
     shellBottom(d.brandName)
   )
@@ -3279,11 +3401,12 @@ export function bookingsPage(d: BookingsPageData): string {
   }).join('\n    ')
   const active = BOOKING_VIEWS.find((v) => v.key === d.view) ?? BOOKING_VIEWS[0]!
 
+  const formatSlot = bookingFormatter(d.user.tz, 'long')
   const list =
     d.rows.length === 0
       ? `<p class="pu-muted pu-bookings-empty">${escapeHtml(active.empty)}</p>`
       : `<ul class="pu-bookings">
-    ${d.rows.map((row) => bookingListRow(row, d.user.tz)).join('\n    ')}
+    ${d.rows.map((row) => bookingListRow(row, formatSlot)).join('\n    ')}
   </ul>` +
         (d.truncated
           ? `<p class="pu-muted" style="font-size:.8125rem;margin-top:.75rem">Showing the first ${d.rows.length}.</p>`
@@ -3303,23 +3426,18 @@ export function bookingsPage(d: BookingsPageData): string {
   )
 }
 
-function bookingListRow(row: BookingListRow, tz: string): string {
+function bookingListRow(row: BookingListRow, formatSlot: ReturnType<typeof bookingFormatter>): string {
   const b = row.booking
-  const when = formatInZone(b.startUtc, tz, {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  })
+  const when = formatSlot(b.startUtc)
   const coHosts =
     row.coHostNames.length > 0
       ? `<span class="pu-muted">with ${escapeHtml(joinNames(row.coHostNames))}</span>`
       : ''
   return `<li class="pu-booking-row">
       <a class="pu-booking-link" href="/dashboard/bookings/${encodeURIComponent(b.id)}">
-        <span class="pu-time">${escapeHtml(when)}</span>
-        <span class="pu-booking-main"><strong>${escapeHtml(row.eventTitle)}</strong> — ${escapeHtml(b.guestName)} ${coHosts}</span>
+        ${when.date}
+        <span class="db-appointment db-when"><strong>${when.time}</strong><span>${when.weekday}</span></span>
+        <span class="db-appointment"><strong>${escapeHtml(b.guestName)}</strong><span>${escapeHtml(row.eventTitle)} ${coHosts}</span></span>
         ${statusBadge(b)}
       </a>
     </li>`
@@ -4088,3 +4206,31 @@ export function adminPage(d: AdminPageData): string {
 
 /** The dashboard shell, for pages that live in their own module (pages/insights.ts). */
 export const dashboardShell = { top: shellTop, bottom: shellBottom }
+
+/** Apps that signed in with OAuth, each with a Disconnect. Nothing when there are none. */
+function connectedApps(d: ApiKeysPageData): string {
+  const apps = d.apps ?? []
+  if (apps.length === 0) return ''
+  const rows = apps.map((g) => {
+    const since = formatInZone(g.createdAt, d.user.tz, { month: 'short', day: 'numeric', year: 'numeric' })
+    const used = g.lastUsedAt === null ? 'not used yet' : `last used ${formatInZone(g.lastUsedAt, d.user.tz, { month: 'short', day: 'numeric' })}`
+    const access = g.scopes.includes('write') ? 'read and change' : 'read only'
+    const prompt = `Disconnect ${g.clientName}? It stops working at once.`
+    return `<li class="pu-card" style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap">
+        <div>
+          <strong>${escapeHtml(g.clientName)}</strong><br>
+          <span class="pu-muted">${escapeHtml(access)} · connected ${escapeHtml(since)} · ${escapeHtml(used)}</span>
+        </div>
+        <form method="post" action="/dashboard/api-keys/apps/${encodeURIComponent(g.id)}/delete" style="margin:0"
+              onsubmit="return confirm(${escapeHtml(JSON.stringify(prompt))})">
+          ${csrfField(d.csrf)}
+          <button class="pu-btn pu-btn-danger" type="submit" style="padding:.4rem .8rem;font-size:.875rem">Disconnect</button>
+        </form>
+      </li>`
+  })
+  return `<h2 style="margin-top:1.5rem">Connected apps</h2>
+  <p class="pu-muted">Apps you approved through "Connect" (for example Claude or ChatGPT). Each acts with the access shown.</p>
+  <ul style="list-style:none;padding:0;margin:0;display:grid;gap:.75rem">
+      ${rows.join('\n      ')}
+  </ul>`
+}

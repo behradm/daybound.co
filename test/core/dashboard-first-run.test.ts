@@ -74,6 +74,20 @@ describe('first-run checklist', () => {
     expect(html.indexOf('Upcoming')).toBeGreaterThan(html.indexOf('Get set up'))
   })
 
+  it('uses the host’s local day, escapes their name and counts completed steps', () => {
+    const html = home({
+      now: Date.UTC(2026, 11, 16, 1),
+      user: { ...user, name: '  <Grace> Hopper', tz: 'America/New_York' },
+      hasCalendarConnection: true,
+    })
+    expect(html).toContain('Tuesday 15 December')
+    expect(html).toContain('Hello, &lt;Grace&gt;.')
+    expect(html).toContain('2 of 4 complete')
+    expect(html).not.toContain('data-copy="https://punctual.test/grace"')
+    expect(html).toContain('href="/dashboard/settings#appearance"')
+    expect(home({ user: { ...user, name: '  ' } })).toContain('<h1>Welcome.</h1>')
+  })
+
   it('marks name and calendar done from the data the route passes', () => {
     const html = home({ hasCalendarConnection: true })
     expect(step(html, 'Add your name')).toContain('pu-setup-done')

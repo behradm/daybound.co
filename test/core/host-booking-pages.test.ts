@@ -10,6 +10,7 @@ import type { Booking, EventType, User } from '../../src/core/domain/types.js'
 import type { HostChangeFailure } from '../../src/core/domain/booking-hosts.js'
 import {
   bookingsPage,
+  dashboardHome,
   hostBookingPage,
   hostChangeFailureMessage,
   hostReschedulePage,
@@ -110,6 +111,25 @@ const page = (patch: Partial<Parameters<typeof hostBookingPage>[0]> = {}) =>
   })
 
 describe('bookings list', () => {
+  it('uses the same host date on the overview and booking list across midnight', () => {
+    const row = {
+      booking: booking({ startUtc: Date.UTC(2026, 8, 9, 22, 15), guestName: '<Sam>' }),
+      eventTitle: 'Review',
+      coHostNames: [],
+    }
+    const overview = dashboardHome({
+      ...chrome, eventTypes: [], upcomingBookings: [row], baseUrl: 'https://daybound.test',
+      hasCalendarConnection: false, defaultSchedule: null,
+    })
+    const list = bookingsPage({ ...chrome, view: 'upcoming', rows: [row], truncated: false })
+    for (const html of [overview, list]) {
+      expect(html).toContain('<span>Sep</span>10</time>')
+      expect(html).toContain('1:15 AM')
+      expect(html).toContain('&lt;Sam&gt;')
+      expect(html).toContain('href="/dashboard/bookings/bk_1"')
+    }
+  })
+
   it('marks the current tab and shows that tab\'s empty state', () => {
     const upcoming = bookingsPage({ ...chrome, view: 'upcoming', rows: [], truncated: false })
     expect(upcoming).toContain('href="/dashboard/bookings?view=upcoming" aria-current="page"')

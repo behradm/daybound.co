@@ -54,6 +54,8 @@ export interface PageChrome {
   description?: string
   brandName: string
   themeColor?: string
+  /** Dedicated app assets only for the signed-in workspace. */
+  dashboard?: boolean | 'settings'
   /**
    * Open Graph / Twitter card. Deliberately opt-in, not automatic: a
    * dashboard or guest-manage page carries a session or a guest's own manage
@@ -108,7 +110,7 @@ export function shellHead(chrome: PageChrome): string {
   // The browser's own bar takes the accent, when the page has one.
   const themeColor = chrome.themeColor ?? lookThemeColor(chrome.look) ?? '#0E7C4C'
   return `<!doctype html>
-<html lang="en"${chrome.embed?.theme ? ` data-theme="${chrome.embed.theme}"` : ''}>
+<html lang="en"${chrome.dashboard ? ' data-theme="light"' : chrome.embed?.theme ? ` data-theme="${chrome.embed.theme}"` : ''}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -116,7 +118,7 @@ export function shellHead(chrome: PageChrome): string {
 ${chrome.description ? `<meta name="description" content="${escapeHtml(chrome.description)}">` : ''}
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="${escapeHtml(themeColor)}">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="${chrome.dashboard ? '/daybound/mark.svg' : '/favicon.svg'}" type="image/svg+xml">
 ${
   chrome.canonical
     ? `<link rel="canonical" href="${escapeHtml(chrome.canonical)}">`
@@ -148,7 +150,12 @@ ${chrome.description ? `<meta name="twitter:description" content="${escapeHtml(c
 <link rel="preload" href="/fonts/ibmplexmono-600.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/ibmplexmono-700.woff2" as="font" type="font/woff2" crossorigin>
 ${look.preloads}<style>${pageCss()}</style>${lookCss ? `\n<style>${lookCss}</style>` : ''}${embedCss(chrome.embed ?? null) ? `\n<style>${embedCss(chrome.embed ?? null)}</style>` : ''}
-</head>
+${chrome.dashboard ? `<script>try{if(localStorage.getItem('daybound.theme')==='dark')document.documentElement.dataset.theme='dark'}catch{}</script>
+<link rel="stylesheet" href="/daybound/dashboard.css">
+<script type="module" src="/daybound/dashboard.js"></script>
+${chrome.dashboard === 'settings' ? `<link rel="stylesheet" href="/daybound/settings.css">
+<script type="module" src="/daybound/settings.js"></script>` : ''}
+` : ''}</head>
 <body>
 ${look.backdrop}<div class="pu-wrap">${look.intro ? `\n${look.intro}` : ''}`
 }

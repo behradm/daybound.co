@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { User } from '../../src/core/domain/types.js'
-import { settingsPage } from '../../src/http/pages/dashboard.js'
+import { settingsPage, type SettingsPageData } from '../../src/http/pages/dashboard.js'
 
 const user: User = {
   id: 'u_host',
@@ -115,5 +115,46 @@ describe('settingsPage structure', () => {
     expect(html).toContain('redirect from <code>/grace</code>')
     expect(html).not.toContain('role="alert" class="pu-callout"')
     expect(html).toContain('href="https://punctual.test/grace">View your booking page</a>')
+  })
+})
+
+describe('settings sections', () => {
+  const page: SettingsPageData = { channels: [], brandName: 'Daybound', user, csrf: 'tok', emailDelivery: 'brevo', baseUrl: 'https://daybound.test' }
+  const render = (options: Partial<SettingsPageData> = {}) => settingsPage({ ...page, ...options })
+
+  it('starts on Profile with links to the four sections and sensitive controls folded away', () => {
+    const html = render()
+    expect(html).toContain('data-section="profile"')
+    for (const id of ['profile', 'appearance', 'notifications', 'account']) {
+      expect(html).toContain('href="#' + id + '"')
+      expect(html).toContain('class="db-pane" id="' + id + '"')
+    }
+    expect(html).toContain('<details id="booking-link">')
+    expect(html).toContain('<details class="db-delete">')
+    expect(html.match(/class="db-control" name="booking-design" open/g)).toHaveLength(1)
+  })
+
+  it('keeps the morning digest independent of profile updates', () => {
+    const html = render({ user: { ...user, digestHour: 8 } })
+    const profile = html.split('action="/dashboard/settings/profile"')[1]!.split('</form>')[0]!
+    const digest = html.split('action="/dashboard/settings/digest"')[1]!.split('</form>')[0]!
+    expect(profile).not.toContain('name="digest_hour"')
+    expect(digest).toContain('name="digest_hour"')
+    expect(digest).toContain('<option value="8" selected>')
+    expect(digest).toContain('name="csrf"')
+    expect(digest).not.toContain('name="name"')
+  })
+
+  it('reveals the affected section after a submission, including nested controls', () => {
+    const html = render({ lookFocus: true, lookGroup: 'media', errors: { 'look-video': 'Invalid video' } })
+    expect(html).toContain('data-section="appearance"')
+    expect(html).toMatch(/name="booking-design" open>\s*<summary>Photo &amp; video/)
+    expect(html).toContain('href="/dashboard/settings#profile"')
+    expect(render({ errors: { digest_hour: 'Invalid hour' } })).toContain('data-section="notifications"')
+    expect(render({ errors: { channel: 'Invalid channel' } })).toContain('data-section="notifications"')
+    expect(render({ errors: { slug: 'Invalid link' } })).toContain('<details id="booking-link" open>')
+    const account = render({ errors: { delete_account: 'Wrong address' } })
+    expect(account).toContain('data-section="account"')
+    expect(account).toContain('<details class="db-delete" open>')
   })
 })
