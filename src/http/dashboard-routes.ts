@@ -160,6 +160,8 @@ import {
   type UpcomingBooking,
   type WeeklyDayDraft,
 } from './pages/dashboard.js'
+import { embedBuilderPage, embedPreviewPage } from './pages/embed-builder.js'
+import { embedSnippet, parseSnippetOptions, type SnippetOptions } from './embed-snippets.js'
 
 type Env = Record<string, unknown>
 
@@ -807,6 +809,67 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
           : {}),
       }),
     )
+  })
+
+  // ---------------------------------------------------------------------------
+  // Embed on your website (Daybound pt2): builder, its preview, its code
+  // ---------------------------------------------------------------------------
+
+  /** The event type's public path, under its OWNER's slug — a team's for a team event type. `ownedEventType` only returns the user's own or a team they manage. */
+  async function embedTarget(c: Ctx): Promise<{ eventType: EventType; path: string } | null> {
+    const eventType = await ownedEventType(c)
+    if (!eventType) return null
+    let ownerSlug = c.get('user').slug
+    if (eventType.ownerTeamId) {
+      const team = await c.get('repos').teams.byId(eventType.ownerTeamId)
+      if (!team) return null
+      ownerSlug = team.slug
+    }
+    return { eventType, path: `/${encodeURIComponent(ownerSlug)}/${encodeURIComponent(eventType.slug)}` }
+  }
+
+  function snippetOptionsOf(c: Ctx): SnippetOptions {
+    return parseSnippetOptions((k) => c.req.query(k))
+  }
+
+  app.get('/dashboard/event-types/:id/embed', requireSession, async (c) => {
+    const target = await embedTarget(c)
+    if (!target) return notFound(c)
+    const options = snippetOptionsOf(c)
+    return c.html(
+      embedBuilderPage({
+        brandName,
+        user: c.get('user'),
+        csrf: c.get('csrf'),
+        emailDelivery,
+        ...(emailProblem ? { emailProblem } : {}),
+        eventType: target.eventType,
+        bookingUrl: `${ports.config.baseUrl.replace(/\/$/, '')}${target.path}`,
+        options,
+        code: embedSnippet(ports.config.baseUrl, target.path, options),
+        query: new URL(c.req.url).search.slice(1),
+      }),
+    )
+  })
+
+  app.get('/dashboard/event-types/:id/embed/code', requireSession, async (c) => {
+    const target = await embedTarget(c)
+    if (!target) return c.text('Not found', 404)
+    return c.text(embedSnippet(ports.config.baseUrl, target.path, snippetOptionsOf(c)), 200, {
+      'cache-control': 'no-store',
+    })
+  })
+
+  // Framed by the builder page above, and by nothing else: SAMEORIGIN, which
+  // the security-headers middleware keeps (every other dashboard page is DENY).
+  app.get('/dashboard/event-types/:id/embed/preview', requireSession, async (c) => {
+    const target = await embedTarget(c)
+    if (!target) return notFound(c)
+    return c.html(embedPreviewPage(embedSnippet(ports.config.baseUrl, target.path, snippetOptionsOf(c))), 200, {
+      'x-frame-options': 'SAMEORIGIN',
+      'content-security-policy': "frame-ancestors 'self'",
+      'cache-control': 'no-store',
+    })
   })
 
   /**

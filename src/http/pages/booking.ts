@@ -22,7 +22,8 @@ import type { CompanyLogo,
 import { effectiveQuestions } from '../../core/domain/booking-service.js'
 import { slotStateClassName } from '../../core/slot-state.js'
 import { formatInZone, localDateString, offsetLabel } from '../../core/time/zone.js'
-import { embedResizeScriptTag } from '../embed.js'
+import { embedPageScriptTag } from '../embed.js'
+import { embedCarry, embedCss, embedHiddenInputs, type EmbedOptions, type EmbedStep } from '../embed-options.js'
 import { bookingLookCss, pageCss } from '../styles.js'
 import { parseHexColor, type BookingLook } from '../../core/domain/booking-look.js'
 
@@ -81,6 +82,12 @@ export interface PageChrome {
    * it was without it.
    */
   look?: BookingLook | null
+  /**
+   * Embedded copy only (`?embed=1`, embed-options.ts): the theme the embed
+   * asked for, and its extra CSS (hide details). Absent → the head is byte
+   * for byte what it was without it.
+   */
+  embed?: EmbedOptions | null
 }
 
 /**
@@ -91,7 +98,7 @@ export function shellHead(chrome: PageChrome): string {
   // The browser's own bar takes the accent, when the page has one.
   const themeColor = chrome.themeColor ?? parseHexColor(chrome.look?.accent) ?? '#0E7C4C'
   return `<!doctype html>
-<html lang="en">
+<html lang="en"${chrome.embed?.theme ? ` data-theme="${chrome.embed.theme}"` : ''}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -130,7 +137,7 @@ ${chrome.description ? `<meta name="twitter:description" content="${escapeHtml(c
 <link rel="preload" href="/fonts/ibmplexmono-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/ibmplexmono-600.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/ibmplexmono-700.woff2" as="font" type="font/woff2" crossorigin>
-<style>${pageCss()}</style>${lookCss ? `\n<style>${lookCss}</style>` : ''}
+<style>${pageCss()}</style>${lookCss ? `\n<style>${lookCss}</style>` : ''}${embedCss(chrome.embed ?? null) ? `\n<style>${embedCss(chrome.embed ?? null)}</style>` : ''}
 </head>
 <body>
 <div class="pu-wrap">`
@@ -165,7 +172,7 @@ export function setFooterBrand(brandName: string): void {
   footerBrand = brandName
 }
 
-export function shellFoot(poweredBy = true, embed = false, operator?: string | null): string {
+export function shellFoot(poweredBy = true, embed = false, operator?: string | null, step: EmbedStep = 'calendar'): string {
   // target="_blank": the page can sit in a customer's iframe, and the brand's
   // home page must not replace the booking flow inside it.
   const mark = `<a class="pu-mark" href="/" target="_blank" rel="noopener">${brandMark(footerBrand)}</a>`
@@ -174,7 +181,7 @@ export function shellFoot(poweredBy = true, embed = false, operator?: string | n
     : `<p class="pu-foot">Scheduling by ${mark}</p>`
   return `</div>
 ${poweredBy ? foot : ''}
-${embed ? embedResizeScriptTag() : ''}
+${embed ? embedPageScriptTag(step) : ''}
 </body></html>`
 }
 
@@ -232,6 +239,18 @@ export interface BookingPageData {
   confirmStart?: number
   /** True when served inside the embed iframe (`?embed=1`) — propagated through every internal link so the resize snippet keeps firing past the first navigation. */
   embed?: boolean
+  /** The embed's options (embed-options.ts), carried on every link and form alongside `embed`. */
+  embedOptions?: EmbedOptions | null
+}
+
+/** `&embed=1&…` for an internal link on the embedded copy, '' otherwise. URL-encoded, not HTML-escaped. */
+export function embedQuery(d: Pick<BookingPageData, 'embed' | 'embedOptions'>): string {
+  return d.embed ? `&${embedCarry(d.embedOptions ?? null)}` : ''
+}
+
+/** The same, as hidden inputs. `prefill: false` on the confirm form, whose own fields are the prefill. */
+function embedFields(d: Pick<BookingPageData, 'embed' | 'embedOptions'>, prefill: boolean): string {
+  return d.embed ? embedHiddenInputs(d.embedOptions ?? null, { prefill }) : ''
 }
 
 /**
@@ -496,7 +515,7 @@ function timezonePicker(d: BookingPageData): string {
   const offsetCh = offset.length
   return `<form class="pu-tz-form" method="get" action="${escapeHtml(action)}">
     ${hiddenFields}
-    ${d.embed ? '<input type="hidden" name="embed" value="1">' : ''}
+    ${embedFields(d, true)}
     <label class="pu-sr" for="pu-tz">Timezone</label>
     <span class="pu-tz-wrap">
       <svg class="pu-tz-globe" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"
@@ -554,7 +573,7 @@ export function monthGrid(d: BookingPageData): string {
     if (has) {
       const href =
         `${bookingPath(d)}?date=${date}&tz=${encodeURIComponent(d.guestTimezone)}` +
-        (d.embed ? '&embed=1' : '')
+        embedQuery(d)
       cells.push(
         `<a class="pu-day" data-has-slots="1"${current}${selected} href="${escapeHtml(href)}" ` +
           `aria-label="${escapeHtml(humanDate(date, d.guestTimezone))}, times available` +
@@ -574,7 +593,7 @@ export function monthGrid(d: BookingPageData): string {
   const prev = shiftMonth(d.month, -1)
   const next = shiftMonth(d.month, 1)
   const base = bookingPath(d)
-  const tzq = `&tz=${encodeURIComponent(d.guestTimezone)}${d.embed ? '&embed=1' : ''}`
+  const tzq = `&tz=${encodeURIComponent(d.guestTimezone)}${embedQuery(d)}`
 
   return `<section class="pu-card" aria-label="Choose a day">
   <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:.75rem">
@@ -626,7 +645,7 @@ export function slotList(d: BookingPageData): string {
       const href =
         `${bookingPath(d)}/confirm?start=${s.start}` +
         `&tz=${encodeURIComponent(d.guestTimezone)}` +
-        (d.embed ? '&embed=1' : '')
+        embedQuery(d)
       // nofollow: every slot is a distinct URL, and a crawler that follows
       // them enumerates the whole calendar — ten thousand confirm fetches
       // in a fortnight on one event type. Nothing on the far side is worth
@@ -700,7 +719,7 @@ export function confirmForm(
   <form method="post" action="${escapeHtml(bookingPath(d))}/confirm">
     <input type="hidden" name="start" value="${start}">
     <input type="hidden" name="tz" value="${escapeHtml(d.guestTimezone)}">
-    ${d.embed ? '<input type="hidden" name="embed" value="1">' : ''}
+    ${embedFields(d, false)}
     ${opts.holdId ? `<input type="hidden" name="hold" value="${escapeHtml(opts.holdId)}">` : ''}
     <label for="name">Your name</label>
     <input id="name" name="name" required aria-required="true" autocomplete="name"
@@ -715,7 +734,7 @@ export function confirmForm(
     ${questions}
     <div style="margin-top:1.25rem;display:flex;gap:.75rem;flex-wrap:wrap">
       <button class="pu-btn" type="submit">Confirm booking</button>
-      <a class="pu-btn pu-btn-ghost" href="${escapeHtml(bookingPath(d))}?date=${escapeHtml(localDateString(start, d.guestTimezone))}${d.embed ? '&embed=1' : ''}">Back</a>
+      <a class="pu-btn pu-btn-ghost" href="${escapeHtml(bookingPath(d))}?date=${escapeHtml(localDateString(start, d.guestTimezone))}${escapeHtml(embedQuery(d))}">Back</a>
     </div>
   </form>
 </section>`
@@ -772,7 +791,7 @@ export function slotTakenPage(d: BookingPageData, date: string): string {
   <h1>That time was just taken</h1>
   <p class="pu-muted">Someone booked it while you were filling in the form. Here are the other times that day.</p>
   <p style="margin-top:1rem">
-    <a class="pu-btn" href="${escapeHtml(bookingPath(d))}?date=${escapeHtml(date)}&tz=${encodeURIComponent(d.guestTimezone)}${d.embed ? '&embed=1' : ''}">See available times</a>
+    <a class="pu-btn" href="${escapeHtml(bookingPath(d))}?date=${escapeHtml(date)}&tz=${encodeURIComponent(d.guestTimezone)}${escapeHtml(embedQuery(d))}">See available times</a>
   </p>
 </section>`
 }

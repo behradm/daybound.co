@@ -1,6 +1,9 @@
 # Lessons Learned — Daybound
 > Entries dated ≤ 2026-12-16 are compressed one-liners; full narratives in dev-docs/lessons-archive.md.
 
+### 2026-12-16 — Test that every embed option changes the page, not just the URL
+`/embed.js` sent `theme=dark` for months while the booking page never read it. Each option the script puts on the iframe URL now has a workers test that checks the rendered page (test/workers/embeds.test.ts).
+
 ### 2026-12-16 — Run the cli/ suite too: root `npm test` skips it
 GitHub CI also runs `npm ci && npm run typecheck && npm test && npm run build` in `cli/`; a `wrangler.toml` change (BRAND_NAME) passed 1167 root tests and failed `cli/test/init.test.ts` on GitHub.
 

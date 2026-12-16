@@ -7,7 +7,10 @@
  * booked"), and `/embed.js`. A booking route opts in with `allowFraming(c)`;
  * everything else — the dashboard, sign-in, the guest manage page, polls —
  * is `frame-ancestors 'none'` + `X-Frame-Options: DENY`, so it cannot be
- * clickjacked inside someone else's page.
+ * clickjacked inside someone else's page. One narrower exception: a route
+ * that itself sends `X-Frame-Options: SAMEORIGIN` with `frame-ancestors
+ * 'self'` keeps them (the dashboard's embed preview, framed only by the
+ * dashboard's own embed page).
  *
  * Not here on purpose: a script `Content-Security-Policy`. The pages carry
  * inline scripts (the embed resize snippet, dashboard helpers), and a policy
@@ -42,7 +45,11 @@ export function securityHeaders(baseUrl: string): MiddlewareHandler<{ Variables:
     const path = c.req.path
     const frameable = c.get('frameable') === true || FRAMEABLE_PATHS.has(path)
     if (!frameable) {
-      headers['x-frame-options'] = 'DENY'
+      // A page may narrow framing to its own origin — the dashboard's embed
+      // preview, framed by the builder page — and nothing wider: any other
+      // value, or none, is DENY.
+      const own = existing.get('x-frame-options')?.toUpperCase() === 'SAMEORIGIN'
+      headers['x-frame-options'] = own ? 'SAMEORIGIN' : 'DENY'
       const csp = existing.get('content-security-policy')
       if (!csp) headers['content-security-policy'] = "frame-ancestors 'none'"
       else if (!/frame-ancestors/i.test(csp)) headers['content-security-policy'] = `${csp}; frame-ancestors 'none'`

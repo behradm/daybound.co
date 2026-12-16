@@ -1,0 +1,60 @@
+<!doctype html>
+<!--
+  Daybound pt2 embeds: every embed style on one plain page, against a local
+  dev server. Serve this folder from ANOTHER port so the embed is cross-origin,
+  as on a real customer site:
+
+    npx wrangler dev --port 8788 --var BASE_URL:http://localhost:8788
+    python3 -m http.server 8790 -d dev-docs/evidence/pt2-DBA_Looks_And_Embeds
+    open "http://localhost:8790/embed-test-page.html?base=http://localhost:8788&page=/embed-demo/intro"
+
+  `page` is any booking page path on that server. Events the widget fires
+  (daybound:page_viewed, daybound:booked, ...) are listed at the bottom.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Daybound embed test page</title>
+<style>
+body{margin:0;font:16px/1.6 system-ui,sans-serif;background:#f4f3ee;color:#1d1d1b}
+main{max-width:900px;margin:0 auto;padding:24px 20px 160px}
+section{background:#fff;border:1px solid #e2e0d8;border-radius:12px;padding:16px 20px;margin:20px 0}
+h2{margin:0 0 .5rem;font-size:1.1rem}
+code{background:#f1f0ea;padding:1px 5px;border-radius:4px;font-size:.85em}
+#log{font:13px/1.5 ui-monospace,monospace;white-space:pre-wrap;background:#111;color:#cfe;padding:12px;border-radius:8px;min-height:3em}
+</style>
+</head>
+<body>
+<main>
+<h1>Daybound embed test page</h1>
+<p>Base: <code id="base"></code> · Page: <code id="page"></code> · This page's origin: <code id="origin"></code></p>
+
+<section><h2>1. Inline (dark theme, UTM from this page's URL if present)</h2><div id="inline"></div></section>
+<section><h2>2. Pop-up button</h2><div id="button"></div></section>
+<section><h2>3. Pop-up text link</h2><p>Some text, then <span id="text"></span> inline.</p></section>
+<section><h2>4. Your own link with <code>data-daybound-open</code></h2><p><a id="own" href="#">Open the booking pop-up</a></p></section>
+<section><h2>5. <code>Daybound.open()</code> with prefill</h2><p><button id="prog" type="button">Open with name and email filled in</button></p></section>
+<section><h2>6. Plain iframe (no script)</h2><div id="iframe"></div></section>
+<section><h2>7. Floating button (bottom left) and 8. chat-style launcher (bottom right)</h2><p>Both sit in the page corners.</p></section>
+<section><h2>Events</h2><div id="log"></div></section>
+</main>
+<script>
+(function(){
+var p=new URLSearchParams(location.search),base=(p.get('base')||'http://localhost:8788').replace(/\/$/,''),page=p.get('page')||'/embed-demo/intro',url=base+page;
+document.getElementById('base').textContent=base;document.getElementById('page').textContent=page;document.getElementById('origin').textContent=location.origin;
+var log=document.getElementById('log');
+['teaser_viewed','page_viewed','time_selected','booked'].forEach(function(n){window.addEventListener('daybound:'+n,function(e){log.textContent+=new Date().toLocaleTimeString()+'  daybound:'+n+'  '+e.detail.url+'\n'})});
+function script(into,data){var s=document.createElement('script');s.src=base+'/embed.js';for(var k in data)s.setAttribute('data-'+k,data[k]);(typeof into==='string'?document.getElementById(into):into).appendChild(s);return s}
+script('inline',{url:url,style:'inline',theme:'dark',height:'600'});
+script('button',{url:url,style:'button',text:'Book a call',color:'#e4572e'});
+script('text',{url:url,style:'text',text:'book a time'});
+var own=document.getElementById('own');own.setAttribute('data-daybound-open','');own.setAttribute('data-url',url);own.setAttribute('data-hide-details','true');
+document.getElementById('prog').onclick=function(){window.Daybound&&window.Daybound.open({url:url,prefill:{name:'Test Guest',email:'guest@example.com'},utm:{utmSource:'test-page'}})};
+var f=document.createElement('iframe');f.src=url+'?embed=1&theme=light';f.title='Booking page';f.width='100%';f.height='700';f.style.border='0';document.getElementById('iframe').appendChild(f);
+script(document.body,{url:url,style:'badge',position:'left',text:'Book now'});
+script(document.body,{url:url,style:'launcher',text:'Book a meeting',color:'#1f3a93'});
+})();
+</script>
+</body>
+</html>
