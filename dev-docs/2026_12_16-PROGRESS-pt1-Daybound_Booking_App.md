@@ -1,13 +1,13 @@
 ---
 date_created: 2026-12-16
-date_edited: 2026-12-16T15:30
+date_edited: 2026-12-16T15:55
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
 status: PROGRESS
 series: daybound-booking-app
 part: 1
 lineage: []
 progress:
-  start_line: 121
+  start_line: 145
   start_heading: "## Progress"
   updated_by: Claude
   summary: >
@@ -60,6 +60,30 @@ tags: [dev-docs, booking, calendly-alternative, punctual, christmas-2026]
 
 **Out of scope for pt1:** payments, video calls and notes (LaSuite Meet), signing (SignuDoc), separate locked spaces per company, mobile apps.
 
+### Version 1 — what we launch and what we don't
+
+Behrad, 16.12.2026: "want to keep the first version" — version 1 stays small. Read by Claude as: ship what Punctual already does well, with Behrad's design on top; build nothing big before launch.
+
+| Launching in version 1 | Status |
+|---|---|
+| Sign up with email, own booking link per person | ✅ in Punctual |
+| Google and Microsoft calendar connection | ✅ in Punctual (Google capped at 100 users until verified) |
+| Meeting types, booking, rescheduling, cancelling, reminders | ✅ in Punctual |
+| Small teams: shared and rotating bookings | ✅ in Punctual (teammate must already have an account) |
+| Booking emails to guest and host | ✅ in Punctual, needs an email provider when online |
+| Behrad's design, video backgrounds | To build |
+| Daybound name and logo everywhere (no "punctual" footer) | To build |
+
+| Not in version 1 | Why |
+|---|---|
+| Payments | Behrad: "Payments later" order; free launch |
+| Video calls and notes | Behrad: booking first |
+| Signing (DocuSign replacement) | Behrad: booking first |
+| Separate locked spaces per company | Not needed for one-person businesses and small teams |
+| Mobile apps | Web page works on phones |
+
+**Open — Behrad to decide:** are "team invites by email" (scope item 3) and "each customer's own colours and background" (scope item 4) in version 1 or later?
+
 **Done when:** a stranger can sign up, connect Google Calendar, share a Daybound link styled by Behrad's design, and a guest can book, reschedule and cancel, with real emails arriving.
 
 ## Context
@@ -73,7 +97,7 @@ cd /Users/abm/CascadeProjects/daybound.co
 npm run dev            # http://localhost:8787
 ```
 
-- **Sign in:** enter any email at /login. No email is sent; the sign-in link (`/auth/callback?token=…`) is printed in the terminal running `npm run dev`.
+- **Sign in:** enter any email at /login, then open http://localhost:8787/dev/inbox and click the link. No email is sent locally. The inbox is emptied when the dev server restarts.
 - **First account is admin** (Admin page: sign-up policy, company logo).
 - **Local name:** `.dev.vars` sets `BRAND_NAME=Daybound` (gitignored, local only).
 - **Fresh database:** local data lives in `.wrangler/`; `npm run migrate:local` sets up the tables.
@@ -109,7 +133,7 @@ npm run dev            # http://localhost:8787
 
 **Open items (assumed, not confirmed by Behrad):**
 - Product name "Daybound" taken from the folder name `daybound.co`.
-- No GitHub repo or `origin` remote yet; nothing pushed anywhere.
+- GitHub: `origin` = https://github.com/behradm/daybound.co (public), created by Behrad.
 - Hosting on Cloudflare (Punctual is built for it); account and domain not chosen.
 
 **Risks:**
@@ -119,6 +143,15 @@ npm run dev            # http://localhost:8787
 - MIT requires keeping Punctual's copyright line (Sergey Bulaev) in `LICENSE`.
 
 ## Progress
+
+### 2026-12-16 — Claude (sign-in fix, GitHub)
+
+- **State:** implemented and tested locally; pushed to GitHub (see Proof)
+- **Changed:** Behrad's sign-in with his own email "doesn't work": the link only went to the dev terminal. Added a local inbox: `src/adapters/email/local-inbox.ts`, page `src/http/pages/local-inbox.ts`, route `/dev/inbox` in `src/http/router.ts`, link on the "Check your inbox" page. Only on for no email provider + `http://localhost`/`127.0.0.1`; 404 anywhere else. Commit 4ae9080 (branch `feat/pt1-Daybound_Booking_App`, fast-forwarded into main). Added `origin` remote. Version 1 launch list added to Scope.
+- **Proof:** `npm test` 57 files, 975 tests passed (7 new in `test/core/local-inbox.test.ts`); typecheck clean.
+- **Owner:** Behrad
+- **Blocker:** none
+- **Next:** Behrad decides whether team invites and per-customer colours are in version 1.
 
 ### 2026-12-16 — Claude
 
