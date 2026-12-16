@@ -258,6 +258,52 @@ describe('delete my account — calendar events move to the host who stays', () 
   })
 })
 
+// ---- the organiser handed the booking over BEFORE closing the account -------
+const ORG2 = 'usr_ho_org2'
+const HA = 'usr_ho_ha'
+const TEAM_HO2 = 'team_ho_hand'
+const ET_HO2 = 'et_ho_hand'
+const CONN_ORG2 = 'conn_ho_org2'
+const CONN_HA = 'conn_ho_ha'
+
+describe('delete my account — after handing the booking over first', () => {
+  beforeAll(async () => {
+    await seedUser(ORG2, 'Orla Handover', 'org2-ho')
+    await seedUser(HA, 'Hal Stays', 'ha-ho')
+    await seedTeam(TEAM_HO2, 'hand-ho', [[ORG2, 'member'], [HA, 'admin']])
+    await seedEventType(ET_HO2, TEAM_HO2, [ORG2, HA])
+    await seedConnection(CONN_ORG2, ORG2)
+    await seedConnection(CONN_HA, HA)
+    await seedBooking('bk_ho_handed', ET_HO2, [ORG2, HA], NOW + 3 * DAY, 'hand-ho@example.test', { [CONN_ORG2]: 'evt_handed' })
+  })
+
+  it('a remaining host can still cancel the real event after the original organiser is deleted', async () => {
+    // Handover: the host removes the organiser from the booking; the event stays under the organiser's connection.
+    const hostCookie = await seedSession(HA)
+    const csrf = /name="csrf" value="([^"]+)"/.exec(await (await get('/dashboard/bookings/bk_ho_handed', hostCookie)).text())?.[1] ?? ''
+    const handed = await post(`/dashboard/bookings/bk_ho_handed/hosts/${ORG2}/remove`, { csrf }, hostCookie)
+    expect(handed.status).toBeLessThan(400)
+    await drainCalendarJobs()
+    const mid = await bookingRow('bk_ho_handed')
+    expect(JSON.parse(mid!.host_user_ids_json)).toEqual([HA])
+    expect(Object.keys(JSON.parse(mid!.external_event_ids_json))).toContain(CONN_ORG2)
+
+    // The former organiser (no longer a host) closes their account.
+    const res = await deleteAccount(ORG2, 'org2-ho@example.test')
+    expect(res.status).toBe(302)
+    expect(calls.deleted).toContain(`${CONN_ORG2}:evt_handed`)
+    const after = JSON.parse((await bookingRow('bk_ho_handed'))!.external_event_ids_json) as Record<string, string>
+    expect(Object.keys(after)).toEqual([CONN_HA])
+
+    // The remaining host cancels: the delete reaches the event that exists.
+    sent.length = 0
+    const csrf2 = /name="csrf" value="([^"]+)"/.exec(await (await get('/dashboard/bookings/bk_ho_handed', hostCookie)).text())?.[1] ?? ''
+    expect((await post('/dashboard/bookings/bk_ho_handed/cancel', { csrf: csrf2 }, hostCookie)).status).toBeLessThan(400)
+    await drainCalendarJobs()
+    expect(calls.deleted).toContain(`${CONN_HA}:${after[CONN_HA]}`)
+  })
+})
+
 // ===========================================================================
 // 2. Deleting a team takes every upcoming booking with it
 // ===========================================================================

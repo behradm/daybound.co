@@ -203,6 +203,24 @@ export function createAccountRepository(session: D1DatabaseSession): AccountRepo
       return rows.results.map((r) => r.id)
     },
 
+    async upcomingBookingIdsOnConnections(connectionIds, now) {
+      if (connectionIds.length === 0) return []
+      // The reference is a JSON object keyed by connection id, so the keys
+      // are matched, not the text: a booking counts whether or not the
+      // connection's owner is still one of its hosts.
+      const marks = connectionIds.map((_, i) => `?${i + 2}`).join(',')
+      const rows = await session
+        .prepare(
+          `SELECT id FROM bookings
+           WHERE status = 'confirmed' AND start_utc > ?1
+             AND EXISTS (SELECT 1 FROM json_each(bookings.external_event_ids_json) WHERE key IN (${marks}))
+           ORDER BY start_utc`,
+        )
+        .bind(now, ...connectionIds)
+        .all<{ id: string }>()
+      return rows.results.map((r) => r.id)
+    },
+
     async imageInUse(key) {
       const row = await session
         .prepare(

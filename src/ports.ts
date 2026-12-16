@@ -115,6 +115,13 @@ export interface AccountRepository {
    */
   upcomingBookingIdsOnDeletedEventTypes(userId: string, now: number): Promise<string[]>
   /**
+   * Confirmed bookings starting after `now` whose stored calendar event
+   * reference is under any of these connections — whether or not the
+   * connection's owner still hosts the booking (a host handed over before
+   * leaving keeps the event under their connection).
+   */
+  upcomingBookingIdsOnConnections(connectionIds: string[], now: number): Promise<string[]>
+  /**
    * Whether any row still shows this stored image key — a user's photo or
    * booking-page background, a team's logo or background, an event type's
    * logo, or the instance's company logo. Image

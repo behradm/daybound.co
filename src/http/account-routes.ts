@@ -16,7 +16,9 @@
  *     departing connection onto the new primary host's. The calendar work
  *     for each runs NOW rather than queued: the queued job would find the
  *     calendar connection already deleted and leave the event on the
- *     guest's calendar for good.
+ *     guest's calendar for good. The same is done for every other upcoming
+ *     booking whose event sits under their connections (one they handed over
+ *     earlier and no longer host).
  *  3. One D1 batch deletes everything else, re-checking every blocker inside
  *     itself. All or nothing: a failure leaves a whole account, never half.
  *  4. Best-effort clean-up that needs the rows gone first: the provider
@@ -328,6 +330,14 @@ export function mountAccountRoutes(app: App, deps: AccountRouteDeps): void {
 
     // Read before the rows go: the grants to revoke and the images to check.
     const connections = await repos.connections.listForUser(user.id)
+
+    // Any upcoming booking whose calendar event is still under one of their
+    // connections — including one they handed over earlier and no longer
+    // host — moves to the host who stays, or loses its reference.
+    for (const id of await repos.account.upcomingBookingIdsOnConnections(connections.map((x) => x.id), ports.clock.now())) {
+      await releaseCalendarEvents(c, id)
+      await syncNow(id, 'update')
+    }
     const images = await imageKeys(repos, user, before.standings)
 
     // ---- 3. everything else, in one batch that re-checks every blocker ----
