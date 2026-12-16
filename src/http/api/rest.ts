@@ -193,11 +193,18 @@ export async function authenticateApiRequest(
   const check = await ports.rateLimiter.check('api:key', parsed.prefix, limit.limit, limit.windowSeconds)
   if (!check.allowed) return tooManyRequests(ports, check.resetAt)
 
-  // One session per request (ADR-0007 §1). Authentication touches
-  // `last_used_at`, which is a write even on a GET — harmless on an
-  // unconstrained session, because the mode constrains reads, not writes.
+  // The key and its user are read from the PRIMARY (bookmark mode with no
+  // bookmark — see createD1Repositories), never from an `unconstrained`
+  // session: a read replica that has not yet seen a Revoke (or an account
+  // deletion) would otherwise keep accepting the key. Same rule as the
+  // session cookie and OAuth tokens (mcp/server.ts). A bookmarked request
+  // already reads the primary, so it keeps its one session (ADR-0007 §1);
+  // only a safe-method request pays for a second one. The handlers below use
+  // the request's own session, as before.
+  // test/workers/oauth.test.ts pins it ("API keys are read from the primary").
   const repos = ports.repositories(scope)
-  const authed = await authenticateApiKey({ repos, crypto: ports.crypto }, raw, ports.clock.now())
+  const primary = scope.consistency === 'bookmark' && !scope.bookmark ? repos : ports.repositories({ consistency: 'bookmark' })
+  const authed = await authenticateApiKey({ repos: primary, crypto: ports.crypto }, raw, ports.clock.now())
   if (!authed) return failed('That API key is not valid.')
 
   return { ok: true, auth: { key: authed.key, user: authed.user, repos, scope } }

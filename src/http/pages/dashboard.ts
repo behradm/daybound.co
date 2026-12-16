@@ -44,7 +44,7 @@ import type { CompanyLogo,
   User,
   WeeklySchedule,
 } from '../../core/domain/types.js'
-import type { BookingListView, CalendarProviderName, EmailDelivery } from '../../ports.js'
+import type { BookingListView, CalendarProviderName, EmailDelivery, OAuthGrantListing } from '../../ports.js'
 import type { HostChangeFailure } from '../../core/domain/booking-hosts.js'
 import { HOME_INTRO_MAX, HOME_TITLE_MAX, type HomeSettings } from '../../core/domain/home.js'
 import { CHANNEL_EVENTS, type NotificationChannel } from '../../core/domain/chat-notify.js'
@@ -2423,6 +2423,8 @@ export interface ApiKeysPageData extends DashboardChrome {
   /** Scopes ticked on a failed submit; both by default. */
   scopesValue?: readonly string[]
   errors?: Record<string, string>
+  /** Apps connected with OAuth (an MCP connector such as Claude or ChatGPT). */
+  apps?: OAuthGrantListing[]
 }
 
 /**
@@ -2473,6 +2475,7 @@ export function apiKeysPage(d: ApiKeysPageData): string {
   <h1>API keys</h1>
   <p class="pu-muted">Keys authenticate the REST API and the MCP server. An agent's authority is exactly its key's scopes.</p>
   ${list}
+  ${connectedApps(d)}
   <form class="pu-card" method="post" action="/dashboard/api-keys" style="margin-top:1.5rem">
     ${csrfField(d.csrf)}
     <h2>Create a key</h2>
@@ -4203,3 +4206,31 @@ export function adminPage(d: AdminPageData): string {
 
 /** The dashboard shell, for pages that live in their own module (pages/insights.ts). */
 export const dashboardShell = { top: shellTop, bottom: shellBottom }
+
+/** Apps that signed in with OAuth, each with a Disconnect. Nothing when there are none. */
+function connectedApps(d: ApiKeysPageData): string {
+  const apps = d.apps ?? []
+  if (apps.length === 0) return ''
+  const rows = apps.map((g) => {
+    const since = formatInZone(g.createdAt, d.user.tz, { month: 'short', day: 'numeric', year: 'numeric' })
+    const used = g.lastUsedAt === null ? 'not used yet' : `last used ${formatInZone(g.lastUsedAt, d.user.tz, { month: 'short', day: 'numeric' })}`
+    const access = g.scopes.includes('write') ? 'read and change' : 'read only'
+    const prompt = `Disconnect ${g.clientName}? It stops working at once.`
+    return `<li class="pu-card" style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap">
+        <div>
+          <strong>${escapeHtml(g.clientName)}</strong><br>
+          <span class="pu-muted">${escapeHtml(access)} · connected ${escapeHtml(since)} · ${escapeHtml(used)}</span>
+        </div>
+        <form method="post" action="/dashboard/api-keys/apps/${encodeURIComponent(g.id)}/delete" style="margin:0"
+              onsubmit="return confirm(${escapeHtml(JSON.stringify(prompt))})">
+          ${csrfField(d.csrf)}
+          <button class="pu-btn pu-btn-danger" type="submit" style="padding:.4rem .8rem;font-size:.875rem">Disconnect</button>
+        </form>
+      </li>`
+  })
+  return `<h2 style="margin-top:1.5rem">Connected apps</h2>
+  <p class="pu-muted">Apps you approved through "Connect" (for example Claude or ChatGPT). Each acts with the access shown.</p>
+  <ul style="list-style:none;padding:0;margin:0;display:grid;gap:.75rem">
+      ${rows.join('\n      ')}
+  </ul>`
+}

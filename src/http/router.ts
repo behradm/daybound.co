@@ -17,6 +17,7 @@ import { localInboxPage } from './pages/local-inbox.js'
 import { streamPage } from './streaming.js'
 import { buildApiRoutes } from './api/rest.js'
 import { buildMcpRoutes } from './mcp/server.js'
+import { buildOAuthRoutes } from './oauth-routes.js'
 import { buildEmbedRoutes } from './embed.js'
 import { buildDashboardRoutes } from './dashboard-routes.js'
 import { buildPollRoutes } from './poll-routes.js'
@@ -235,6 +236,9 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
   app.route('/api/v1', buildApiRoutes(ports, slots))
   // The MCP sub-app registers its handlers at '/', so it mounts at '/mcp'.
   app.route('/mcp', buildMcpRoutes(ports, slots))
+  // OAuth for MCP connectors (Claude, ChatGPT): /.well-known metadata and
+  // /oauth/*. Before the dashboard and the two-segment booking catch-all.
+  app.route('/', buildOAuthRoutes(ports))
   app.route('/', buildEmbedRoutes(ports))
 
   // Dashboard, auth and guest-manage routes. Mount order is load-bearing:

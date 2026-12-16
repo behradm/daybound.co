@@ -69,6 +69,7 @@ export interface Repositories {
   idempotency: IdempotencyRepository
   settings: SettingsRepository
   account: AccountRepository
+  oauth: OAuthRepository
 
   /** Counts for the opt-in telemetry ping (ADR-0006 §5). Nothing identifying. */
   telemetryCounts(): Promise<{ users: number; eventTypes: number; bookings: number }>
@@ -79,6 +80,84 @@ export interface Repositories {
    * than their own last edit. Null when nothing was written.
    */
   bookmark(): string | null
+}
+
+/** An app registered through Dynamic Client Registration (RFC 7591). Public: no secret. */
+export interface OAuthClient {
+  id: string
+  name: string
+  redirectUris: string[]
+  createdAt: number
+}
+
+/** A one-time authorization code, stored by hash. */
+export interface OAuthCode {
+  codeHash: string
+  clientId: string
+  userId: string
+  redirectUri: string
+  codeChallenge: string
+  scopes: string[]
+  resource: string
+  expiresAt: number
+  createdAt: number
+}
+
+/** "App X may act for user Y": the live access and refresh token, by hash. */
+export interface OAuthGrant {
+  id: string
+  clientId: string
+  userId: string
+  scopes: string[]
+  resource: string
+  accessHash: string
+  accessExpiresAt: number
+  refreshHash: string
+  refreshExpiresAt: number
+  lastUsedAt: number | null
+  createdAt: number
+}
+
+/** A grant with its app's name, for the dashboard's "Connected apps". */
+export interface OAuthGrantListing extends OAuthGrant {
+  clientName: string
+}
+
+/** The new token pair a refresh writes. */
+export interface OAuthRotation {
+  accessHash: string
+  accessExpiresAt: number
+  refreshHash: string
+  refreshExpiresAt: number
+}
+
+/** OAuth 2.1 storage for the MCP connector sign-in (migration 0022). */
+export interface OAuthRepository {
+  createClient(client: OAuthClient): Promise<void>
+  clientById(id: string): Promise<OAuthClient | null>
+  /** Also sweeps expired codes. */
+  createCode(code: OAuthCode, now: number): Promise<void>
+  /** Single-use: deletes the row and returns it, or null if it is gone or expired. */
+  consumeCode(codeHash: string, now: number): Promise<OAuthCode | null>
+  /** Also sweeps grants whose refresh token has expired, with their spent tokens. */
+  createGrant(grant: OAuthGrant, now: number): Promise<void>
+  grantByAccessHash(accessHash: string): Promise<OAuthGrant | null>
+  grantByRefreshHash(refreshHash: string): Promise<OAuthGrant | null>
+  /**
+   * The grant that already used up this refresh token, at any rotation in its
+   * life — a replay. Null when the hash was never spent (or its grant is gone).
+   */
+  grantBySpentRefreshHash(refreshHash: string): Promise<OAuthGrant | null>
+  /**
+   * Swap in a new token pair, only if the grant still holds `fromRefreshHash`,
+   * and record `fromRefreshHash` as spent. False when another refresh won the
+   * race (or the grant is gone).
+   */
+  rotate(grantId: string, fromRefreshHash: string, next: OAuthRotation, now: number): Promise<boolean>
+  touch(grantId: string, at: number): Promise<void>
+  listForUser(userId: string): Promise<OAuthGrantListing[]>
+  /** The grant and its spent-token record. */
+  deleteGrant(grantId: string): Promise<void>
 }
 
 /**
@@ -352,6 +431,15 @@ export interface BookingRepository {
    */
   listForHostByStatus(hostUserId: string, opts: BookingListOptions): Promise<Booking[]>
   /**
+   * The bookings one user may see, filtered and paged — the MCP server's
+   * `list_bookings`. A row is visible when the user attends it (same
+   * primary-OR-co-host match as `listForHost`) or when it was booked through
+   * an event type of a team they manage (`managedTeamIds`, or every team's
+   * for `allTeams`) — exactly the rows `/dashboard/bookings/:id` opens for
+   * them. Keyset paging on (start_utc, id) in the view's order.
+   */
+  search(opts: BookingSearchOptions): Promise<Booking[]>
+  /**
    * Confirmed bookings whose `start_utc` falls in `range` — the caller
    * resolves a host-local calendar day to a UTC range (`dayRange`) before
    * calling this, because only the caller knows which host's timezone that
@@ -461,6 +549,28 @@ export interface BookingListOptions {
   view: BookingListView
   now: number
   /** Cap on rows, so a busy host's history cannot become a full scan. */
+  limit: number
+}
+
+/** `upcoming`/`past`/`cancelled` as on the dashboard; `all` is every status, newest start first. */
+export type BookingSearchView = BookingListView | 'all'
+
+export interface BookingSearchOptions {
+  userId: string
+  /** Teams whose bookings the user may see without attending (they manage them). */
+  managedTeamIds: string[]
+  /** The instance admin: every team's bookings. */
+  allTeams: boolean
+  view: BookingSearchView
+  now: number
+  /** Start time window, `start_utc >= from` and `start_utc < to`. */
+  from?: number
+  to?: number
+  eventTypeId?: string
+  /** Case-insensitive substring of the guest's name or email. */
+  guest?: string
+  /** The last row of the previous page; the next page starts after it. */
+  after?: { startUtc: number; id: string }
   limit: number
 }
 

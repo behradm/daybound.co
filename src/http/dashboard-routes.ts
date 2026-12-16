@@ -95,6 +95,7 @@ import { saveCalendarConnection } from './calendar-connect.js'
 import { insightsPage } from './pages/insights.js'
 import { mountPollDashboard } from './poll-routes.js'
 import { mountAccountRoutes } from './account-routes.js'
+import { OAUTH_RETURN_COOKIE, oauthReturnPath } from '../core/domain/oauth.js'
 import { DELETE_ERROR_KEY } from './pages/account.js'
 import { CHANNEL_EVENTS, channelAad, parseChannelEvents, parseDestination, type ChannelConfig, type NotificationChannel } from '../core/domain/chat-notify.js'
 import { postChatMessage } from '../adapters/chat.js'
@@ -201,12 +202,12 @@ const SIGNIN_CONFIRM_TTL_S = 15 * 60
  * A short-lived cookie's name: `__Host-` on https, for the same reason as the
  * session cookie (see `SESSION_COOKIE_NAME`), plain on http localhost.
  */
-function flowCookieName(base: string, secure: boolean): string {
+export function flowCookieName(base: string, secure: boolean): string {
   return secure ? `__Host-${base}` : base
 }
 
 /** `Set-Cookie` for one of those cookies. Path=/ always — `__Host-` requires it. Max-Age 0 clears. */
-function flowCookie(name: string, value: string, maxAgeSeconds: number, secure: boolean): string {
+export function flowCookie(name: string, value: string, maxAgeSeconds: number, secure: boolean): string {
   return `${name}=${value}; Path=/; SameSite=Lax; Max-Age=${maxAgeSeconds}; HttpOnly${secure ? '; Secure' : ''}`
 }
 
@@ -221,6 +222,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   const hash = (value: string): Promise<string> => ports.crypto.hash(value)
   const oauthStateCookie = flowCookieName('daybound_oauth', secureCookies)
   const signinCookie = flowCookieName('daybound_signin', secureCookies)
+  const oauthReturnCookie = flowCookieName(OAUTH_RETURN_COOKIE, secureCookies)
 
   /** This request's session cookie, under whichever name this deployment reads (`sessionCookieNamesToRead`). */
   function readSessionCookie(c: Ctx): string | null {
@@ -542,6 +544,13 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
 
   function startSession(c: Ctx, sessionToken: string): Response {
     c.header('set-cookie', serializeSessionCookie(sessionToken, sessionCookieOptions(secureCookies)), { append: true })
+    // Sign-in started by an app's "Connect" (/oauth/authorize): back to its
+    // consent screen. Only that path on this site — see oauthReturnPath.
+    const back = oauthReturnPath(readCookie(c.req.header('cookie'), oauthReturnCookie))
+    if (back) {
+      c.header('set-cookie', flowCookie(oauthReturnCookie, '', 0, secureCookies), { append: true })
+      return c.redirect(back, 302)
+    }
     return c.redirect('/dashboard', 302)
   }
 
@@ -2571,8 +2580,9 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   app.get('/dashboard/api-keys', requireSession, async (c) => {
     const user = c.get('user')
     const keys = await c.get('repos').apiKeys.listForUser(user.id)
+    const apps = await c.get('repos').oauth.listForUser(user.id)
     return c.html(apiKeysPage({ brandName, user, csrf: c.get('csrf'),
- emailDelivery, ...(emailProblem ? { emailProblem } : {}), keys }))
+ emailDelivery, ...(emailProblem ? { emailProblem } : {}), keys, apps }))
   })
 
   /**
@@ -2608,6 +2618,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
           emailDelivery,
         ...(emailProblem ? { emailProblem } : {}),
           keys,
+          apps: await repos.oauth.listForUser(user.id),
           nameValue: name,
           scopesValue: scopes,
           errors,
@@ -2623,8 +2634,9 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     await advanceBookmark(c)
 
     const keys = await repos.apiKeys.listForUser(user.id)
+    const apps = await repos.oauth.listForUser(user.id)
     return c.html(apiKeysPage({ brandName, user, csrf: c.get('csrf'),
- emailDelivery, ...(emailProblem ? { emailProblem } : {}), keys, newKey: created.raw }))
+ emailDelivery, ...(emailProblem ? { emailProblem } : {}), keys, apps, newKey: created.raw }))
   })
 
   /**
@@ -2650,6 +2662,24 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     if (!mine.some((k) => k.id === id)) return notFound(c)
 
     await repos.apiKeys.delete(id)
+    await advanceBookmark(c)
+    return c.redirect('/dashboard/api-keys', 302)
+  })
+
+  /**
+   * Disconnect an app that signed in with OAuth (Claude, ChatGPT): its grant
+   * row goes, so its access and refresh tokens stop working at once.
+   */
+  app.post('/dashboard/api-keys/apps/:id/delete', requireSession, async (c) => {
+    const form = await c.req.formData()
+    if (!(await csrfOk(c, form))) return csrfRejected(c)
+
+    const repos = c.get('repos')
+    const id = c.req.param('id') ?? ''
+    const mine = await repos.oauth.listForUser(c.get('user').id)
+    if (!mine.some((g) => g.id === id)) return notFound(c)
+
+    await repos.oauth.deleteGrant(id)
     await advanceBookmark(c)
     return c.redirect('/dashboard/api-keys', 302)
   })
@@ -2790,18 +2820,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const jobTitleRaw = String(form.get('job_title') ?? '').trim()
     const companyRaw = String(form.get('company') ?? '').trim()
     const companyUrlRaw = String(form.get('company_url') ?? '').trim()
-    const errors: Record<string, string> = {}
-
-    if (name.length === 0) errors['name'] = 'Name is required'
-    else if (name.length > 120) errors['name'] = 'Must be 120 characters or fewer'
-    if (jobTitleRaw.length > 120) errors['job_title'] = 'Must be 120 characters or fewer'
-    if (companyRaw.length > 120) errors['company'] = 'Must be 120 characters or fewer'
-    // The URL lands in an href on a public page — only absolute http(s), so a
-    // stored value can never be a javascript:/data: scheme.
-    if (companyUrlRaw.length > 200) errors['company_url'] = 'Must be 200 characters or fewer'
-    else if (companyUrlRaw !== '' && !isHttpUrl(companyUrlRaw)) {
-      errors['company_url'] = 'Must be a full link starting with https://'
-    }
+    const errors = validateProfileFields({ name, jobTitle: jobTitleRaw, company: companyRaw, companyUrl: companyUrlRaw })
 
     if (Object.keys(errors).length > 0) {
       return c.html(
@@ -4319,7 +4338,7 @@ function guestScope(): RequestScope {
   return { consistency: 'bookmark' }
 }
 
-function readCookie(header: string | undefined, name: string): string | null {
+export function readCookie(header: string | undefined, name: string): string | null {
   if (!header) return null
   for (const part of header.split(';')) {
     const eq = part.indexOf('=')
@@ -4545,13 +4564,33 @@ function locationTypeOf(value: string): EventType['locationType'] {
 }
 
 /**
+ * The profile form's rules — name, job title, company and company link,
+ * already trimmed. Keyed by the form's field names. Shared with the MCP
+ * server's `update_profile`, so the two cannot drift.
+ */
+export function validateProfileFields(input: { name: string; jobTitle: string; company: string; companyUrl: string }): Record<string, string> {
+  const errors: Record<string, string> = {}
+  if (input.name.length === 0) errors['name'] = 'Name is required'
+  else if (input.name.length > 120) errors['name'] = 'Must be 120 characters or fewer'
+  if (input.jobTitle.length > 120) errors['job_title'] = 'Must be 120 characters or fewer'
+  if (input.company.length > 120) errors['company'] = 'Must be 120 characters or fewer'
+  // The URL lands in an href on a public page — only absolute http(s), so a
+  // stored value can never be a javascript:/data: scheme.
+  if (input.companyUrl.length > 200) errors['company_url'] = 'Must be 200 characters or fewer'
+  else if (input.companyUrl !== '' && !isHttpUrl(input.companyUrl)) {
+    errors['company_url'] = 'Must be a full link starting with https://'
+  }
+  return errors
+}
+
+/**
  * Field-level validation for an event type.
  *
  * The duration rule is not cosmetic: bookings claim 5-minute buckets
  * (ADR-0002 §1), so a duration off the grid would claim a bucket it does not
  * fill and quietly block time nobody booked.
  */
-async function validateEventType(
+export async function validateEventType(
   repos: Repositories,
   user: User,
   draft: EventType,

@@ -48,9 +48,13 @@ import {
   isHost,
   resolveHosts,
   toInstant,
-  type ApiAuth,
 } from '../api/rest.js'
-import { API_BOOKING_USER_LIMIT, limitFor } from '../abuse-limits.js'
+import { API_AUTH_FAILURE_IP_LIMIT, API_BOOKING_USER_LIMIT, MCP_SETTINGS_USER_LIMIT, limitFor, rateLimitIp } from '../abuse-limits.js'
+import { API_KEY_RATE_LIMIT, type ApiAuthResult } from '../api/rest.js'
+import { authenticateAccessToken, looksLikeAccessToken, mcpResource, oauthIssuer } from '../../core/domain/oauth.js'
+import { defineTool, text, toolError, trimSlash, type Tool, type ToolDefinition, type ToolDeps, type ToolResult } from './common.js'
+import { BOOKING_TOOLS } from './tools-bookings.js'
+import { SETTINGS_TOOLS } from './tools-settings.js'
 
 // ---------------------------------------------------------------------------
 // Protocol constants
@@ -72,13 +76,19 @@ const ASSUMED_PROTOCOL_VERSION = '2025-03-26'
 const SERVER_INFO = { name: 'daybound', title: 'Daybound scheduling', version: '0.1.0' }
 
 /**
- * Shown to the model once, at connect time. Two facts it cannot infer and will
- * otherwise get wrong: slot starts are not free-form, and times are instants.
+ * Shown to the model once, at connect time. Facts it cannot infer and will
+ * otherwise get wrong: slot starts are not free-form, times are instants,
+ * and settings changes are live for real guests the moment they are made.
  */
 const INSTRUCTIONS = [
-  'This is a scheduling service. Use list_event_types to find what can be booked,',
-  'get_available_slots to see when, then create_booking with a `start` copied exactly',
+  'This is Daybound, a booking app. The account owner can see their bookings and change their settings through you.',
+  'Bookings: list_bookings (filter by status, dates, meeting type, guest) and get_booking for one in full.',
+  'Booking a guest: list_event_types, then get_available_slots, then create_booking with a `start` copied exactly',
   'from a slot — an arbitrary time will be refused even if it looks free.',
+  'Settings: meeting types (get_event_type, create_event_type, update_event_type), working hours and days off',
+  '(list_schedules, update_schedule, set_date_override, remove_date_override), the booking page look',
+  '(get_booking_look, update_booking_look) and the profile (get_profile, update_profile).',
+  'Every change is live on the public booking page at once, so confirm with the owner before changing anything.',
   'All times are UTC instants; a timezone parameter only affects how they are rendered.',
 ].join(' ')
 
@@ -96,25 +106,9 @@ const INSUFFICIENT_SCOPE = -32003
 // Tools
 // ---------------------------------------------------------------------------
 
-interface ToolDefinition {
-  name: string
-  title: string
-  description: string
-  inputSchema: Record<string, unknown>
-  /** Hints, not enforcement — the scope check below is the enforcement. */
-  annotations: {
-    readOnlyHint: boolean
-    destructiveHint?: boolean
-    idempotentHint?: boolean
-    openWorldHint: boolean
-  }
-  /** Which API-key scope the caller must hold. */
-  scope: typeof API_SCOPE_READ | typeof API_SCOPE_WRITE
-}
-
 const ISO_HINT = 'ISO-8601 with an explicit offset, e.g. "2026-08-20T14:30:00Z", or epoch milliseconds as a number.'
 
-const TOOLS: ToolDefinition[] = [
+const CORE_TOOL_DEFS: ToolDefinition[] = [
   {
     name: 'list_event_types',
     title: 'List event types',
@@ -237,7 +231,6 @@ const TOOLS: ToolDefinition[] = [
   },
 ]
 
-const TOOLS_BY_NAME = new Map(TOOLS.map((t) => [t.name, t]))
 
 // ---------------------------------------------------------------------------
 // Argument schemas
@@ -277,6 +270,40 @@ const cancelArgs = z.object({
 })
 
 // ---------------------------------------------------------------------------
+// The registry
+// ---------------------------------------------------------------------------
+
+function core(name: string): ToolDefinition {
+  const def = CORE_TOOL_DEFS.find((d) => d.name === name)
+  if (!def) throw new Error(`mcp: no definition for ${name}`)
+  return def
+}
+
+/**
+ * Every tool, in the order `tools/list` shows them: the original scheduling
+ * five, then booking visibility, then settings.
+ */
+const TOOLS: Tool[] = [
+  defineTool({ def: core('list_event_types'), schema: listEventTypesArgs, run: listEventTypes }),
+  defineTool({ def: core('get_available_slots'), schema: getSlotsArgs, run: getAvailableSlots }),
+  defineTool({ def: core('create_booking'), schema: createBookingArgs, run: createBooking }),
+  defineTool({ def: core('reschedule_booking'), schema: rescheduleArgs, run: rescheduleBooking }),
+  defineTool({ def: core('cancel_booking'), schema: cancelArgs, run: cancelBooking }),
+  ...BOOKING_TOOLS,
+  ...SETTINGS_TOOLS,
+]
+
+const TOOLS_BY_NAME = new Map(TOOLS.map((t) => [t.def.name, t]))
+
+/** Every tool's name and scope — for the docs page and tests. */
+export const MCP_TOOL_CATALOGUE: ReadonlyArray<Pick<ToolDefinition, 'name' | 'title' | 'description' | 'scope'>> = TOOLS.map((t) => ({
+  name: t.def.name,
+  title: t.def.title,
+  description: t.def.description,
+  scope: t.def.scope,
+}))
+
+// ---------------------------------------------------------------------------
 // JSON-RPC plumbing
 // ---------------------------------------------------------------------------
 
@@ -289,24 +316,55 @@ interface JsonRpcRequest {
   params?: Record<string, unknown>
 }
 
-interface ToolContent {
-  type: 'text'
-  text: string
-}
-
-interface ToolResult {
-  content: ToolContent[]
-  isError?: boolean
-}
-
 function rpcResult(id: JsonRpcId, result: unknown, status = 200): Response {
   return json({ jsonrpc: '2.0', id, result }, status)
 }
 
-function rpcError(id: JsonRpcId, code: number, message: string, status = 200, data?: unknown): Response {
+function rpcError(id: JsonRpcId, code: number, message: string, status = 200, data?: unknown, headers: Record<string, string> = {}): Response {
   const error: Record<string, unknown> = { code, message }
   if (data !== undefined) error['data'] = data
-  return json({ jsonrpc: '2.0', id, error }, status)
+  return json({ jsonrpc: '2.0', id, error }, status, headers)
+}
+
+/**
+ * Who is calling: an API key (`pk_…`, exactly as the REST API checks it) or
+ * an OAuth access token from a connector (`dbo_at_…`, core/domain/oauth.ts).
+ * Both end as the same `ApiAuth`, so every scope check below is one path.
+ * The same per-network failure gate covers both.
+ */
+async function authenticateMcpRequest(
+  ports: EnginePorts,
+  authorization: string | undefined,
+  scope: RequestScope,
+  clientIp: string | null,
+): Promise<ApiAuthResult> {
+  const raw = /^Bearer\s+(\S+)$/i.exec((authorization ?? '').trim())?.[1] ?? null
+  if (!raw || !looksLikeAccessToken(raw)) return authenticateApiRequest(ports, authorization, scope, clientIp)
+
+  const network = rateLimitIp(clientIp)
+  const failLimit = limitFor(ports.config, 'api:auth_fail:ip', API_AUTH_FAILURE_IP_LIMIT)
+  if (ports.rateLimiter.peek) {
+    const gate = await ports.rateLimiter.peek('api:auth_fail:ip', network, failLimit.limit, failLimit.windowSeconds)
+    if (!gate.allowed) return { ok: false, response: new Response(null, { status: 429 }) }
+  }
+  // The token, its grant and its user are read from the PRIMARY (bookmark
+  // mode with no bookmark — see createD1Repositories), never from the
+  // request's own session, which is `unconstrained` for read-only calls: a
+  // read replica that has not yet seen a Disconnect, a revocation or a
+  // refresh-token replay would otherwise keep accepting the token. Same rule
+  // as the session cookie (requireSession's bootstrap read).
+  // test/workers/oauth.test.ts pins it ("reads the token from the primary").
+  const primary = ports.repositories({ consistency: 'bookmark' })
+  const authed = await authenticateAccessToken({ crypto: ports.crypto, repos: primary, now: ports.clock.now() }, raw, mcpResource(ports.config.baseUrl))
+  if (!authed) {
+    await ports.rateLimiter.check('api:auth_fail:ip', network, failLimit.limit, failLimit.windowSeconds)
+    return { ok: false, response: new Response(null, { status: 401 }) }
+  }
+  const limit = limitFor(ports.config, 'api:key', API_KEY_RATE_LIMIT)
+  const check = await ports.rateLimiter.check('api:key', authed.key.id, limit.limit, limit.windowSeconds)
+  if (!check.allowed) return { ok: false, response: new Response(null, { status: 429 }) }
+  // The tools themselves use the request's session, as with an API key.
+  return { ok: true, auth: { key: authed.key, user: authed.user, repos: ports.repositories(scope), scope } }
 }
 
 function json(body: unknown, status: number, headers: Record<string, string> = {}): Response {
@@ -314,15 +372,6 @@ function json(body: unknown, status: number, headers: Record<string, string> = {
     status,
     headers: { 'content-type': 'application/json; charset=utf-8', ...headers },
   })
-}
-
-function text(value: unknown): ToolResult {
-  return { content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }] }
-}
-
-/** A refusal the model should reason about, not a transport failure. */
-function toolError(message: string): ToolResult {
-  return { content: [{ type: 'text', text: message }], isError: true }
 }
 
 // ---------------------------------------------------------------------------
@@ -382,19 +431,26 @@ export function buildMcpRoutes(ports: EnginePorts, slots: SlotService): Hono<{ B
     // decided before the session exists (ADR-0007 §2).
     const scope: RequestScope = writesFor(message) ? { consistency: 'bookmark' } : { consistency: 'unconstrained' }
 
-    const authResult = await authenticateApiRequest(ports, c.req.header('authorization'), scope, c.req.header('cf-connecting-ip') ?? null)
+    const authResult = await authenticateMcpRequest(ports, c.req.header('authorization'), scope, c.req.header('cf-connecting-ip') ?? null)
     if (!authResult.ok) {
       const status = authResult.response.status
       // Re-shaped as JSON-RPC: an MCP client parses the body as a message and
-      // would otherwise see a problem document it cannot interpret.
+      // would otherwise see a problem document it cannot interpret. A 401
+      // names the protected-resource metadata (RFC 9728 §5.1): that is how a
+      // connector finds out it can sign in with OAuth.
       return rpcError(
         id,
         status === 429 ? RATE_LIMITED : UNAUTHORIZED,
         status === 429
           ? 'Rate limit exceeded. Retry shortly.'
-          : 'Provide an API key as `Authorization: Bearer pk_…`.',
+          : 'Sign in through your MCP client (OAuth), or provide an API key as `Authorization: Bearer pk_…`.',
         status,
         { httpStatus: status },
+        status === 401
+          ? {
+              'www-authenticate': `Bearer realm="daybound", resource_metadata="${oauthIssuer(ports.config.baseUrl)}/.well-known/oauth-protected-resource/mcp", scope="read write"`,
+            }
+          : {},
       )
     }
     const auth = authResult.auth
@@ -411,7 +467,7 @@ export function buildMcpRoutes(ports: EnginePorts, slots: SlotService): Hono<{ B
           // Only the tools this key may actually call. An agent shown a tool it
           // is not allowed to use will call it and report a failure to the user;
           // omitting it is the honest description of its authority.
-          tools: TOOLS.filter((t) => hasScope(auth.key, t.scope)).map(publicTool),
+          tools: TOOLS.filter((t) => hasScope(auth.key, t.def.scope)).map((t) => publicTool(t.def)),
         })
 
       case 'tools/call':
@@ -475,18 +531,12 @@ function writesFor(message: JsonRpcRequest): boolean {
   if (message.method !== 'tools/call') return false
   const name = message.params?.['name']
   if (typeof name !== 'string') return false
-  return TOOLS_BY_NAME.get(name)?.scope === API_SCOPE_WRITE
+  return TOOLS_BY_NAME.get(name)?.def.scope === API_SCOPE_WRITE
 }
 
 // ---------------------------------------------------------------------------
 // tools/call
 // ---------------------------------------------------------------------------
-
-interface ToolDeps {
-  ports: EnginePorts
-  slots: SlotService
-  auth: ApiAuth
-}
 
 async function handleToolCall(
   id: JsonRpcId,
@@ -499,15 +549,16 @@ async function handleToolCall(
   }
   const tool = TOOLS_BY_NAME.get(name)
   if (!tool) {
-    return rpcError(id, METHOD_NOT_FOUND, `Unknown tool "${name}".`)
+    // -32602, as the spec's own example for an unknown tool.
+    return rpcError(id, INVALID_PARAMS, `Unknown tool "${name}". Call tools/list for the tools this connection may use.`)
   }
-  if (!hasScope(deps.auth.key, tool.scope)) {
+  if (!hasScope(deps.auth.key, tool.def.scope)) {
     // Authority, not outcome: the host application should surface this to a
-    // human who can issue a better key, rather than the model retrying.
+    // human who can grant more, rather than the model retrying.
     return rpcError(
       id,
       INSUFFICIENT_SCOPE,
-      `This API key does not carry the \`${tool.scope}\` scope required by ${name}.`,
+      `This connection does not carry the \`${tool.def.scope}\` scope required by ${name}.`,
       403,
     )
   }
@@ -515,20 +566,18 @@ async function handleToolCall(
   const args = (params?.['arguments'] ?? {}) as unknown
 
   try {
-    switch (name) {
-      case 'list_event_types':
-        return await run(id, listEventTypesArgs, args, (input) => listEventTypes(deps, input))
-      case 'get_available_slots':
-        return await run(id, getSlotsArgs, args, (input) => getAvailableSlots(deps, input))
-      case 'create_booking':
-        return await run(id, createBookingArgs, args, (input) => createBooking(deps, input))
-      case 'reschedule_booking':
-        return await run(id, rescheduleArgs, args, (input) => rescheduleBooking(deps, input))
-      case 'cancel_booking':
-        return await run(id, cancelArgs, args, (input) => cancelBooking(deps, input))
-      default:
-        return rpcError(id, METHOD_NOT_FOUND, `Unknown tool "${name}".`)
+    if (tool.def.settingsWrite) {
+      // One bucket per user across every key and connected app, like
+      // `api:bookings:user`: settings changes are cheap to make and an agent
+      // in a loop can make thousands.
+      const limit = limitFor(deps.ports.config, 'mcp:settings:user', MCP_SETTINGS_USER_LIMIT)
+      const check = await deps.ports.rateLimiter.check('mcp:settings:user', deps.auth.user.id, limit.limit, limit.windowSeconds)
+      if (!check.allowed) {
+        const retryAfter = Math.max(1, Math.ceil((check.resetAt - deps.ports.clock.now()) / 1000))
+        return rpcResult(id, toolError(`Too many settings changes from this account. Try again in ${retryAfter} seconds.`))
+      }
     }
+    return await run(id, tool.schema, args, (input) => tool.run(deps, input))
   } catch (err) {
     // An unexpected throw is ours, not the model's; it gets a protocol error
     // rather than an `isError` result the model would try to work around.
@@ -540,9 +589,10 @@ async function handleToolCall(
 /**
  * Validate then execute.
  *
- * Schema-invalid arguments are a protocol error (-32602) per the MCP spec, not
- * an `isError` result: the call never happened, and the message names the exact
- * field so the model can correct it on the next attempt.
+ * Schema-invalid arguments are a tool execution error (`isError: true`), as
+ * the MCP spec requires since 2025-11-25: the model sees the message, which
+ * names the exact field, and can correct it on the next attempt. A JSON-RPC
+ * -32602 is for a malformed `tools/call` itself, which a model rarely sees.
  */
 async function run<T extends z.ZodTypeAny>(
   id: JsonRpcId,
@@ -555,7 +605,7 @@ async function run<T extends z.ZodTypeAny>(
     const detail = parsed.error.issues
       .map((issue) => `${issue.path.length > 0 ? issue.path.join('.') : '(root)'}: ${issue.message}`)
       .join('; ')
-    return rpcError(id, INVALID_PARAMS, `Invalid arguments — ${detail}`)
+    return rpcResult(id, toolError(`Invalid arguments — ${detail}`))
   }
   return rpcResult(id, await execute(parsed.data as z.infer<T>))
 }
@@ -914,8 +964,4 @@ function failureMessage(
     case 'policy':
       return `The booking was refused: ${detail ?? 'it does not satisfy this event type\'s rules.'}`
   }
-}
-
-function trimSlash(url: string): string {
-  return url.endsWith('/') ? url.slice(0, -1) : url
 }
