@@ -32,7 +32,6 @@ import { parseHexColor, type BookingLook } from '../../core/domain/booking-look.
  * curious guest clicking "punctual:" wants the project, not another loop
  * back into the same deployment they're already looking at.
  */
-export const PUNCTUAL_SITE_URL = 'https://punctual.sh'
 
 /** Daybound: the text wordmark (`daybound:`) for a brand name, escaped. */
 export function brandMark(brandName: string): string {
@@ -155,17 +154,24 @@ ${chrome.description ? `<meta name="twitter:description" content="${escapeHtml(c
  * "acme scheduler:" opening punctual.sh instead of Acme's own site would be
  * an unrelated, confusing destination for that click.
  */
+/**
+ * Daybound: the footer names this deployment's own brand (set once from
+ * config.brandName by buildRouter), not the upstream project. One deployment
+ * has one brand, so a module-level value is enough; the default covers code
+ * paths and tests that render a footer without a router.
+ */
+let footerBrand = 'Daybound'
+export function setFooterBrand(brandName: string): void {
+  footerBrand = brandName
+}
+
 export function shellFoot(poweredBy = true, embed = false, operator?: string | null): string {
-  // target="_blank": this page can be embedded in a customer's iframe
-  // (`embed`, below), and an external destination navigating the iframe
-  // itself in place would either hit the host site's framing restrictions
-  // and go blank, or strand the guest on punctual.sh with no way back into
-  // the booking flow. A new tab is correct whether embedded or not — this
-  // link now leaves the deployment entirely.
-  const mark = `<a class="pu-mark" href="${PUNCTUAL_SITE_URL}" target="_blank" rel="noopener">punctual<span>:</span></a>`
+  // target="_blank": the page can sit in a customer's iframe, and the brand's
+  // home page must not replace the booking flow inside it.
+  const mark = `<a class="pu-mark" href="/" target="_blank" rel="noopener">${brandMark(footerBrand)}</a>`
   const foot = operator
     ? `<p class="pu-foot">${escapeHtml(operator)} · scheduling by ${mark}</p>`
-    : `<p class="pu-foot">${mark} — scheduling that shows up on time</p>`
+    : `<p class="pu-foot">Scheduling by ${mark}</p>`
   return `</div>
 ${poweredBy ? foot : ''}
 ${embed ? embedResizeScriptTag() : ''}

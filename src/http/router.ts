@@ -45,6 +45,7 @@ import {
   errorPage,
   eventHeader,
   monthGrid,
+  setFooterBrand,
   shellFoot,
   shellHead,
   slotList,
@@ -88,6 +89,7 @@ function recordView(ports: EnginePorts, request: Request, kind: InsightKind, eve
 }
 
 export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bindings: Env; Variables: FramingVars }> {
+  setFooterBrand(ports.config.brandName)
   const app = new Hono<{ Bindings: Env; Variables: FramingVars }>()
   const publicScope: RequestScope = { consistency: 'unconstrained' }
 

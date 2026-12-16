@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import type { EventType, Slot, User } from '../../src/core/domain/types.js'
-import { eventHeader, hostsRow, joinNames, monthGrid, shellFoot, slotList, type BookingPageData } from '../../src/http/pages/booking.js'
+import { eventHeader, hostsRow, joinNames, monthGrid, setFooterBrand, shellFoot, slotList, type BookingPageData } from '../../src/http/pages/booking.js'
 
 const host: User = {
   id: 'u_host',
@@ -151,16 +151,20 @@ describe('eventHeader host identity', () => {
 })
 
 describe('shellFoot operator line', () => {
-  it('anchors the footer with the operator and keeps the wordmark as attribution', () => {
+  // Daybound: the footer names this deployment's brand (config.brandName,
+  // set by buildRouter through setFooterBrand) and links to its own home.
+  afterEach(() => setFooterBrand('Daybound'))
+
+  it('anchors the footer with the operator and the brand mark', () => {
     const html = shellFoot(true, false, 'Acme Inc')
     expect(html).toContain('Acme Inc · scheduling by')
-    expect(html).toContain('punctual<span>:</span>')
-    expect(html).not.toContain('scheduling that shows up on time')
+    expect(html).toContain('daybound<span>:</span>')
+    expect(html).not.toContain('punctual')
   })
 
-  it('keeps the product tagline when there is no operator', () => {
+  it('says "Scheduling by <brand>" when there is no operator', () => {
     const html = shellFoot(true, false, null)
-    expect(html).toContain('punctual<span>:</span></a> — scheduling that shows up on time')
+    expect(html).toContain('Scheduling by <a class="pu-mark" href="/" target="_blank" rel="noopener">daybound<span>:</span></a>')
   })
 
   it('escapes an attacker-controlled operator', () => {
@@ -169,22 +173,11 @@ describe('shellFoot operator line', () => {
     expect(html).toContain('&lt;img onerror=x&gt;')
   })
 
-  it('the wordmark links to punctual.sh, not this deployment\'s own homepage', () => {
-    // On a self-hosted install, "/" is that operator's own homepage — a
-    // guest clicking the wordmark wants the project, not a loop back into
-    // the same instance they're already on.
-    const html = shellFoot(true, false, 'Acme Inc')
-    expect(html).toContain('<a class="pu-mark" href="https://punctual.sh" target="_blank" rel="noopener">')
-    expect(html).not.toContain('href="/"')
-  })
-
-  it('the wordmark text stays literally "punctual" regardless of the deployment — it has no brandName parameter', () => {
-    // The mark links externally to punctual.sh; if it echoed a rebranded
-    // deployment's own BRAND_NAME as its text, "acme scheduler:" would open
-    // an unrelated site instead of Acme's own. Fixed as attribution to the
-    // open-source project, decoupled from any configurable display name.
+  it('uses the configured brand name, escaped', () => {
+    setFooterBrand('Acme <b>')
     const html = shellFoot(true, false, null)
-    expect(html).toContain('<a class="pu-mark" href="https://punctual.sh" target="_blank" rel="noopener">punctual<span>:</span></a>')
+    expect(html).toContain('acme &lt;b&gt;<span>:</span>')
+    expect(html).not.toContain('<b>')
   })
 
   it('opens in a new tab even when embedded, so a click cannot navigate the customer\'s iframe away from the booking flow', () => {
