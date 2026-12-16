@@ -347,8 +347,15 @@ async function authenticateMcpRequest(
     const gate = await ports.rateLimiter.peek('api:auth_fail:ip', network, failLimit.limit, failLimit.windowSeconds)
     if (!gate.allowed) return { ok: false, response: new Response(null, { status: 429 }) }
   }
-  const repos = ports.repositories(scope)
-  const authed = await authenticateAccessToken({ crypto: ports.crypto, repos, now: ports.clock.now() }, raw, mcpResource(ports.config.baseUrl))
+  // The token, its grant and its user are read from the PRIMARY (bookmark
+  // mode with no bookmark — see createD1Repositories), never from the
+  // request's own session, which is `unconstrained` for read-only calls: a
+  // read replica that has not yet seen a Disconnect, a revocation or a
+  // refresh-token replay would otherwise keep accepting the token. Same rule
+  // as the session cookie (requireSession's bootstrap read).
+  // test/workers/oauth.test.ts pins it ("reads the token from the primary").
+  const primary = ports.repositories({ consistency: 'bookmark' })
+  const authed = await authenticateAccessToken({ crypto: ports.crypto, repos: primary, now: ports.clock.now() }, raw, mcpResource(ports.config.baseUrl))
   if (!authed) {
     await ports.rateLimiter.check('api:auth_fail:ip', network, failLimit.limit, failLimit.windowSeconds)
     return { ok: false, response: new Response(null, { status: 401 }) }
@@ -356,7 +363,8 @@ async function authenticateMcpRequest(
   const limit = limitFor(ports.config, 'api:key', API_KEY_RATE_LIMIT)
   const check = await ports.rateLimiter.check('api:key', authed.key.id, limit.limit, limit.windowSeconds)
   if (!check.allowed) return { ok: false, response: new Response(null, { status: 429 }) }
-  return { ok: true, auth: { key: authed.key, user: authed.user, repos, scope } }
+  // The tools themselves use the request's session, as with an API key.
+  return { ok: true, auth: { key: authed.key, user: authed.user, repos: ports.repositories(scope), scope } }
 }
 
 function json(body: unknown, status: number, headers: Record<string, string> = {}): Response {

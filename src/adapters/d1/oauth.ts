@@ -58,7 +58,6 @@ function mapGrant(r: Row | null | undefined): OAuthGrant | null {
     accessExpiresAt: Number(r['access_expires_at']),
     refreshHash: String(r['refresh_hash']),
     refreshExpiresAt: Number(r['refresh_expires_at']),
-    previousRefreshHash: r['previous_refresh_hash'] == null ? null : String(r['previous_refresh_hash']),
     lastUsedAt: r['last_used_at'] == null ? null : Number(r['last_used_at']),
     createdAt: Number(r['created_at']),
   }
@@ -95,13 +94,17 @@ export function createOAuthRepository(session: D1DatabaseSession): OAuthReposito
     },
     async createGrant(g, now) {
       await session.batch([
+        q(
+          'DELETE FROM oauth_spent_refresh_tokens WHERE grant_id IN (SELECT id FROM oauth_grants WHERE refresh_expires_at <= ?)',
+          now,
+        ),
         q('DELETE FROM oauth_grants WHERE refresh_expires_at <= ?', now),
         q(
           `INSERT INTO oauth_grants (id, client_id, user_id, scopes_json, resource, access_hash, access_expires_at,
-             refresh_hash, refresh_expires_at, previous_refresh_hash, last_used_at, created_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+             refresh_hash, refresh_expires_at, last_used_at, created_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
           g.id, g.clientId, g.userId, JSON.stringify(g.scopes), g.resource, g.accessHash, g.accessExpiresAt,
-          g.refreshHash, g.refreshExpiresAt, g.previousRefreshHash, g.lastUsedAt, g.createdAt,
+          g.refreshHash, g.refreshExpiresAt, g.lastUsedAt, g.createdAt,
         ),
       ])
     },
@@ -111,17 +114,32 @@ export function createOAuthRepository(session: D1DatabaseSession): OAuthReposito
     async grantByRefreshHash(hash) {
       return mapGrant(await q('SELECT * FROM oauth_grants WHERE refresh_hash = ?', hash).first<Row>())
     },
-    async grantByPreviousRefreshHash(hash) {
-      return mapGrant(await q('SELECT * FROM oauth_grants WHERE previous_refresh_hash = ?', hash).first<Row>())
+    async grantBySpentRefreshHash(hash) {
+      return mapGrant(
+        await q(
+          'SELECT g.* FROM oauth_spent_refresh_tokens s JOIN oauth_grants g ON g.id = s.grant_id WHERE s.refresh_hash = ?',
+          hash,
+        ).first<Row>(),
+      )
     },
-    async rotate(grantId, fromRefreshHash, next) {
-      const res = await q(
-        `UPDATE oauth_grants
-            SET access_hash = ?, access_expires_at = ?, refresh_hash = ?, refresh_expires_at = ?, previous_refresh_hash = refresh_hash
-          WHERE id = ? AND refresh_hash = ?`,
-        next.accessHash, next.accessExpiresAt, next.refreshHash, next.refreshExpiresAt, grantId, fromRefreshHash,
-      ).run()
-      return (res.meta.changes ?? 0) > 0
+    async rotate(grantId, fromRefreshHash, next, now) {
+      // One batch: the swap, then the old hash recorded as spent — but only
+      // if the swap happened (the grant now holds the NEW hash, which is
+      // random, so the INSERT … SELECT finds a row only after this UPDATE).
+      const [swap] = await session.batch([
+        q(
+          `UPDATE oauth_grants
+              SET access_hash = ?, access_expires_at = ?, refresh_hash = ?, refresh_expires_at = ?
+            WHERE id = ? AND refresh_hash = ?`,
+          next.accessHash, next.accessExpiresAt, next.refreshHash, next.refreshExpiresAt, grantId, fromRefreshHash,
+        ),
+        q(
+          `INSERT OR IGNORE INTO oauth_spent_refresh_tokens (refresh_hash, grant_id, spent_at)
+           SELECT ?, id, ? FROM oauth_grants WHERE id = ? AND refresh_hash = ?`,
+          fromRefreshHash, now, grantId, next.refreshHash,
+        ),
+      ])
+      return (swap?.meta.changes ?? 0) > 0
     },
     async touch(grantId, at) {
       await q('UPDATE oauth_grants SET last_used_at = ? WHERE id = ?', at, grantId).run()
@@ -136,7 +154,10 @@ export function createOAuthRepository(session: D1DatabaseSession): OAuthReposito
       return (r.results ?? []).map((row): OAuthGrantListing => ({ ...mapGrant(row)!, clientName: String(row['client_name']) }))
     },
     async deleteGrant(grantId) {
-      await q('DELETE FROM oauth_grants WHERE id = ?', grantId).run()
+      await session.batch([
+        q('DELETE FROM oauth_spent_refresh_tokens WHERE grant_id = ?', grantId),
+        q('DELETE FROM oauth_grants WHERE id = ?', grantId),
+      ])
     },
   }
 }

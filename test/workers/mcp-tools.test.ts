@@ -294,6 +294,26 @@ describe('get_booking', () => {
     expect(String(full['startInHostTimezone'])).toContain('11:00')
     expect(String(full['startInGuestTimezone'])).toContain('05:00')
   })
+
+  it('keeps every saved answer after the meeting type\'s questions change, as the dashboard does', async () => {
+    const ports = testPorts()
+    const app = buildApp(ports)
+    const host = await seedHost(ports)
+    const repos = ports.repositories({ consistency: 'bookmark' })
+    const booking = await insertBooking(repos, {
+      eventTypeId: host.eventType.id,
+      hostUserId: host.user.id,
+      startUtc: Date.UTC(2031, 0, 16, 10, 0),
+      answers: { company: 'Acme', budget: '10k' },
+    })
+    // The host replaces "Company" with a new question; "budget" never had one.
+    await repos.eventTypes.update(host.eventType.id, { questions: [{ id: 'role', label: 'Your role', type: 'text', required: false }] })
+    const full = await ok<{ answers: unknown[] }>(app, host.readKey, 'get_booking', { bookingId: booking.id })
+    expect(full.answers).toEqual([
+      { questionId: 'company', question: 'company', answer: 'Acme' },
+      { questionId: 'budget', question: 'budget', answer: '10k' },
+    ])
+  })
 })
 
 // ---------------------------------------------------------------------------

@@ -209,7 +209,6 @@ export async function exchangeCode(
       accessExpiresAt: t.accessExpiresAt,
       refreshHash: await deps.crypto.hash(t.refresh),
       refreshExpiresAt: t.refreshExpiresAt,
-      previousRefreshHash: null,
       lastUsedAt: null,
       createdAt: deps.now,
     },
@@ -224,9 +223,10 @@ export async function refreshGrant(deps: Deps, input: { refreshToken: string; cl
   const hash = await deps.crypto.hash(input.refreshToken)
   const grant = await deps.repos.oauth.grantByRefreshHash(hash)
   if (!grant) {
-    // An old refresh token presented again: someone holds a copy. End the
-    // grant so neither copy works; the person connects again.
-    const replayed = await deps.repos.oauth.grantByPreviousRefreshHash(hash)
+    // An earlier refresh token of this grant presented again — at any
+    // rotation, not only the last: someone holds a copy. End the grant so no
+    // copy works; the person connects again.
+    const replayed = await deps.repos.oauth.grantBySpentRefreshHash(hash)
     if (replayed) await deps.repos.oauth.deleteGrant(replayed.id)
     return invalidGrant('The refresh token is unknown, revoked or already used.')
   }
@@ -241,7 +241,7 @@ export async function refreshGrant(deps: Deps, input: { refreshToken: string; cl
     accessExpiresAt: t.accessExpiresAt,
     refreshHash: await deps.crypto.hash(t.refresh),
     refreshExpiresAt: t.refreshExpiresAt,
-  })
+  }, deps.now)
   if (!rotated) return invalidGrant('The refresh token was already used.')
   return { ok: true, body: tokenBody(t, grant.scopes) }
 }

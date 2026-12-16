@@ -114,7 +114,6 @@ export interface OAuthGrant {
   accessExpiresAt: number
   refreshHash: string
   refreshExpiresAt: number
-  previousRefreshHash: string | null
   lastUsedAt: number | null
   createdAt: number
 }
@@ -140,19 +139,24 @@ export interface OAuthRepository {
   createCode(code: OAuthCode, now: number): Promise<void>
   /** Single-use: deletes the row and returns it, or null if it is gone or expired. */
   consumeCode(codeHash: string, now: number): Promise<OAuthCode | null>
-  /** Also sweeps grants whose refresh token has expired. */
+  /** Also sweeps grants whose refresh token has expired, with their spent tokens. */
   createGrant(grant: OAuthGrant, now: number): Promise<void>
   grantByAccessHash(accessHash: string): Promise<OAuthGrant | null>
   grantByRefreshHash(refreshHash: string): Promise<OAuthGrant | null>
-  /** The grant whose PREVIOUS refresh token this is — a replay. */
-  grantByPreviousRefreshHash(refreshHash: string): Promise<OAuthGrant | null>
   /**
-   * Swap in a new token pair, only if the grant still holds `fromRefreshHash`.
-   * False when another refresh won the race (or the grant is gone).
+   * The grant that already used up this refresh token, at any rotation in its
+   * life — a replay. Null when the hash was never spent (or its grant is gone).
    */
-  rotate(grantId: string, fromRefreshHash: string, next: OAuthRotation): Promise<boolean>
+  grantBySpentRefreshHash(refreshHash: string): Promise<OAuthGrant | null>
+  /**
+   * Swap in a new token pair, only if the grant still holds `fromRefreshHash`,
+   * and record `fromRefreshHash` as spent. False when another refresh won the
+   * race (or the grant is gone).
+   */
+  rotate(grantId: string, fromRefreshHash: string, next: OAuthRotation, now: number): Promise<boolean>
   touch(grantId: string, at: number): Promise<void>
   listForUser(userId: string): Promise<OAuthGrantListing[]>
+  /** The grant and its spent-token record. */
   deleteGrant(grantId: string): Promise<void>
 }
 

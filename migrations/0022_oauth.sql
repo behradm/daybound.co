@@ -7,10 +7,14 @@
 --   oauth_codes    one-time authorization codes, 10 minutes, stored as a
 --                  SHA-256 hash; redeeming deletes the row.
 --   oauth_grants   one row per "app X may act for user Y": the current
---                  access and refresh token, both as SHA-256 hashes, and the
---                  refresh token it replaced, so a replayed old refresh token
---                  is recognised and ends the grant (OAuth 2.1 §4.3.1).
+--                  access and refresh token, both as SHA-256 hashes.
 --                  Deleting the row is revoking the connection.
+--   oauth_spent_refresh_tokens
+--                  every refresh token a grant has used up, by hash, for the
+--                  grant's whole life — so ANY earlier refresh token
+--                  presented again, however many rotations ago, is
+--                  recognised and ends the grant (OAuth 2.1 §4.3.1). Goes
+--                  with the grant.
 --
 -- Raw tokens are never stored: a copy of this table signs nobody in.
 
@@ -44,11 +48,16 @@ CREATE TABLE IF NOT EXISTS oauth_grants (
   access_expires_at     INTEGER NOT NULL,
   refresh_hash          TEXT NOT NULL,
   refresh_expires_at    INTEGER NOT NULL,
-  previous_refresh_hash TEXT,
   last_used_at          INTEGER,
   created_at            INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS oauth_grants_access_idx ON oauth_grants (access_hash);
 CREATE UNIQUE INDEX IF NOT EXISTS oauth_grants_refresh_idx ON oauth_grants (refresh_hash);
-CREATE INDEX IF NOT EXISTS oauth_grants_previous_idx ON oauth_grants (previous_refresh_hash);
+
+CREATE TABLE IF NOT EXISTS oauth_spent_refresh_tokens (
+  refresh_hash TEXT PRIMARY KEY,
+  grant_id     TEXT NOT NULL,
+  spent_at     INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS oauth_spent_refresh_grant_idx ON oauth_spent_refresh_tokens (grant_id);
 CREATE INDEX IF NOT EXISTS oauth_grants_user_idx ON oauth_grants (user_id);

@@ -19,6 +19,7 @@
  *   magic_link_tokens      deleted (matched by the user's email)
  *   api_keys, webhooks     deleted
  *   oauth_grants, oauth_codes  deleted — every connected app loses access
+ *   oauth_spent_refresh_tokens  those of the user's grants, deleted
  *   calendar_connections   deleted (the caller revokes the grant first where it can)
  *   schedules              the user's own deleted; `created_by`/`updated_by`
  *                          naming them on someone else's schedule set to NULL
@@ -178,6 +179,7 @@ export function createAccountRepository(session: D1DatabaseSession): AccountRepo
         q(`DELETE FROM availability_schedules WHERE user_id = ?1`, userId),
         q(`DELETE FROM calendar_connections WHERE user_id = ?1`, userId),
         q(`DELETE FROM api_keys WHERE user_id = ?1`, userId),
+        q(`DELETE FROM oauth_spent_refresh_tokens WHERE grant_id IN (SELECT id FROM oauth_grants WHERE user_id = ?1)`, userId),
         q(`DELETE FROM oauth_grants WHERE user_id = ?1`, userId),
         q(`DELETE FROM oauth_codes WHERE user_id = ?1`, userId),
         q(`DELETE FROM webhooks WHERE user_id = ?1`, userId),

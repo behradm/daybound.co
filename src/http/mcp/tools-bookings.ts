@@ -16,7 +16,6 @@
 import { z } from 'zod'
 import type { Booking, EventType, User } from '../../core/domain/types.js'
 import type { BookingSearchView, Repositories } from '../../ports.js'
-import { answeredQuestions } from '../../core/domain/booking-service.js'
 import { formatInZone, isValidTimeZone } from '../../core/time/zone.js'
 import { dayRange } from '../../engine.js'
 import { API_SCOPE_READ, toInstant } from '../api/rest.js'
@@ -247,9 +246,13 @@ const getBooking = defineTool({
     }
     const look = lookups(repos)
     const base = trimSlash(deps.ports.config.baseUrl)
-    const answers = eventType
-      ? answeredQuestions(eventType, booking.answers).map((a) => ({ question: a.question.label, answer: a.value }))
-      : Object.entries(booking.answers).map(([question, answer]) => ({ question, answer }))
+    // Every saved answer, exactly as the dashboard's booking page shows it
+    // (bookingDetailPage): labelled by today's question when its id still
+    // exists, by the stored id when the question was since edited away. A
+    // host who changes a meeting type's questions must not lose what earlier
+    // guests answered.
+    const labels = new Map((eventType?.questions ?? []).map((q) => [q.id, q.label]))
+    const answers = Object.entries(booking.answers).map(([id, value]) => ({ questionId: id, question: labels.get(id) ?? id, answer: value }))
     const canChange = booking.status === 'confirmed' && (booking.hostUserId === user.id || booking.hostUserIds.includes(user.id))
     return text({
       bookingId: booking.id,

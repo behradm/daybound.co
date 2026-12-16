@@ -443,6 +443,26 @@ describe('tokens', () => {
     expect((await token(w, { grant_type: 'refresh_token', refresh_token: String(r1.json['refresh_token']), client_id: c.cid })).json['error']).toBe('invalid_grant')
   })
 
+  it('a replay of ANY earlier refresh token ends the connection, however many rotations ago', async () => {
+    const w = world()
+    const c = await connect(w)
+    let refresh = c.refresh
+    let access = c.access
+    for (let i = 0; i < 4; i++) {
+      const r = await token(w, { grant_type: 'refresh_token', refresh_token: refresh, client_id: c.cid })
+      expect(r.status).toBe(200)
+      refresh = String(r.json['refresh_token'])
+      access = String(r.json['access_token'])
+    }
+    expect((await mcp(w, access, 'tools/list')).res.status).toBe(200)
+    // The very first refresh token, four rotations later.
+    expect((await token(w, { grant_type: 'refresh_token', refresh_token: c.refresh, client_id: c.cid })).json['error']).toBe('invalid_grant')
+    expect((await mcp(w, access, 'tools/list')).res.status).toBe(401)
+    expect((await token(w, { grant_type: 'refresh_token', refresh_token: refresh, client_id: c.cid })).json['error']).toBe('invalid_grant')
+    const left = await env.DB.prepare('SELECT COUNT(*) AS n FROM oauth_spent_refresh_tokens s LEFT JOIN oauth_grants g ON g.id = s.grant_id WHERE g.id IS NULL').first<{ n: number }>()
+    expect(left?.n).toBe(0)
+  })
+
   it('revokes through /oauth/revoke', async () => {
     const w = world()
     const c = await connect(w)
@@ -492,6 +512,37 @@ describe('using the token', () => {
     expect((await mcp(w, c.access, 'tools/list')).res.status).toBe(401)
     // An expired access token does not stop a refresh.
     expect((await token(w, { grant_type: 'refresh_token', refresh_token: c.refresh, client_id: c.cid })).status).toBe(200)
+  })
+
+  it('reads the token from the primary, not from a possibly stale read replica', async () => {
+    const w = world()
+    const c = await connect(w)
+    // From here on, any OAuth or user read through an unconstrained (replica)
+    // session fails the test. tools/list is a read-only call, so its own
+    // session IS unconstrained — the token check must not use it.
+    const real = w.ports.repositories
+    const scopes: string[] = []
+    w.ports.repositories = (scope) => {
+      scopes.push(scope.consistency)
+      const repos = real(scope)
+      if (scope.consistency !== 'unconstrained') return repos
+      const refuse = () => {
+        throw new Error('OAuth token read from an unconstrained session')
+      }
+      return {
+        ...repos,
+        oauth: new Proxy(repos.oauth, { get: () => refuse }),
+        users: { ...repos.users, byId: refuse },
+      }
+    }
+    try {
+      const listed = await mcp(w, c.access, 'tools/list')
+      expect(listed.res.status).toBe(200)
+      expect(scopes).toContain('unconstrained')
+      expect(scopes).toContain('bookmark')
+    } finally {
+      w.ports.repositories = real
+    }
   })
 
   it('API keys keep working on /mcp', async () => {
