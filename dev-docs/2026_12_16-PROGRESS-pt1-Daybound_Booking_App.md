@@ -146,7 +146,7 @@ npm run dev            # http://localhost:8787
 
 ### 2026-12-16 — Claude (sign-in fix, GitHub)
 
-- **State:** implemented and tested locally; pushed to GitHub (see Proof)
+- **State:** implemented and tested locally; push to GitHub blocked (login lacks the `workflow` permission needed for Punctual's `.github/workflows/ci.yml`)
 - **Changed:** Behrad's sign-in with his own email "doesn't work": the link only went to the dev terminal. Added a local inbox: `src/adapters/email/local-inbox.ts`, page `src/http/pages/local-inbox.ts`, route `/dev/inbox` in `src/http/router.ts`, link on the "Check your inbox" page. Only on for no email provider + `http://localhost`/`127.0.0.1`; 404 anywhere else. Commit 4ae9080 (branch `feat/pt1-Daybound_Booking_App`, fast-forwarded into main). Added `origin` remote. Version 1 launch list added to Scope.
 - **Proof:** `npm test` 57 files, 975 tests passed (7 new in `test/core/local-inbox.test.ts`); typecheck clean.
 - **Owner:** Behrad
