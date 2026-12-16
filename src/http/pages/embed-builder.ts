@@ -137,7 +137,7 @@ export function embedBuilderPage(d: EmbedBuilderData): string {
   <p style="margin-top:.75rem"><button type="button" class="pu-btn" id="embed-copy"
     onclick="var b=this,c=document.getElementById('pu-embed-code'),f=function(){c.focus();c.select()};if(navigator.clipboard){navigator.clipboard.writeText(c.value).then(function(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy code'},1500)}).catch(f)}else{f()}">Copy code</button></p>
   <p class="pu-help">Paste it into your website&rsquo;s HTML where the booking page should appear. The floating button and the launcher sit in the corner wherever you paste them; put them on every page, for example in the site footer.</p>
-  <p class="pu-status" role="status" aria-live="polite" id="embed-status"></p>
+  <p class="pu-help" role="status" aria-live="polite" id="embed-status"></p>
 </section>
 <script>(function(){
 var f=document.getElementById('pu-embed-form'),code=document.getElementById('pu-embed-code'),pv=document.getElementById('pu-embed-preview'),st=document.getElementById('embed-status'),base=f.getAttribute('action'),t=0;
