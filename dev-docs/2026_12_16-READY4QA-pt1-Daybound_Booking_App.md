@@ -1,24 +1,25 @@
 ---
 date_created: 2026-12-16
-date_edited: 2026-12-16T19:45
+date_edited: 2026-12-16
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
 status: READY4QA
 series: daybound-booking-app
 part: 1
 lineage: []
 progress:
-  start_line: 176
+  start_line: 180
   start_heading: "## Progress"
-  updated_by: Claude
+  updated_by: Codex
   summary: >
     Version 1 except Behrad's design is built, on main (84d07ee) and GitHub (CI green), running
     on localhost:8787, awaiting Behrad's QA. Not online. The design work (ready-made looks,
     video background, embed styles) moved to pt2 (DBA_Looks_And_Embeds).
+    The pt3 annual plans and 14-day trial replace the initial free launch proposal.
 executive_summary: >
   Daybound is a booking app (a Calendly replacement) for one-person businesses and small
   teams, built over Christmas 2026 on the open source project Punctual. This part gets it
-  running locally and covers the Christmas version: Behrad's own design, then a free launch
-  to the first 100 users.
+  running locally and covers the Christmas version: Behrad's own design, then an initial
+  rollout with the paid plans in pt3.
 problem: >
   Behrad wants to stop paying for Calendly and offer a better-looking booking tool to
   everyone. Building scheduling from zero is slow; a reliable, commercially free (MIT)
@@ -38,11 +39,14 @@ solutions: >
   team, 6) Settings → Booking page look: set colours and a photo, check the booking page,
   7) Settings → Your data: download, then delete the second account. Design work is pt2.
 related_files:
+  - dev-docs/2026_12_16-PROGRESS-pt5-DBA_App.md
+  - dev-docs/2026_12_16-READY4QA-pt4-DBA_MCP_Settings_And_Bookings.md
+  - dev-docs/2026_12_16-PROGRESS-pt3-DBA_Homepage.md
   - dev-docs/evidence/pt1-Daybound_Booking_App/2026_12_16-Open_Source_Repo_Check.md
   - dev-docs/evidence/pt1-Daybound_Booking_App/2026_12_16-Security_Review.md
   - dev-docs/lessons.md
   - dev-docs/transcripts/2026_12_16-PROGRESS-pt1-Daybound_Booking_App-transcrpt.md
-  - dev-docs/2026_12_16-PROGRESS-pt2-DBA_Looks_And_Embeds.md
+  - dev-docs/2026_12_16-READY4QA-pt2-DBA_Looks_And_Embeds.md
   - /Users/abm/CascadeProjects/claude_brain/dev-docs/evidence/what_to_build/README.md
 claude_plans:
   - ~/.claude/plans/daybound-pt1-build-review.md
@@ -51,7 +55,7 @@ tags: [dev-docs, booking, calendly-alternative, punctual, christmas-2026]
 
 # pt1: Daybound_Booking_App
 
-> Daybound is a booking app (a Calendly replacement) for one-person businesses and small teams, built over Christmas 2026 on the open source project Punctual. This part gets it running locally and covers the Christmas version: Behrad's own design, then a free launch to the first 100 users.
+> Daybound is a booking app (a Calendly replacement) for one-person businesses and small teams, built over Christmas 2026 on the open source project Punctual. This part gets it running locally and covers the Christmas version: Behrad's own design, then an initial rollout with the paid plans in pt3.
 
 ## Scope
 
@@ -63,7 +67,7 @@ tags: [dev-docs, booking, calendly-alternative, punctual, christmas-2026]
 3. Team invites by email: today a teammate must already have an account and is added without accepting.
 4. Each customer's own colours and background (today only logos are per team/event).
 5. Go online: Cloudflare hosting, a real email provider, Google OAuth app, start Google verification early.
-6. Free launch to the first 100 users (Google's limit until verification passes).
+6. Launch with a 14-day trial and annual plans (pt3). The Google verification limit is separate from pricing.
 
 **Out of scope for pt1:** payments, video calls and notes (LaSuite Meet), signing (SignuDoc), separate locked spaces per company, mobile apps.
 
@@ -87,7 +91,7 @@ Behrad, 16.12.2026: "want to keep the first version" — version 1 stays small. 
 
 | Not in version 1 | Why |
 |---|---|
-| Payments | Behrad: "Payments later" order; free launch |
+| Taking payments for meetings | Deferred. The Daybound subscription prices are in pt3. |
 | Video calls and notes | Behrad: booking first |
 | Signing (DocuSign replacement) | Behrad: booking first |
 | Separate locked spaces per company | Not needed for one-person businesses and small teams |
@@ -175,10 +179,19 @@ npm run dev            # http://localhost:8787
 
 ## Progress
 
+### 2026-12-16 — Codex
+
+- **State:** Booking app still ready for QA. Launch pricing changed.
+- **Changed:** Replaced the free launch proposal with the two pt3 annual plans.
+- **Proof:** Behrad approved a 14-day trial, €36/year Solo and €72/year Team for up to six people.
+- **Owner:** Codex
+- **Blocker:** Subscription billing is not implemented.
+- **Next:** See pt3 for the local pricing page and remaining launch work.
+
 ### 2026-12-16 — Claude (ready for QA)
 
 - **State:** merged and pushed (main 84d07ee, CI green); running on localhost; not deployed; not yet QA'd.
-- **Changed:** Behrad: "mark as pt1 as for qa". Status PROGRESS → READY4QA; QA steps in `solutions`. The design row of version 1 (ready-made looks, video background, embed styles) continues in pt2 `dev-docs/2026_12_16-PROGRESS-pt2-DBA_Looks_And_Embeds.md`.
+- **Changed:** Behrad: "mark as pt1 as for qa". Status PROGRESS → READY4QA; QA steps in `solutions`. The design row of version 1 (ready-made looks, video background, embed styles) continues in pt2 `dev-docs/2026_12_16-READY4QA-pt2-DBA_Looks_And_Embeds.md`.
 - **Proof:** see the Codex build review entry below.
 - **Owner:** Behrad (QA)
 - **Blocker:** none

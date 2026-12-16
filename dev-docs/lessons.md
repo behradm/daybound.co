@@ -1,6 +1,17 @@
 # Lessons Learned — Daybound
 > Entries dated ≤ 2026-12-16 are compressed one-liners; full narratives in dev-docs/lessons-archive.md.
 
+### 2026-12-16 — Check section links beneath sticky navigation
+The old #appearance scroll margin pushed the Settings tabs under the mobile header. Keep scroll offsets on the shared section selector and check both a direct link and an in-page click at phone width.
+
+### 2026-12-16 — Keep circles independent of stretching dashboard artwork
+In the pt5 welcome banner, a stretched SVG turned the sun into an oval on tablets. Draw the sun as a circular CSS radial gradient behind the landscape and fade the sky into the paper at its left edge.
+
+### 2026-12-16 — Constrain responsive previews with a minimum height
+Set `width: 100%` alongside `aspect-ratio` on the homepage embed demo. Its 526px minimum height produced a 1052px-wide preview on 768px tablets. Check document width at intermediate breakpoints as well as phone and desktop sizes.
+
+### 2026-12-16 — Clip oversized artwork around focusable controls
+Use `overflow: clip` on the homepage `.poster`. With `overflow: hidden`, focusing background swatches scrolled the poster by 46px and exposed its base colour. Check `scrollTop` after switching backgrounds.
 ### 2026-12-16 — MCP tool argument errors are results, not protocol errors
 Bad tool arguments came back as JSON-RPC -32602; the MCP spec (2025-11-25 on) wants a tool result with `isError: true` so the model can fix the call. Every refusal a model could fix is now `isError` naming the field; JSON-RPC errors are only for an unknown tool, bad JSON-RPC, auth and scope (test/workers/api.test.ts, mcp-tools.test.ts).
 
