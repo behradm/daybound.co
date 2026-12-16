@@ -1,6 +1,9 @@
 # Lessons Learned — Daybound
 > Entries dated ≤ 2026-12-16 are compressed one-liners; full narratives in dev-docs/lessons-archive.md.
 
+### 2026-12-16 — MCP tool argument errors are results, not protocol errors
+Bad tool arguments came back as JSON-RPC -32602; the MCP spec (2025-11-25 on) wants a tool result with `isError: true` so the model can fix the call. Every refusal a model could fix is now `isError` naming the field; JSON-RPC errors are only for an unknown tool, bad JSON-RPC, auth and scope (test/workers/api.test.ts, mcp-tools.test.ts).
+
 ### 2026-12-16 — Test that every embed option changes the page, not just the URL
 `/embed.js` sent `theme=dark` for months while the booking page never read it. Each option the script puts on the iframe URL now has a workers test that checks the rendered page (test/workers/embeds.test.ts).
 
