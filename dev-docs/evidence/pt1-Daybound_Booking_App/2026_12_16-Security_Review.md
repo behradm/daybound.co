@@ -18,7 +18,7 @@ Scope: the whole engine (Punctual, ~30,000 lines in `src/`) plus Daybound's own 
 | 7 | Medium | Booking emails to any address (public form and API at 600/min) | ✅ Fixed: 3/hour per guest email, 30/hour per event type, 60/hour per user via API and MCP | fix-platform |
 | 8 | Medium | Unlimited webhooks per user → one booking fans out to N×6 requests | ✅ Fixed: max 10 per user; redirects not followed | fix-platform |
 | 9 | Medium | Public dev keys not blocked in production; key length unchecked | ✅ Fixed: refuses to start with dev keys off localhost; keys must be 32 bytes | fix-auth |
-| 10 | Medium | Privacy page promises account delete and export; neither exists | 🔄 Building (Behrad: "build delete and export in v1") | build-account-data |
+| 10 | Medium | Privacy page promises account delete and export; neither exists | ✅ Built (Behrad: "build delete and export in v1") | build-account-data c584663, 977c39a |
 | 11 | Medium | Account enumeration via "No user with that email" | ✅ Fixed: same answer and email either way | build-invites |
 | 12 | Low | Magic link consumed on GET (link scanners, login CSRF) | ✅ Fixed: GET asks "Sign in as …?", POST signs in, same-browser cookie | fix-auth |
 | 13 | Low | No PKCE on Google/Microsoft OAuth | ✅ Fixed: S256 | fix-auth |

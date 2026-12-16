@@ -1,21 +1,21 @@
 ---
 date_created: 2026-12-16
-date_edited: 2026-12-16T17:00
+date_edited: 2026-12-16T17:35
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
 status: PROGRESS
 series: daybound-booking-app
 part: 1
 lineage: []
 progress:
-  start_line: 170
+  start_line: 171
   start_heading: "## Progress"
   updated_by: Claude
   summary: >
     Version 1 features except Behrad's design are built and tested on branch
     feat/pt1-Daybound_Booking_App (not yet on main or GitHub): team invites with consent,
     per-customer colours and background, Daybound name, and fixes for a full security review
-    (1 critical, 2 high, 8 medium). 1151 tests pass. Account delete and export still being
-    built. Nothing online. Next: merge to main and push, then Behrad's design.
+    (1 critical, 2 high, 8 medium), account delete and data export. 1167 tests pass. Merged
+    to main, pushed to GitHub, running on localhost:8787. Nothing online. Next: Behrad's design.
 executive_summary: >
   Daybound is a booking app (a Calendly replacement) for one-person businesses and small
   teams, built over Christmas 2026 on the open source project Punctual. This part gets it
@@ -32,7 +32,7 @@ evidence: >
 solutions: >
   PROGRESS → Base: CCCrafts/punctual (MIT, v0.3.0). Built on feat/pt1-Daybound_Booking_App:
   team invites (accept required, leave team), per-customer accent/background, Daybound name,
-  security fixes (see evidence Security_Review). Building: account delete and export. Then:
+  security fixes (see evidence Security_Review), account delete and data export. Then:
   Behrad's design, hosting on Cloudflare with an email provider and the launch settings
   below, free launch to the first 100 users. Payments, calls, notes and signing are out.
 related_files:
@@ -77,7 +77,7 @@ Behrad, 16.12.2026: "want to keep the first version" — version 1 stays small. 
 | Daybound name everywhere (no "punctual" footer) | ✅ built; logo comes with Behrad's design |
 | Team invites by email (teammate accepts before joining), leave team | ✅ built |
 | Each customer's own colours and background | ✅ built (accent, background colour, background photo) |
-| Delete my account, export my data | 🔄 building |
+| Delete my account, export my data | ✅ built (Settings → Your data); Microsoft access must be removed by the user, Google is revoked |
 | Security fixes from the 16.12.2026 review | ✅ built (see evidence `2026_12_16-Security_Review.md`) |
 
 | Not in version 1 | Why |
@@ -99,7 +99,8 @@ Behrad, 16.12.2026: "want to keep the first version" — version 1 stays small. 
 3. `BASE_URL` = the real https address. Never set `LOCAL_INBOX` online.
 4. An email provider (Resend, Brevo or Cloudflare Email) — without one no email is sent.
 5. Google OAuth app (calendar; verification takes weeks, 100-user cap until then). Microsoft sign-in only if the Entra app adds the optional ID-token claims `email` and `xms_edov`.
-6. Run the database migrations online (0019 team invites, 0020 booking colours, plus any from account delete/export).
+6. Run the database migrations online (0019 team invites, 0020 booking colours; account delete/export needed none).
+8. Privacy page: say how long deleted data stays in database backups (not stated; Cloudflare D1 retention not verified).
 7. The landing page (`/`) still carries Punctual's self-hosting pitch ("self-host for $0"); rewrite it in the design step before launch.
 
 **Done when:** a stranger can sign up, connect Google Calendar, share a Daybound link styled by Behrad's design, and a guest can book, reschedule and cancel, with real emails arriving.
@@ -173,10 +174,10 @@ npm run dev            # http://localhost:8787
 
 - **State:** implemented and tested on branch `feat/pt1-Daybound_Booking_App` (worktree `/Users/abm/CascadeProjects/daybound.co-worktrees/pt1-Daybound_Booking_App`); not merged to main, not pushed, not deployed.
 - **Changed:** Behrad asked "get it to my design … make sure in the code no security hole". No design file exists, so read as: build version 1 up to his design. 4 security review agents read the whole engine; build agents (one worktree each) added team invites with consent + leave team, per-customer colours/background (migration 0020), sign-in fixes, platform fixes (limits, headers, packages); invites migration 0019. Claude: locked `/dev/inbox` (`LOCAL_INBOX=1` + local request), poll-hold fix, safe meeting links, Daybound name on pages and footer, merged all branches and resolved 1 import conflict.
-- **Proof:** `npm test` 67 files, 1151 tests passed; `npm run typecheck` clean (both run by Claude on the merged branch, commit 996145e). Findings and fixes: `dev-docs/evidence/pt1-Daybound_Booking_App/2026_12_16-Security_Review.md`.
+- **Proof:** before account delete/export: `npm test` 67 files, 1151 tests passed; `npm run typecheck` clean (both run by Claude on the merged branch, commit 996145e). Findings and fixes: `dev-docs/evidence/pt1-Daybound_Booking_App/2026_12_16-Security_Review.md`.
 - **Owner:** Claude (merge account delete/export, merge to main, push), then Behrad (design)
 - **Blocker:** none
-- **Next:** merge account delete/export, rerun tests, merge to main, push, restart localhost.
+- **Next:** done 16.12.2026 — account delete/export merged (agent resolved 2 conflicts, commits 4845b08, 977c39a); Claude reran `npm test` 69 files / 1167 passed, typecheck clean; merged to main, pushed, localhost restarted.
 
 ### 2026-12-16 — Claude (sign-in fix, GitHub)
 
