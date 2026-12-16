@@ -50,6 +50,7 @@ import {
   toInstant,
   type ApiAuth,
 } from '../api/rest.js'
+import { API_BOOKING_USER_LIMIT, limitFor } from '../abuse-limits.js'
 
 // ---------------------------------------------------------------------------
 // Protocol constants
@@ -381,7 +382,7 @@ export function buildMcpRoutes(ports: EnginePorts, slots: SlotService): Hono<{ B
     // decided before the session exists (ADR-0007 §2).
     const scope: RequestScope = writesFor(message) ? { consistency: 'bookmark' } : { consistency: 'unconstrained' }
 
-    const authResult = await authenticateApiRequest(ports, c.req.header('authorization'), scope)
+    const authResult = await authenticateApiRequest(ports, c.req.header('authorization'), scope, c.req.header('cf-connecting-ip') ?? null)
     if (!authResult.ok) {
       const status = authResult.response.status
       // Re-shaped as JSON-RPC: an MCP client parses the body as a message and
@@ -390,7 +391,7 @@ export function buildMcpRoutes(ports: EnginePorts, slots: SlotService): Hono<{ B
         id,
         status === 429 ? RATE_LIMITED : UNAUTHORIZED,
         status === 429
-          ? 'Rate limit exceeded for this API key. Retry shortly.'
+          ? 'Rate limit exceeded. Retry shortly.'
           : 'Provide an API key as `Authorization: Bearer pk_…`.',
         status,
         { httpStatus: status },
@@ -670,6 +671,12 @@ async function createBooking(
   input: z.infer<typeof createBookingArgs>,
 ): Promise<ToolResult> {
   const { repos, user } = deps.auth
+  // The same per-user booking limit as REST POST /bookings, in the same
+  // bucket: a key is a key, whichever surface it books through.
+  const perUser = limitFor(deps.ports.config, 'api:bookings:user', API_BOOKING_USER_LIMIT)
+  if (!(await deps.ports.rateLimiter.check('api:bookings:user', user.id, perUser.limit, perUser.windowSeconds)).allowed) {
+    return toolError('Booking limit reached for this account. Try again later.')
+  }
   const start = toInstant(input.start)
   if (start === null) return toolError('`start` is not a valid time. Copy it from get_available_slots.')
 

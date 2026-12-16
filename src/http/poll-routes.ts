@@ -8,6 +8,7 @@
 
 import { Hono, type Context, type MiddlewareHandler } from 'hono'
 import type { EnginePorts } from '../ports.js'
+import { rateLimitIp } from './abuse-limits.js'
 import type { SlotService } from '../engine.js'
 import { dayRange } from '../engine.js'
 import type { App, Vars } from './dashboard-routes.js'
@@ -87,7 +88,7 @@ export function buildPollRoutes(ports: EnginePorts): Hono<{ Bindings: Env }> {
     c.header('set-cookie', `${COOKIE}=${await pollIdentityToken(ports.crypto, pollId, email)}; Path=/p/${pollId}; Max-Age=${90 * 86_400}; HttpOnly; SameSite=Lax${secure}`)
 
   app.get('/p/:id', async (c) => {
-    const ip = c.req.header('cf-connecting-ip') ?? 'unknown'
+    const ip = rateLimitIp(c.req.header('cf-connecting-ip'))
     if (!(await ports.rateLimiter.check('booking_page:ip', ip, 120, 60)).allowed) return message(c, 'Too many requests', 'Please wait a little and try again.', 429)
     const d = await load(c, c.req.query('tz'))
     if (!d) return message(c, 'Not found', 'That poll does not exist.', 404)
@@ -143,7 +144,7 @@ export function buildPollRoutes(ports: EnginePorts): Hono<{ Bindings: Env }> {
 
     // Sends mail to an address a stranger typed: bounded per address, per
     // network and per poll, and only reachable with the poll's secret link.
-    const ip = c.req.header('cf-connecting-ip') ?? 'unknown'
+    const ip = rateLimitIp(c.req.header('cf-connecting-ip'))
     for (const [scope, id, limit] of [['poll_code_email', email, 6], ['poll_code_ip', ip, 30], ['poll_code_poll', poll.id, 60]] as const) {
       if (!(await ports.rateLimiter.check(scope, id, limit, 3600)).allowed) return c.html(pollPage({ ...page, error: 'Too many codes requested. Please try again in an hour.' }), 429)
     }

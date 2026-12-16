@@ -46,6 +46,7 @@ import { effectiveQuestions, isValidEmail, pickDeclaredAnswers, validateAnswers 
 import { notifyBookingCancelled } from '../../adapters/notify.js'
 import { dispatchConfirmation } from '../../adapters/queue/consumer.js'
 import { formatInZone, isValidTimeZone, localDateString } from '../../core/time/zone.js'
+import { API_AUTH_FAILURE_IP_LIMIT, API_BOOKING_USER_LIMIT, MAX_WEBHOOKS_PER_USER, limitFor as sharedLimitFor, rateLimitIp } from '../abuse-limits.js'
 
 // ---------------------------------------------------------------------------
 // Scopes
@@ -144,11 +145,18 @@ const UNAUTHORIZED_HEADERS = { 'www-authenticate': 'Bearer realm="punctual"' }
  * The rate limit is checked on the clear-text prefix BEFORE the database read:
  * an attacker guessing secrets must not buy an unlimited number of lookups. The
  * prefix is public-ish by design (ADR-0005 §7), so it is the right identifier.
+ *
+ * The prefix is also chosen by the caller, so on its own it gives a guesser a
+ * fresh bucket per random prefix. `clientIp` (the `cf-connecting-ip` value)
+ * closes that: every FAILED authentication counts against the caller's
+ * network, and a network over that limit is refused before the prefix limit
+ * or the database is touched. Successful calls never count.
  */
 export async function authenticateApiRequest(
   ports: EnginePorts,
   authorization: string | undefined,
   scope: RequestScope,
+  clientIp?: string | null,
 ): Promise<ApiAuthResult> {
   const raw = bearerToken(authorization)
   if (!raw) {
@@ -160,45 +168,49 @@ export async function authenticateApiRequest(
     }
   }
 
+  const network = clientIp === undefined ? null : rateLimitIp(clientIp)
+  const failLimit = limitFor(ports, 'api:auth_fail:ip', API_AUTH_FAILURE_IP_LIMIT)
+  if (network !== null && ports.rateLimiter.peek) {
+    const gate = await ports.rateLimiter.peek('api:auth_fail:ip', network, failLimit.limit, failLimit.windowSeconds)
+    if (!gate.allowed) return tooManyRequests(ports, gate.resetAt)
+  }
+  /** Count one failed attempt against the caller's network, then answer 401. */
+  const failed = async (detail: string): Promise<ApiAuthResult> => {
+    if (network !== null) {
+      await ports.rateLimiter.check('api:auth_fail:ip', network, failLimit.limit, failLimit.windowSeconds)
+    }
+    return { ok: false, response: problem(401, 'Unauthorized', detail, { headers: UNAUTHORIZED_HEADERS }) }
+  }
+
   const parsed = parseApiKey(raw)
   if (!parsed) {
     // Malformed is safe to distinguish from unknown: the *format* is something
     // the caller can compute themselves. Key existence is not.
-    return {
-      ok: false,
-      response: problem(401, 'Unauthorized', 'That is not a well-formed API key.', {
-        headers: UNAUTHORIZED_HEADERS,
-      }),
-    }
+    return failed('That is not a well-formed API key.')
   }
 
   const limit = limitFor(ports, 'api:key', API_KEY_RATE_LIMIT)
   const check = await ports.rateLimiter.check('api:key', parsed.prefix, limit.limit, limit.windowSeconds)
-  if (!check.allowed) {
-    const retryAfter = Math.max(1, Math.ceil((check.resetAt - ports.clock.now()) / 1000))
-    return {
-      ok: false,
-      response: problem(429, 'Too many requests', `Retry in ${retryAfter} seconds.`, {
-        headers: { 'retry-after': String(retryAfter) },
-      }),
-    }
-  }
+  if (!check.allowed) return tooManyRequests(ports, check.resetAt)
 
   // One session per request (ADR-0007 §1). Authentication touches
   // `last_used_at`, which is a write even on a GET — harmless on an
   // unconstrained session, because the mode constrains reads, not writes.
   const repos = ports.repositories(scope)
   const authed = await authenticateApiKey({ repos, crypto: ports.crypto }, raw, ports.clock.now())
-  if (!authed) {
-    return {
-      ok: false,
-      response: problem(401, 'Unauthorized', 'That API key is not valid.', {
-        headers: UNAUTHORIZED_HEADERS,
-      }),
-    }
-  }
+  if (!authed) return failed('That API key is not valid.')
 
   return { ok: true, auth: { key: authed.key, user: authed.user, repos, scope } }
+}
+
+function tooManyRequests(ports: EnginePorts, resetAt: number): ApiAuthResult {
+  const retryAfter = Math.max(1, Math.ceil((resetAt - ports.clock.now()) / 1000))
+  return {
+    ok: false,
+    response: problem(429, 'Too many requests', `Retry in ${retryAfter} seconds.`, {
+      headers: { 'retry-after': String(retryAfter) },
+    }),
+  }
 }
 
 /** Scope enforcement as a response, so REST and MCP refuse for the same reason. */
@@ -222,11 +234,7 @@ function limitFor(
   scope: string,
   fallback: { limit: number; windowSeconds: number },
 ): { limit: number; windowSeconds: number } {
-  const override = ports.config.rateLimits?.[scope]
-  return {
-    limit: override?.limit ?? fallback.limit,
-    windowSeconds: override?.windowSeconds ?? fallback.windowSeconds,
-  }
+  return sharedLimitFor(ports.config, scope, fallback)
 }
 
 // ---------------------------------------------------------------------------
@@ -479,7 +487,7 @@ export function buildApiRoutes(ports: EnginePorts, slots: SlotService): Hono<Api
   app.use('*', async (c, next) => {
     const safe = c.req.method === 'GET' || c.req.method === 'HEAD'
     const scope: RequestScope = safe ? { consistency: 'unconstrained' } : { consistency: 'bookmark' }
-    const result = await authenticateApiRequest(ports, c.req.header('authorization'), scope)
+    const result = await authenticateApiRequest(ports, c.req.header('authorization'), scope, c.req.header('cf-connecting-ip') ?? null)
     if (!result.ok) return result.response
     const scopeNeeded = safe ? API_SCOPE_READ : API_SCOPE_WRITE
     const denied = requireScope(result.auth.key, scopeNeeded)
@@ -967,9 +975,13 @@ export function buildApiRoutes(ports: EnginePorts, slots: SlotService): Hono<Api
     // The listing rides the same unconstrained session as the rest of this GET:
     // a slot list is advisory and the commit path arbitrates (ADR-0007 §2).
     const found = await slots.forEventType({ eventType, hostUsers, range: range.range, scope })
+    // Which hosts are free at each time is a map of every teammate's
+    // calendar. Any member may list a team event type's slots; only those
+    // who may manage it (canEditEventType) see who is free when.
+    const showHosts = await canEditEventType(repos, user, eventType)
 
     return c.json({
-      data: found.map((slot) => slotJson(slot, renderZone)),
+      data: found.map((slot) => slotJson(slot, renderZone, showHosts)),
       meta: {
         eventTypeId: eventType.id,
         timezone: renderZone,
@@ -1016,6 +1028,17 @@ export function buildApiRoutes(ports: EnginePorts, slots: SlotService): Hono<Api
 
   app.post('/bookings', async (c) => {
     const { repos, user } = c.get('auth')
+    // Each booking mails `guestEmail` from the operator's domain. The per-key
+    // limit counts requests per key, and one user can mint many keys: this
+    // counts bookings per user across all of them.
+    const perUser = limitFor(ports, 'api:bookings:user', API_BOOKING_USER_LIMIT)
+    const userCheck = await ports.rateLimiter.check('api:bookings:user', user.id, perUser.limit, perUser.windowSeconds)
+    if (!userCheck.allowed) {
+      const retryAfter = Math.max(1, Math.ceil((userCheck.resetAt - ports.clock.now()) / 1000))
+      return problem(429, 'Too many requests', `Booking limit reached. Retry in ${retryAfter} seconds.`, {
+        headers: { 'retry-after': String(retryAfter) },
+      })
+    }
     const parsed = await readBody(c.req.raw, bookingCreateBody)
     if (!parsed.ok) return parsed.response
     const body = parsed.data
@@ -1224,6 +1247,12 @@ export function buildApiRoutes(ports: EnginePorts, slots: SlotService): Hono<Api
     const { repos, user } = c.get('auth')
     const parsed = await readBody(c.req.raw, webhookCreateBody)
     if (!parsed.ok) return parsed.response
+    // Every webhook is one outbound POST per booking event, from this
+    // deployment, to a URL the user picks: capped so one account cannot turn
+    // a booking into hundreds of requests.
+    if ((await repos.webhooks.listForUser(user.id)).length >= MAX_WEBHOOKS_PER_USER) {
+      return problem(409, 'Webhook limit reached', `An account can have at most ${MAX_WEBHOOKS_PER_USER} webhooks. Delete one first.`)
+    }
 
     const webhook: Webhook = {
       id: `whk_${ports.crypto.randomToken(12)}`,
@@ -1477,13 +1506,14 @@ export function bookingJson(booking: Booking): Record<string, unknown> {
   }
 }
 
-export function slotJson(slot: Slot, timezone: string): Record<string, unknown> {
+/** `eligibleHostIds` only when `withHosts`: it reveals each host's free/busy (see GET /slots). */
+export function slotJson(slot: Slot, timezone: string, withHosts = false): Record<string, unknown> {
   return {
     start: instantJson(slot.start),
     end: instantJson(slot.end),
     localDate: localDateString(slot.start, timezone),
     localTime: formatInZone(slot.start, timezone, { hour: '2-digit', minute: '2-digit' }),
-    eligibleHostIds: slot.eligibleHostIds,
+    ...(withHosts ? { eligibleHostIds: slot.eligibleHostIds } : {}),
   }
 }
 
