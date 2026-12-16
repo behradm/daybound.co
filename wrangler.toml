@@ -118,6 +118,10 @@ FROM_NAME = "Daybound"
 # the dashboard rather than quietly falling back to another sender.
 #EMAIL_PROVIDER = "cloudflare"   # cloudflare | resend | brevo | console
 SUPPORT_EMAIL = "you@your-domain.example"
+# Recommended on any instance strangers can sign up to: your own address.
+# Only the account created for exactly this address becomes admin; unset,
+# the FIRST account created does (see docs/self-hosting.md §7).
+#ADMIN_EMAIL = "you@your-domain.example"
 # Off unless explicitly enabled (ADR-0006 §5).
 TELEMETRY_ENABLED = "0"
 

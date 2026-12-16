@@ -230,6 +230,10 @@ export function createFakeRepositories(): FakeRepositories {
       magicLinks.delete(tokenHash)
       return found.expiresAt > now ? found : null
     },
+    async peekMagicLink(tokenHash, now) {
+      const found = magicLinks.get(tokenHash)
+      return found && found.expiresAt > now ? found : null
+    },
   }
 
   const apiKeyRepo: ApiKeyRepository = {
