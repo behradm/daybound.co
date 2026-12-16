@@ -28,9 +28,9 @@
     "@cf-wasm/photon": "^0.4.0",
     "@resvg/resvg-wasm": "^2.6.2",
     "drizzle-orm": "^0.45.2",
-    "hono": "^4.13.2",
+    "hono": "^4.13.27",
     "satori": "^0.29.0",
-    "zod": "^4.4.3"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "^0.21.3",
