@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 720" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x2=".95" y2=".34"><stop stop-color="#3035f4"/><stop offset=".62" stop-color="#1388fc"/><stop offset="1" stop-color="#00d7f0"/></linearGradient>
+    <linearGradient id="ocean" x1=".12" x2=".9" y2=".74"><stop stop-color="#46fbce"/><stop offset=".46" stop-color="#78fef1"/><stop offset="1" stop-color="#558bff"/></linearGradient>
+    <linearGradient id="sea" x1=".15" y1=".97" x2=".82" y2=".65"><stop stop-color="#0700c8"/><stop offset=".66" stop-color="#2e5dfa"/><stop offset="1" stop-color="#09cefe"/></linearGradient>
+    <linearGradient id="surf" x2=".82" y2=".6"><stop stop-color="#f5ffbf"/><stop offset=".42" stop-color="#aeefff"/><stop offset="1" stop-color="#9f75fe"/></linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H800V720H0z"/>
+  <path fill="url(#ocean)" d="M0 42Q201 388 583 0H800V720H0Z"/>
+  <path fill="url(#sea)" d="M0 78C177 723 623 100 800 66V720H0Z"/>
+  <path fill="url(#surf)" d="M0 314Q221 887 800 260V720H0Z"/>
+  <path fill="url(#sky)" d="M0 424Q294 931 800 439V720H0Z"/>
+  <path fill="url(#ocean)" d="M0 558Q260 876 800 604V720H0Z"/>
+</svg>

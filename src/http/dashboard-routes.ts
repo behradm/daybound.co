@@ -773,6 +773,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
 
     return c.html(
       dashboardHome({
+        now,
         brandName,
         user,
         csrf: c.get('csrf'),
@@ -2751,9 +2752,27 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         csrf: c.get('csrf'),
         emailDelivery,
         ...(emailProblem ? { emailProblem } : {}),
+        slugValue: raw,
         notice: 'Slug updated. Links using the old address now show "not found".',
       }),
     )
+  })
+
+  app.post('/dashboard/settings/digest', requireSession, async (c) => {
+    const form = await c.req.formData()
+    if (!(await csrfOk(c, form))) return csrfRejected(c)
+    const user = c.get('user')
+    const value = form.get('digest_hour')
+    const digestHour = typeof value === 'string' && value.trim() ? parseDigestHour(value) : 'invalid'
+    if (digestHour === 'invalid') {
+      return renderSettings(c, user, { errors: { digest_hour: 'Pick an hour from the list' } }, 400)
+    }
+    await c.get('repos').users.update(user.id, { digestHour })
+    await advanceBookmark(c)
+    return renderSettings(c, { ...user, digestHour }, {
+      section: 'notifications',
+      notice: digestHour === null ? 'Morning digest turned off.' : 'Morning digest saved.',
+    })
   })
 
   /**
@@ -2808,12 +2827,15 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const company = companyRaw.length > 0 ? companyRaw : null
     const jobTitle = jobTitleRaw.length > 0 ? jobTitleRaw : null
     const companyUrl = companyUrlRaw.length > 0 ? companyUrlRaw : null
-    const digestHour = parseDigestHour(form.get('digest_hour') as string | null)
-    const repos = c.get('repos')
+    // Older profile forms also send the digest. A new profile-only save must leave it untouched.
+    const rawHour = form.get('digest_hour')
+    const digestHour = rawHour === null ? undefined : typeof rawHour === 'string' ? parseDigestHour(rawHour) : 'invalid'
     if (digestHour === 'invalid') {
-      return c.html(settingsPage({ channels: await repos.channels.listForOwner('user', user.id), brandName, baseUrl: ports.config.baseUrl, user, csrf: c.get('csrf'), emailDelivery, ...(emailProblem ? { emailProblem } : {}), errors: { digest_hour: 'Pick an hour from the list' } }), 400)
+      return renderSettings(c, user, { errors: { digest_hour: 'Pick an hour from the list' } }, 400)
     }
-    await repos.users.update(user.id, { name, company, jobTitle, companyUrl, digestHour })
+    const patch = { name, company, jobTitle, companyUrl, ...(digestHour === undefined ? {} : { digestHour }) }
+    const repos = c.get('repos')
+    await repos.users.update(user.id, patch)
     await advanceBookmark(c)
 
     return c.html(
@@ -2821,7 +2843,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         channels: await repos.channels.listForOwner('user', user.id),
         brandName,
         baseUrl: ports.config.baseUrl,
-        user: { ...user, name, company, jobTitle, companyUrl, digestHour },
+        user: { ...user, ...patch },
         csrf: c.get('csrf'),
         emailDelivery,
         ...(emailProblem ? { emailProblem } : {}),
@@ -2977,7 +2999,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   async function renderSettings(
     c: Ctx,
     user: User,
-    extra: Pick<SettingsPageData, 'notice' | 'errors' | 'lookFocus'>,
+    extra: Pick<SettingsPageData, 'notice' | 'errors' | 'lookFocus' | 'section'>,
     status = 200,
   ): Promise<Response> {
     return c.html(
@@ -2990,9 +3012,18 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         emailDelivery,
         ...(emailProblem ? { emailProblem } : {}),
         ...extra,
+        ...(extra.lookFocus ? { lookGroup: settingsLookGroup(c.req.path) } : {}),
       }),
       status as 200,
     )
+  }
+
+  /** Keep upload, removal and validation results with the control that produced them. */
+  function settingsLookGroup(path: string): NonNullable<SettingsPageData['lookGroup']> {
+    const field = path.split('/look/')[1]?.split('/')[0]
+    if (field === 'image' || field === 'video') return 'media'
+    if (field === 'logo' || field === 'text' || field === 'preset') return field
+    return 'colours'
   }
 
   /** The colour form's fields as strings; a missing field (or a file in its place) reads as absent. */
@@ -3226,7 +3257,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const repos = c.get('repos')
     const { draft, parsed, events } = readChannelForm(form)
     const page = async (extra: Partial<SettingsPageData>) =>
-      settingsPage({ brandName, baseUrl: ports.config.baseUrl, user, csrf: c.get('csrf'), emailDelivery, ...(emailProblem ? { emailProblem } : {}), channels: await repos.channels.listForOwner('user', user.id), ...extra })
+      settingsPage({ section: 'notifications', brandName, baseUrl: ports.config.baseUrl, user, csrf: c.get('csrf'), emailDelivery, ...(emailProblem ? { emailProblem } : {}), channels: await repos.channels.listForOwner('user', user.id), ...extra })
     if (!parsed.ok) return c.html(await page({ channelDraft: draft, errors: { channel: parsed.message } }), 400)
     if (events.length === 0) return c.html(await page({ channelDraft: draft, errors: { channel: 'Tick at least one event' } }), 400)
     await createChannel(c, 'user', user.id, parsed, events)
@@ -3252,7 +3283,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     if (!ch) return notFound(c)
     await c.get('repos').channels.delete(ch.id)
     await advanceBookmark(c)
-    return c.redirect(ch.ownerKind === 'user' ? '/dashboard/settings' : '/dashboard/teams', 302)
+    return c.redirect(ch.ownerKind === 'user' ? '/dashboard/settings#notifications' : '/dashboard/teams', 302)
   })
 
   /**
@@ -3274,7 +3305,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     })
     const notice = result.ok ? `Test sent to ${ch.label}.` : `Could not post to ${ch.label}: ${result.detail}`
     if (ch.ownerKind === 'user') {
-      return c.html(settingsPage({ brandName, baseUrl: ports.config.baseUrl, user, csrf: c.get('csrf'), emailDelivery, ...(emailProblem ? { emailProblem } : {}), channels: await c.get('repos').channels.listForOwner('user', user.id), ...(result.ok ? { notice } : { errors: { channel: notice } }) }), result.ok ? 200 : 400)
+      return c.html(settingsPage({ section: 'notifications', brandName, baseUrl: ports.config.baseUrl, user, csrf: c.get('csrf'), emailDelivery, ...(emailProblem ? { emailProblem } : {}), channels: await c.get('repos').channels.listForOwner('user', user.id), ...(result.ok ? { notice } : { errors: { channel: notice } }) }), result.ok ? 200 : 400)
     }
     return c.html(teamsPage({ ...(await teamsData(c)), ...(result.ok ? { notice } : { errors: { [`channel-${ch.ownerId}`]: notice } }) }), result.ok ? 200 : 400)
   })

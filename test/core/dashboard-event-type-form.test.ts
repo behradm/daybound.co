@@ -396,6 +396,32 @@ describe('dashboardHome — event type cards', () => {
     ],
   }
 
+  it('shows a personal profile shortcut only when there is a bookable personal event', () => {
+    const html = dashboardHome(home)
+    expect(html).toContain('data-copy="https://punctual.test/grace"')
+    expect(html).toContain('data-copy="https://punctual.test/grace/intro"')
+    expect(html).toContain('href="/dashboard/settings#appearance"')
+    expect(html).not.toContain('data-copy="https://punctual.test/support/support-call"')
+
+    const teamOnly = dashboardHome({
+      ...home,
+      eventTypes: [{ eventType: teamEvent, ownerSlug: 'support', teamName: 'Support Crew', canEdit: false }],
+    })
+    expect(teamOnly).not.toContain('data-copy="https://punctual.test/grace"')
+    expect(teamOnly).toContain('data-copy="https://punctual.test/support/support-call"')
+    expect(teamOnly).not.toContain('href="/dashboard/event-types/evt_team')
+    expect(teamOnly).toContain('href="/dashboard/embed"')
+  })
+
+  it('escapes event names in the menu, button and heading', () => {
+    const html = dashboardHome({
+      ...home,
+      eventTypes: [{ eventType: { ...eventType, title: 'Hello"><img src=x>' }, ownerSlug: 'grace' }],
+    })
+    expect(html).toContain('Options for Hello&quot;&gt;&lt;img src=x&gt;')
+    expect(html).not.toContain('<img src=x>')
+  })
+
   it('keeps the link row without a visible caption, labelled for assistive tech', () => {
     const html = dashboardHome(home)
     expect(html).not.toContain('Public link</label>')

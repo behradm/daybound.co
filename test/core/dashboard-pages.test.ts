@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { ApiKey, CalendarConnection, User } from '../../src/core/domain/types.js'
-import { apiKeysPage, connectionsPage, revokeKeyPage, settingsPage } from '../../src/http/pages/dashboard.js'
+import { apiKeysPage, connectionsPage, loginPage, revokeKeyPage, settingsPage } from '../../src/http/pages/dashboard.js'
 
 const user: User = {
   id: 'u_host',
@@ -50,6 +50,21 @@ describe('dashboard chrome', () => {
     expect(html).toContain('<header class="pu-dash-header">')
     expect(html).toContain('<nav class="pu-nav" aria-label="Dashboard">')
     expect(html).toContain('<form class="pu-dash-signout" method="post" action="/logout">')
+  })
+
+  it('uses a single role-aware dashboard menu and leaves public login alone', () => {
+    const html = apiKeysPage({ ...chrome, keys: [] })
+    expect(html.match(/<nav class="pu-nav"/g)).toHaveLength(1)
+    expect(html).toContain('aria-controls="db-rail"')
+    expect(html).toContain('href="/dashboard/api-keys" aria-current="page"')
+    expect(html).not.toContain('href="/dashboard/admin"')
+    expect(html).toContain('href="/daybound/dashboard.css"')
+    expect(html).toContain('src="/daybound/dashboard.js"')
+    const admin = apiKeysPage({ ...chrome, user: { ...user, role: 'admin' }, keys: [] })
+    expect(admin).toContain('href="/dashboard/admin"')
+    const login = loginPage({ brandName: 'Daybound', providers: [] })
+    expect(login).not.toContain('/daybound/dashboard.')
+    expect(login).not.toContain('daybound.theme')
   })
 
   it('nudges a host with no name towards Settings, and only them', () => {

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 720" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="mist" x2=".8" y2=".4"><stop stop-color="#fffe95"/><stop offset=".68" stop-color="#bdff40"/><stop offset="1" stop-color="#62e881"/></linearGradient>
+    <linearGradient id="hill" x1=".14" x2=".98" y2=".9"><stop stop-color="#86fd70"/><stop offset=".46" stop-color="#00b97c"/><stop offset=".89" stop-color="#016050"/></linearGradient>
+    <linearGradient id="glow" x1=".1" x2=".99" y2=".42"><stop stop-color="#009986"/><stop offset=".5" stop-color="#8bef5e"/><stop offset="1" stop-color="#ffff9e"/></linearGradient>
+  </defs>
+  <path fill="url(#mist)" d="M0 0H800V720H0Z"/>
+  <path fill="url(#hill)" d="M-20 720V300Q102 -138 400 89T828 0V720Z"/>
+  <path fill="url(#glow)" d="M0 720V422Q114 72 413 280T820 155V720Z"/>
+  <path fill="url(#hill)" d="M0 720V576Q110 258 424 477T820 301V720Z"/>
+  <path fill="url(#mist)" d="M0 720Q126 423 432 625T820 501V720Z"/>
+</svg>

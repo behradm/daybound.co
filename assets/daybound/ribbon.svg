@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 720" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x1=".45" y1=".8" x2="1" y2=".2">
+      <stop stop-color="#4542ff"/><stop offset="0.54" stop-color="#138aff"/><stop offset="1" stop-color="#00d9ff"/>
+    </linearGradient>
+    <linearGradient id="face" x1="0" y1=".38" x2="1" y2=".18">
+      <stop stop-color="#ffac35"/><stop offset=".21" stop-color="#ff695d"/><stop offset=".56" stop-color="#ff0d96"/><stop offset="1" stop-color="#f000fc"/>
+    </linearGradient>
+    <linearGradient id="fold" x1=".13" y1=".34" x2="0.92" y2=".62">
+      <stop stop-color="#6027fd"/><stop offset=".33" stop-color="#bf36ff"/><stop offset=".64" stop-color="#ff8cd8"/><stop offset="1" stop-color="#ffce3d"/>
+    </linearGradient>
+    <linearGradient id="base" x1=".1" y1=".44" x2=".97" y2=".87">
+      <stop stop-color="#7439ff"/><stop offset=".35" stop-color="#b431ff"/><stop offset=".64" stop-color="#ff1cab"/><stop offset=".92" stop-color="#ff8153"/><stop offset="1" stop-color="#ffb632"/>
+    </linearGradient>
+    <linearGradient id="silk" x1="0.1" y1=".8" x2=".94" y2=".39">
+      <stop stop-color="#ffdd13"/><stop offset=".29" stop-color="#ffb424"/><stop offset="0.59" stop-color="#ff6871"/><stop offset=".88" stop-color="#f309cd"/><stop offset="1" stop-color="#f302fa"/>
+    </linearGradient>
+    <linearGradient id="curl" x1=".14" y1=".78" x2=".91" y2=".33">
+      <stop stop-color="#4f39ff"/><stop offset=".51" stop-color="#e451ff"/><stop offset="1" stop-color="#ff9ee3"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H800V720H0z"/>
+  <path fill="url(#fold)" d="M-12 295C326 127 487 17 535 87L595 222 580 260 -12 561Z"/>
+  <path fill="url(#face)" d="M-52 -145H358.68L535 87C487 20 326 130 -12 298Z"/>
+  <path fill="url(#curl)" d="M-15 546 585 234 753 460 190 786H-50Z"/>
+  <path fill="url(#silk)" d="M-64 522C257 375 527 122 595 222L753 460C691 367 372 590 71 787H-64Z"/>
+  <path fill="url(#base)" d="M138 738C266 666 541 491 610 577L741 785V796H124Z"/>
+</svg>

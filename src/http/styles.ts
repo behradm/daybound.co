@@ -626,29 +626,6 @@ input:has(+ .pu-err),select:has(+ .pu-err),textarea:has(+ .pu-err){border-color:
 .pu-nav-link:hover{color:var(--pu-text-primary)}
 .pu-nav-link[aria-current="page"]{color:var(--pu-text-primary);font-weight:600;
   border-bottom-color:var(--pu-green-700)}
-/* Layout lives here, not inline on the <header>: an inline style outranks
-   every media query, which is how the phone header ended up as three
-   stacked, centred rows (~200px before any content). */
-.pu-dash-header{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;
-  border-bottom:1px solid var(--pu-line);padding-bottom:1rem;margin-bottom:1.5rem}
-/* Nine links for an admin (Insights joined them) must still share the
-   first row with the wordmark and sign-out inside the 900px wrap. */
-.pu-nav{display:flex;gap:.7rem;flex-wrap:wrap;font-size:.875rem}
-.pu-dash-signout{margin:0}
-/* Narrow enough that seven links cannot share a row with the wordmark and
-   the sign-out button. Wordmark and sign-out keep the first row; the nav
-   takes the whole second row as one horizontally scrolling strip with
-   thumb-sized targets, so the header stays ~110px and left-aligned. */
-@media(max-width:480px){
-  .pu-dash-header{gap:.25rem 1rem;padding-bottom:0}
-  .pu-dash-signout{order:1}
-  .pu-nav{order:2;flex:1 0 100%;flex-wrap:nowrap;gap:0;overflow-x:auto;white-space:nowrap;
-    -webkit-overflow-scrolling:touch;scrollbar-width:none}
-  .pu-nav::-webkit-scrollbar{display:none}
-  .pu-nav .pu-nav-link{display:inline-flex;align-items:center;min-height:44px;padding:0 .6rem}
-  .pu-nav .pu-nav-link:first-child{padding-left:0}
-}
-
 .pu-url{display:flex;align-items:center;gap:.5rem;background:var(--pu-url-bg);
   border:1px solid var(--pu-line);border-radius:var(--pu-radius);padding:.15rem .15rem .15rem .8rem}
 .pu-url-input{flex:1;min-width:0;border:0;background:none;padding:.5rem 0;
@@ -656,15 +633,8 @@ input:has(+ .pu-err),select:has(+ .pu-err),textarea:has(+ .pu-err){border-color:
 /* Fixed width, so "Copy" -> "Copied" feedback doesn't shift the layout. */
 .pu-copy{flex:none;min-width:4.5rem;padding:.4rem .6rem;font-size:.8125rem}
 
-/* Settings: one profile panel — photo column left, identity fields right.
-   The photo column is a fixed rail so the fields column defines the card's
-   rhythm; on narrow screens the rail stacks on top, centred. */
-.pu-profile{display:flex;gap:2rem;align-items:flex-start;margin-top:1rem}
+/* Event type logo picker */
 .pu-profile-photo{flex:none;display:flex;flex-direction:column;align-items:center;gap:.6rem;width:8.5rem}
-.pu-profile-fields{flex:1;min-width:0}
-.pu-profile-fields label:first-of-type{margin-top:0}
-@media(max-width:540px){.pu-profile{flex-direction:column;align-items:center}
-  .pu-profile-fields{width:100%}}
 /* A <label> acting as the file-picker's whole visible control (the input
    itself is .pu-sr-hidden inside it) — button look, real keyboard path via
    the focused input within. */
@@ -718,17 +688,6 @@ input:has(+ .pu-err),select:has(+ .pu-err),textarea:has(+ .pu-err){border-color:
   clip:rect(0 0 0 0);white-space:nowrap;border:0}
 .pu-foot{margin-top:2.5rem;font-size:.8125rem;color:var(--pu-text-secondary);text-align:center}
 
-/* Dashboard footer: utility navigation, not the marketing tagline — a
-   hairline above, wordmark left, doc/legal links right, wrapping as one
-   centred column on narrow screens. Sits OUTSIDE .pu-wrap's bottom padding
-   so it reads as the page's floor rather than another card. */
-.pu-dash-foot{border-top:1px solid var(--pu-border-subtle);margin-top:2.5rem}
-.pu-dash-foot-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;
-  gap:.5rem 1.5rem;padding-top:1.1rem;padding-bottom:1.5rem;font-size:.8125rem}
-.pu-dash-foot nav{display:flex;flex-wrap:wrap;gap:1rem}
-.pu-dash-foot nav a{color:var(--pu-text-secondary);text-decoration:none}
-.pu-dash-foot nav a:hover{color:var(--pu-text-primary)}
-
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;
     transition-duration:.01ms!important;scroll-behavior:auto!important}
@@ -772,19 +731,6 @@ input:has(+ .pu-err),select:has(+ .pu-err),textarea:has(+ .pu-err){border-color:
 .pu-tz-input{padding-right:2.25rem;background-repeat:no-repeat;background-position:right .8rem center;
   background-size:.7rem;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 4l4 4 4-4' fill='none' stroke='%235C6660' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
 .pu-overrides{font-family:var(--pu-font-mono);font-size:.875rem}
-/* event-type form and cards */
-/* Home list: a card is scanned, not read, so it is three short rows —
-   title with badges and actions, the meta line, the link. The link row
-   is 13px in a tighter box than the booking page's .pu-url. */
-.pu-et-card{padding:.875rem 1.125rem}
-.pu-et-head{display:flex;align-items:center;justify-content:space-between;gap:.35rem 1rem;flex-wrap:wrap}
-.pu-et-head h2{margin:0;font-size:1.0625rem}
-.pu-et-actions{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
-.pu-et-actions .pu-btn{padding:.3rem .65rem;font-size:.8125rem}
-.pu-et-meta{margin:.15rem 0 0}
-.pu-et-url{margin-top:.5rem;padding:.1rem .1rem .1rem .65rem}
-.pu-et-url .pu-url-input{padding:.3rem 0;font-size:.8125rem}
-.pu-et-url .pu-copy{padding:.25rem .5rem;min-width:4rem}
 /* Form groups: a bold legend on a hairline, nothing else — the browser's
    boxed fieldset would frame every group, and a border on the fieldset
    itself runs THROUGH the legend rather than under it. min-width:0
@@ -930,12 +876,8 @@ form:has(#locationType option[value="google_meet"]:checked) .pu-loc-wrap{display
   color:inherit;text-decoration:none}
 .pu-booking-link:hover{color:inherit}
 .pu-booking-row:hover{border-color:var(--pu-green-700)}
-.pu-booking-link .pu-time{flex:0 0 auto;font-size:.9375rem}
-.pu-booking-main{flex:1 1 14rem;min-width:0}
 .pu-booking-link .pu-badge{margin-left:auto}
 .pu-bookings-empty{padding:1.5rem 0}
-/* The home's next-bookings rows: the same link, laid out as the list it sits in. */
-.pu-upcoming .pu-booking-link{display:block;padding:0}
 /* Facts on the booking page: a label column on wide screens, stacked on a
    phone. The mono time gets its own line so the zone note under it wraps
    without splitting the timestamp. */

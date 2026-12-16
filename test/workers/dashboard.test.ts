@@ -1498,6 +1498,27 @@ describe('API keys — scopes and revocation', () => {
 })
 
 describe('settings — morning digest', () => {
+  it('updates only the digest and keeps the selected hour across a profile save', async () => {
+    const cookie = await seedSession(HOST_ID)
+    const csrf = await crypto_.hash(`csrf|${await crypto_.hash(cookie.slice(cookie.indexOf('=') + 1))}`)
+    const path = '/dashboard/settings/digest'
+    const read = () => db.prepare('SELECT name, digest_hour FROM users WHERE id = ?')
+      .bind(HOST_ID).first<{ name: string; digest_hour: number | null }>()
+    const before = await read()
+    expect((await post(path, { csrf: 'invalid', digest_hour: '8' }, cookie)).status).toBe(403)
+    const saved = await post(path, { csrf, digest_hour: '9' }, cookie)
+    expect(saved.status).toBe(200)
+    expect(await saved.text()).toContain('data-section="notifications"')
+    expect(await read()).toEqual({ name: before!.name, digest_hour: 9 })
+    const profile = await post('/dashboard/settings/profile', { csrf, name: 'New Name' }, cookie)
+    expect(profile.status).toBe(200)
+    expect((await post(path, { csrf }, cookie)).status).toBe(400)
+    expect((await post(path, { csrf, digest_hour: '22' }, cookie)).status).toBe(400)
+    expect(await read()).toEqual({ name: 'New Name', digest_hour: 9 })
+    expect((await post(path, { csrf, digest_hour: 'off' }, cookie)).status).toBe(200)
+    expect(await read()).toEqual({ name: 'New Name', digest_hour: null })
+  })
+
   it('saves the chosen hour, turns it off again, and refuses an hour off the list', async () => {
     const cookie = await seedSession(HOST_ID)
     const csrf = await crypto_.hash(`csrf|${await crypto_.hash(cookie.slice(cookie.indexOf('=') + 1))}`)
