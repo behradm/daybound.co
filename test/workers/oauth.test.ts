@@ -545,6 +545,33 @@ describe('using the token', () => {
     }
   })
 
+  it('API keys are read from the primary too, on the REST API and on /mcp', async () => {
+    const w = world()
+    const { user } = await seedUser(w.ports)
+    const key = await createApiKey({ repos: w.ports.repositories({ consistency: 'bookmark' }), crypto: w.ports.crypto }, { userId: user.id, name: 'k', scopes: ['read'], now: Date.now() })
+    // GET /api/v1/… and a read-only MCP call run on an unconstrained (replica)
+    // session; the key check must not use it.
+    const real = w.ports.repositories
+    const scopes: string[] = []
+    w.ports.repositories = (scope) => {
+      scopes.push(scope.consistency)
+      const repos = real(scope)
+      if (scope.consistency !== 'unconstrained') return repos
+      const refuse = () => {
+        throw new Error('API key read from an unconstrained session')
+      }
+      return { ...repos, apiKeys: new Proxy(repos.apiKeys, { get: () => refuse }), users: { ...repos.users, byId: refuse } }
+    }
+    try {
+      const rest = await w.fetch('/api/v1/event-types', { headers: { authorization: `Bearer ${key.raw}` } })
+      expect(rest.status).toBe(200)
+      expect((await mcp(w, key.raw, 'tools/list')).res.status).toBe(200)
+      expect(scopes).toContain('unconstrained')
+    } finally {
+      w.ports.repositories = real
+    }
+  })
+
   it('API keys keep working on /mcp', async () => {
     const w = world()
     const { user } = await seedUser(w.ports)
