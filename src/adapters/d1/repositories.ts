@@ -20,6 +20,7 @@ import { companyLogoFrom } from '../../core/domain/media.js'
 import type { HomeOwner } from '../../core/domain/home.js'
 import type { NotificationChannel } from '../../core/domain/chat-notify.js'
 import { createPollRepository } from './polls.js'
+import { createTeamInviteRepository } from './team-invites.js'
 import type {
   ApiKey,
   Booking,
@@ -1600,6 +1601,7 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
     users, eventTypes, availability, bookings, slotLocks, teams, eventTypeHosts, connections,
     sessions, apiKeys, webhooks, channels, idempotency, settings,
     polls: createPollRepository(session),
+    teamInvites: createTeamInviteRepository(session),
     async telemetryCounts() {
       const row = await first<{ users: number; event_types: number; bookings: number }>(
         `SELECT

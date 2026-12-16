@@ -79,6 +79,14 @@ import { dayRange } from '../engine.js'
 import { formatInZone, isValidTimeZone, localDateString } from '../core/time/zone.js'
 import { validateSlug } from '../core/domain/slugs.js'
 import { canManageTeam, isManagingRole } from '../core/domain/teams.js'
+import {
+  MAX_PENDING_INVITES_PER_TEAM,
+  acceptTeamInvite,
+  declineTeamInvite,
+  findInviteByToken,
+  inviteToTeam,
+  isInvitee,
+} from '../core/domain/team-invites.js'
 import { hostUsers, hostsForReschedule, resolveHosts as resolveEventTypeHosts } from '../core/domain/hosts.js'
 import { changeBookingHosts } from '../core/domain/booking-hosts.js'
 import { saveCalendarConnection } from './calendar-connect.js'
@@ -125,6 +133,7 @@ import {
   type SettingsPageData,
   slugify,
   teamsPage,
+  teamInvitePage,
   revokeKeyPage,
   type BookingListRow,
   type BookingParticipant,
@@ -132,6 +141,7 @@ import {
   type EventTypeListItem,
   type HostBookingPageData,
   type TeamView,
+  type InvitationForYou,
   type SchedulesPageData,
   type ScheduleFormData,
   type ScheduleScope,
@@ -1525,9 +1535,12 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
    * for an instance admin every other team on the instance as well, marked
    * as such.
    */
-  async function teamsData(c: Ctx): Promise<Pick<TeamsPageData, 'brandName' | 'user' | 'csrf' | 'emailDelivery' | 'teams'>> {
+  async function teamsData(
+    c: Ctx,
+  ): Promise<Pick<TeamsPageData, 'brandName' | 'user' | 'csrf' | 'emailDelivery' | 'teams' | 'invitations'>> {
     const repos = c.get('repos')
     const user = c.get('user')
+    const now = ports.clock.now()
     const memberships = await repos.teams.memberships(user.id)
     const views: TeamView[] = []
     const seen = new Set<string>()
@@ -1538,7 +1551,19 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       }
       const canManage = canManageTeam(user, memberships.find((m) => m.teamId === team.id))
       const channels = canManage ? await repos.channels.listForOwner('team', team.id) : undefined
-      return { team, members, canManage, ...(viaInstanceAdmin ? { viaInstanceAdmin } : {}), ...(channels ? { channels } : {}) }
+      // Invitations are the admins' business: a plain member never sees who
+      // else was asked.
+      const invites = canManage
+        ? (await repos.teamInvites.listForTeam(team.id)).map((invite) => ({ invite, expired: invite.expiresAt <= now }))
+        : undefined
+      return {
+        team,
+        members,
+        canManage,
+        ...(viaInstanceAdmin ? { viaInstanceAdmin } : {}),
+        ...(channels ? { channels } : {}),
+        ...(invites ? { invites } : {}),
+      }
     }
     for (const team of await userTeams(c)) {
       seen.add(team.id)
@@ -1549,7 +1574,24 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         if (!seen.has(team.id)) views.push(await view(team, true))
       }
     }
-    return { brandName, user, csrf: c.get('csrf'), emailDelivery, ...(emailProblem ? { emailProblem } : {}), teams: views }
+    // Invitations waiting for THIS account, so someone who signed in without
+    // the link still finds them.
+    const invitations: InvitationForYou[] = []
+    for (const invite of await repos.teamInvites.listForEmail(user.email, now)) {
+      const team = await repos.teams.byId(invite.teamId)
+      if (!team) continue
+      const inviter = await repos.users.byId(invite.invitedBy)
+      invitations.push({ invite, teamName: team.name, inviterName: inviter ? inviter.name || inviter.slug : 'A team admin' })
+    }
+    return {
+      brandName,
+      user,
+      csrf: c.get('csrf'),
+      emailDelivery,
+      ...(emailProblem ? { emailProblem } : {}),
+      teams: views,
+      ...(invitations.length > 0 ? { invitations } : {}),
+    }
   }
 
   /**
@@ -1666,6 +1708,18 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     return c.redirect('/dashboard/teams?created=1', 302)
   })
 
+  /**
+   * Invite someone to the team by email (core/domain/team-invites.ts).
+   *
+   * This route used to put an existing account on the team instantly,
+   * without asking, and refused anyone without an account. Now it stores an
+   * invitation and emails a link; the person joins only by accepting it,
+   * signed in with that address. Entering a current member's address still
+   * changes their weight, as before, and sends nothing.
+   *
+   * Everyone joins as a member — the form has no role field, same as the
+   * old one; a team admin promotes them afterwards.
+   */
   app.post('/dashboard/teams/:id/members', requireSession, async (c) => {
     const form = await c.req.formData()
     if (!(await csrfOk(c, form))) return csrfRejected(c)
@@ -1674,41 +1728,200 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     if (!team) return notFound(c)
 
     const repos = c.get('repos')
-    const email = String(form.get('email') ?? '').trim().toLowerCase()
+    const emailRaw = String(form.get('email') ?? '').trim()
     const weightRaw = String(form.get('weight') ?? '').trim()
     const weight = weightRaw === '' ? 1 : Number(weightRaw)
     const errors: Record<string, string> = {}
-
-    const target = email === '' ? null : await repos.users.byEmail(email)
-    if (email === '') errors[`email-${team.id}`] = 'Enter an email address'
-    else if (!target) errors[`email-${team.id}`] = 'No user with that email on this instance'
+    if (emailRaw === '') errors[`email-${team.id}`] = 'Enter an email address'
     if (!Number.isInteger(weight) || weight < 1 || weight > 100) {
       errors[`weight-${team.id}`] = 'A whole number from 1 to 100'
     }
-
-    if (Object.keys(errors).length > 0 || !target) {
-      return c.html(
+    const failed = async (status: 400 | 429 | 502, extra: Record<string, string> = {}, headers?: Record<string, string>) =>
+      c.html(
         teamsPage({
           ...(await teamsData(c)),
-          addValues: { teamId: team.id, email, weight: weightRaw },
-          errors,
+          addValues: { teamId: team.id, email: emailRaw, weight: weightRaw },
+          errors: { ...errors, ...extra },
         }),
-        400,
+        status,
+        headers,
       )
-    }
+    if (Object.keys(errors).length > 0) return failed(400)
 
-    // `addMember` upserts on (team, user), which is how a weight is changed
-    // without JS: re-add the same email with the new weight. The role given
-    // here applies only when the row is new — an existing member keeps
-    // theirs inside the statement itself, so a stale submit racing a
-    // promotion cannot demote anyone.
-    await repos.teams.addMember({ teamId: team.id, userId: target.id, role: 'member', rrWeight: weight })
+    const result = await inviteToTeam(
+      {
+        repos,
+        crypto: ports.crypto,
+        email: ports.email,
+        rateLimiter: ports.rateLimiter,
+        config: ports.config,
+        signupPolicy: await effectiveSignupPolicy(repos),
+      },
+      { team, inviter: c.get('user'), email: emailRaw, role: 'member', rrWeight: weight, now: ports.clock.now() },
+    )
+    switch (result.status) {
+      case 'malformed':
+        return failed(400, { [`email-${team.id}`]: 'That does not look like an email address' })
+      case 'signups_closed':
+        return failed(400, {
+          [`email-${team.id}`]: `${result.email} has no account here, and sign-ups are closed for that address. An instance admin can allow it under Admin.`,
+        })
+      case 'too_many_pending':
+        return failed(400, {
+          [`invites-${team.id}`]: `This team already has ${MAX_PENDING_INVITES_PER_TEAM} invitations waiting. Revoke some, or wait for answers.`,
+        })
+      case 'rate_limited':
+        return failed(429, { [`invites-${team.id}`]: 'Too many invitations sent. Try again later.' }, {
+          'retry-after': String(result.retryAfterSeconds),
+        })
+      case 'already_member':
+        if (result.weightChanged) await advanceBookmark(c)
+        return c.html(
+          teamsPage({
+            ...(await teamsData(c)),
+            notice: `${result.email} is already on ${team.name}, so no invitation was sent.${result.weightChanged ? ` Their weight is now ${weight}.` : ''}`,
+          }),
+        )
+      case 'email_failed':
+        await advanceBookmark(c)
+        return c.html(
+          teamsPage({
+            ...(await teamsData(c)),
+            errors: {
+              [`invites-${team.id}`]: `The invitation to ${result.email} is saved, but the email could not be sent. Use Send again in a moment.`,
+            },
+          }),
+          502,
+        )
+      case 'sent':
+        await advanceBookmark(c)
+        return c.html(
+          teamsPage({
+            ...(await teamsData(c)),
+            notice: `Invitation sent to ${result.email}. They join ${team.name} when they accept.`,
+          }),
+        )
+    }
+  })
+
+  /** Withdraw an invitation: its link stops working at once. */
+  app.post('/dashboard/teams/:id/invites/:inviteId/revoke', requireSession, async (c) => {
+    const form = await c.req.formData()
+    if (!(await csrfOk(c, form))) return csrfRejected(c)
+
+    const team = await managedTeam(c)
+    if (!team) return notFound(c)
+
+    const repos = c.get('repos')
+    const inviteId = c.req.param('inviteId') ?? ''
+    const invite = (await repos.teamInvites.listForTeam(team.id)).find((i) => i.id === inviteId)
+    // Scoped to this team inside the delete: an admin of one team cannot
+    // revoke another team's invitation by putting its id in this URL.
+    const revoked = await repos.teamInvites.revoke(team.id, inviteId)
+    // Already answered, revoked or replaced — a stale page's submit.
+    if (!revoked || !invite) return c.html(teamsPage(await teamsData(c)))
     await advanceBookmark(c)
     return c.html(
-      teamsPage({
-        ...(await teamsData(c)),
-        notice: `${target.email} is on ${team.name}.`,
+      teamsPage({ ...(await teamsData(c)), notice: `Invitation to ${invite.email} revoked. Its link no longer works.` }),
+    )
+  })
+
+  // ---------------------------------------------------------------------------
+  // The invited person's side. The link's page serves signed-in and
+  // signed-out visitors alike; Accept and Decline are session + CSRF POSTs
+  // like every other dashboard form, and the repository refuses them
+  // unless the signed-in account's email is the invited address.
+  // ---------------------------------------------------------------------------
+
+  /** The visitor's session, if any — `requireSession` without the redirect. */
+  async function optionalSession(c: Ctx): Promise<{ user: User; repos: Repositories; csrf: string } | null> {
+    const cookie = readCookie(c.req.header('cookie'), SESSION_COOKIE_NAME)
+    if (!cookie) return null
+    const auth = await validateSession(
+      { repos: ports.repositories({ consistency: 'bookmark' }), crypto: ports.crypto },
+      cookie,
+      ports.clock.now(),
+    )
+    if (!auth) return null
+    return {
+      user: auth.user,
+      repos: ports.repositories(sessionScope(auth.session)),
+      csrf: await csrfTokenFor(hash, auth.session.idHash),
+    }
+  }
+
+  /**
+   * The page the emailed link opens. A GET never changes anything — mail
+   * scanners and link previews open it too — so joining is a separate POST.
+   */
+  app.get('/dashboard/invite', async (c) => {
+    // The token is in this page's address: never cached, never sent on as a referrer.
+    c.header('cache-control', 'private, no-store')
+    c.header('referrer-policy', 'no-referrer')
+    const auth = await optionalSession(c)
+    const repos = auth ? auth.repos : ports.repositories({ consistency: 'bookmark' })
+    const chrome = auth
+      ? { brandName, user: auth.user, csrf: auth.csrf, emailDelivery, ...(emailProblem ? { emailProblem } : {}) }
+      : undefined
+    const invite = await findInviteByToken({ repos, crypto: ports.crypto }, c.req.query('token') ?? '', ports.clock.now())
+    const team = invite ? await repos.teams.byId(invite.teamId) : null
+    if (!invite || !team) return c.html(teamInvitePage({ state: 'invalid', brandName, ...(chrome ? { chrome } : {}) }), 404)
+    if (!chrome) {
+      const policy = await effectiveSignupPolicy(repos)
+      return c.html(
+        teamInvitePage({ state: 'signed_out', brandName, signupsOpen: policy.mode === 'open', localInbox: isLocalInbox(ports.config) }),
+      )
+    }
+    // Signed in as someone else: refused, and the team is not named — the
+    // visitor may be a stranger holding a forwarded link.
+    if (!isInvitee(chrome.user, invite)) return c.html(teamInvitePage({ state: 'wrong_account', chrome }), 403)
+    const inviter = await repos.users.byId(invite.invitedBy)
+    return c.html(
+      teamInvitePage({
+        state: 'ready',
+        chrome,
+        invite,
+        teamName: team.name,
+        inviterName: inviter ? inviter.name || inviter.slug : 'A team admin',
       }),
+    )
+  })
+
+  /** One refusal for every reason — unknown, expired, used, or another address — so a stranger learns nothing. */
+  function inviteRefused(c: Ctx): Response | Promise<Response> {
+    return c.html(
+      teamInvitePage({
+        state: 'invalid',
+        brandName,
+        chrome: { brandName, user: c.get('user'), csrf: c.get('csrf'), emailDelivery, ...(emailProblem ? { emailProblem } : {}) },
+      }),
+      400,
+    )
+  }
+
+  app.post('/dashboard/invite/accept', requireSession, async (c) => {
+    const form = await c.req.formData()
+    if (!(await csrfOk(c, form))) return csrfRejected(c)
+    const result = await acceptTeamInvite(
+      { repos: c.get('repos') },
+      { inviteId: String(form.get('invite') ?? ''), user: c.get('user'), now: ports.clock.now() },
+    )
+    if (!result.ok) return inviteRefused(c)
+    await advanceBookmark(c)
+    return c.html(teamsPage({ ...(await teamsData(c)), notice: `You joined ${result.team?.name ?? 'the team'}.` }))
+  })
+
+  app.post('/dashboard/invite/decline', requireSession, async (c) => {
+    const form = await c.req.formData()
+    if (!(await csrfOk(c, form))) return csrfRejected(c)
+    const result = await declineTeamInvite(
+      { repos: c.get('repos') },
+      { inviteId: String(form.get('invite') ?? ''), user: c.get('user'), now: ports.clock.now() },
+    )
+    if (!result.ok) return inviteRefused(c)
+    await advanceBookmark(c)
+    return c.html(
+      teamsPage({ ...(await teamsData(c)), notice: `You declined the invitation to ${result.team?.name ?? 'the team'}.` }),
     )
   })
 
@@ -1753,6 +1966,47 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     // Removing YOURSELF is allowed — the page after the write simply no
     // longer lists that team, which is the honest rendering of what happened.
     return c.html(teamsPage({ ...(await teamsData(c)), notice: 'Member removed.' }))
+  })
+
+  /**
+   * Leave a team: a signed-in member removes THEMSELVES — the session's
+   * user, never an id from the request, so there is nobody else this route
+   * can take off a team. Joining takes the person's consent (the invitation
+   * flow above); leaving does not need anyone else's.
+   *
+   * The same guarded delete as an admin's Remove, so the same three refusals
+   * apply, and each is named: a required host on one of the team's active
+   * event types, the team's only member, its last admin.
+   */
+  app.post('/dashboard/teams/:id/leave', requireSession, async (c) => {
+    const form = await c.req.formData()
+    if (!(await csrfOk(c, form))) return csrfRejected(c)
+
+    const repos = c.get('repos')
+    const user = c.get('user')
+    const teamId = c.req.param('id') ?? ''
+    // Not on the team: the same 404 as a wrong id — an instance admin
+    // managing a team they are not on has nothing to leave either.
+    const membership = (await repos.teams.memberships(user.id)).find((m) => m.teamId === teamId)
+    const team = membership ? await repos.teams.byId(teamId) : null
+    if (!membership || !team) return notFound(c)
+
+    const left = await repos.teams.removeMemberGuarded(team.id, user.id)
+    if (!left) {
+      const members = await repos.teams.members(team.id)
+      // Already gone — a double submit, or an admin removed them meanwhile.
+      if (!members.some((m) => m.userId === user.id)) return c.html(teamsPage(await teamsData(c)))
+      const requiredOn = await repos.eventTypeHosts.requiredOn(team.id, user.id)
+      const reason =
+        requiredOn.length > 0
+          ? `You can't leave yet: you are a required host on ${requiredOn.map((et) => `"${et.title}"`).join(', ')}. Ask a team admin to take you off it, or make you optional, first.`
+          : members.length <= 1
+            ? `You can't leave ${team.name}: you are its only member.`
+            : `You can't leave ${team.name}: you are its last admin. Make someone else an admin first.`
+      return c.html(teamsPage({ ...(await teamsData(c)), errors: { [`members-${team.id}`]: reason } }), 400)
+    }
+    await advanceBookmark(c)
+    return c.html(teamsPage({ ...(await teamsData(c)), notice: `You left ${team.name}.` }))
   })
 
   /**

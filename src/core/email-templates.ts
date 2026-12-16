@@ -796,3 +796,50 @@ export function pollCodeEmail(input: { brandName: string; supportEmail?: string;
     sanitizeHeader(`${input.code} is your code for ${input.title}`),
   )
 }
+
+// ---------------------------------------------------------------------------
+// Team invitations (core/domain/team-invites.ts)
+// ---------------------------------------------------------------------------
+
+export interface TeamInviteEmailInput {
+  brandName: string
+  teamName: string
+  /** Who sent it — named, so the email is not an anonymous system notice. */
+  inviterName: string
+  role: 'admin' | 'member'
+  /** The invite page, carrying the raw token. */
+  url: string
+  expiresDays: number
+  supportEmail?: string
+}
+
+/**
+ * "<inviter> invited you to <team>". Nothing happens until the person opens
+ * the link, signs in with this address and presses Accept — the email says
+ * so, because an invitation that looks like an accomplished fact reads as
+ * spam. The team and inviter names are admin-typed text: `shell` escapes
+ * them like every other value, and the subject goes through
+ * `sanitizeHeader` in `render`.
+ */
+export function teamInviteEmail(input: TeamInviteEmailInput): EmailContent {
+  const days = `${input.expiresDays} ${input.expiresDays === 1 ? 'day' : 'days'}`
+  const shellInput: ShellInput = {
+    brandName: input.brandName,
+    preheader: `${input.inviterName} invited you to join ${input.teamName} on ${input.brandName}.`,
+    heading: `Join ${input.teamName}?`,
+    intro: `${input.inviterName} invited you to join the team ${input.teamName} on ${input.brandName}. You join only if you accept.`,
+    rows: [
+      { label: 'Team', value: input.teamName },
+      { label: 'Invited by', value: input.inviterName },
+      { label: 'Role', value: input.role === 'admin' ? 'Admin' : 'Member' },
+      { label: 'Expires', value: `In ${days}` },
+    ],
+    ctas: [{ label: 'View the invitation', url: input.url, primary: true }],
+    notes: [
+      `To accept, sign in with this email address, or create an account with it. The link works once and expires in ${days}.`,
+      'If you were not expecting this, ignore this email. Nothing changes unless you accept.',
+      ...(input.supportEmail ? [`Questions? Write to ${input.supportEmail}.`] : []),
+    ],
+  }
+  return render(shellInput, `${input.inviterName} invited you to ${input.teamName} on ${input.brandName}`)
+}

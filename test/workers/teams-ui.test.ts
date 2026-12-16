@@ -172,6 +172,30 @@ async function csrfFrom(path: string, cookie: string): Promise<string> {
   return /name="csrf" value="([^"]+)"/.exec(await page.text())?.[1] ?? ''
 }
 
+/** The raw token in the newest invitation emailed to `address`. */
+function inviteTokenFor(address: string): string {
+  const mail = [...(ports.email as FakeEmailSender).sent].reverse().find((m) => m.to === address && m.text.includes('/dashboard/invite?token='))
+  const match = /\/dashboard\/invite\?token=([^\s"&]+)/.exec(mail?.text ?? '')
+  return match ? decodeURIComponent(match[1]!) : ''
+}
+
+/**
+ * Joining a team takes the invited person's consent (core/domain/team-invites.ts):
+ * an admin sends the invitation, the person opens the emailed link signed in
+ * as that address, and presses Accept.
+ */
+async function joinByInvite(teamId: string, adminCookie: string, address: string, userId: string, weight = '1'): Promise<void> {
+  const csrf = await csrfFrom('/dashboard/teams', adminCookie)
+  const sent = await post(`/dashboard/teams/${teamId}/members`, { email: address, weight, csrf }, adminCookie)
+  expect(sent.status).toBe(200)
+  const invitee = await seedSession(userId)
+  const page = await (await get(`/dashboard/invite?token=${encodeURIComponent(inviteTokenFor(address))}`, invitee)).text()
+  const inviteId = /name="invite" value="([^"]+)"/.exec(page)?.[1] ?? ''
+  const inviteeCsrf = /name="csrf" value="([^"]+)"/.exec(page)?.[1] ?? ''
+  const accepted = await post('/dashboard/invite/accept', { invite: inviteId, csrf: inviteeCsrf }, invitee)
+  expect(accepted.status).toBe(200)
+}
+
 // The schema arrives from `test/workers/setup.ts`, which applies the real
 // migrations to this file's isolated D1 before anything below runs.
 beforeAll(async () => {
@@ -278,7 +302,11 @@ describe('team members', () => {
     teamId = row!.id
   })
 
-  it('adds a member by email with a round-robin weight', async () => {
+  // Was "adds a member by email": the form used to put Bob on the team
+  // instantly. Joining now takes his consent, so the same form sends him an
+  // invitation, and he is a member only after he accepts it — with the
+  // weight the admin chose.
+  it('invites a member by email with a round-robin weight; they join only by accepting', async () => {
     const cookie = await seedSession(ALICE_ID)
     const csrf = await csrfFrom('/dashboard/teams', cookie)
 
@@ -288,7 +316,23 @@ describe('team members', () => {
       cookie,
     )
     expect(res.status).toBe(200)
-    expect(await res.text()).toContain(`${BOB_EMAIL} is on Support Crew`)
+    expect(await res.text()).toContain(`Invitation sent to ${BOB_EMAIL}. They join Support Crew when they accept.`)
+    const before = await db
+      .prepare('SELECT user_id FROM team_members WHERE team_id = ? AND user_id = ?')
+      .bind(teamId, BOB_ID)
+      .first()
+    expect(before).toBeNull()
+
+    const bob = await seedSession(BOB_ID)
+    const page = await (await get(`/dashboard/invite?token=${encodeURIComponent(inviteTokenFor(BOB_EMAIL))}`, bob)).text()
+    expect(page).toContain('Join Support Crew?')
+    const accepted = await post(
+      '/dashboard/invite/accept',
+      { invite: /name="invite" value="([^"]+)"/.exec(page)?.[1] ?? '', csrf: /name="csrf" value="([^"]+)"/.exec(page)?.[1] ?? '' },
+      bob,
+    )
+    expect(accepted.status).toBe(200)
+    expect(await accepted.text()).toContain('You joined Support Crew.')
 
     const member = await db
       .prepare('SELECT role, rr_weight FROM team_members WHERE team_id = ? AND user_id = ?')
@@ -311,7 +355,10 @@ describe('team members', () => {
     expect(html).toContain('<table class="pu-dash-table pu-members"')
   })
 
-  it('refuses an email with no account on this instance', async () => {
+  // Was "refuses an email with no account on this instance". An invitation
+  // is how someone without an account joins: the emailed link tells them to
+  // sign up with that address (sign-ups are open here). Nobody joins yet.
+  it('invites an address with no account yet, without adding anyone', async () => {
     const cookie = await seedSession(ALICE_ID)
     const csrf = await csrfFrom('/dashboard/teams', cookie)
 
@@ -320,8 +367,18 @@ describe('team members', () => {
       { email: 'nobody@example.test', weight: '1', csrf },
       cookie,
     )
-    expect(res.status).toBe(400)
-    expect(await res.text()).toContain('No user with that email on this instance')
+    expect(res.status).toBe(200)
+    expect(await res.text()).toContain('Invitation sent to nobody@example.test.')
+    const invited = await db
+      .prepare('SELECT COUNT(*) AS n FROM team_invitations WHERE team_id = ? AND email = ?')
+      .bind(teamId, 'nobody@example.test')
+      .first<{ n: number }>()
+    expect(invited?.n).toBe(1)
+    const members = await db
+      .prepare('SELECT COUNT(*) AS n FROM team_members WHERE team_id = ?')
+      .bind(teamId)
+      .first<{ n: number }>()
+    expect(members?.n).toBe(2)
   })
 
   it('a non-member cannot manage someone else\'s team', async () => {
@@ -982,7 +1039,7 @@ describe('team roles', () => {
     await post('/dashboard/teams', { name: 'Roles Crew', slug: 'roles-crew', csrf }, cookie)
     const team = await db.prepare('SELECT id FROM teams WHERE slug = ?').bind('roles-crew').first<{ id: string }>()
     crewId = team!.id
-    await post(`/dashboard/teams/${crewId}/members`, { email: BOB_EMAIL, weight: '1', csrf }, cookie)
+    await joinByInvite(crewId, cookie, BOB_EMAIL, BOB_ID)
 
     const etCsrf = await csrfFrom('/dashboard/event-types/new', cookie)
     await post(
@@ -1219,9 +1276,8 @@ describe('team roles', () => {
     expect(html).toContain('Roles Crew')
     expect(html).toContain('Instance admin view')
 
-    const csrf = await csrfFrom('/dashboard/teams', root)
-    const added = await post(`/dashboard/teams/${crewId}/members`, { email: 'carol@example.test', weight: '2', csrf }, root)
-    expect(added.status).toBe(200)
+    // Was an instant add; Carol now has to accept the instance admin's invitation.
+    await joinByInvite(crewId, root, 'carol@example.test', CAROL_ID, '2')
     expect(await sqlRole(CAROL_ID)).toBe('member')
     expect((await get(`/dashboard/event-types/${crewEventTypeId}`, root)).status).toBe(200)
     expect((await get(`/dashboard/teams/${crewId}/members/${CAROL_ID}/availability`, root)).status).toBe(200)

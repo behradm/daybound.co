@@ -39,6 +39,7 @@ import type { CompanyLogo,
   Schedule,
   Slot,
   Team,
+  TeamInvite,
   TeamMember,
   User,
   WeeklySchedule,
@@ -1728,15 +1729,32 @@ export interface TeamView {
   viaInstanceAdmin?: boolean
   /** The team's Slack / Telegram channels; filled for managers only. */
   channels?: NotificationChannel[]
+  /** The team's invitations, expired ones included; filled for managers only. */
+  invites?: TeamInviteView[]
+}
+
+export interface TeamInviteView {
+  invite: TeamInvite
+  /** Past its expiry: listed so the admin can send it again or remove it, but the link no longer works. */
+  expired: boolean
+}
+
+/** An unexpired invitation addressed to the signed-in user, with what they need to decide. */
+export interface InvitationForYou {
+  invite: TeamInvite
+  teamName: string
+  inviterName: string
 }
 
 export interface TeamsPageData extends DashboardChrome {
   /** Teams the signed-in user belongs to, with their full member lists. */
   teams: TeamView[]
+  /** Invitations waiting for the signed-in user to accept or decline. */
+  invitations?: InvitationForYou[]
   /** Echo of a failed create, same reasoning as settingsPage's slugValue. */
   nameValue?: string
   slugValue?: string
-  /** Echo of a failed add-member submit, scoped to one team's form. */
+  /** Echo of a failed invite submit, scoped to one team's form. */
   addValues?: { teamId: string; email: string; weight: string }
   /** Echo of a failed rename / re-slug submit, scoped to one team's settings form. */
   editValues?: { teamId: string; name: string; slug: string; showName: boolean }
@@ -1755,6 +1773,7 @@ export function teamsPage(d: TeamsPageData): string {
   return (
     shellTop(d, 'Teams', 'teams') +
     (d.notice ? notice(d.notice) : '') +
+    invitationsForYou(d) +
     `<section aria-label="Teams">
   <h1>Teams</h1>
   <p class="pu-muted">A team owns round-robin and collective event types, booked at
@@ -1782,6 +1801,79 @@ export function teamsPage(d: TeamsPageData): string {
   )
 }
 
+/**
+ * Invitations addressed to the signed-in user. Accept and Decline post the
+ * invitation's id; the server checks it is addressed to this account, so
+ * the id carries no authority of its own.
+ */
+function invitationsForYou(d: TeamsPageData): string {
+  const list = d.invitations ?? []
+  if (list.length === 0) return ''
+  const small = 'padding:.3rem .6rem;font-size:.8125rem'
+  const items = list
+    .map(
+      (i) => `<li style="display:flex;gap:.75rem;align-items:center;flex-wrap:wrap;padding:.5rem 0;border-top:1px solid var(--pu-line)">
+      <span><strong>${escapeHtml(i.teamName)}</strong> <span class="pu-muted">&mdash; invited by ${escapeHtml(i.inviterName)}
+        as ${i.invite.role === 'member' ? 'a member' : 'an admin'}, until ${escapeHtml(formatInZone(i.invite.expiresAt, d.user.tz, { dateStyle: 'medium' }))}</span></span>
+      <span style="display:flex;gap:.5rem;margin-left:auto">
+        <form method="post" action="/dashboard/invite/accept" style="margin:0">
+          ${csrfField(d.csrf)}
+          <input type="hidden" name="invite" value="${escapeHtml(i.invite.id)}">
+          <button class="pu-btn" type="submit" style="${small}">Accept</button>
+        </form>
+        <form method="post" action="/dashboard/invite/decline" style="margin:0">
+          ${csrfField(d.csrf)}
+          <input type="hidden" name="invite" value="${escapeHtml(i.invite.id)}">
+          <button class="pu-btn pu-btn-ghost" type="submit" style="${small}">Decline</button>
+        </form>
+      </span>
+    </li>`,
+    )
+    .join('\n')
+  return `<section class="pu-card" aria-label="Invitations for you" style="margin-bottom:1.5rem">
+  <h2>Invitations for you</h2>
+  <p class="pu-muted" style="margin:0 0 .25rem">You join a team only if you accept.</p>
+  <ul style="list-style:none;margin:0;padding:0">${items}</ul>
+</section>`
+}
+
+/** A managing admin's view of the team's invitations: who, until when, and Send again / Revoke. */
+function teamInvitesTable(d: TeamsPageData, view: TeamView): string {
+  const invites = view.invites ?? []
+  if (!view.canManage || invites.length === 0) return ''
+  const teamId = encodeURIComponent(view.team.id)
+  const small = 'padding:.3rem .6rem;font-size:.8125rem'
+  const rows = invites
+    .map(({ invite, expired }) => {
+      const when = escapeHtml(formatInZone(invite.expiresAt, d.user.tz, { dateStyle: 'medium' }))
+      return `<tr>
+        <td>${escapeHtml(invite.email)}</td>
+        <td>${invite.role === 'member' ? '<span class="pu-muted">Member</span>' : '<span class="pu-badge">Admin</span>'}</td>
+        <td>${invite.rrWeight}</td>
+        <td>${expired ? `<span class="pu-muted">Expired ${when}</span>` : `Waiting &mdash; until ${when}`}</td>
+        <td><div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center">
+          <form method="post" style="margin:0" action="/dashboard/teams/${teamId}/members">
+            ${csrfField(d.csrf)}
+            <input type="hidden" name="email" value="${escapeHtml(invite.email)}">
+            <input type="hidden" name="weight" value="${invite.rrWeight}">
+            <button class="pu-btn pu-btn-ghost" type="submit" style="${small}">Send again</button>
+          </form>
+          <form method="post" style="margin:0" action="/dashboard/teams/${teamId}/invites/${encodeURIComponent(invite.id)}/revoke">
+            ${csrfField(d.csrf)}
+            <button class="pu-btn pu-btn-ghost" type="submit" style="${small}">Revoke</button>
+          </form>
+        </div></td>
+      </tr>`
+    })
+    .join('\n')
+  return `<h3 style="margin:1.25rem 0 .35rem;font-size:1rem">Invitations</h3>
+  <div class="pu-docs-table-wrap"><table class="pu-dash-table pu-invites" style="width:100%;min-width:34rem">
+    <thead><tr><th scope="col">Email</th><th scope="col">Role</th><th scope="col">Weight</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table></div>
+  <p class="pu-muted" style="font-size:.8125rem;margin:.5rem 0 0">Send again emails a new link; the earlier one stops working.</p>`
+}
+
 function teamCard(d: TeamsPageData, view: TeamView): string {
   const team = view.team
   const teamId = encodeURIComponent(team.id)
@@ -1789,6 +1881,18 @@ function teamCard(d: TeamsPageData, view: TeamView): string {
   const add = d.addValues?.teamId === team.id ? d.addValues : { teamId: team.id, email: '', weight: '1' }
   const adminCount = view.members.filter((m) => isManagingRole(m.member.role)).length
   const small = 'padding:.3rem .6rem;font-size:.8125rem'
+  // Leave: for anyone ON the team, whatever their role. Not offered where
+  // it can only fail — the only member, the last admin — same rule as the
+  // Remove button. A required-host refusal is not knowable from this data;
+  // the server answers that one with its reason.
+  const mine = view.members.find((m) => m.member.userId === d.user.id)
+  const leaveForm =
+    mine && view.members.length > 1 && !(isManagingRole(mine.member.role) && adminCount <= 1)
+      ? `<form method="post" action="/dashboard/teams/${teamId}/leave" style="margin:.75rem 0 0">
+    ${csrfField(d.csrf)}
+    <button class="pu-btn pu-btn-ghost" type="submit" style="${small}">Leave team</button>
+  </form>`
+      : ''
 
   const rows = view.members
     .map((m) => {
@@ -1847,7 +1951,7 @@ function teamCard(d: TeamsPageData, view: TeamView): string {
     ${csrfField(d.csrf)}
     <div class="pu-grid" style="grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));gap:0 1rem">
       <div>
-        <label for="email-${escapeHtml(team.id)}">Add a member by email</label>
+        <label for="email-${escapeHtml(team.id)}">Invite by email</label>
         <input id="email-${escapeHtml(team.id)}" name="email" type="email" required aria-required="true"
                inputmode="email" value="${escapeHtml(add.email)}"${describedBy(`email-${team.id}`, errors)}>
         ${fieldError(`email-${team.id}`, errors)}
@@ -1860,9 +1964,11 @@ function teamCard(d: TeamsPageData, view: TeamView): string {
       </div>
     </div>
     <p class="pu-muted" style="font-size:.8125rem;margin:.25rem 0 0">
-      Anyone with an account on this instance. A higher weight takes a proportionally larger share of
-      round-robin bookings. Adding someone already on the team updates their weight.</p>
-    <div style="margin-top:.75rem"><button class="pu-btn" type="submit">Add member</button></div>
+      We email them a link. They join only after they accept, signed in with that address; the link
+      works for 7 days. A higher weight takes a proportionally larger share of round-robin bookings.
+      Entering someone already on the team changes their weight and sends nothing.</p>
+    ${fieldError(`invites-${team.id}`, errors)}
+    <div style="margin-top:.75rem"><button class="pu-btn" type="submit">Send invitation</button></div>
   </form>`
     : `<p class="pu-muted" style="font-size:.8125rem;margin:1rem 0 0">
     Members, weights and the team's event types are managed by its admins. Your own availability is
@@ -1916,9 +2022,99 @@ function teamCard(d: TeamsPageData, view: TeamView): string {
     <tbody>${rows}</tbody>
   </table></div>
   ${view.canManage ? `<p class="pu-muted" style="font-size:.8125rem;margin:.5rem 0 0">A team's last admin can't be demoted or removed.</p>` : ''}
+  ${leaveForm}
+  ${teamInvitesTable(d, view)}
   ${addForm}
   ${settings}
 </article>`
+}
+
+// ---------------------------------------------------------------------------
+// The invite link's page
+// ---------------------------------------------------------------------------
+
+/**
+ * What `/dashboard/invite?token=…` shows. Only `ready` — signed in as the
+ * invited address — names the team or the inviter. Every other state shows
+ * nothing about the team: someone holding a forwarded or leaked link learns
+ * no more than the link itself says.
+ */
+export type TeamInvitePageData =
+  /** Unknown, expired, used or replaced — one state for all four, so the page is no oracle. */
+  | { state: 'invalid'; brandName: string; chrome?: DashboardChrome }
+  | { state: 'signed_out'; brandName: string; signupsOpen: boolean; localInbox?: boolean }
+  | { state: 'wrong_account'; chrome: DashboardChrome }
+  | { state: 'ready'; chrome: DashboardChrome; invite: TeamInvite; teamName: string; inviterName: string }
+
+export function teamInvitePage(d: TeamInvitePageData): string {
+  const small = 'margin:0'
+  if (d.state === 'ready') {
+    const role = d.invite.role === 'member' ? 'a member' : 'an admin'
+    const until = formatInZone(d.invite.expiresAt, d.chrome.user.tz, { dateStyle: 'medium' })
+    return (
+      shellTop(d.chrome, 'Team invitation', 'teams') +
+      `<section class="pu-card" style="max-width:32rem">
+  <h1>Join ${escapeHtml(d.teamName)}?</h1>
+  <p>${escapeHtml(d.inviterName)} invited you to join ${escapeHtml(d.teamName)} as ${role}.
+    You join only if you accept.</p>
+  <p class="pu-muted" style="font-size:.875rem">This invitation works until ${escapeHtml(until)}.</p>
+  <div style="display:flex;gap:.75rem;flex-wrap:wrap;margin-top:1.25rem">
+    <form method="post" action="/dashboard/invite/accept" style="${small}">
+      ${csrfField(d.chrome.csrf)}
+      <input type="hidden" name="invite" value="${escapeHtml(d.invite.id)}">
+      <button class="pu-btn" type="submit">Accept</button>
+    </form>
+    <form method="post" action="/dashboard/invite/decline" style="${small}">
+      ${csrfField(d.chrome.csrf)}
+      <input type="hidden" name="invite" value="${escapeHtml(d.invite.id)}">
+      <button class="pu-btn pu-btn-ghost" type="submit">Decline</button>
+    </form>
+  </div>
+</section>` +
+      shellBottom(d.chrome.brandName)
+    )
+  }
+  if (d.state === 'wrong_account') {
+    return (
+      shellTop(d.chrome, 'Team invitation', 'teams') +
+      `<section class="pu-card" style="max-width:32rem">
+  <h1>This invitation is for a different email address</h1>
+  <p class="pu-muted">You are signed in as ${escapeHtml(d.chrome.user.email)}. Sign out, then sign in with the
+    address the invitation was sent to.</p>
+  <form method="post" action="/logout" style="margin-top:1.25rem">
+    ${csrfField(d.chrome.csrf)}
+    <button class="pu-btn pu-btn-ghost" type="submit">Sign out</button>
+  </form>
+</section>` +
+      shellBottom(d.chrome.brandName)
+    )
+  }
+  const invalidBody = `<h1>This invitation can't be used</h1>
+  <p class="pu-muted">It has expired, was already used, was replaced by a newer one, or was sent to a different
+    email address. Ask a team admin to invite you again.</p>`
+  if (d.state === 'invalid' && d.chrome) {
+    return shellTop(d.chrome, 'Team invitation', 'teams') + `<section class="pu-card" style="max-width:32rem">${invalidBody}</section>` + shellBottom(d.chrome.brandName)
+  }
+  const mark = `<a class="pu-mark" href="/" style="display:inline-block;margin-bottom:1rem">${escapeHtml(d.brandName.toLowerCase())}<span>:</span></a>`
+  const body =
+    d.state === 'invalid'
+      ? `${mark}\n  ${invalidBody}`
+      : `${mark}
+  <h1>You have a team invitation</h1>
+  <p class="pu-muted">Sign in with the email address this invitation was sent to${
+    d.signupsOpen ? ' &mdash; or create an account with it: the sign-in link does both' : ''
+  }. Then open this link again, or find the invitation under Teams.</p>${
+    d.localInbox
+      ? `
+  <p class="pu-muted">Running locally: emails are not sent. Your sign-in link will be in the <a href="/dev/inbox">local inbox</a>.</p>`
+      : ''
+  }
+  <p style="margin-top:1.25rem"><a class="pu-btn" href="/login">${d.signupsOpen ? 'Sign in or create an account' : 'Sign in'}</a></p>`
+  return (
+    shellHead({ title: `Team invitation · ${d.brandName}`, brandName: d.brandName }) +
+    `<section class="pu-card" style="max-width:26rem;margin:3rem auto">${body}</section>` +
+    shellFoot()
+  )
 }
 
 // ---------------------------------------------------------------------------

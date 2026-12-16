@@ -17,6 +17,8 @@ import type { Interval,
   Schedule,
   Session,
   Team,
+  TeamInvite,
+  TeamMember,
   User,
 } from '../core/domain/types.js'
 import { periodStart, type InsightEvent, type InsightKind } from '../core/domain/insights.js'
@@ -26,6 +28,7 @@ import type { InsightsPort,
   AvailabilityRepository,
   EventTypeHostRepository,
   TeamRepository,
+  TeamInviteRepository,
   BlobStorage,
   BookingListOptions,
   BookingRepository,
@@ -66,6 +69,10 @@ export interface FakeRepositories extends Repositories {
     apiKeys: Map<string, ApiKey>
     bookings: Map<string, Booking>
     connections: Map<string, CalendarConnection>
+    /** Every membership row, in insertion order. */
+    teamMembers: TeamMember[]
+    /** Keyed by invitation id. */
+    teamInvites: Map<string, TeamInvite>
   }
   seedUser(user: Partial<User> & Pick<User, 'id' | 'email'>): User
   seedTeam(team: Partial<Team> & Pick<Team, 'id' | 'slug'>): Team
@@ -83,6 +90,8 @@ export function createFakeRepositories(): FakeRepositories {
   /** Booking id → when its confirmation was claimed; see `claimConfirmation`. */
   const confirmationClaims = new Map<string, number>()
   const teams = new Map<string, Team>()
+  const teamMembers: TeamMember[] = []
+  const teamInvites = new Map<string, TeamInvite>()
   const connections = new Map<string, CalendarConnection>()
   const channels = new Map<string, NotificationChannel>()
   /** Keyed by schedule id, not userId — a host can have more than one. */
@@ -382,10 +391,63 @@ export function createFakeRepositories(): FakeRepositories {
       async byId(id: string) {
         return teams.get(id) ?? null
       },
-      async memberships() {
-        return []
+      async memberships(userId: string) {
+        return teamMembers.filter((m) => m.userId === userId)
+      },
+      async members(teamId: string) {
+        return teamMembers.filter((m) => m.teamId === teamId)
+      },
+      // Same contract as the D1 upsert: only the weight moves on an existing row.
+      async addMember(member: TeamMember) {
+        const existing = teamMembers.find((m) => m.teamId === member.teamId && m.userId === member.userId)
+        if (existing) existing.rrWeight = member.rrWeight
+        else teamMembers.push({ ...member })
       },
     }),
+    teamInvites: ((): TeamInviteRepository => {
+      // Conditions mirror the D1 statements: unexpired, addressed to this
+      // email, and gone once used.
+      const take = (inviteId: string, email: string, now: number): TeamInvite | null => {
+        const found = teamInvites.get(inviteId)
+        if (!found || found.email !== email.toLowerCase() || found.expiresAt <= now) return null
+        teamInvites.delete(inviteId)
+        return found
+      }
+      return {
+        async replace(invite) {
+          for (const [id, i] of teamInvites) {
+            if (i.teamId === invite.teamId && i.email === invite.email.toLowerCase()) teamInvites.delete(id)
+          }
+          teamInvites.set(invite.id, { ...invite, email: invite.email.toLowerCase() })
+        },
+        async byTokenHash(tokenHash, now) {
+          for (const i of teamInvites.values()) if (i.tokenHash === tokenHash && i.expiresAt > now) return i
+          return null
+        },
+        async listForTeam(teamId) {
+          return [...teamInvites.values()].filter((i) => i.teamId === teamId)
+        },
+        async listForEmail(email, now) {
+          return [...teamInvites.values()].filter((i) => i.email === email.toLowerCase() && i.expiresAt > now)
+        },
+        async accept(inviteId, email, userId, now) {
+          const found = take(inviteId, email, now)
+          if (found && teams.has(found.teamId) && !teamMembers.some((m) => m.teamId === found.teamId && m.userId === userId)) {
+            teamMembers.push({ teamId: found.teamId, userId, role: found.role, rrWeight: found.rrWeight })
+          }
+          return found
+        },
+        async decline(inviteId, email, now) {
+          return take(inviteId, email, now)
+        },
+        async revoke(teamId, inviteId) {
+          const found = teamInvites.get(inviteId)
+          if (!found || found.teamId !== teamId) return false
+          teamInvites.delete(inviteId)
+          return true
+        },
+      }
+    })(),
     connections: connectionRepo,
     webhooks: unimplemented('webhooks'),
     channels: {
@@ -408,7 +470,7 @@ export function createFakeRepositories(): FakeRepositories {
     bookmark() {
       return lastBookmark
     },
-    state: { users, sessions, magicLinks, apiKeys, bookings, connections },
+    state: { users, sessions, magicLinks, apiKeys, bookings, connections, teamMembers, teamInvites },
     seedUser(user) {
       const full: User = {
         name: 'Seed User',

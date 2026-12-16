@@ -84,6 +84,29 @@ export interface TeamMember {
   rrWeight: number
 }
 
+/**
+ * An invitation to join a team, waiting for the invited person to accept or
+ * decline it (core/domain/team-invites.ts, migration 0019). Only the HASH of
+ * the emailed token is stored — the raw token lives in the email alone — and
+ * the row is what binds that token to one team, one address and one role.
+ */
+export interface TeamInvite {
+  /** `inv_…`. Names the row in Accept/Decline/Revoke forms; not a credential. */
+  id: string
+  teamId: string
+  /** Trimmed and lowercase. Only the account with exactly this email may accept. */
+  email: string
+  /** The role the person joins with. */
+  role: TeamRole
+  /** The round-robin weight the person joins with. */
+  rrWeight: number
+  tokenHash: string
+  /** User id of the admin who sent it — named on the invite page and in the email. */
+  invitedBy: string
+  expiresAt: number
+  createdAt: number
+}
+
 // ---------------------------------------------------------------------------
 // Event types
 // ---------------------------------------------------------------------------

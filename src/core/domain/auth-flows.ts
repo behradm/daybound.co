@@ -524,17 +524,19 @@ export async function verifyManageToken(
 // Helpers
 // ---------------------------------------------------------------------------
 
-function normaliseEmail(email: string): string {
+/** The one email normalisation: every address is stored and compared trimmed and lowercase. */
+export function normaliseEmail(email: string): string {
   return (email ?? '').trim().toLowerCase()
 }
 
 /** Permissive on purpose: rejecting a valid address loses an account. */
-function isPlausibleEmail(email: string): boolean {
+export function isPlausibleEmail(email: string): boolean {
   if (email.length === 0 || email.length > 254) return false
   return /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(email)
 }
 
-function limitFor(
+/** A rate limit's default, or the operator's override from `config.rateLimits`. */
+export function limitFor(
   config: EngineConfig,
   scope: string,
   fallback: { limit: number; windowSeconds: number },

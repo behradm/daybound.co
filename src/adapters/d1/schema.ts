@@ -78,6 +78,30 @@ export const teamMembers = sqliteTable(
   ],
 )
 
+/**
+ * Pending team invitations (migration 0019). One row per (team, email); a
+ * repeat invite replaces it. Only the token's hash is stored.
+ */
+export const teamInvitations = sqliteTable(
+  'team_invitations',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('team_id').notNull(),
+    email: text('email').notNull(),
+    role: text('role').notNull().default('member'),
+    rrWeight: integer('rr_weight').notNull().default(1),
+    tokenHash: text('token_hash').notNull(),
+    invitedBy: text('invited_by').notNull(),
+    expiresAt: integer('expires_at').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('team_invitations_team_email_idx').on(t.teamId, t.email),
+    uniqueIndex('team_invitations_token_idx').on(t.tokenHash),
+    index('team_invitations_email_idx').on(t.email),
+  ],
+)
+
 export const eventTypes = sqliteTable(
   'event_types',
   {
@@ -408,6 +432,7 @@ export const schema = {
   users,
   teams,
   teamMembers,
+  teamInvitations,
   eventTypes,
   availabilitySchedules,
   schedules,
