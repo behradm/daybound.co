@@ -183,27 +183,46 @@ describe('the instance homepage', () => {
     expect(await (await pinned.request(`${BASE}/features`)).text()).toContain('Try Daybound')
   })
 
-  it.each([
-    ['user', "UPDATE users SET slug = 'features' WHERE id = ?", ADMIN, 'intro'],
-    ['team', "UPDATE teams SET slug = 'features' WHERE id = ?", 'team_home', 'support'],
-  ])('keeps a legacy %s booking page and its embeds at /features', async (_kind, sql, owner, meeting) => {
-    await db.prepare(sql).bind(owner).run()
-    expect(await (await app.request(`${BASE}/features`)).text()).toContain(`href="/features/${meeting}"`)
-    const profile = await app.request(`${BASE}/features?embed=1`)
-    expect(profile.headers.get('x-frame-options')).toBeNull()
-    expect(await profile.text()).toContain(`href="/features/${meeting}?embed=1`)
-    const home = await (await app.request(`${BASE}/`)).text()
-    expect(home).toContain('href="/features?catalog=1"')
-    const directory = await (await app.request(`${BASE}/features?catalog=1`)).text()
-    expect(directory).toContain(`<link rel="canonical" href="${BASE}/features?catalog=1">`)
-    expect(directory).toContain('id="feature-mcp"')
-  })
+  /**
+   * Gives a seeded user or team the slug `features` for one test, then puts
+   * the old slug back. These rows are seeded once in `beforeAll` and D1 is
+   * shared by every test in the file: a rename left behind made the next test
+   * see two `/features` owners (the user wins over the team) or hit the
+   * unique slug, and moved `/support-crew/support` to `/features/support`.
+   */
+  async function asFeatures(table: 'users' | 'teams', id: string, run: () => Promise<void>): Promise<void> {
+    const row = await db.prepare(`SELECT slug FROM ${table} WHERE id = ?`).bind(id).first<{ slug: string }>()
+    if (!row) throw new Error(`no ${table} row ${id}`)
+    await db.prepare(`UPDATE ${table} SET slug = 'features' WHERE id = ?`).bind(id).run()
+    try {
+      await run()
+    } finally {
+      await db.prepare(`UPDATE ${table} SET slug = ? WHERE id = ?`).bind(row.slug, id).run()
+    }
+  }
 
-  it('keeps a legacy account without public meetings private', async () => {
-    await db.prepare("UPDATE users SET slug = 'features' WHERE id = ?").bind(MEMBER).run()
-    expect(await (await app.request(`${BASE}/`)).text()).not.toContain('/features?catalog=1')
-    expect(await (await app.request(`${BASE}/features`)).text()).toContain('id="feature-mcp"')
-  })
+  it.each([
+    ['user', 'users', ADMIN, 'intro'],
+    ['team', 'teams', 'team_home', 'support'],
+  ] as const)('keeps a legacy %s booking page and its embeds at /features', (_kind, table, owner, meeting) =>
+    asFeatures(table, owner, async () => {
+      expect(await (await app.request(`${BASE}/features`)).text()).toContain(`href="/features/${meeting}"`)
+      const profile = await app.request(`${BASE}/features?embed=1`)
+      expect(profile.headers.get('x-frame-options')).toBeNull()
+      expect(await profile.text()).toContain(`href="/features/${meeting}?embed=1`)
+      const home = await (await app.request(`${BASE}/`)).text()
+      expect(home).toContain('href="/features?catalog=1"')
+      const directory = await (await app.request(`${BASE}/features?catalog=1`)).text()
+      expect(directory).toContain(`<link rel="canonical" href="${BASE}/features?catalog=1">`)
+      expect(directory).toContain('id="feature-mcp"')
+    }),
+  )
+
+  it('keeps a legacy account without public meetings private', () =>
+    asFeatures('users', MEMBER, async () => {
+      expect(await (await app.request(`${BASE}/`)).text()).not.toContain('/features?catalog=1')
+      expect(await (await app.request(`${BASE}/features`)).text()).toContain('id="feature-mcp"')
+    }))
 
   it('an admin picks the index; a member cannot; the page lists the picked links under their owners', async () => {
     const member = await seedSession(MEMBER)
