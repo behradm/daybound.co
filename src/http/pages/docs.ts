@@ -584,16 +584,29 @@ ${rows}
   and <span class="pu-time">2025-03-26</span>.</p>
 
 <h2>Connect</h2>
-<p>Create an API key in the dashboard under <strong>API keys</strong>. A
+<p><strong>Claude, ChatGPT or any client that signs in with OAuth.</strong> Add a
+  custom connector with this URL, then sign in to ${escapeHtml(opts.brandName)} and
+  approve. You choose read only, or read and change.</p>
+${pre(`${base}/mcp`)}
+<p class="pu-muted">Claude Code connects the same way: add the server, then run
+  <span class="pu-time">/mcp</span> in Claude Code to sign in. Disconnect an app any
+  time under <strong>API keys &rarr; Connected apps</strong>.</p>
+${pre(`claude mcp add --transport http daybound ${base}/mcp`)}
+
+<p><strong>With an API key</strong> &mdash; for scripts and clients that send a header.
+  Create one in the dashboard under <strong>API keys</strong>: a
   <span class="pu-time">read</span> key sees bookings and settings; a
-  <span class="pu-time">read + write</span> key can also change them. Then add the
-  server to your assistant.</p>
-<p><strong>Claude Code</strong></p>
+  <span class="pu-time">read + write</span> key can also change them.</p>
 ${pre(`claude mcp add --transport http daybound ${base}/mcp \\\n  --header "Authorization: Bearer pk_..."`)}
-<p><strong>Any MCP client</strong> that can send a header: server URL
-  <span class="pu-time">${escapeHtml(base)}/mcp</span>, header
-  <span class="pu-time">Authorization: Bearer pk_...</span>.</p>
 ${pre(`curl ${base}/mcp \\\n  -X POST \\\n  -H "Authorization: Bearer pk_..." \\\n  -H "Content-Type: application/json" \\\n  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}'`)}
+
+<p class="pu-muted">OAuth details for client builders: protected-resource metadata at
+  <span class="pu-time">${escapeHtml(base)}/.well-known/oauth-protected-resource/mcp</span>,
+  authorization-server metadata at
+  <span class="pu-time">${escapeHtml(base)}/.well-known/oauth-authorization-server</span>;
+  Dynamic Client Registration, authorization code with PKCE (S256), public
+  clients, scopes <span class="pu-time">read</span> and <span class="pu-time">write</span>.
+  Access tokens last 1 hour; refresh tokens 30 days and change on every use.</p>
 
 <h2>Authority</h2>
 <p>The assistant can do exactly what you could do in the dashboard, and no

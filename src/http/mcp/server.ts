@@ -49,7 +49,9 @@ import {
   resolveHosts,
   toInstant,
 } from '../api/rest.js'
-import { API_BOOKING_USER_LIMIT, MCP_SETTINGS_USER_LIMIT, limitFor } from '../abuse-limits.js'
+import { API_AUTH_FAILURE_IP_LIMIT, API_BOOKING_USER_LIMIT, MCP_SETTINGS_USER_LIMIT, limitFor, rateLimitIp } from '../abuse-limits.js'
+import { API_KEY_RATE_LIMIT, type ApiAuthResult } from '../api/rest.js'
+import { authenticateAccessToken, looksLikeAccessToken, mcpResource, oauthIssuer } from '../../core/domain/oauth.js'
 import { defineTool, text, toolError, trimSlash, type Tool, type ToolDefinition, type ToolDeps, type ToolResult } from './common.js'
 import { BOOKING_TOOLS } from './tools-bookings.js'
 import { SETTINGS_TOOLS } from './tools-settings.js'
@@ -318,10 +320,43 @@ function rpcResult(id: JsonRpcId, result: unknown, status = 200): Response {
   return json({ jsonrpc: '2.0', id, result }, status)
 }
 
-function rpcError(id: JsonRpcId, code: number, message: string, status = 200, data?: unknown): Response {
+function rpcError(id: JsonRpcId, code: number, message: string, status = 200, data?: unknown, headers: Record<string, string> = {}): Response {
   const error: Record<string, unknown> = { code, message }
   if (data !== undefined) error['data'] = data
-  return json({ jsonrpc: '2.0', id, error }, status)
+  return json({ jsonrpc: '2.0', id, error }, status, headers)
+}
+
+/**
+ * Who is calling: an API key (`pk_…`, exactly as the REST API checks it) or
+ * an OAuth access token from a connector (`dbo_at_…`, core/domain/oauth.ts).
+ * Both end as the same `ApiAuth`, so every scope check below is one path.
+ * The same per-network failure gate covers both.
+ */
+async function authenticateMcpRequest(
+  ports: EnginePorts,
+  authorization: string | undefined,
+  scope: RequestScope,
+  clientIp: string | null,
+): Promise<ApiAuthResult> {
+  const raw = /^Bearer\s+(\S+)$/i.exec((authorization ?? '').trim())?.[1] ?? null
+  if (!raw || !looksLikeAccessToken(raw)) return authenticateApiRequest(ports, authorization, scope, clientIp)
+
+  const network = rateLimitIp(clientIp)
+  const failLimit = limitFor(ports.config, 'api:auth_fail:ip', API_AUTH_FAILURE_IP_LIMIT)
+  if (ports.rateLimiter.peek) {
+    const gate = await ports.rateLimiter.peek('api:auth_fail:ip', network, failLimit.limit, failLimit.windowSeconds)
+    if (!gate.allowed) return { ok: false, response: new Response(null, { status: 429 }) }
+  }
+  const repos = ports.repositories(scope)
+  const authed = await authenticateAccessToken({ crypto: ports.crypto, repos, now: ports.clock.now() }, raw, mcpResource(ports.config.baseUrl))
+  if (!authed) {
+    await ports.rateLimiter.check('api:auth_fail:ip', network, failLimit.limit, failLimit.windowSeconds)
+    return { ok: false, response: new Response(null, { status: 401 }) }
+  }
+  const limit = limitFor(ports.config, 'api:key', API_KEY_RATE_LIMIT)
+  const check = await ports.rateLimiter.check('api:key', authed.key.id, limit.limit, limit.windowSeconds)
+  if (!check.allowed) return { ok: false, response: new Response(null, { status: 429 }) }
+  return { ok: true, auth: { key: authed.key, user: authed.user, repos, scope } }
 }
 
 function json(body: unknown, status: number, headers: Record<string, string> = {}): Response {
@@ -388,19 +423,26 @@ export function buildMcpRoutes(ports: EnginePorts, slots: SlotService): Hono<{ B
     // decided before the session exists (ADR-0007 §2).
     const scope: RequestScope = writesFor(message) ? { consistency: 'bookmark' } : { consistency: 'unconstrained' }
 
-    const authResult = await authenticateApiRequest(ports, c.req.header('authorization'), scope, c.req.header('cf-connecting-ip') ?? null)
+    const authResult = await authenticateMcpRequest(ports, c.req.header('authorization'), scope, c.req.header('cf-connecting-ip') ?? null)
     if (!authResult.ok) {
       const status = authResult.response.status
       // Re-shaped as JSON-RPC: an MCP client parses the body as a message and
-      // would otherwise see a problem document it cannot interpret.
+      // would otherwise see a problem document it cannot interpret. A 401
+      // names the protected-resource metadata (RFC 9728 §5.1): that is how a
+      // connector finds out it can sign in with OAuth.
       return rpcError(
         id,
         status === 429 ? RATE_LIMITED : UNAUTHORIZED,
         status === 429
           ? 'Rate limit exceeded. Retry shortly.'
-          : 'Provide an API key as `Authorization: Bearer pk_…`.',
+          : 'Sign in through your MCP client (OAuth), or provide an API key as `Authorization: Bearer pk_…`.',
         status,
         { httpStatus: status },
+        status === 401
+          ? {
+              'www-authenticate': `Bearer realm="daybound", resource_metadata="${oauthIssuer(ports.config.baseUrl)}/.well-known/oauth-protected-resource/mcp", scope="read write"`,
+            }
+          : {},
       )
     }
     const auth = authResult.auth

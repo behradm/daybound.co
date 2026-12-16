@@ -69,6 +69,7 @@ export interface Repositories {
   idempotency: IdempotencyRepository
   settings: SettingsRepository
   account: AccountRepository
+  oauth: OAuthRepository
 
   /** Counts for the opt-in telemetry ping (ADR-0006 §5). Nothing identifying. */
   telemetryCounts(): Promise<{ users: number; eventTypes: number; bookings: number }>
@@ -79,6 +80,80 @@ export interface Repositories {
    * than their own last edit. Null when nothing was written.
    */
   bookmark(): string | null
+}
+
+/** An app registered through Dynamic Client Registration (RFC 7591). Public: no secret. */
+export interface OAuthClient {
+  id: string
+  name: string
+  redirectUris: string[]
+  createdAt: number
+}
+
+/** A one-time authorization code, stored by hash. */
+export interface OAuthCode {
+  codeHash: string
+  clientId: string
+  userId: string
+  redirectUri: string
+  codeChallenge: string
+  scopes: string[]
+  resource: string
+  expiresAt: number
+  createdAt: number
+}
+
+/** "App X may act for user Y": the live access and refresh token, by hash. */
+export interface OAuthGrant {
+  id: string
+  clientId: string
+  userId: string
+  scopes: string[]
+  resource: string
+  accessHash: string
+  accessExpiresAt: number
+  refreshHash: string
+  refreshExpiresAt: number
+  previousRefreshHash: string | null
+  lastUsedAt: number | null
+  createdAt: number
+}
+
+/** A grant with its app's name, for the dashboard's "Connected apps". */
+export interface OAuthGrantListing extends OAuthGrant {
+  clientName: string
+}
+
+/** The new token pair a refresh writes. */
+export interface OAuthRotation {
+  accessHash: string
+  accessExpiresAt: number
+  refreshHash: string
+  refreshExpiresAt: number
+}
+
+/** OAuth 2.1 storage for the MCP connector sign-in (migration 0022). */
+export interface OAuthRepository {
+  createClient(client: OAuthClient): Promise<void>
+  clientById(id: string): Promise<OAuthClient | null>
+  /** Also sweeps expired codes. */
+  createCode(code: OAuthCode, now: number): Promise<void>
+  /** Single-use: deletes the row and returns it, or null if it is gone or expired. */
+  consumeCode(codeHash: string, now: number): Promise<OAuthCode | null>
+  /** Also sweeps grants whose refresh token has expired. */
+  createGrant(grant: OAuthGrant, now: number): Promise<void>
+  grantByAccessHash(accessHash: string): Promise<OAuthGrant | null>
+  grantByRefreshHash(refreshHash: string): Promise<OAuthGrant | null>
+  /** The grant whose PREVIOUS refresh token this is — a replay. */
+  grantByPreviousRefreshHash(refreshHash: string): Promise<OAuthGrant | null>
+  /**
+   * Swap in a new token pair, only if the grant still holds `fromRefreshHash`.
+   * False when another refresh won the race (or the grant is gone).
+   */
+  rotate(grantId: string, fromRefreshHash: string, next: OAuthRotation): Promise<boolean>
+  touch(grantId: string, at: number): Promise<void>
+  listForUser(userId: string): Promise<OAuthGrantListing[]>
+  deleteGrant(grantId: string): Promise<void>
 }
 
 /**
