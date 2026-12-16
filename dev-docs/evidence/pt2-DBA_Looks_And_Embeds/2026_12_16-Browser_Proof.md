@@ -1,5 +1,5 @@
 Source: Playwright 1.66.0 driving installed Google Chrome (channel `chrome`, headless; it plays H.264) against `wrangler dev` on http://localhost:8788 (merged branch `feat/pt2-DBA_Looks_And_Embeds`, from d486583) and the cross-origin test page `embed-test-page.html` on http://localhost:8790. Desktop = 1280x900. Phone = Playwright's `iPhone 15` device profile (393x659, touch, mobile user agent, device scale 3). Run on 16.12.2026, 20:33–20:43 London.
-Part: dev-docs/2026_12_16-PROGRESS-pt2-DBA_Looks_And_Embeds.md
+Part: dev-docs/2026_12_16-READY4QA-pt2-DBA_Looks_And_Embeds.md
 
 # Browser proof: looks, video background and every embed style
 

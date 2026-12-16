@@ -1,19 +1,18 @@
 ---
 date_created: 2026-12-16
-date_edited: 2026-12-16T20:00
+date_edited: 2026-12-16T21:30
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
-status: PROGRESS
+status: READY4QA
 series: daybound-booking-app
 part: 2
 lineage: ["DBA"]
 progress:
-  start_line: 88
+  start_line: 97
   start_heading: "## Progress"
   updated_by: Claude
   summary: >
-    Building since 16.12.2026 19:50: a Fable agent builds the looks (branch
-    feat/pt2-DBA_Looks_And_Embeds-Looks), a second agent researches and builds the embeds
-    (feat/pt2-DBA_Looks_And_Embeds-Embeds). Both merge into feat/pt2-DBA_Looks_And_Embeds.
+    Merged into main locally at f9a11a8 on 16.12.2026 (with pt4); not pushed, not deployed.
+    Codex build review PASS round 3. Next: Behrad's QA on localhost:8787.
 executive_summary: >
   Make Daybound booking pages look great and easy to put on any website: 10 modern
   ready-made looks, a video background, and every way Calendly and TimeTuna let people
@@ -31,13 +30,19 @@ evidence: >
   "embed" text in src/http/pages/dashboard.ts. TimeTuna row from
   /Users/abm/CascadeProjects/claude_brain/dev-docs/evidence/what_to_build/01_raw_data/sandbox_data/boards_flat.json.
 solutions: >
-  PROGRESS → Two builds in parallel, merged into feat/pt2-DBA_Looks_And_Embeds:
-  (1) Looks, designed by a Fable agent: 10 ready-made looks, video background upload, own
-  logo, font choice, welcome text, and a look picker with live preview.
-  (2) Embeds: research Calendly's and TimeTuna's embed options, then build inline, popup
-  button, popup text link, a bottom-right launcher panel (Intercom style), and a "Copy embed
-  code" page in the dashboard.
+  READY4QA → Shipped to local main f9a11a8 (not pushed): 10 looks (Fold, Sweep, Sawtooth, Bands,
+  Ribbon, Zigzag, Sunrise, Midnight, Prism, Steps), video background, own logo, font, welcome
+  text, look picker; every embed style (inline, popup button, text link, floating badge,
+  bottom-right launcher, plain iframe, all-meeting-types page at /:slug) with Copy code in the
+  dashboard. Commits: ce56279, 1532eae, 4d410f1 (looks); f27a75b, 9227423, eb82d94, 346691c
+  (embeds); d486583 (merge); 5dac5cb (upload cap + browser proof). How to test: sign in at
+  localhost:8787/login (link in /dev/inbox) → Settings → Booking page look: pick looks, upload a
+  short MP4 → open your booking link; Event types → Embed → copy each style into a test page;
+  check the bottom-right launcher on phone size. Not verified: Safari, real phone, team flows.
 related_files:
+  - dev-docs/2026_12_16-PROGRESS-pt5-DBA_App.md
+  - dev-docs/2026_12_16-READY4QA-pt4-DBA_MCP_Settings_And_Bookings.md
+  - dev-docs/2026_12_16-PROGRESS-pt3-DBA_Homepage.md
   - dev-docs/2026_12_16-READY4QA-pt1-Daybound_Booking_App.md
   - dev-docs/lessons.md
 claude_plans: []
@@ -82,11 +87,24 @@ pt1 (`dev-docs/2026_12_16-READY4QA-pt1-Daybound_Booking_App.md`) built version 1
 | 10 modern ready-made looks, designed with Fable | Behrad, 16.12.2026 | "create 10 modern ready made looks (use fable for it - modern graphicy and cool)" |
 | Every embed way Calendly and TimeTuna offer | Behrad, 16.12.2026 | "All calendly and timetuna offers + intercome like widget" |
 | pt1 marked for QA | Behrad, 16.12.2026 | "mark as pt1 as for qa" |
+| Build the "all my meeting types" page and its embed (Codex round 1 issue 1: Calendly's landing-page embed) | Behrad, 16.12.2026 | "build it" |
+| The 10 redrawn looks (Fold, Sweep, Sawtooth, Bands, Ribbon, Zigzag, Sunrise, Midnight, Prism, Steps) approved | Behrad, 16.12.2026 | "good. with the looks." |
+| With a ready-made look applied, the embed code's light/dark theme option does not override it; the look keeps its own colours | Behrad, 16.12.2026 | "keep" (asked: keep the look winning, or let the embed's dark theme override it) |
 | Looks follow Behrad's reference: vivid blue, cyan, magenta, violet, orange and yellow gradients; bold folded ribbons, curves, zigzag edges and diagonal stripes on an off-white frame | Behrad, 16.12.2026 | "in this color vibe and modern graphic style" (reference image kept outside the public repo: a poster set by another brand, mood only, not copied) |
 
-**Open — Claude's reading, not yet confirmed by Behrad:** video background, own logo, font choice and welcome text (the other rows of the options table he pointed at) are included, because the launcher panel shows "the video or their design".
+**Decided by Behrad, 16.12.2026:** own logo, font choice and welcome text are in pt2 ("yes part 2"; closes Codex round 2 issue 2). Video background was already in the version 1 table.
 
 ## Progress
+
+### 2026-12-16 — Claude (21:30)
+
+- **State:** merged into local main (not pushed, not deployed)
+- **Changed:** pt2 + pt4 merged into main by fast-forward to f9a11a8; migrations 0021 + 0022 applied to the local database; dev server restarted on :8787. Worktrees -Looks, -Embeds and the pt2 merge worktree removed. Decision recorded: a ready-made look wins over the embed's theme ("keep").
+- **Proof:** on the combined branch: typecheck 0; npm test 1367/1367; cli 43 + build. On main with the homepage session's unsaved edits: typecheck 0; npm test 1379/1379. Codex PASS round 3 (transcript).
+- **Owner:** Behrad
+- **Blocker:** none
+- **Next:** Behrad's QA on localhost:8787.
+
 
 <!-- Newest entry first. Print the writer name in every entry. -->
 

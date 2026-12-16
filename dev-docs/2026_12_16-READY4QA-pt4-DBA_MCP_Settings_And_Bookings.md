@@ -1,18 +1,18 @@
 ---
 date_created: 2026-12-16
-date_edited: 2026-12-16T21:10
+date_edited: 2026-12-16T21:30
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
-status: PROGRESS
+status: READY4QA
 series: daybound-booking-app
 part: 4
 lineage: ["DBA"]
 progress:
-  start_line: 78
+  start_line: 82
   start_heading: "## Progress"
   updated_by: Claude
   summary: >
-    Built and Codex-reviewed (PASS round 3) on branch feat/pt4-DBA_MCP_Settings_And_Bookings
-    at 5f655e5; not merged into main, not pushed. Next: Behrad's OK to merge.
+    Merged into main locally at f9a11a8 on 16.12.2026 (with pt2); not pushed, not deployed.
+    Codex PASS round 3. Next: Behrad's QA; a real Claude/ChatGPT connection needs Daybound online.
 executive_summary: >
   Let a customer connect Daybound to an AI assistant (Claude, ChatGPT and others) from day
   one, so the assistant can see all their bookings and change their settings for them.
@@ -25,15 +25,19 @@ evidence: >
   create_booking, reschedule_booking, cancel_booking), authority = the API key's read/write
   scopes (src/http/api/rest.ts:58-67), keys issued at /dashboard/api-keys.
 solutions: >
-  PROGRESS → Add booking visibility tools and settings tools to the existing MCP server,
-  with the same key scopes; add sign-in for AI apps that connect by link (OAuth) if the
-  current MCP standard requires it for Claude and ChatGPT connectors; docs page and tests.
+  READY4QA → Shipped to local main f9a11a8 (not pushed): 13 new MCP tools (bookings visibility,
+  meeting types, working hours and days off, booking look, profile) + OAuth 2.1 sign-in for
+  Claude and ChatGPT connectors, Connected apps with Disconnect. Commits 3cb9a81, 5735c96,
+  8ae610f, 1fd78a0, 5f655e5. How to test: localhost:8787/docs/mcp for setup; create a key at
+  Dashboard → API keys and add http://localhost:8787/mcp to Claude Code or Claude Desktop with
+  that key; ask it to list your bookings and change a meeting type. A Claude.ai / ChatGPT
+  connector needs Daybound online over https.
 related_files:
   - dev-docs/2026_12_16-PROGRESS-pt5-DBA_App.md
   - dev-docs/2026_12_16-READY4QA-pt1-Daybound_Booking_App.md
-  - dev-docs/2026_12_16-PROGRESS-pt2-DBA_Looks_And_Embeds.md
+  - dev-docs/2026_12_16-READY4QA-pt2-DBA_Looks_And_Embeds.md
   - dev-docs/2026_12_16-PROGRESS-pt3-DBA_Homepage.md
-  - dev-docs/transcripts/2026_12_16-PROGRESS-pt4-DBA_MCP_Settings_And_Bookings-transcrpt.md
+  - dev-docs/transcripts/2026_12_16-READY4QA-pt4-DBA_MCP_Settings_And_Bookings-transcrpt.md
   - dev-docs/evidence/pt4-DBA_MCP_Settings_And_Bookings/2026_12_16-MCP_Local_Calls.md
 claude_plans:
   - ~/.claude/plans/daybound-pt4-mcp-review.md
@@ -76,6 +80,16 @@ The MCP server already exists from Punctual (`src/http/mcp/server.ts`, mounted a
 **Open — Claude's reading, not yet confirmed by Behrad:** "you" = the customer's AI assistant acting for the customer; no destructive account actions through it.
 
 ## Progress
+
+### 2026-12-16 — Claude (21:30)
+
+- **State:** merged into local main (not pushed, not deployed)
+- **Changed:** merged into main with pt2 by fast-forward to f9a11a8; migration 0022 applied locally; pt4 worktree and branch removed.
+- **Proof:** see pt2 entry: combined branch 1367/1367 + cli; main with homepage edits 1379/1379.
+- **Owner:** Behrad
+- **Blocker:** none
+- **Next:** Behrad's QA.
+
 
 ### 2026-12-16 — Claude (21:10)
 
