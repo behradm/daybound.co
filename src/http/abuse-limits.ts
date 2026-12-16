@@ -57,6 +57,14 @@ export const MAX_WEBHOOKS_PER_USER = 10
  */
 export const MAX_UPLOAD_REQUEST_BYTES = 6 * 1024 * 1024
 
+/**
+ * The same for a background video upload (`…/look/video`): the 20 MB file
+ * (`MAX_VIDEO_BYTES`) plus 1 MB of multipart framing. Checked on
+ * Content-Length before anything is read; a body that declares no length
+ * is read through a counter that stops here.
+ */
+export const MAX_VIDEO_REQUEST_BYTES = 21 * 1024 * 1024
+
 /** The operator's override for `scope`, else the default. */
 export function limitFor(config: Pick<EngineConfig, 'rateLimits'>, scope: string, fallback: AbuseLimit): AbuseLimit {
   const override = config.rateLimits?.[scope]

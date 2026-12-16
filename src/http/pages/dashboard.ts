@@ -57,7 +57,9 @@ import { formatInZone, localDateString, offsetLabel } from '../../core/time/zone
 import type { ResolvedHost } from '../../core/domain/hosts.js'
 import { accountDataSection } from './account.js'
 import { avatarHtml, escapeHtml, hostsSentence, joinNames, logoHtml, shellFoot, shellHead } from './booking.js'
-import { LOOK_PICKER_DEFAULTS, lookOf, parseHexColor, type BookingLook, type LookFields } from '../../core/domain/booking-look.js'
+import { HEADLINE_MAX, LOOK_PICKER_DEFAULTS, NOTE_MAX, lookLogoUrl, lookOf, lookVideoUrl, parseHexColor, type BookingLook, type LookFields } from '../../core/domain/booking-look.js'
+import { LOOK_FONTS, LOOK_PRESETS, lookFont, lookPreset } from '../../core/domain/look-presets.js'
+import { lookTilesCss } from '../look-render.js'
 
 // ---------------------------------------------------------------------------
 // Chrome
@@ -426,7 +428,10 @@ export function dashboardHome(d: DashboardHomeData): string {
   <section aria-label="Event types">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:.75rem">
       <h1 style="margin:0">Event types</h1>
-      <a class="pu-btn" href="/dashboard/event-types/new">New event type</a>
+      <span style="display:flex;gap:.5rem;flex-wrap:wrap">
+        <a class="pu-btn pu-btn-ghost" href="/dashboard/embed">Embed all on your website</a>
+        <a class="pu-btn" href="/dashboard/event-types/new">New event type</a>
+      </span>
     </div>
     <div style="display:grid;gap:1rem">${events}</div>
   </section>
@@ -556,7 +561,8 @@ function eventTypeCard(d: DashboardHomeData, item: EventTypeListItem): string {
   const edit =
     item.canEdit === false
       ? '<span class="pu-muted" style="font-size:.8125rem">Managed by the team&rsquo;s admins</span>'
-      : `<a class="pu-btn pu-btn-ghost" href="/dashboard/event-types/${encodeURIComponent(et.id)}">Edit</a>`
+      : `<a class="pu-btn pu-btn-ghost" href="/dashboard/event-types/${encodeURIComponent(et.id)}">Edit</a>
+      <a class="pu-btn pu-btn-ghost" href="/dashboard/event-types/${encodeURIComponent(et.id)}/embed">Embed</a>`
   return `<article class="pu-card pu-et-card">
   <div class="pu-et-head">
     <h2 style="display:flex;align-items:center;gap:.5rem">${logo}${escapeHtml(et.title)}</h2>
@@ -830,6 +836,7 @@ export function eventTypeForm(d: EventTypeFormData): string {
     (d.notice ? notice(d.notice) : '') +
     `<section class="pu-card" aria-label="${editing ? 'Edit event type' : 'New event type'}">
   <h1>${editing ? 'Edit event type' : 'New event type'}</h1>
+  ${editing ? `<p style="margin:-.25rem 0 1rem"><a href="/dashboard/event-types/${encodeURIComponent(et!.id)}/embed">Embed on your website</a> &mdash; inline, pop-up, floating button or chat-style launcher.</p>` : ''}
   ${editing ? logoPanel({ csrf: d.csrf, action: `/dashboard/event-types/${encodeURIComponent(et!.id)}/logo`, key: et!.logoKey ?? null, shape: et!.logoShape ?? null, name: et!.title, errorKey: 'logo', errors, hint: "Heads this event type's booking page and social card instead of your photo or the company logo. Square works best." }) : ''}
   <form method="post" action="${escapeHtml(action)}" class="pu-et-form">
     ${csrfField(d.csrf)}
@@ -1812,6 +1819,8 @@ export function teamsPage(d: TeamsPageData): string {
   return (
     shellTop(d, 'Teams', 'teams') +
     (d.notice ? notice(d.notice) : '') +
+    // The look picker's styles and script, once for every team's panel.
+    (d.teams.some((view) => view.canManage) ? lookPickerAssets() : '') +
     invitationsForYou(d) +
     `<section aria-label="Teams">
   <h1>Teams</h1>
@@ -2043,8 +2052,8 @@ function teamCard(d: TeamsPageData, view: TeamView): string {
       <div style="margin-top:.75rem"><button class="pu-btn pu-btn-ghost" type="submit">Save team</button></div>
     </form>
     <h3 style="margin:1.25rem 0 .35rem;font-size:1rem">Booking page look</h3>
-    <p class="pu-muted" style="font-size:.875rem;margin:0 0 .5rem">This team&rsquo;s colours and background on its event types&rsquo; booking pages. Members&rsquo; own looks don&rsquo;t apply to them.</p>
-    ${lookPanel({ csrf: d.csrf, action: `/dashboard/teams/${teamId}/look`, fields: team, errors, suffix: `-${team.id}` })}
+    <p class="pu-muted" style="font-size:.875rem;margin:0 0 .5rem">This team&rsquo;s look on its event types&rsquo; booking pages: a ready-made look, or its own colours, background, logo, font and welcome text. Members&rsquo; own looks don&rsquo;t apply to them.</p>
+    ${lookPanel({ csrf: d.csrf, action: `/dashboard/teams/${teamId}/look`, fields: team, errors, suffix: `-${team.id}`, focus: d.lookTeamId === team.id, ...(d.notice ? { notice: d.notice } : {}) })}
     <h3 style="margin:1.25rem 0 .35rem;font-size:1rem">Notifications</h3>
     <p class="pu-muted" style="font-size:.875rem;margin:0 0 .5rem">Every booking of this team's event types, posted to a Slack channel or a Telegram chat.</p>
     ${channelsPanel({ csrf: d.csrf, action: `/dashboard/teams/${teamId}/notifications`, channels: view.channels ?? [], errorKey: `channel-${team.id}`, errors, draft: d.channelDraft?.teamId === team.id ? d.channelDraft : undefined, idPrefix: `ch-${team.id}` })}
@@ -2511,6 +2520,8 @@ export interface SettingsPageData extends DashboardChrome {
   channelDraft?: { kind?: string; webhookUrl?: string; chatId?: string; events?: string[] }
   errors?: Record<string, string>
   notice?: string
+  /** A look action just ran: the page returns to the look panel and shows the result there too. */
+  lookFocus?: boolean
 }
 
 
@@ -2583,13 +2594,96 @@ export function channelsPanel(o: {
 }
 
 /**
- * "Booking page look" — an owner's accent colour, background colour and
- * background image (core/domain/booking-look.ts). A host's own on
- * Settings, a team's inside its settings on Teams. Colours post together
- * to `action`, each with its own Remove; the image uploads to
- * `${action}/image` and is removed at `${action}/image/delete`, the same
- * shape as the profile photo. `suffix` keeps ids and error keys apart when
- * several panels share a page.
+ * Styles and behaviour for the look picker, once per page however many
+ * panels it holds (Settings has one; Teams has one per managed team).
+ *
+ * The script is an enhancement only — every control works without it:
+ *   - the preview iframe follows unsaved changes (a colour, the font, the
+ *     welcome text) by reloading with them as query parameters; the preview
+ *     route validates them like the forms do and stores nothing;
+ *   - Desktop / Phone switches the preview's width (desktop is drawn at
+ *     1100 px and scaled down to fit);
+ *   - after a look action the page scrolls back to the panel.
+ */
+export function lookPickerAssets(): string {
+  const css =
+    lookTilesCss() +
+    `
+.pu-look-h{font-weight:600;margin:1.25rem 0 .4rem}
+.pu-look-hint{font-size:.8125rem;margin:.25rem 0 0}
+.pu-lt-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(8.75rem,1fr));gap:.9rem .75rem;margin-top:.6rem}
+.pu-lt{appearance:none;-webkit-appearance:none;border:0;background:none;padding:0;margin:0;font:inherit;color:inherit;text-align:left;
+  cursor:pointer;display:flex;flex-direction:column;gap:.35rem;min-width:0}
+.pu-lt:focus-visible{outline:none}
+.pu-lt-view{position:relative;display:block;aspect-ratio:4/3;border-radius:12px;overflow:hidden;border:1px solid var(--pu-line);
+  transition:transform .15s ease,box-shadow .15s ease}
+.pu-lt:hover .pu-lt-view{transform:translateY(-2px);box-shadow:0 8px 20px rgba(0,0,0,.18)}
+.pu-lt:focus-visible .pu-lt-view{outline:3px solid var(--pu-border-focus);outline-offset:2px}
+.pu-lt[aria-pressed=true] .pu-lt-view{outline:3px solid var(--pu-green-fill);outline-offset:2px}
+.pu-lt-mock{position:absolute;left:50%;top:50%;width:150px;height:104px;margin:-52px 0 0 -75px;transform:scale(.62);
+  padding:14px;display:flex;flex-direction:column;gap:7px;box-sizing:border-box}
+.pu-lt-h{display:block;font-size:26px;line-height:1}
+.pu-lt-l{display:block;height:5px;width:80%;border-radius:3px;background:var(--lt-line)}
+.pu-lt-l+.pu-lt-l{width:55%}
+.pu-lt-b{display:block;margin-top:auto;height:16px;width:54px;border-radius:var(--lt-r);background:var(--lt-fill)}
+.pu-lt-name{font-weight:600;font-size:.875rem;line-height:1.2}
+.pu-lt[aria-pressed=true] .pu-lt-name::after{content:" · in use";font-weight:400;color:var(--pu-green-700)}
+.pu-lt-tag{font-size:.75rem;line-height:1.3;color:var(--pu-text-secondary)}
+.pu-lt-none .pu-lt-view{display:flex;align-items:center;justify-content:center;background:var(--pu-surface-sunken);
+  color:var(--pu-text-secondary);font-size:.8125rem;border-style:dashed}
+.pu-look-frame{position:relative;height:560px;overflow:hidden;border:1px solid var(--pu-line);border-radius:var(--pu-radius-lg);
+  background:var(--pu-surface-sunken)}
+.pu-look-frame iframe{display:block;border:0;width:100%;height:100%;transform-origin:0 0}
+.pu-look-modes{display:flex;gap:.4rem;margin:0 0 .5rem}
+.pu-look-modes button{padding:.25rem .7rem;font-size:.8125rem}
+.pu-look-modes button[aria-pressed=true]{border-color:var(--pu-green-fill);color:var(--pu-green-700)}
+@media (prefers-reduced-motion:reduce){.pu-lt-view{transition:none}.pu-lt:hover .pu-lt-view{transform:none}}
+`
+  const js = `(function(){
+function each(l,f){for(var i=0;i<l.length;i++)f(l[i])}
+each(document.querySelectorAll('.pu-look'),function(root){
+  var frame=root.querySelector('.pu-look-frame'),iframe=frame&&frame.querySelector('iframe');
+  if(!iframe)return;
+  var base=root.getAttribute('data-preview'),mode='desktop',timer;
+  function fit(){
+    var w=frame.clientWidth,h=frame.clientHeight;
+    if(mode==='phone'){var pw=Math.min(390,w);iframe.style.cssText='width:'+pw+'px;height:'+h+'px;margin:0 auto;transform:none';return}
+    var s=Math.min(1,w/1100);
+    iframe.style.cssText='width:'+(w/s)+'px;height:'+(h/s)+'px;transform:scale('+s+')';
+  }
+  var modes=root.querySelector('.pu-look-modes');
+  if(modes){modes.hidden=false;each(modes.querySelectorAll('button'),function(b){b.addEventListener('click',function(){
+    mode=b.value;each(modes.querySelectorAll('button'),function(x){x.setAttribute('aria-pressed',x===b?'true':'false')});fit()})})}
+  fit();window.addEventListener('resize',fit);
+  if(root.closest('details'))root.closest('details').addEventListener('toggle',fit);
+  function refresh(){
+    var q=[];
+    each(root.querySelectorAll('[data-look-live]'),function(el){
+      if(el.getAttribute('data-touched'))q.push(encodeURIComponent(el.name)+'='+encodeURIComponent(el.value))});
+    iframe.src=base+(q.length?'?'+q.join('&'):'');
+  }
+  each(root.querySelectorAll('[data-look-live]'),function(el){
+    function touched(){el.setAttribute('data-touched','1');clearTimeout(timer);timer=setTimeout(refresh,300)}
+    el.addEventListener('input',touched);el.addEventListener('change',touched)});
+});
+var go=document.querySelector('.pu-look[data-focus]');
+if(go&&go.scrollIntoView)go.scrollIntoView({block:'start'});
+})()`
+  return `<style>${css}</style>\n<script>document.addEventListener('DOMContentLoaded',function(){${js}})</script>`
+}
+
+/**
+ * "Booking page look" — the look picker (core/domain/booking-look.ts,
+ * look-presets.ts). A host's own on Settings, a team's inside its settings
+ * on Teams. Top to bottom: the 10 ready-made looks as tiles (one click
+ * posts `${action}/preset`), a live preview of the real booking page,
+ * then the overrides — colours (post together to `action`, each with its
+ * own Remove), background image (`${action}/image`), background video
+ * (`${action}/video`), logo (`${action}/logo`), and the font and welcome
+ * text (`${action}/text`). `suffix` keeps ids and error keys apart when
+ * several panels share a page; `focus` marks the panel a look action just
+ * came from, so the page returns to it and shows the result there.
+ * The page must include `lookPickerAssets()` once.
  */
 export function lookPanel(o: {
   csrf: string
@@ -2597,10 +2691,18 @@ export function lookPanel(o: {
   fields: LookFields
   errors: Record<string, string>
   suffix: string
+  focus?: boolean
+  notice?: string
 }): string {
   const accent = parseHexColor(o.fields.bookingAccent)
   const background = parseHexColor(o.fields.bookingBackground)
-  const imageKey = lookOf({ bookingBackgroundImageKey: o.fields.bookingBackgroundImageKey ?? null })?.backgroundImageKey ?? null
+  const look = lookOf(o.fields)
+  const imageKey = look?.backgroundImageKey ?? null
+  const preset = lookPreset(look?.preset)
+  const presetFont = preset ? lookFont(preset.font) : null
+  const fontId = look?.font ?? ''
+  const logoUrl = lookLogoUrl(look?.logoKey)
+  const videoUrl = lookVideoUrl(look?.videoKey)
   const action = escapeHtml(o.action)
   const hint = 'font-size:.8125rem;margin:.25rem 0 0'
   const colour = (field: 'accent' | 'background', label: string, help: string, value: string | null): string => {
@@ -2611,7 +2713,7 @@ export function lookPanel(o: {
     return `<div style="min-width:0">
         <label for="${escapeHtml(id)}">${label}</label>
         <div style="display:flex;align-items:center;gap:.6rem;flex-wrap:wrap">
-          <input type="color" id="${escapeHtml(id)}" name="${field}" value="${value ?? LOOK_PICKER_DEFAULTS[field]}"
+          <input type="color" id="${escapeHtml(id)}" name="${field}" value="${value ?? LOOK_PICKER_DEFAULTS[field]}" data-look-live
                  style="width:3.25rem;height:2.25rem;padding:.15rem;cursor:pointer"${describedBy(id, o.errors)}>
           ${value ? `<code>${escapeHtml(value)}</code>
           <button class="pu-btn-plain" type="submit" name="remove" value="${field}">Remove</button>` : '<span class="pu-muted" style="font-size:.875rem">Not set</span>'}
@@ -2621,7 +2723,57 @@ export function lookPanel(o: {
       </div>`
   }
   const imageId = `look-image${o.suffix}`
-  return `<form method="post" action="${action}">
+  const presetId = `look-preset${o.suffix}`
+  const videoId = `look-video${o.suffix}`
+  const logoId = `look-logo${o.suffix}`
+  const fontFieldId = `look-font${o.suffix}`
+  const headlineId = `look-headline${o.suffix}`
+  const noteId = `look-note${o.suffix}`
+
+  const tiles = LOOK_PRESETS.map(
+    (p) => `<button class="pu-lt" type="submit" name="preset" value="${p.id}" aria-pressed="${preset?.id === p.id ? 'true' : 'false'}" title="${escapeHtml(p.tagline)}">
+        <span class="pu-lt-view">
+          <span class="pu-lt-art pu-lt-art-${p.id}" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="pu-lt-mock pu-lt-mock-${p.id}" aria-hidden="true"><span class="pu-lt-h">Aa</span><span class="pu-lt-l"></span><span class="pu-lt-l"></span><span class="pu-lt-b"></span></span>
+        </span>
+        <span class="pu-lt-name">${escapeHtml(p.name)}</span>
+        <span class="pu-lt-tag">${escapeHtml(p.tagline)}</span>
+      </button>`,
+  ).join('\n      ')
+  // Photo and video sit on top of a look's own background, so say so rather than let the tile and the page disagree.
+  const covered =
+    preset && (imageKey || videoUrl)
+      ? `<p class="pu-muted" style="${hint}">Your background ${videoUrl ? 'video' : 'image'} shows in place of the ${escapeHtml(preset.name)} background. Remove it below to see the look&rsquo;s own.</p>`
+      : ''
+
+  return `<div class="pu-look" id="look${escapeHtml(o.suffix)}" data-preview="${action}/preview"${o.focus ? ' data-focus="1"' : ''}>
+  ${o.focus && o.notice ? notice(o.notice) : ''}
+  <p class="pu-look-h" style="margin-top:.5rem">Ready-made looks</p>
+  <p class="pu-muted" style="${hint}">One click applies a whole look: colours, background, font and card style. You can still change the colours afterwards.</p>
+  <form method="post" action="${action}/preset">
+    ${csrfField(o.csrf)}
+    <div class="pu-lt-grid" role="group" aria-label="Ready-made looks">
+      ${tiles}
+      <button class="pu-lt pu-lt-none" type="submit" name="preset" value="" aria-pressed="${preset ? 'false' : 'true'}" title="The standard page, with only your own colours and background">
+        <span class="pu-lt-view">No look</span>
+        <span class="pu-lt-name">Standard</span>
+        <span class="pu-lt-tag">The plain page, with your own colours</span>
+      </button>
+    </div>
+  </form>
+  ${fieldError(presetId, o.errors)}
+  ${covered}
+
+  <p class="pu-look-h">Preview</p>
+  <div class="pu-look-modes" hidden>
+    <button class="pu-btn pu-btn-ghost" type="button" value="desktop" aria-pressed="true">Desktop</button>
+    <button class="pu-btn pu-btn-ghost" type="button" value="phone" aria-pressed="false">Phone</button>
+  </div>
+  <div class="pu-look-frame"><iframe src="${action}/preview" title="Preview of the booking page" loading="lazy"></iframe></div>
+  <p class="pu-muted" style="${hint}">The real booking page, with sample times. It follows the colours, font and welcome text as you change them; nothing is saved until you press a Save button.</p>
+
+  <p class="pu-look-h">Colours</p>
+  <form method="post" action="${action}">
     ${csrfField(o.csrf)}
     <div class="pu-grid" style="grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.75rem 1rem">
       ${colour('accent', 'Accent colour', 'Buttons, chosen times and links. Button text turns white or black to stay readable.', accent)}
@@ -2657,7 +2809,89 @@ export function lookPanel(o: {
     </div>
     <p class="pu-muted" style="${hint}">PNG, JPEG or WebP, up to 5&nbsp;MB. Fills the screen behind the booking card, so its edges may be cropped.</p>
     ${fieldError(imageId, o.errors)}
-  </div>`
+  </div>
+  <div style="margin-top:1.25rem">
+    <p style="font-weight:600;margin:0 0 .4rem">Background video</p>
+    <div style="display:flex;gap:1rem;align-items:center;flex-wrap:wrap">
+      ${
+        videoUrl
+          ? `<video src="${videoUrl}" muted loop playsinline autoplay preload="metadata" width="128" height="72" aria-label="Current background video"
+           style="width:128px;height:72px;object-fit:cover;border-radius:var(--pu-radius);display:block;flex:none;background:var(--pu-surface-sunken)"></video>`
+          : ''
+      }
+      <form method="post" action="${action}/video" enctype="multipart/form-data" style="margin:0">
+        ${csrfField(o.csrf)}
+        <label class="pu-btn pu-btn-ghost pu-file-btn">${videoUrl ? 'Replace video' : 'Upload video'}
+          <input type="file" name="video" accept="video/mp4,video/webm" class="pu-sr"
+                 aria-label="Choose a background video"${describedBy(videoId, o.errors)}
+                 onchange="var f=this.files[0],h=document.getElementById('${escapeHtml(videoId)}-hint');if(f&amp;&amp;f.size>20971520){this.value='';if(h)h.textContent='That video is larger than 20 MB. Shorten it or export it smaller.'}else{this.form.submit()}">
+        </label>
+        <noscript><button class="pu-btn" type="submit" style="margin-left:.5rem">Upload</button></noscript>
+      </form>
+      ${
+        videoUrl
+          ? `<form method="post" action="${action}/video/delete" style="margin:0">
+        ${csrfField(o.csrf)}
+        <button class="pu-btn-plain" type="submit">Remove</button>
+      </form>`
+          : ''
+      }
+    </div>
+    <p class="pu-muted" id="${escapeHtml(videoId)}-hint" style="${hint}">MP4 (H.264) or WebM, up to 20&nbsp;MB. Plays silently on a loop behind the booking card. Guests who ask their device for less motion or less data see your background image or colour instead.</p>
+    ${fieldError(videoId, o.errors)}
+  </div>
+  <div style="margin-top:1.25rem">
+    <p style="font-weight:600;margin:0 0 .4rem">Logo</p>
+    <div style="display:flex;gap:1rem;align-items:center;flex-wrap:wrap">
+      ${logoUrl ? `<img src="${logoUrl}" alt="Current logo" height="40" style="height:40px;width:auto;max-width:160px;object-fit:contain;display:block;flex:none" loading="lazy">` : ''}
+      <form method="post" action="${action}/logo" enctype="multipart/form-data" style="margin:0">
+        ${csrfField(o.csrf)}
+        <label class="pu-btn pu-btn-ghost pu-file-btn">${logoUrl ? 'Replace logo' : 'Upload logo'}
+          <input type="file" name="logo" accept="image/png,image/jpeg,image/webp" class="pu-sr"
+                 aria-label="Choose a logo" onchange="this.form.submit()"${describedBy(logoId, o.errors)}>
+        </label>
+        <noscript><button class="pu-btn" type="submit" style="margin-left:.5rem">Upload</button></noscript>
+      </form>
+      ${
+        logoUrl
+          ? `<form method="post" action="${action}/logo/delete" style="margin:0">
+        ${csrfField(o.csrf)}
+        <button class="pu-btn-plain" type="submit">Remove</button>
+      </form>`
+          : ''
+      }
+    </div>
+    <p class="pu-muted" style="${hint}">PNG, JPEG or WebP, up to 5&nbsp;MB. Shown at the top of the booking card in its own proportions. A transparent PNG works best.</p>
+    ${fieldError(logoId, o.errors)}
+  </div>
+  <form method="post" action="${action}/text" style="margin-top:1.25rem">
+    ${csrfField(o.csrf)}
+    <p style="font-weight:600;margin:0">Font and welcome text</p>
+    <div class="pu-grid" style="grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:0 1rem">
+      <div style="min-width:0">
+        <label for="${escapeHtml(fontFieldId)}">Font</label>
+        <select id="${escapeHtml(fontFieldId)}" name="font" data-look-live${describedBy(fontFieldId, o.errors)}>
+          <option value=""${fontId === '' ? ' selected' : ''}>${presetFont ? `From the look (${escapeHtml(presetFont.name)})` : 'Standard'}</option>
+          ${LOOK_FONTS.map((f) => `<option value="${f.id}"${fontId === f.id ? ' selected' : ''}>${escapeHtml(f.name)} — ${escapeHtml(f.feel)}</option>`).join('\n          ')}
+        </select>
+        <p class="pu-muted" style="${hint}">Headings and names. All fonts are served from this site.</p>
+        ${fieldError(fontFieldId, o.errors)}
+      </div>
+      <div style="min-width:0">
+        <label for="${escapeHtml(headlineId)}">Welcome headline</label>
+        <input id="${escapeHtml(headlineId)}" name="headline" maxlength="${HEADLINE_MAX}" data-look-live
+               value="${escapeHtml(look?.headline ?? '')}"${describedBy(headlineId, o.errors)}>
+        <p class="pu-muted" style="${hint}">Large, at the top of the booking page. Up to ${HEADLINE_MAX} characters.</p>
+        ${fieldError(headlineId, o.errors)}
+      </div>
+    </div>
+    <label for="${escapeHtml(noteId)}">Welcome note</label>
+    <textarea id="${escapeHtml(noteId)}" name="note" maxlength="${NOTE_MAX}" rows="3" data-look-live${describedBy(noteId, o.errors)}>${escapeHtml(look?.note ?? '')}</textarea>
+    <p class="pu-muted" style="${hint}">A short note under the headline. Plain text, up to ${NOTE_MAX} characters.</p>
+    ${fieldError(noteId, o.errors)}
+    <div style="margin-top:.75rem"><button class="pu-btn pu-btn-ghost" type="submit">Save font and welcome text</button></div>
+  </form>
+</div>`
 }
 
 export function settingsPage(d: SettingsPageData): string {
@@ -2743,10 +2977,11 @@ export function settingsPage(d: SettingsPageData): string {
 </section>
 <section class="pu-card" aria-label="Booking page look" style="margin-bottom:1.25rem">
   <h2>Booking page look</h2>
-  <p class="pu-muted">Your colours and background on your booking pages, and on the confirm, booked and
-    reschedule or cancel pages your guests see. Team event types use their team&rsquo;s look. Nothing set
-    keeps the standard look.</p>
-  ${lookPanel({ csrf: d.csrf, action: '/dashboard/settings/look', fields: d.user, errors, suffix: '' })}
+  <p class="pu-muted">Pick a ready-made look, or set your own colours, background, logo, font and welcome
+    text. It shows on your booking pages, and on the confirm, booked and reschedule or cancel pages your
+    guests see. Team event types use their team&rsquo;s look. Nothing set keeps the standard look.</p>
+  ${lookPickerAssets()}
+  ${lookPanel({ csrf: d.csrf, action: '/dashboard/settings/look', fields: d.user, errors, suffix: '', focus: d.lookFocus === true, ...(d.notice ? { notice: d.notice } : {}) })}
 </section>
 <section class="pu-card" aria-label="Account settings">
   <h2>Your booking page slug</h2>

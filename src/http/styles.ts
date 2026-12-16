@@ -23,7 +23,8 @@
  * total fallback if a self-hoster strips assets/fonts/ from their deploy.
  */
 
-import { accentPalette, backgroundImageUrl, parseHexColor, type BookingLook } from '../core/domain/booking-look.js'
+import type { BookingLook } from '../core/domain/booking-look.js'
+import { renderBookingLook } from './look-render.js'
 
 /**
  * `unicode-range` scoped to Latin (spec: English everywhere) so a browser
@@ -993,44 +994,14 @@ export function pageCss(): string {
  * the size of the screen, cropped with `cover` — a page-length background
  * would stretch it, and `background-attachment:fixed` is ignored on iOS.
  * The background colour itself is the same in both themes.
+ *
+ * The rules themselves live in look-render.ts, with everything the
+ * ready-made looks added (a pinned palette, art, fonts, video, logo and
+ * welcome text); this is its stylesheet alone, for a look with no welcome
+ * text on the page.
  */
 export function bookingLookCss(look: BookingLook | null | undefined): string {
-  if (!look) return ''
-  const rules: string[] = []
-  const accent = parseHexColor(look.accent)
-  if (accent) {
-    const p = accentPalette(accent)
-    const dark =
-      `--pu-green-700:${p.dark.text};--pu-green-800:${p.dark.text};--pu-green-tint:${p.dark.tint};` +
-      '--pu-status-success:#1FC16B;--pu-status-success-bg:#153A28'
-    rules.push(
-      `:root{--pu-green-fill:${p.fill};--pu-green-fill-hover:${p.fillHover};--pu-text-on-accent:${p.onFill};` +
-        `--pu-green-700:${p.light.text};--pu-green-800:${p.light.text};--pu-green-tint:${p.light.tint};` +
-        '--pu-status-success:#0E7C4C;--pu-status-success-bg:#E4F5EC}',
-      `@media (prefers-color-scheme:dark){:root:not([data-theme=light]){${dark}}}`,
-      `:root[data-theme=dark]{${dark}}`,
-      '.pu-btn-danger,.pu-err::before{color:#FFFFFF}',
-      '.pu-dot{background:var(--pu-green-fill)}.pu-ring-dot{fill:var(--pu-green-fill)}',
-    )
-  }
-  const background = parseHexColor(look.background)
-  const image = backgroundImageUrl(look.backgroundImageKey)
-  if (background || image) {
-    if (background) rules.push(`body{background:${background}}`)
-    if (image) {
-      rules.push(`body::before{content:"";position:fixed;inset:0;z-index:-1;background:url("${image}") center/cover no-repeat}`)
-    }
-    rules.push(
-      '.pu-wrap{max-width:min(900px,calc(100% - 1.5rem));margin:1.5rem auto;padding:1.5rem 1.25rem 2.5rem;' +
-        'background:var(--pu-surface-canvas);border-radius:var(--pu-radius-lg);box-shadow:0 8px 32px rgba(0,0,0,.18)}',
-      '.pu-foot{width:fit-content;max-width:calc(100% - 1.5rem);margin:0 auto 1.5rem;padding:.35rem .9rem;' +
-        'border-radius:99px;background:var(--pu-surface-canvas)}',
-    )
-  }
-  const css = rules.join('\n')
-  // Unreachable by construction (see above); kept so a future edit that lets
-  // free text in cannot close the element.
-  return /[<>]/.test(css) ? '' : css
+  return renderBookingLook(look).css
 }
 
 /**

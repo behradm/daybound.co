@@ -251,3 +251,160 @@ export function companyLogoFrom(key: unknown, shape: unknown): CompanyLogo | nul
   if (typeof key !== 'string' || key === '') return null
   return { key, shape: shape === 'natural' ? 'natural' : 'circle' }
 }
+
+// ---------------------------------------------------------------------------
+// Booking-page background video
+// ---------------------------------------------------------------------------
+
+/**
+ * A background video is stored exactly as uploaded — nothing here can
+ * re-encode video — so what it IS must be decided from its own bytes, never
+ * from the type the browser declared (a renamed HTML or SVG file declares
+ * whatever its sender likes). Two containers pass:
+ *
+ *   - MP4 whose every video track is H.264 (`avc1`/`avc3`). The `ftyp` brand
+ *     must be an MP4 one — the same box layout also wraps HEIC and AVIF
+ *     images and QuickTime files — and the tracks are read from `moov`, so
+ *     an HEVC or AV1 file that most browsers cannot play is refused with a
+ *     message that says what to export instead.
+ *   - WebM: the EBML magic and a `webm` DocType (not `matroska`).
+ *
+ * The stored type comes from the signature, and so does the key's
+ * extension; the media route serves by that extension with `nosniff`, so
+ * the bytes can never be interpreted as anything but that video type.
+ */
+export type VideoContainer = 'mp4' | 'webm'
+
+/** 20 MB: a short, compressed loop. The file is buffered once in the Worker (128 MB cap) to hash and store it. */
+export const MAX_VIDEO_BYTES = 20 * 1024 * 1024
+
+export const VIDEO_CONTENT_TYPE: Record<VideoContainer, string> = { mp4: 'video/mp4', webm: 'video/webm' }
+
+/** `{sha256 hex}-v.mp4` or `-v.webm` — the only shape a page may build a video URL from. */
+export const VIDEO_KEY_PATTERN = /^[a-f0-9]{64}-v\.(mp4|webm)$/
+
+export function isVideoKey(value: unknown): value is string {
+  return typeof value === 'string' && VIDEO_KEY_PATTERN.test(value)
+}
+
+/** The container a stored video key names, or null when it is not a video key. */
+export function videoContainerOfKey(key: string): VideoContainer | null {
+  const m = VIDEO_KEY_PATTERN.exec(key)
+  return m ? (m[1] as VideoContainer) : null
+}
+
+export async function deriveVideoKey(bytes: Uint8Array, container: VideoContainer): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', bytes as unknown as ArrayBuffer)
+  return `${toHex(new Uint8Array(digest))}-v.${container}`
+}
+
+export type VideoSniff =
+  | { ok: true; container: VideoContainer }
+  | { ok: false; reason: 'not_video' | 'codec' }
+
+/** Brands an MP4 file may declare as its major brand. Deliberately not `qt  ` (QuickTime), `heic`, `avif`, `mif1`. */
+const MP4_BRANDS = new Set(['isom', 'iso2', 'iso3', 'iso4', 'iso5', 'iso6', 'mp41', 'mp42', 'avc1', 'M4V ', 'mmp4', 'MSNV', 'dash'])
+
+const fourCc = (b: Uint8Array, at: number): string =>
+  at + 4 <= b.length ? String.fromCharCode(b[at]!, b[at + 1]!, b[at + 2]!, b[at + 3]!) : ''
+const u32 = (b: Uint8Array, at: number): number =>
+  at + 4 <= b.length ? ((b[at]! << 24) | (b[at + 1]! << 16) | (b[at + 2]! << 8) | b[at + 3]!) >>> 0 : -1
+
+/**
+ * The child boxes of an ISO-BMFF container between `start` and `end`.
+ * Bounded: a box walk over attacker-controlled bytes must terminate, so a
+ * size that does not advance, or runs past its parent, ends the walk.
+ */
+function boxes(b: Uint8Array, start: number, end: number): Array<{ type: string; start: number; end: number }> {
+  const out: Array<{ type: string; start: number; end: number }> = []
+  let at = start
+  for (let i = 0; i < 4096 && at + 8 <= end; i++) {
+    let size = u32(b, at)
+    let header = 8
+    if (size === 1) {
+      // 64-bit size: only its low half can matter under a 20 MB cap.
+      if (at + 16 > end || u32(b, at + 8) !== 0) break
+      size = u32(b, at + 12)
+      header = 16
+    } else if (size === 0) {
+      size = end - at
+    }
+    if (size < header || at + size > end) break
+    out.push({ type: fourCc(b, at + 4), start: at + header, end: at + size })
+    at += size
+  }
+  return out
+}
+
+/** The sample-entry format of each VIDEO track in an MP4's `moov` (e.g. "avc1"); empty when none is found. */
+export function mp4VideoCodecs(bytes: Uint8Array): string[] {
+  const child = (parent: { start: number; end: number }, type: string) => boxes(bytes, parent.start, parent.end).find((x) => x.type === type)
+  const moov = boxes(bytes, 0, bytes.length).find((x) => x.type === 'moov')
+  if (!moov) return []
+  const codecs: string[] = []
+  for (const trak of boxes(bytes, moov.start, moov.end)) {
+    if (trak.type !== 'trak') continue
+    const mdia = child(trak, 'mdia')
+    const hdlr = mdia && child(mdia, 'hdlr')
+    // hdlr: version/flags (4), pre_defined (4), then the handler type.
+    if (!mdia || !hdlr || fourCc(bytes, hdlr.start + 8) !== 'vide') continue
+    const minf = child(mdia, 'minf')
+    const stbl = minf && child(minf, 'stbl')
+    const stsd = stbl && child(stbl, 'stsd')
+    // stsd: version/flags (4), entry_count (4), then entries: size (4), format (4).
+    codecs.push(stsd ? fourCc(bytes, stsd.start + 12) : '')
+  }
+  return codecs
+}
+
+/** What the file's own bytes say it is. The declared content type is not an input. */
+export function sniffVideo(bytes: Uint8Array): VideoSniff {
+  // WebM: EBML magic, then a DocType element (ID 0x4282) saying "webm" in the header.
+  if (bytes.length >= 4 && bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) {
+    const limit = Math.min(bytes.length - 6, 64)
+    for (let i = 4; i < limit; i++) {
+      if (bytes[i] === 0x42 && bytes[i + 1] === 0x82 && bytes[i + 2] === 0x84 && fourCc(bytes, i + 3) === 'webm') {
+        return { ok: true, container: 'webm' }
+      }
+    }
+    return { ok: false, reason: 'not_video' }
+  }
+  // MP4: the first box is `ftyp` with an MP4 major brand.
+  if (bytes.length >= 12 && fourCc(bytes, 4) === 'ftyp' && MP4_BRANDS.has(fourCc(bytes, 8))) {
+    const codecs = mp4VideoCodecs(bytes)
+    if (codecs.length === 0) return { ok: false, reason: 'not_video' }
+    return codecs.every((c) => c === 'avc1' || c === 'avc3') ? { ok: true, container: 'mp4' } : { ok: false, reason: 'codec' }
+  }
+  return { ok: false, reason: 'not_video' }
+}
+
+export const VIDEO_ERRORS = {
+  missing: 'Choose a video to upload',
+  tooLarge: 'That video is larger than 20 MB. Shorten it or export it smaller.',
+  notVideo: 'MP4 or WebM videos only',
+  codec: 'This MP4 is not H.264, which not every browser plays. Export it as MP4 (H.264) or WebM.',
+} as const
+
+/**
+ * One byte range of a `Range` request against an object of `size` bytes.
+ * `none` = no usable Range header (serve the whole object); `invalid` =
+ * a range that cannot be satisfied (416). Multi-range requests are served
+ * whole, which the spec allows.
+ */
+export function parseByteRange(
+  header: string | null | undefined,
+  size: number,
+): { kind: 'none' } | { kind: 'invalid' } | { kind: 'range'; start: number; end: number } {
+  if (!header) return { kind: 'none' }
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim())
+  if (!m || (m[1] === '' && m[2] === '')) return { kind: 'none' }
+  if (m[1] === '') {
+    const suffix = Number(m[2])
+    if (!Number.isSafeInteger(suffix) || suffix === 0 || size === 0) return { kind: 'invalid' }
+    return { kind: 'range', start: Math.max(0, size - suffix), end: size - 1 }
+  }
+  const start = Number(m[1])
+  const end = m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1)
+  if (!Number.isSafeInteger(start) || start >= size || end < start) return { kind: 'invalid' }
+  return { kind: 'range', start, end }
+}

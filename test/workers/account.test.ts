@@ -74,6 +74,10 @@ const SHARED_IMAGE = 'bbbbbbbb-thumb.webp'
 /** Background keys must pass the column's CHECK: 64 hex digits + "-thumb.webp". */
 const ALICE_BG = `${'c'.repeat(64)}-thumb.webp`
 const SOLO_BG = `${'d'.repeat(64)}-thumb.webp`
+/** The look's logo and background video (migration 0021): a logo is an image key, a video its own shape. */
+const ALICE_LOGO = `${'e'.repeat(64)}-thumb.webp`
+const ALICE_VIDEO = `${'f'.repeat(64)}-v.mp4`
+const SOLO_VIDEO = `${'9'.repeat(64)}-v.webm`
 const TEAM_OTHER = 'team_ac_other'
 
 /** Values that must never leave the server, seeded so the export test can look for them. */
@@ -235,6 +239,13 @@ beforeAll(async () => {
   await db.prepare('UPDATE teams SET booking_accent = ?, booking_bg_image_key = ? WHERE id = ?').bind('#778899', SOLO_BG, TEAM_SOLO).run()
   // Carol's booking page uses the same picture as the solo team's background, so that file must stay.
   await db.prepare('UPDATE users SET booking_bg_image_key = ? WHERE id = ?').bind(SOLO_BG, CAROL).run()
+  // Alice's ready-made look, with her own logo and video; the solo team's video is also Carol's.
+  await db
+    .prepare('UPDATE users SET booking_preset = ?, booking_font = ?, booking_logo_key = ?, booking_video_key = ?, booking_headline = ?, booking_note = ? WHERE id = ?')
+    .bind('ribbon', 'syne', ALICE_LOGO, ALICE_VIDEO, 'Hello there', 'Pick a time.', ALICE)
+    .run()
+  await db.prepare('UPDATE teams SET booking_video_key = ? WHERE id = ?').bind(SOLO_VIDEO, TEAM_SOLO).run()
+  await db.prepare('UPDATE users SET booking_video_key = ? WHERE id = ?').bind(SOLO_VIDEO, CAROL).run()
   const member = 'INSERT INTO team_members (team_id,user_id,role,rr_weight) VALUES (?,?,?,?)'
   await db.prepare(member).bind(TEAM_SHARED, ALICE, 'member', 1).run()
   await db.prepare(member).bind(TEAM_SHARED, BOB, 'admin', 1).run()
@@ -309,6 +320,10 @@ beforeAll(async () => {
     await blobs.put(key, new Uint8Array([3]), 'image/webp')
     await blobs.put(key.replace('-thumb.webp', '-bg.jpg'), new Uint8Array([3]), 'image/jpeg')
   }
+  await blobs.put(ALICE_LOGO, new Uint8Array([4]), 'image/webp')
+  await blobs.put(ALICE_LOGO.replace('-thumb.webp', '-fit.webp'), new Uint8Array([4]), 'image/webp')
+  await blobs.put(ALICE_VIDEO, new Uint8Array([5]), 'video/mp4')
+  await blobs.put(SOLO_VIDEO, new Uint8Array([6]), 'video/webm')
 })
 
 beforeEach(() => {
@@ -340,7 +355,17 @@ describe('download my data', () => {
     expect(data.webhooks[0]).toMatchObject({ url: 'https://hooks.example.test/alice', events: ['booking.created'] })
     expect(data.notificationChannels).toEqual([expect.objectContaining({ type: 'slack', events: ['booking.created'] })])
     expect(data.polls[0].people[0]).toMatchObject({ email: 'poller-ac@example.test', name: 'Pat Poller' })
-    expect(data.profile.bookingPageLook).toEqual({ accentColour: '#112233', backgroundColour: '#445566', hasBackgroundImage: true })
+    expect(data.profile.bookingPageLook).toEqual({
+      accentColour: '#112233',
+      backgroundColour: '#445566',
+      hasBackgroundImage: true,
+      readyMadeLook: 'ribbon',
+      font: 'syne',
+      hasLogo: true,
+      hasBackgroundVideo: true,
+      welcomeHeadline: 'Hello there',
+      welcomeNote: 'Pick a time.',
+    })
     expect(data.teamInvitations.received).toEqual([expect.objectContaining({ id: 'inv_ac_to_alice', teamName: 'Other Team', role: 'admin' })])
     expect(data.teamInvitations.sent.map((i: { id: string }) => i.id).sort()).toEqual(['inv_ac_shared', 'inv_ac_solo'])
     expect(text).not.toContain('inv_ac_bob')
@@ -499,6 +524,12 @@ describe('delete my account', () => {
     expect(blobs.stored.has(ALICE_BG.replace('-thumb.webp', '-bg.jpg'))).toBe(false)
     expect(blobs.stored.has(SOLO_BG)).toBe(true)
     expect(blobs.stored.has(SOLO_BG.replace('-thumb.webp', '-bg.jpg'))).toBe(true)
+    // Her logo and her background video are gone too; the solo team's
+    // video stays, because Carol's page plays the same file.
+    expect(blobs.stored.has(ALICE_LOGO)).toBe(false)
+    expect(blobs.stored.has(ALICE_LOGO.replace('-thumb.webp', '-fit.webp'))).toBe(false)
+    expect(blobs.stored.has(ALICE_VIDEO)).toBe(false)
+    expect(blobs.stored.has(SOLO_VIDEO)).toBe(true)
 
     // The old cookie no longer signs anyone in; the goodbye page needs none.
     const after = await get('/dashboard', cookie)

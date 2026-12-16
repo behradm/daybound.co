@@ -111,8 +111,9 @@ import { MAX_DECODED_PIXELS,
   thumbKeyFor, fitKeyFor, originalKeyCandidates, isLogoShape, COMPANY_LOGO_KEY, COMPANY_LOGO_SHAPE, companyLogoFrom,
   BACKGROUND_CONTENT_TYPE, backgroundKeyFor } from '../core/domain/media.js'
 import { resizeToBackground, resizeToFitThumbnail, resizeToSquareThumbnail } from '../adapters/image/resize.js'
-import { bookingLookFor, lookColorsFromForm, type LookFields } from '../core/domain/booking-look.js'
-import { MAX_UPLOAD_REQUEST_BYTES, rateLimitIp } from './abuse-limits.js'
+import { bookingLookFor, lookColorsFromForm, lookForRequest, type LookFields } from '../core/domain/booking-look.js'
+import { MAX_UPLOAD_REQUEST_BYTES, MAX_VIDEO_REQUEST_BYTES, rateLimitIp } from './abuse-limits.js'
+import { IMAGE_TOO_LARGE_PAGE, VIDEO_TOO_LARGE_PAGE, capUndeclaredImageBody, mountLookRoutes } from './look-routes.js'
 import { errorPage, shellFoot, shellHead } from './pages/booking.js'
 import {
   CSRF_FIELD,
@@ -160,6 +161,9 @@ import {
   type UpcomingBooking,
   type WeeklyDayDraft,
 } from './pages/dashboard.js'
+import { embedBuilderPage, embedPreviewPage } from './pages/embed-builder.js'
+import { publicMeetingTypes, type ProfileOwner } from './pages/profile.js'
+import { embedSnippet, parseSnippetOptions, type SnippetOptions } from './embed-snippets.js'
 
 type Env = Record<string, unknown>
 
@@ -339,15 +343,29 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
    * `storeUploadedImage` only ran after a 90 MB body had already been
    * buffered. Every dashboard POST is covered: the only large forms are the
    * image uploads, and nothing else comes near the cap. The 5 MB check stays
-   * as the precise one (a body without Content-Length still reaches it).
+   * as the precise one; a body without Content-Length is read through a
+   * counter by each upload route instead (`capUndeclaredBody`, look-routes.ts).
    */
   app.use('/dashboard/*', async (c, next) => {
     if (c.req.method === 'POST') {
       const length = Number(c.req.header('content-length') ?? '')
-      if (Number.isFinite(length) && length > MAX_UPLOAD_REQUEST_BYTES) {
+      // The one larger form: a booking-page background video (look-routes.ts).
+      // A declared size over its cap is refused here, without reading a
+      // byte; a body that declares none is read through a counter by the
+      // route itself, after the session check.
+      if (/\/look\/video$/.test(c.req.path)) {
+        if (Number.isFinite(length) && length > MAX_VIDEO_REQUEST_BYTES) {
+          return c.html(
+            shellHead({ title: 'Upload too large', brandName }) +
+              errorPage('Upload too large', VIDEO_TOO_LARGE_PAGE) +
+              shellFoot(),
+            413,
+          )
+        }
+      } else if (Number.isFinite(length) && length > MAX_UPLOAD_REQUEST_BYTES) {
         return c.html(
           shellHead({ title: 'Upload too large', brandName }) +
-            errorPage('Upload too large', 'That file is larger than 5 MB. Choose a smaller image and try again.') +
+            errorPage('Upload too large', IMAGE_TOO_LARGE_PAGE) +
             shellFoot(),
           413,
         )
@@ -809,6 +827,134 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     )
   })
 
+  // ---------------------------------------------------------------------------
+  // Embed on your website (Daybound pt2): builder, its preview, its code
+  // ---------------------------------------------------------------------------
+
+  /** The event type's public path, under its OWNER's slug — a team's for a team event type. `ownedEventType` only returns the user's own or a team they manage. */
+  async function embedTarget(c: Ctx): Promise<{ eventType: EventType; path: string } | null> {
+    const eventType = await ownedEventType(c)
+    if (!eventType) return null
+    let ownerSlug = c.get('user').slug
+    if (eventType.ownerTeamId) {
+      const team = await c.get('repos').teams.byId(eventType.ownerTeamId)
+      if (!team) return null
+      ownerSlug = team.slug
+    }
+    return { eventType, path: `/${encodeURIComponent(ownerSlug)}/${encodeURIComponent(eventType.slug)}` }
+  }
+
+  function snippetOptionsOf(c: Ctx): SnippetOptions {
+    return parseSnippetOptions((k) => c.req.query(k))
+  }
+
+  app.get('/dashboard/event-types/:id/embed', requireSession, async (c) => {
+    const target = await embedTarget(c)
+    if (!target) return notFound(c)
+    const options = snippetOptionsOf(c)
+    return c.html(
+      embedBuilderPage({
+        brandName,
+        user: c.get('user'),
+        csrf: c.get('csrf'),
+        emailDelivery,
+        ...(emailProblem ? { emailProblem } : {}),
+        targetName: target.eventType.title,
+        base: `/dashboard/event-types/${encodeURIComponent(target.eventType.id)}/embed`,
+        back: { href: `/dashboard/event-types/${encodeURIComponent(target.eventType.id)}`, label: target.eventType.title },
+        bookingUrl: `${ports.config.baseUrl.replace(/\/$/, '')}${target.path}`,
+        options,
+        code: embedSnippet(ports.config.baseUrl, target.path, options),
+        query: new URL(c.req.url).search.slice(1),
+      }),
+    )
+  })
+
+  app.get('/dashboard/event-types/:id/embed/code', requireSession, async (c) => {
+    const target = await embedTarget(c)
+    if (!target) return c.text('Not found', 404)
+    return c.text(embedSnippet(ports.config.baseUrl, target.path, snippetOptionsOf(c)), 200, {
+      'cache-control': 'no-store',
+    })
+  })
+
+  // Framed by the builder page above, and by nothing else: SAMEORIGIN, which
+  // the security-headers middleware keeps (every other dashboard page is DENY).
+  app.get('/dashboard/event-types/:id/embed/preview', requireSession, async (c) => {
+    const target = await embedTarget(c)
+    if (!target) return notFound(c)
+    return c.html(embedPreviewPage(embedSnippet(ports.config.baseUrl, target.path, snippetOptionsOf(c))), 200, {
+      'x-frame-options': 'SAMEORIGIN',
+      'content-security-policy': "frame-ancestors 'self'",
+      'cache-control': 'no-store',
+    })
+  })
+
+  // "All my meeting types": the public /:slug page (pages/profile.ts) of
+  // the user, or of a team they are on, as an embed. `?owner=` is `me` or a
+  // team id; anything else, or a team the user is not on, falls back to `me`.
+  async function profileTarget(c: Ctx): Promise<{
+    path: string
+    owner: string
+    choices: Array<{ value: string; label: string; selected: boolean }>
+    count: number
+  }> {
+    const user = c.get('user')
+    const repos = c.get('repos')
+    const teams = await userTeams(c)
+    const team = teams.find((t) => t.id === c.req.query('owner')) ?? null
+    const types = team ? await repos.eventTypes.listForTeam(team.id) : await repos.eventTypes.listForUser(user.id)
+    const owner: ProfileOwner = team ? { kind: 'team', team, companyLogo: null } : { kind: 'user', user }
+    return {
+      path: `/${encodeURIComponent(team ? team.slug : user.slug)}`,
+      owner: team ? team.id : 'me',
+      choices: [
+        { value: 'me', label: 'Mine', selected: !team },
+        ...teams.map((t) => ({ value: t.id, label: `Team: ${t.name}`, selected: team?.id === t.id })),
+      ],
+      count: publicMeetingTypes(owner, types).length,
+    }
+  }
+
+  app.get('/dashboard/embed', requireSession, async (c) => {
+    const target = await profileTarget(c)
+    const options = snippetOptionsOf(c)
+    return c.html(
+      embedBuilderPage({
+        brandName,
+        user: c.get('user'),
+        csrf: c.get('csrf'),
+        emailDelivery,
+        ...(emailProblem ? { emailProblem } : {}),
+        targetName: 'all your meeting types',
+        base: '/dashboard/embed',
+        back: { href: '/dashboard', label: 'Event types' },
+        bookingUrl: `${ports.config.baseUrl.replace(/\/$/, '')}${target.path}`,
+        ownerChoices: target.choices,
+        ...(target.count === 0
+          ? { warning: 'This page has no active meeting types yet, so it shows "Not found" until you add or show one.' }
+          : {}),
+        options,
+        code: embedSnippet(ports.config.baseUrl, target.path, options),
+        query: new URL(c.req.url).search.slice(1),
+      }),
+    )
+  })
+
+  app.get('/dashboard/embed/code', requireSession, async (c) => {
+    const target = await profileTarget(c)
+    return c.text(embedSnippet(ports.config.baseUrl, target.path, snippetOptionsOf(c)), 200, { 'cache-control': 'no-store' })
+  })
+
+  app.get('/dashboard/embed/preview', requireSession, async (c) => {
+    const target = await profileTarget(c)
+    return c.html(embedPreviewPage(embedSnippet(ports.config.baseUrl, target.path, snippetOptionsOf(c))), 200, {
+      'x-frame-options': 'SAMEORIGIN',
+      'content-security-policy': "frame-ancestors 'self'",
+      'cache-control': 'no-store',
+    })
+  })
+
   /**
    * The owning team's members as host choices for the form, with each
    * member's schedules by name — an admin arranging a joint meeting sees
@@ -1138,6 +1284,9 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   }
 
   app.post('/dashboard/event-types/:id/logo', requireSession, async (c) => {
+    // No Content-Length: read through a counter that stops at the cap (look-routes.ts).
+    const tooBig = await capUndeclaredImageBody(c, brandName)
+    if (tooBig) return tooBig
     const form = await c.req.formData()
     if (!(await csrfOk(c, form))) return csrfRejected(c)
     const existing = await ownedEventType(c)
@@ -2237,6 +2386,9 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   })
 
   app.post('/dashboard/teams/:id/look/image', requireSession, async (c) => {
+    // No Content-Length: read through a counter that stops at the cap (look-routes.ts).
+    const tooBig = await capUndeclaredImageBody(c, brandName)
+    if (tooBig) return tooBig
     const form = await c.req.formData()
     if (!(await csrfOk(c, form))) return csrfRejected(c)
     const team = await managedTeam(c)
@@ -2749,6 +2901,9 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   }
 
   app.post('/dashboard/settings/avatar', requireSession, async (c) => {
+    // No Content-Length: read through a counter that stops at the cap (look-routes.ts).
+    const tooBig = await capUndeclaredImageBody(c, brandName)
+    if (tooBig) return tooBig
     const form = await c.req.formData()
     if (!(await csrfOk(c, form))) return csrfRejected(c)
 
@@ -2822,7 +2977,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   async function renderSettings(
     c: Ctx,
     user: User,
-    extra: Pick<SettingsPageData, 'notice' | 'errors'>,
+    extra: Pick<SettingsPageData, 'notice' | 'errors' | 'lookFocus'>,
     status = 200,
   ): Promise<Response> {
     return c.html(
@@ -2868,22 +3023,25 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     if (!(await csrfOk(c, form))) return csrfRejected(c)
     const user = c.get('user')
     const result = lookColorsFromForm(lookFormInput(form), user)
-    if (!result.ok) return renderSettings(c, user, { errors: lookErrors(result.errors, '') }, 400)
-    if (Object.keys(result.patch).length === 0) return renderSettings(c, user, { notice: 'Nothing to change.' })
+    if (!result.ok) return renderSettings(c, user, { errors: lookErrors(result.errors, ''), lookFocus: true }, 400)
+    if (Object.keys(result.patch).length === 0) return renderSettings(c, user, { notice: 'Nothing to change.', lookFocus: true })
     await c.get('repos').users.update(user.id, result.patch)
     await advanceBookmark(c)
-    return renderSettings(c, { ...user, ...result.patch }, { notice: lookNotice(result.patch) })
+    return renderSettings(c, { ...user, ...result.patch }, { notice: lookNotice(result.patch), lookFocus: true })
   })
 
   app.post('/dashboard/settings/look/image', requireSession, async (c) => {
+    // No Content-Length: read through a counter that stops at the cap (look-routes.ts).
+    const tooBig = await capUndeclaredImageBody(c, brandName)
+    if (tooBig) return tooBig
     const form = await c.req.formData()
     if (!(await csrfOk(c, form))) return csrfRejected(c)
     const user = c.get('user')
     const stored = await storeUploadedImage(form.get('image'), { background: true })
-    if (!stored.ok) return renderSettings(c, user, { errors: { 'look-image': stored.message } }, 400)
+    if (!stored.ok) return renderSettings(c, user, { errors: { 'look-image': stored.message }, lookFocus: true }, 400)
     await c.get('repos').users.update(user.id, { bookingBackgroundImageKey: stored.key })
     await advanceBookmark(c)
-    return renderSettings(c, { ...user, bookingBackgroundImageKey: stored.key }, { notice: 'Background image updated.' })
+    return renderSettings(c, { ...user, bookingBackgroundImageKey: stored.key }, { notice: 'Background image updated.', lookFocus: true })
   })
 
   app.post('/dashboard/settings/look/image/delete', requireSession, async (c) => {
@@ -2894,7 +3052,16 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     // be shared with someone else's identical upload (same as the photo).
     await c.get('repos').users.update(user.id, { bookingBackgroundImageKey: null })
     await advanceBookmark(c)
-    return renderSettings(c, { ...user, bookingBackgroundImageKey: null }, { notice: 'Background image removed.' })
+    return renderSettings(c, { ...user, bookingBackgroundImageKey: null }, { notice: 'Background image removed.', lookFocus: true })
+  })
+
+  // The look picker: ready-made looks, font and welcome text, logo, video
+  // and the live preview — for a host and for a team (look-routes.ts).
+  mountLookRoutes(app, {
+    ports, requireSession, csrfOk, csrfRejected, notFound, advanceBookmark, managedTeam,
+    storeUploadedImage: (file) => storeUploadedImage(file),
+    settingsPage: (c, user, extra, status) => renderSettings(c, user, { ...extra, lookFocus: true }, status),
+    teamPage: (c, team, extra, status) => teamLookPage(c, team, extra, status),
   })
 
   // ===========================================================================
@@ -2950,6 +3117,9 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
    * stored as two `instance_settings` rows, an empty key meaning removed.
    */
   app.post('/dashboard/admin/logo', requireSession, requireAdmin, async (c) => {
+    // No Content-Length: read through a counter that stops at the cap (look-routes.ts).
+    const tooBig = await capUndeclaredImageBody(c, brandName)
+    if (tooBig) return tooBig
     const form = await c.req.formData()
     if (!(await csrfOk(c, form))) return csrfRejected(c)
     const stored = await storeUploadedImage(form.get('logo'))
@@ -3835,7 +4005,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         eventType,
         host,
         token,
-        look: await lookForBooking(repos, eventType, host),
+        look: lookForRequest(await lookForBooking(repos, eventType, host), c.req.raw.headers),
         // Pass the RAW purpose. Collapsing 'manage' to 'reschedule' here is
         // what hid the cancel form from every real guest.
         purpose,
@@ -3865,7 +4035,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const cancelled = await cancelBooking(repos, verified.booking, { cancelledBy: 'guest' })
     if (!cancelled) return manageError(c, 'This booking is no longer active.')
     const eventType = await repos.eventTypes.byId(verified.booking.eventTypeId)
-    const look = await lookForBooking(repos, eventType, await repos.users.byId(verified.booking.hostUserId))
+    const look = lookForRequest(await lookForBooking(repos, eventType, await repos.users.byId(verified.booking.hostUserId)), c.req.raw.headers)
 
     return c.html(
       shellHead({ title: `Cancelled · ${brandName}`, brandName, look }) +
@@ -3915,7 +4085,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
           eventType,
           host,
           token,
-          look: await lookForBooking(repos, eventType, host),
+          look: lookForRequest(await lookForBooking(repos, eventType, host), c.req.raw.headers),
           purpose: 'reschedule',
           error:
             moved.reason === 'slot_taken'

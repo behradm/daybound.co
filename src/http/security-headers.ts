@@ -7,7 +7,10 @@
  * booked"), and `/embed.js`. A booking route opts in with `allowFraming(c)`;
  * everything else — the dashboard, sign-in, the guest manage page, polls —
  * is `frame-ancestors 'none'` + `X-Frame-Options: DENY`, so it cannot be
- * clickjacked inside someone else's page.
+ * clickjacked inside someone else's page. One narrower exception: a route
+ * that itself sends `X-Frame-Options: SAMEORIGIN` with `frame-ancestors
+ * 'self'` keeps them (the dashboard's embed preview, framed only by the
+ * dashboard's own embed page).
  *
  * Not here on purpose: a script `Content-Security-Policy`. The pages carry
  * inline scripts (the embed resize snippet, dashboard helpers), and a policy
@@ -23,6 +26,15 @@ export type FramingVars = { frameable: boolean }
 export function allowFraming(c: { set(key: 'frameable', value: boolean): void }): void {
   c.set('frameable', true)
 }
+
+/**
+ * For a page this app shows inside its OWN pages only: framing by the same
+ * origin, and by nobody else.
+ */
+export const SAME_ORIGIN_FRAME_HEADERS = {
+  'x-frame-options': 'SAMEORIGIN',
+  'content-security-policy': "frame-ancestors 'self'",
+} as const
 
 /** Paths served cross-origin to customers' pages, outside the booking routes. */
 const FRAMEABLE_PATHS = new Set(['/embed.js'])
@@ -42,10 +54,16 @@ export function securityHeaders(baseUrl: string): MiddlewareHandler<{ Variables:
     const path = c.req.path
     const frameable = c.get('frameable') === true || FRAMEABLE_PATHS.has(path)
     if (!frameable) {
-      headers['x-frame-options'] = 'DENY'
+      // A route may narrow itself to same-origin framing (the look picker's
+      // preview in Settings, the embed builder's preview) by sending
+      // SAMEORIGIN; that is still no framing by any other site. Anything
+      // else, or nothing, is DENY.
+      const sameOrigin = (existing.get('x-frame-options') ?? '').toUpperCase() === 'SAMEORIGIN'
+      const ancestors = sameOrigin ? "frame-ancestors 'self'" : "frame-ancestors 'none'"
+      headers['x-frame-options'] = sameOrigin ? 'SAMEORIGIN' : 'DENY'
       const csp = existing.get('content-security-policy')
-      if (!csp) headers['content-security-policy'] = "frame-ancestors 'none'"
-      else if (!/frame-ancestors/i.test(csp)) headers['content-security-policy'] = `${csp}; frame-ancestors 'none'`
+      if (!csp) headers['content-security-policy'] = ancestors
+      else if (!/frame-ancestors/i.test(csp)) headers['content-security-policy'] = `${csp}; ${ancestors}`
     }
 
     // The guest manage page's URL carries the booking's token: never send it

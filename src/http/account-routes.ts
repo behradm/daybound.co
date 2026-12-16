@@ -39,6 +39,7 @@ import {
   exportFileName,
   type TeamStanding,
 } from '../core/domain/account.js'
+import { isVideoKey } from '../core/domain/media.js'
 import { changeBookingHosts } from '../core/domain/booking-hosts.js'
 import { serializeSessionCookie, sessionCookieOptions } from '../core/domain/auth-service.js'
 import { handleOne } from '../adapters/queue/consumer.js'
@@ -279,13 +280,23 @@ export function mountAccountRoutes(app: App, deps: AccountRouteDeps): void {
     const keys = new Set<string>()
     if (user.avatarKey) keys.add(user.avatarKey)
     if (user.bookingBackgroundImageKey) keys.add(user.bookingBackgroundImageKey)
+    if (user.bookingLogoKey) keys.add(user.bookingLogoKey)
     for (const et of await repos.eventTypes.listForUser(user.id)) if (et.logoKey) keys.add(et.logoKey)
     for (const s of standings) {
       if (s.others > 0) continue
       if (s.team.logoKey) keys.add(s.team.logoKey)
       if (s.team.bookingBackgroundImageKey) keys.add(s.team.bookingBackgroundImageKey)
+      if (s.team.bookingLogoKey) keys.add(s.team.bookingLogoKey)
       for (const et of await repos.eventTypes.listForTeam(s.team.id)) if (et.logoKey) keys.add(et.logoKey)
     }
+    return [...keys]
+  }
+
+  /** Background video keys that may become unused once the account is gone: the user's own, and a sole-member team's. */
+  function videoKeys(user: User, standings: TeamStanding[]): string[] {
+    const keys = new Set<string>()
+    if (isVideoKey(user.bookingVideoKey)) keys.add(user.bookingVideoKey)
+    for (const s of standings) if (s.others === 0 && isVideoKey(s.team.bookingVideoKey)) keys.add(s.team.bookingVideoKey)
     return [...keys]
   }
 
@@ -339,6 +350,7 @@ export function mountAccountRoutes(app: App, deps: AccountRouteDeps): void {
       await syncNow(id, 'update')
     }
     const images = await imageKeys(repos, user, before.standings)
+    const videos = videoKeys(user, before.standings)
 
     // ---- 3. everything else, in one batch that re-checks every blocker ----
     const outcome = await repos.account.deleteUser(user.id, ports.clock.now())
@@ -360,6 +372,15 @@ export function mountAccountRoutes(app: App, deps: AccountRouteDeps): void {
         for (const k of blobKeysFor(key)) await ports.blobStorage.delete(k)
       } catch (err) {
         console.error(`[punctual] account delete: removing image ${key} failed`, err)
+      }
+    }
+
+    for (const key of videos) {
+      try {
+        if (await repos.account.videoInUse(key)) continue
+        await ports.blobStorage.delete(key)
+      } catch (err) {
+        console.error(`[punctual] account delete: removing video ${key} failed`, err)
       }
     }
 

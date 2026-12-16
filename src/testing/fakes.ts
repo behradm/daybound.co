@@ -583,6 +583,13 @@ export function createFakeBlobStorage(): FakeBlobStorage {
     async get(key) {
       return stored.get(key) ?? null
     },
+    async size(key) {
+      return stored.get(key)?.bytes.length ?? null
+    },
+    async getRange(key, offset, length) {
+      const object = stored.get(key)
+      return object ? object.bytes.slice(offset, offset + length) : null
+    },
     async put(key, bytes, contentType) {
       stored.set(key, { bytes, contentType })
     },

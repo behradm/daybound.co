@@ -36,12 +36,17 @@ import type { SlotService } from '../engine.js'
 import { daysWithSlots, monthRange } from '../engine.js'
 import type { EventType, User } from '../core/domain/types.js'
 import { hostUsers as hostUsers_, resolveHosts as resolveEventTypeHosts } from '../core/domain/hosts.js'
-import { bookingLookFor } from '../core/domain/booking-look.js'
+import { bookingLookFor, lookForRequest } from '../core/domain/booking-look.js'
+import { embedLook, embedOptionsFromForm, embedOptionsFromQuery } from './embed-options.js'
+import { embedTeaser } from './pages/embed-panel.js'
+import { profilePage, publicMeetingTypes, type ProfileOwner } from './pages/profile.js'
+import { validateSlug } from '../core/domain/slugs.js'
 import { isValidTimeZone, localDateString } from '../core/time/zone.js'
 import {
   bookedConfirmation,
   confirmForm,
   displayCompany,
+  embedQuery,
   errorPage,
   eventHeader,
   monthGrid,
@@ -66,6 +71,15 @@ function recordView(ports: EnginePorts, request: Request, kind: InsightKind, eve
   if (isLikelyBot(request.headers.get('user-agent'))) return
   const url = new URL(request.url)
   const referer = request.headers.get('referer')
+  // The dashboard's "Embed on your website" preview frames the real page; a
+  // host trying styles is not a visitor.
+  if (embed && referer && refererHost(referer, ports.config.baseUrl) === '') {
+    try {
+      if (new URL(referer).pathname.startsWith('/dashboard/')) return
+    } catch {
+      // not a URL: count it as usual
+    }
+  }
   // A page view is the ARRIVAL. The booking page has no client script, so
   // every day and month on the calendar is a full GET of the same page;
   // counting those made a guest who looked at three days before booking
@@ -345,11 +359,13 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     const ctx = await repos.eventTypes.bookingPageContext(userSlug, eventSlug)
     if (!ctx) return notFound(c, ports)
     const { host, eventType, team, companyLogo } = ctx
-    // The team's look on a team page, the host's on a personal one.
-    const look = bookingLookFor({ eventType, host, team })
+    const embed = c.req.query('embed') === '1'
+    const embedOptions = embed ? embedOptionsFromQuery(new URL(c.req.url).searchParams) : null
+    // The team's look on a team page, the host's on a personal one — with
+    // an embed's own colours on top (embed-options.ts).
+    const look = lookForRequest(embedLook(bookingLookFor({ eventType, host, team }), embedOptions), c.req.raw.headers)
 
     const guestTimezone = resolveGuestTimezone(c.req.query('tz'), c.req.raw, host.tz)
-    const embed = c.req.query('embed') === '1'
     recordView(ports, c.req.raw, 'page_view', eventType, embed)
     const currentMonth = localDateString(ports.clock.now(), host.tz).slice(0, 7)
     // The floor `clampMonth` snaps back to, below: the EARLIER of
@@ -424,11 +440,40 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
       guestTimezone,
       baseUrl: ports.config.baseUrl,
       embed,
+      embedOptions,
+    }
+
+    const pageTitle = `${eventType.title} · ${team ? (team.showName === false ? ports.config.brandName : team.name) : host.name || host.slug}`
+
+    // The corner launcher's panel opens on a teaser in the host's look, then
+    // goes to the times (embed.ts, pages/embed-panel.ts). Embedded copy only.
+    if (embed && c.req.query('view') === 'panel') {
+      const hosts = await resolveEventTypeHosts(repos, eventType, host)
+      const timesHref =
+        `/${encodeURIComponent(userSlug)}/${encodeURIComponent(eventSlug)}` +
+        `?tz=${encodeURIComponent(guestTimezone)}${embedQuery(headerData)}`
+      return c.html(
+        shellHead({
+          title: pageTitle,
+          description: eventType.description || undefined,
+          brandName: ports.config.brandName,
+          look,
+          // The launcher's teaser greets the guest with the look's welcome
+          // headline and note before the times (Behrad: "see the video or
+          // their design pop up, they click, and see the available dates").
+          welcome: true,
+          embed: embedOptions,
+        }) +
+          eventHeader(headerData) +
+          hostsRow({ ...headerData, hosts }) +
+          embedTeaser(timesHref) +
+          shellFoot(true, true, displayCompany(headerData), 'teaser'),
+      )
     }
 
     const head =
       shellHead({
-        title: `${eventType.title} · ${team ? (team.showName === false ? ports.config.brandName : team.name) : host.name || host.slug}`,
+        title: pageTitle,
         description: eventType.description || undefined,
         brandName: ports.config.brandName,
         // The one link that's actually meant to be shared — a host posts it
@@ -446,6 +491,10 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
         // host's own site) is not a page in its own right and is left out.
         ...(embed ? {} : { canonical: `${ports.config.baseUrl.replace(/\/$/, '')}/${userSlug}/${eventSlug}` }),
         look,
+        // The welcome headline and note greet the guest here, and so in the
+        // embedded copy too; the later steps carry the logo only.
+        welcome: true,
+        embed: embedOptions,
       }) + eventHeader(headerData)
 
     return streamPage(head, async () => {
@@ -500,12 +549,13 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     const ctx = await repos.eventTypes.bookingPageContext(userSlug, eventSlug)
     if (!ctx) return notFound(c, ports)
     const { host, eventType, team, companyLogo } = ctx
-    const look = bookingLookFor({ eventType, host, team })
+    const embed = c.req.query('embed') === '1'
+    const embedOptions = embed ? embedOptionsFromQuery(new URL(c.req.url).searchParams) : null
+    const look = lookForRequest(embedLook(bookingLookFor({ eventType, host, team }), embedOptions), c.req.raw.headers)
 
     const start = Number(c.req.query('start'))
     if (!Number.isSafeInteger(start) || Math.abs(start) > 8.64e15) return notFound(c, ports)
     const guestTimezone = resolveGuestTimezone(c.req.query('tz'), c.req.raw, host.tz)
-    const embed = c.req.query('embed') === '1'
     recordView(ports, c.req.raw, 'confirm_view', eventType, embed)
 
     const data: BookingPageData = {
@@ -521,15 +571,24 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
       guestTimezone,
       baseUrl: ports.config.baseUrl,
       embed,
+      embedOptions,
       confirmStart: start,
     }
 
+    // An embed's prefill (Calendly's `prefill`): typed in for the guest, still theirs to change.
+    const prefill: Record<string, string> = {}
+    if (embedOptions) {
+      for (const [id, v] of embedOptions.answers) prefill[id] = v
+      if (embedOptions.name) prefill['name'] = embedOptions.name
+      if (embedOptions.email) prefill['email'] = embedOptions.email
+    }
+
     const html =
-      shellHead({ title: `Confirm · ${eventType.title}`, brandName: ports.config.brandName, look }) +
+      shellHead({ title: `Confirm · ${eventType.title}`, brandName: ports.config.brandName, look, embed: embedOptions }) +
       eventHeader(data) +
       hostsRow(data) +
-      confirmForm(data, start) +
-      shellFoot(true, embed, displayCompany(data))
+      confirmForm(data, start, { values: prefill }) +
+      shellFoot(true, embed, displayCompany(data), 'confirm')
     return c.html(html)
   })
 
@@ -558,7 +617,6 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     const ctx = await repos.eventTypes.bookingPageContext(userSlug, eventSlug)
     if (!ctx) return notFound(c, ports)
     const { host, eventType, team, companyLogo } = ctx
-    const look = bookingLookFor({ eventType, host, team })
 
     const form = await c.req.formData()
     const start = Number(form.get('start'))
@@ -576,6 +634,8 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     // The form posts to a query-string-free action, so embed state only
     // survives as the hidden field `confirmForm` renders — see booking.ts.
     const embed = form.get('embed') === '1'
+    const embedOptions = embed ? embedOptionsFromForm(form) : null
+    const look = lookForRequest(embedLook(bookingLookFor({ eventType, host, team }), embedOptions), c.req.raw.headers)
 
     const answers: Record<string, string> = {}
     for (const [k, v] of form.entries()) {
@@ -595,6 +655,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
       guestTimezone,
       baseUrl: ports.config.baseUrl,
       embed,
+      embedOptions,
       confirmStart: start,
     }
 
@@ -612,7 +673,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
 
     if (Object.keys(errors).length > 0) {
       return c.html(
-        shellHead({ title: `Confirm · ${eventType.title}`, brandName: ports.config.brandName, look }) +
+        shellHead({ title: `Confirm · ${eventType.title}`, brandName: ports.config.brandName, look, embed: embedOptions }) +
           eventHeader(data) +
           // `declared` (not raw `answers`): a stale-form submission that
           // posted under the built-in q_agenda key while the event type's
@@ -620,7 +681,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
           // THAT id, or confirmForm's `values[q.id]` lookup renders it as
           // empty and the guest's typed text looks lost on the error page.
           confirmForm(data, start, { errors, values: { name, email, ...declared }, holdId }) +
-          shellFoot(true, embed, displayCompany(data)),
+          shellFoot(true, embed, displayCompany(data), 'confirm'),
         400,
       )
     }
@@ -639,7 +700,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
         return c.html(
           shellHead({ title: 'Too many requests', brandName: ports.config.brandName }) +
             errorPage('Too many bookings', 'Please wait a little and try again.') +
-            shellFoot(true, embed, displayCompany(data)),
+            shellFoot(true, embed, displayCompany(data), 'confirm'),
           429,
           { 'retry-after': String(Math.max(1, Math.ceil((check.resetAt - ports.clock.now()) / 1000))) },
         )
@@ -668,10 +729,10 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
           ? slotTakenPage(data, localDateString(start, guestTimezone))
           : errorPage('Could not complete booking', outcome.detail ?? 'Please try another time.')
       return c.html(
-        shellHead({ title: 'Time unavailable', brandName: ports.config.brandName, look }) +
+        shellHead({ title: 'Time unavailable', brandName: ports.config.brandName, look, embed: embedOptions }) +
           eventHeader(data) +
           body +
-          shellFoot(true, embed, displayCompany(data)),
+          shellFoot(true, embed, displayCompany(data), 'confirm'),
         409,
       )
     }
@@ -682,7 +743,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
       `${ports.config.baseUrl}/booking/${outcome.booking.id}` +
       (outcome.manageToken ? `?token=${encodeURIComponent(outcome.manageToken)}` : '')
     return c.html(
-      shellHead({ title: 'Booked', brandName: ports.config.brandName, look }) +
+      shellHead({ title: 'Booked', brandName: ports.config.brandName, look, embed: embedOptions }) +
         bookedConfirmation({
           eventTitle: eventType.title,
           // Who actually attends — the round-robin pick, or the required
@@ -699,7 +760,67 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
           manageUrl,
           embed,
         }) +
-        shellFoot(true, embed, displayCompany(data)),
+        shellFoot(true, embed, displayCompany(data), 'booked'),
+    )
+  })
+
+  // -------------------------------------------------------------------------
+  // A host's or a team's meeting types: /:slug (Daybound pt2, pages/profile.ts)
+  // -------------------------------------------------------------------------
+  // Last, so every fixed one-segment route above (/docs, /login, /health …)
+  // wins; and no host can hold one of those words — every first segment the
+  // router answers is in RESERVED_SLUGS (test/workers/embeds.test.ts).
+  app.get('/:ownerSlug', async (c) => {
+    const slug = c.req.param('ownerSlug')
+    if (!validateSlug(slug).ok || slug !== slug.toLowerCase()) return notFound(c, ports)
+    const denied = await bookingPageRateLimited(ports, c)
+    if (denied) return denied
+
+    const repos = ports.repositories(publicScope)
+    let owner: ProfileOwner | null = null
+    let types: EventType[] = []
+    const user = await repos.users.bySlug(slug)
+    if (user) {
+      owner = { kind: 'user', user }
+      types = await repos.eventTypes.listForUser(user.id)
+    } else {
+      const team = await repos.teams.bySlug(slug)
+      if (team) {
+        const values = await repos.settings.getMany([COMPANY_LOGO_KEY, COMPANY_LOGO_SHAPE])
+        owner = { kind: 'team', team, companyLogo: companyLogoFrom(values[COMPANY_LOGO_KEY], values[COMPANY_LOGO_SHAPE]) }
+        types = await repos.eventTypes.listForTeam(team.id)
+      }
+    }
+    // Nothing bookable is the same answer as nobody: the page does not
+    // confirm that an account exists unless it has something to offer.
+    const eventTypes = owner ? publicMeetingTypes(owner, types) : []
+    if (!owner || eventTypes.length === 0) return notFound(c, ports)
+
+    allowFraming(c)
+    const embed = c.req.query('embed') === '1'
+    const embedOptions = embed ? embedOptionsFromQuery(new URL(c.req.url).searchParams) : null
+    const look = lookForRequest(embedLook(
+      bookingLookFor({
+        eventType: { ownerTeamId: owner.kind === 'team' ? owner.team.id : null },
+        host: owner.kind === 'user' ? owner.user : null,
+        team: owner.kind === 'team' ? owner.team : null,
+      }),
+      embedOptions,
+    ), c.req.raw.headers)
+    const tz = c.req.query('tz')
+    return c.html(
+      profilePage({
+        owner,
+        ownerSlug: slug,
+        eventTypes,
+        brandName: ports.config.brandName,
+        baseUrl: ports.config.baseUrl,
+        guestTimezone: tz && isValidTimeZone(tz) ? tz : null,
+        look,
+        embed,
+        embedOptions,
+        panel: embed && c.req.query('view') === 'panel',
+      }),
     )
   })
 
