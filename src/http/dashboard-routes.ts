@@ -161,6 +161,9 @@ import {
   type UpcomingBooking,
   type WeeklyDayDraft,
 } from './pages/dashboard.js'
+import { embedBuilderPage, embedPreviewPage } from './pages/embed-builder.js'
+import { publicMeetingTypes, type ProfileOwner } from './pages/profile.js'
+import { embedSnippet, parseSnippetOptions, type SnippetOptions } from './embed-snippets.js'
 
 type Env = Record<string, unknown>
 
@@ -821,6 +824,134 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
           : {}),
       }),
     )
+  })
+
+  // ---------------------------------------------------------------------------
+  // Embed on your website (Daybound pt2): builder, its preview, its code
+  // ---------------------------------------------------------------------------
+
+  /** The event type's public path, under its OWNER's slug — a team's for a team event type. `ownedEventType` only returns the user's own or a team they manage. */
+  async function embedTarget(c: Ctx): Promise<{ eventType: EventType; path: string } | null> {
+    const eventType = await ownedEventType(c)
+    if (!eventType) return null
+    let ownerSlug = c.get('user').slug
+    if (eventType.ownerTeamId) {
+      const team = await c.get('repos').teams.byId(eventType.ownerTeamId)
+      if (!team) return null
+      ownerSlug = team.slug
+    }
+    return { eventType, path: `/${encodeURIComponent(ownerSlug)}/${encodeURIComponent(eventType.slug)}` }
+  }
+
+  function snippetOptionsOf(c: Ctx): SnippetOptions {
+    return parseSnippetOptions((k) => c.req.query(k))
+  }
+
+  app.get('/dashboard/event-types/:id/embed', requireSession, async (c) => {
+    const target = await embedTarget(c)
+    if (!target) return notFound(c)
+    const options = snippetOptionsOf(c)
+    return c.html(
+      embedBuilderPage({
+        brandName,
+        user: c.get('user'),
+        csrf: c.get('csrf'),
+        emailDelivery,
+        ...(emailProblem ? { emailProblem } : {}),
+        targetName: target.eventType.title,
+        base: `/dashboard/event-types/${encodeURIComponent(target.eventType.id)}/embed`,
+        back: { href: `/dashboard/event-types/${encodeURIComponent(target.eventType.id)}`, label: target.eventType.title },
+        bookingUrl: `${ports.config.baseUrl.replace(/\/$/, '')}${target.path}`,
+        options,
+        code: embedSnippet(ports.config.baseUrl, target.path, options),
+        query: new URL(c.req.url).search.slice(1),
+      }),
+    )
+  })
+
+  app.get('/dashboard/event-types/:id/embed/code', requireSession, async (c) => {
+    const target = await embedTarget(c)
+    if (!target) return c.text('Not found', 404)
+    return c.text(embedSnippet(ports.config.baseUrl, target.path, snippetOptionsOf(c)), 200, {
+      'cache-control': 'no-store',
+    })
+  })
+
+  // Framed by the builder page above, and by nothing else: SAMEORIGIN, which
+  // the security-headers middleware keeps (every other dashboard page is DENY).
+  app.get('/dashboard/event-types/:id/embed/preview', requireSession, async (c) => {
+    const target = await embedTarget(c)
+    if (!target) return notFound(c)
+    return c.html(embedPreviewPage(embedSnippet(ports.config.baseUrl, target.path, snippetOptionsOf(c))), 200, {
+      'x-frame-options': 'SAMEORIGIN',
+      'content-security-policy': "frame-ancestors 'self'",
+      'cache-control': 'no-store',
+    })
+  })
+
+  // "All my meeting types": the public /:slug page (pages/profile.ts) of
+  // the user, or of a team they are on, as an embed. `?owner=` is `me` or a
+  // team id; anything else, or a team the user is not on, falls back to `me`.
+  async function profileTarget(c: Ctx): Promise<{
+    path: string
+    owner: string
+    choices: Array<{ value: string; label: string; selected: boolean }>
+    count: number
+  }> {
+    const user = c.get('user')
+    const repos = c.get('repos')
+    const teams = await userTeams(c)
+    const team = teams.find((t) => t.id === c.req.query('owner')) ?? null
+    const types = team ? await repos.eventTypes.listForTeam(team.id) : await repos.eventTypes.listForUser(user.id)
+    const owner: ProfileOwner = team ? { kind: 'team', team, companyLogo: null } : { kind: 'user', user }
+    return {
+      path: `/${encodeURIComponent(team ? team.slug : user.slug)}`,
+      owner: team ? team.id : 'me',
+      choices: [
+        { value: 'me', label: 'Mine', selected: !team },
+        ...teams.map((t) => ({ value: t.id, label: `Team: ${t.name}`, selected: team?.id === t.id })),
+      ],
+      count: publicMeetingTypes(owner, types).length,
+    }
+  }
+
+  app.get('/dashboard/embed', requireSession, async (c) => {
+    const target = await profileTarget(c)
+    const options = snippetOptionsOf(c)
+    return c.html(
+      embedBuilderPage({
+        brandName,
+        user: c.get('user'),
+        csrf: c.get('csrf'),
+        emailDelivery,
+        ...(emailProblem ? { emailProblem } : {}),
+        targetName: 'all your meeting types',
+        base: '/dashboard/embed',
+        back: { href: '/dashboard', label: 'Event types' },
+        bookingUrl: `${ports.config.baseUrl.replace(/\/$/, '')}${target.path}`,
+        ownerChoices: target.choices,
+        ...(target.count === 0
+          ? { warning: 'This page has no active meeting types yet, so it shows "Not found" until you add or show one.' }
+          : {}),
+        options,
+        code: embedSnippet(ports.config.baseUrl, target.path, options),
+        query: new URL(c.req.url).search.slice(1),
+      }),
+    )
+  })
+
+  app.get('/dashboard/embed/code', requireSession, async (c) => {
+    const target = await profileTarget(c)
+    return c.text(embedSnippet(ports.config.baseUrl, target.path, snippetOptionsOf(c)), 200, { 'cache-control': 'no-store' })
+  })
+
+  app.get('/dashboard/embed/preview', requireSession, async (c) => {
+    const target = await profileTarget(c)
+    return c.html(embedPreviewPage(embedSnippet(ports.config.baseUrl, target.path, snippetOptionsOf(c))), 200, {
+      'x-frame-options': 'SAMEORIGIN',
+      'content-security-policy': "frame-ancestors 'self'",
+      'cache-control': 'no-store',
+    })
   })
 
   /**

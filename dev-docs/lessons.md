@@ -1,6 +1,9 @@
 # Lessons Learned — Daybound
 > Entries dated ≤ 2026-12-16 are compressed one-liners; full narratives in dev-docs/lessons-archive.md.
 
+### 2026-12-16 — Test that every embed option changes the page, not just the URL
+`/embed.js` sent `theme=dark` for months while the booking page never read it. Each option the script puts on the iframe URL now has a workers test that checks the rendered page (test/workers/embeds.test.ts).
+
 ### 2026-12-16 — A guard that blanks output needs a test that it stays silent on our own content
 `renderBookingLook` drops its CSS if it contains `<` or `>`; the looks' art used the `>` child selector, so all 10 looks rendered as an unstyled page while typecheck passed. Assert the output is non-empty for every built-in look, and look at a real render before calling a design done.
 

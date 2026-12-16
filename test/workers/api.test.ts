@@ -1691,14 +1691,17 @@ describe('MCP server', () => {
 // ---------------------------------------------------------------------------
 
 describe('embed widget', () => {
-  it('serves a script under the 2 KB budget', async () => {
+  // Budget raised from 2 KB to 8 KB in Daybound pt2 (five embed styles and an
+  // accessible dialog); the reason and the gzip cap live in src/http/embed.ts
+  // and test/core/embed-script.test.ts.
+  it('serves a script under the 8 KB budget', async () => {
     const app = buildApp(testPorts())
     const res = await app.request('/embed.js')
 
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toContain('text/javascript')
     const body = await res.text()
-    expect(new TextEncoder().encode(body).byteLength).toBeLessThan(2048)
+    expect(new TextEncoder().encode(body).byteLength).toBeLessThan(8 * 1024)
     expect(body).toContain('punctual.test')
     expect(body).toContain('createElement')
   })
