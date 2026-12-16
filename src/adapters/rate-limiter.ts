@@ -10,16 +10,27 @@
 
 import type { RateLimiter, RateLimitResult } from '../ports.js'
 
+type BucketStub = {
+  consume(k: string, l: number, w: number): Promise<RateLimitResult>
+  peek(k: string, l: number, w: number): Promise<RateLimitResult>
+}
+
 export function createRateLimiterAdapter(namespace: DurableObjectNamespace): RateLimiter {
+  // Shard by key so one DO does not serialise every request in the world.
+  const stubFor = (key: string) => namespace.get(namespace.idFromName(key)) as unknown as BucketStub
   return {
     async check(scope, identifier, limit, windowSeconds): Promise<RateLimitResult> {
       const key = `${scope}:${identifier}`
       try {
-        // Shard by key so one DO does not serialise every request in the world.
-        const stub = namespace.get(namespace.idFromName(key)) as unknown as {
-          consume(k: string, l: number, w: number): Promise<RateLimitResult>
-        }
-        return await stub.consume(key, limit, windowSeconds)
+        return await stubFor(key).consume(key, limit, windowSeconds)
+      } catch {
+        return { allowed: true, remaining: limit, resetAt: Date.now() + windowSeconds * 1000 }
+      }
+    },
+    async peek(scope, identifier, limit, windowSeconds): Promise<RateLimitResult> {
+      const key = `${scope}:${identifier}`
+      try {
+        return await stubFor(key).peek(key, limit, windowSeconds)
       } catch {
         return { allowed: true, remaining: limit, resetAt: Date.now() + windowSeconds * 1000 }
       }

@@ -76,6 +76,22 @@ export class RateLimiter extends DurableObject {
     return { allowed, remaining: Math.floor(tokens), resetAt }
   }
 
+  /**
+   * The bucket's state WITHOUT consuming a token or writing anything — for a
+   * gate that must look before it counts (the API's failed-auth limit, which
+   * only counts failures but has to refuse before the next attempt). A key
+   * never seen reads as a full bucket and stores nothing.
+   */
+  async peek(key: string, limit: number, windowSeconds: number): Promise<RateLimitResponse> {
+    const now = Date.now()
+    const windowMs = windowSeconds * 1000
+    const row = this.ctx.storage.sql
+      .exec<{ tokens: number; updated_at: number }>('SELECT tokens, updated_at FROM buckets WHERE key = ?', key)
+      .toArray()[0]
+    const tokens = row ? Math.min(limit, row.tokens + (now - row.updated_at) * (limit / windowMs)) : limit
+    return { allowed: tokens >= 1, remaining: Math.floor(tokens), resetAt: now + Math.ceil(((limit - tokens) / limit) * windowMs) }
+  }
+
   override async alarm(): Promise<void> {
     // A bucket untouched for an hour is at full tokens anyway, so dropping it
     // is equivalent to keeping it.

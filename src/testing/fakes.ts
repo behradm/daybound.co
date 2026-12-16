@@ -545,6 +545,14 @@ export function createFakeRateLimiter(): FakeRateLimiter {
         resetAt: windowSeconds * 1000,
       }
     },
+    async peek(scope, identifier, limit, windowSeconds): Promise<RateLimitResult> {
+      const used = counts.get(`${scope}:${identifier}`) ?? 0
+      return {
+        allowed: !denied.has(scope) && used < limit,
+        remaining: Math.max(0, limit - used),
+        resetAt: windowSeconds * 1000,
+      }
+    },
   }
 }
 

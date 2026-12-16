@@ -938,6 +938,12 @@ export type BookingOutcome =
  */
 export interface RateLimiter {
   check(scope: string, identifier: string, limit: number, windowSeconds: number): Promise<RateLimitResult>
+  /**
+   * The bucket's state without consuming from it. Optional so an existing
+   * custom limiter keeps compiling; without it, gates that look before they
+   * count (the API's failed-auth limit per network) are skipped.
+   */
+  peek?(scope: string, identifier: string, limit: number, windowSeconds: number): Promise<RateLimitResult>
 }
 
 export interface RateLimitResult {

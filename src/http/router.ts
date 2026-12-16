@@ -30,6 +30,8 @@ import { COMPANY_LOGO_KEY, COMPANY_LOGO_SHAPE, companyLogoFrom } from '../core/d
 import { insightEventFor, isLikelyBot, refererHost, type InsightKind } from '../core/domain/insights.js'
 import { docsApiPage, docsIndexPage, docsMcpPage, docsSelfHostingPage } from './pages/docs.js'
 import type { EnginePorts, RequestScope } from '../ports.js'
+import { BOOKING_EVENT_TYPE_LIMIT, BOOKING_GUEST_EMAIL_LIMIT, canonicalGuestEmail, limitFor, rateLimitIp } from './abuse-limits.js'
+import { allowFraming, securityHeaders, type FramingVars } from './security-headers.js'
 import type { SlotService } from '../engine.js'
 import { daysWithSlots, monthRange } from '../engine.js'
 import type { EventType, User } from '../core/domain/types.js'
@@ -85,9 +87,14 @@ function recordView(ports: EnginePorts, request: Request, kind: InsightKind, eve
   ports.insights.record(insightEventFor(kind, eventType, { referer, url, embed }, ports.config.baseUrl))
 }
 
-export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bindings: Env }> {
-  const app = new Hono<{ Bindings: Env }>()
+export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bindings: Env; Variables: FramingVars }> {
+  const app = new Hono<{ Bindings: Env; Variables: FramingVars }>()
   const publicScope: RequestScope = { consistency: 'unconstrained' }
+
+  // First, so it wraps every route below, the sub-apps and the 404s
+  // (security-headers.ts): nosniff, referrer policy, HSTS on https, and no
+  // framing except the embeddable booking pages, which call allowFraming.
+  app.use('*', securityHeaders(ports.config.baseUrl))
 
   // `ok` stays a pure liveness signal — a deployment deliberately running
   // without an email provider (local dev, a first boot) is UP, and flipping
@@ -325,6 +332,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
   // Booking page: /:userSlug/:eventSlug
   // -------------------------------------------------------------------------
   app.get('/:userSlug/:eventSlug', async (c) => {
+    allowFraming(c)
     const denied = await bookingPageRateLimited(ports, c)
     if (denied) return denied
 
@@ -481,6 +489,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
   // Confirm form
   // -------------------------------------------------------------------------
   app.get('/:userSlug/:eventSlug/confirm', async (c) => {
+    allowFraming(c)
     const denied = await bookingPageRateLimited(ports, c)
     if (denied) return denied
 
@@ -526,8 +535,9 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
   // Commit — the only place a booking is written
   // -------------------------------------------------------------------------
   app.post('/:userSlug/:eventSlug/confirm', async (c) => {
+    allowFraming(c)
     const { userSlug, eventSlug } = c.req.param()
-    const ip = c.req.header('cf-connecting-ip') ?? 'unknown'
+    const ip = rateLimitIp(c.req.header('cf-connecting-ip'))
 
     // Abuse limit, not a plan quota (ADR-0006 §3).
     const limit = await ports.rateLimiter.check('booking:ip', ip, 10, 3600)
@@ -613,6 +623,27 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
       )
     }
 
+    // Every booking mails the address typed into this form, from the
+    // operator's domain. Bounded per address (any +tag is the same inbox) and
+    // per booking link, so the form cannot be used to mail strangers in bulk
+    // from rotating networks. Checked after validation: a typo costs nothing.
+    for (const [scope, id, fallback] of [
+      ['booking:guest_email', canonicalGuestEmail(email), BOOKING_GUEST_EMAIL_LIMIT],
+      ['booking:event_type', eventType.id, BOOKING_EVENT_TYPE_LIMIT],
+    ] as const) {
+      const { limit: max, windowSeconds } = limitFor(ports.config, scope, fallback)
+      const check = await ports.rateLimiter.check(scope, id, max, windowSeconds)
+      if (!check.allowed) {
+        return c.html(
+          shellHead({ title: 'Too many requests', brandName: ports.config.brandName }) +
+            errorPage('Too many bookings', 'Please wait a little and try again.') +
+            shellFoot(true, embed, displayCompany(data)),
+          429,
+          { 'retry-after': String(Math.max(1, Math.ceil((check.resetAt - ports.clock.now()) / 1000))) },
+        )
+      }
+    }
+
     const hostUsers = data.hosts ? hostUsers_(data.hosts) : [host]
     const outcome = await ports.coordinator.book(host.id, {
       eventTypeId: eventType.id,
@@ -664,6 +695,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
           start: outcome.booking.startUtc,
           guestTimezone,
           manageUrl,
+          embed,
         }) +
         shellFoot(true, embed, displayCompany(data)),
     )
@@ -723,7 +755,7 @@ function validDate(v: string | undefined): string | undefined {
 }
 
 /** Hono's `c.html` can return a promise, so the helper mirrors that. */
-function notFound(c: Context<{ Bindings: Env }>, ports: EnginePorts): Response | Promise<Response> {
+function notFound(c: Context<{ Bindings: Env; Variables: FramingVars }>, ports: EnginePorts): Response | Promise<Response> {
   return c.html(
     shellHead({ title: 'Not found', brandName: ports.config.brandName }) +
       errorPage('Not found', 'That booking page does not exist.') +
@@ -755,9 +787,9 @@ function notFound(c: Context<{ Bindings: Env }>, ports: EnginePorts): Response |
  */
 async function bookingPageRateLimited(
   ports: EnginePorts,
-  c: Context<{ Bindings: Env }>,
+  c: Context<{ Bindings: Env; Variables: FramingVars }>,
 ): Promise<Response | Promise<Response> | undefined> {
-  const ip = c.req.header('cf-connecting-ip') ?? 'unknown'
+  const ip = rateLimitIp(c.req.header('cf-connecting-ip'))
   const limit = await ports.rateLimiter.check('booking_page:ip', ip, 120, 60)
   if (limit.allowed) return undefined
   return c.html(

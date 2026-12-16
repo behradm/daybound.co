@@ -722,6 +722,8 @@ export function bookedConfirmation(opts: {
   guestTimezone: string
   manageUrl: string
   locationLabel?: string
+  /** Inside the embed iframe: the manage page refuses to be framed, so it opens in a new tab. */
+  embed?: boolean
 }): string {
   const when = formatInZone(opts.start, opts.guestTimezone, {
     weekday: 'long',
@@ -746,7 +748,7 @@ export function bookedConfirmation(opts: {
   </dl>
   <p class="pu-muted">A calendar invitation is on its way to your inbox.</p>
   <p style="margin-top:1.25rem">
-    <a class="pu-btn pu-btn-ghost" href="${escapeHtml(opts.manageUrl)}">Reschedule or cancel</a>
+    <a class="pu-btn pu-btn-ghost" href="${escapeHtml(opts.manageUrl)}"${opts.embed ? ' target="_blank" rel="noopener"' : ''}>Reschedule or cancel</a>
   </p>
 </section>`
 }

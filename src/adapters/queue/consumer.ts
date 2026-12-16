@@ -79,8 +79,15 @@ async function deliverWebhook(
       'x-punctual-signature': `sha256=${signature}`,
     },
     body,
+    // Never follow: the webhook's URL is what its owner saved (https only), and
+    // a redirect would send this signed POST wherever the receiver points it
+    // next — plain http, or a host the owner could not have saved.
+    redirect: 'manual',
   })
 
+  if (res.status >= 300 && res.status < 400) {
+    throw new Error(`webhook ${webhook.url} answered with a redirect (${res.status}); redirects are not followed`)
+  }
   if (!res.ok) {
     throw new Error(`webhook ${webhook.url} returned ${res.status}`)
   }

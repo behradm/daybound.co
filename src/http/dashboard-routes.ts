@@ -110,6 +110,7 @@ import { MAX_DECODED_PIXELS,
   BACKGROUND_CONTENT_TYPE, backgroundKeyFor } from '../core/domain/media.js'
 import { resizeToBackground, resizeToFitThumbnail, resizeToSquareThumbnail } from '../adapters/image/resize.js'
 import { bookingLookFor, lookColorsFromForm, type LookFields } from '../core/domain/booking-look.js'
+import { MAX_UPLOAD_REQUEST_BYTES, rateLimitIp } from './abuse-limits.js'
 import { errorPage, shellFoot, shellHead } from './pages/booking.js'
 import {
   CSRF_FIELD,
@@ -330,6 +331,30 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     }
   }
 
+  /**
+   * Refuse an oversized body before anything parses it. `c.req.formData()`
+   * reads the whole request into memory, so the 5 MB image check in
+   * `storeUploadedImage` only ran after a 90 MB body had already been
+   * buffered. Every dashboard POST is covered: the only large forms are the
+   * image uploads, and nothing else comes near the cap. The 5 MB check stays
+   * as the precise one (a body without Content-Length still reaches it).
+   */
+  app.use('/dashboard/*', async (c, next) => {
+    if (c.req.method === 'POST') {
+      const length = Number(c.req.header('content-length') ?? '')
+      if (Number.isFinite(length) && length > MAX_UPLOAD_REQUEST_BYTES) {
+        return c.html(
+          shellHead({ title: 'Upload too large', brandName }) +
+            errorPage('Upload too large', 'That file is larger than 5 MB. Choose a smaller image and try again.') +
+            shellFoot(),
+          413,
+        )
+      }
+    }
+    await next()
+    return undefined
+  })
+
   app.get('/login', async (c) => c.html(loginPage(await loginChrome())))
 
   /**
@@ -356,7 +381,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       },
       {
         email,
-        ip: c.req.header('cf-connecting-ip') ?? 'unknown',
+        ip: rateLimitIp(c.req.header('cf-connecting-ip')),
         userAgent: c.req.header('user-agent') ?? '',
         now: ports.clock.now(),
         // Empty without script — the flow then falls back to the redeeming
@@ -976,6 +1001,11 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const read = readEventTypeForm(form, user.id)
     const draft = { ...read.draft, id: existing.id, createdAt: existing.createdAt }
     const errors = await validateEventType(repos, user, draft, read.questionsText, existing.id)
+    // A team's event type stays the team's. Moving it to "me" handed one
+    // admin the team's link, its bookings and its history as their own.
+    if (existing.ownerTeamId !== null && draft.ownerTeamId === null) {
+      errors['owner'] = 'A team event type cannot be moved to your personal account'
+    }
 
     // The Hosts block only exists for the team the event type was SAVED
     // under: a change of owner clears the set (every member of the new
@@ -3947,7 +3977,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
 
   /** Abuse limit on the unauthenticated mutation surface (ADR-0006 §3). */
   async function manageRateLimitOk(c: Ctx): Promise<boolean> {
-    const ip = c.req.header('cf-connecting-ip') ?? 'unknown'
+    const ip = rateLimitIp(c.req.header('cf-connecting-ip'))
     const result = await ports.rateLimiter.check('booking_manage:ip', ip, 30, 3600)
     return result.allowed
   }
