@@ -45,7 +45,7 @@ import { parseApiKey } from '../../core/domain/auth-service.js'
 import { effectiveQuestions, isValidEmail, pickDeclaredAnswers, validateAnswers } from '../../core/domain/booking-service.js'
 import { notifyBookingCancelled } from '../../adapters/notify.js'
 import { dispatchConfirmation } from '../../adapters/queue/consumer.js'
-import { formatInZone, isValidTimeZone, localDateString } from '../../core/time/zone.js'
+import { formatInZone, isValidTimeZone, localDateString, parseLocalDate } from '../../core/time/zone.js'
 import { API_AUTH_FAILURE_IP_LIMIT, API_BOOKING_USER_LIMIT, MAX_WEBHOOKS_PER_USER, limitFor as sharedLimitFor, rateLimitIp } from '../abuse-limits.js'
 
 // ---------------------------------------------------------------------------
@@ -420,7 +420,10 @@ const dayWindowSchema = z
 const overridesSchema = z
   .array(
     z.object({
-      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD'),
+      date: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD')
+        .refine((d) => parseLocalDate(d) !== null, 'not a real date'),
       windows: z.array(dayWindowSchema).max(12),
     }),
   )

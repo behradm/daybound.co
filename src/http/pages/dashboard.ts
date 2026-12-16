@@ -53,7 +53,7 @@ import { DIGEST_HOURS } from '../../core/domain/digest.js'
 import type { ZoneTraffic } from '../../adapters/insights/zone-analytics.js'
 import { slotStateClassName } from '../../core/slot-state.js'
 import { slugify } from '../../core/domain/booking-service.js'
-import { formatInZone, localDateString, offsetLabel } from '../../core/time/zone.js'
+import { formatInZone, localDateString, offsetLabel, parseLocalDate } from '../../core/time/zone.js'
 import type { ResolvedHost } from '../../core/domain/hosts.js'
 import { accountDataSection, DELETE_ERROR_KEY } from './account.js'
 import { appIcon } from './dashboard-icons.js'
@@ -1017,7 +1017,8 @@ ${
       <textarea id="questions" name="questions" rows="5"${describedBy('questions', errors)}${autofocusAttr('questions', errors)}
                 placeholder="Company | text | required&#10;Topic | select | optional | Sales, Support">${escapeHtml(d.questionsText ?? formatQuestions(et?.questions ?? []))}</textarea>
       ${fieldError('questions', errors)}
-      <p class="pu-help">One question per line &mdash; label, type, required?, options. Example above.
+      <p class="pu-help">One question per line, parts split by <code>|</code>: label | type | required or optional | options.
+        Type is text, textarea or select; a select&rsquo;s options are split by commas. Example above.
         Name and email are always asked and are not listed here.</p>
     </fieldset>
 
@@ -3860,14 +3861,18 @@ export function formatOverrides(overrides: DateOverride[]): string {
     .join('\n')
 }
 
-/** One override per line: `YYYY-MM-DD` alone is a day off. Null on malformed input. */
+/**
+ * One override per line: `YYYY-MM-DD` alone is a day off. Null on malformed
+ * input, including a date that does not exist (2026-02-30): stored, it would
+ * match no day, so the host's day off would silently never happen.
+ */
 export function parseOverrides(text: string): DateOverride[] | null {
   const out: DateOverride[] = []
   for (const raw of text.split('\n')) {
     const line = raw.trim()
     if (line === '') continue
     const date = line.slice(0, 10)
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null
+    if (parseLocalDate(date) === null) return null
     const windows = parseWindows(line.slice(10))
     if (windows === null) return null
     out.push({ date, windows })

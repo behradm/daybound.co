@@ -162,7 +162,12 @@ describe('eventTypeForm — structure', () => {
   it('shows a worked example in the questions box', () => {
     const html = eventTypeForm(base)
     expect(control(html, 'questions')).toContain('placeholder="Company | text | required&#10;Topic | select | optional | Sales, Support"')
-    expect(html).toContain('One question per line &mdash; label, type, required?, options. Example above.')
+    // The parts are split by `|`, as the parser reads them. The old wording
+    // ("label, type, required?, options") read as comma-separated, and a line
+    // typed that way became one optional text question labelled
+    // "Company, text, required" — found in the pt6 walkthrough.
+    expect(html).toContain('One question per line, parts split by <code>|</code>: label | type | required or optional | options.')
+    expect(html).not.toContain('label, type, required?, options')
   })
 })
 
