@@ -84,8 +84,8 @@ describe('the ten ready-made looks', () => {
   })
 
   it('resolve only by exact id', () => {
-    expect(lookPreset('riso')?.name).toBe('Riso')
-    for (const bad of ['', 'RISO', ' riso', 'riso;}', '__proto__', 'constructor', null, undefined, 7, {}]) {
+    expect(lookPreset('ribbon')?.name).toBe('Ribbon')
+    for (const bad of ['', 'RIBBON', ' ribbon', 'ribbon;}', '__proto__', 'constructor', null, undefined, 7, {}]) {
       expect(lookPreset(bad)).toBeNull()
       expect(lookFont(bad)).toBeNull()
     }
@@ -205,7 +205,7 @@ describe('renderBookingLook — the one place a look becomes markup', () => {
   })
 
   it('a look pins its own scheme: the same tokens under the visitor’s dark mode and the theme toggle', () => {
-    const r = renderBookingLook(lookOf({ bookingPreset: 'riso' }))
+    const r = renderBookingLook(lookOf({ bookingPreset: 'ribbon' }))
     const root = /^:root\{([^}]*)\}$/m.exec(r.css)![1]!
     expect(r.css).toContain(`@media (prefers-color-scheme:dark){:root:not([data-theme=light]){${root}}}`)
     expect(r.css).toContain(`:root[data-theme=dark]{${root}}`)
@@ -215,7 +215,7 @@ describe('renderBookingLook — the one place a look becomes markup', () => {
     const looks = [
       ...LOOK_PRESETS.map((p) => lookOf({ bookingPreset: p.id })),
       ...LOOK_FONTS.map((f) => lookOf({ bookingFont: f.id })),
-      lookOf({ bookingPreset: 'holo', bookingLogoKey: IMAGE_KEY, bookingVideoKey: VIDEO_KEY, bookingBackgroundImageKey: IMAGE_KEY, bookingHeadline: 'Hi' }),
+      lookOf({ bookingPreset: 'prism', bookingLogoKey: IMAGE_KEY, bookingVideoKey: VIDEO_KEY, bookingBackgroundImageKey: IMAGE_KEY, bookingHeadline: 'Hi' }),
     ]
     let urls = 0
     for (const look of looks) {
@@ -241,12 +241,12 @@ describe('renderBookingLook — the one place a look becomes markup', () => {
   })
 
   it('the owner’s colours override a look’s, and a background colour replaces its art', () => {
-    const accent = renderBookingLook(lookOf({ bookingPreset: 'riso', bookingAccent: '#1a73e8' }))
+    const accent = renderBookingLook(lookOf({ bookingPreset: 'ribbon', bookingAccent: '#1a73e8' }))
     expect(accent.css).toContain('--pu-green-fill:#1a73e8')
-    expect(accent.css).not.toContain('--pu-green-fill:#ff4a1c')
+    expect(accent.css).not.toContain('--pu-green-fill:#ff6a1f')
     expect(accent.backdrop).toContain('pu-look-bg')
 
-    const bg = renderBookingLook(lookOf({ bookingPreset: 'riso', bookingBackground: '#102030' }))
+    const bg = renderBookingLook(lookOf({ bookingPreset: 'ribbon', bookingBackground: '#102030' }))
     expect(bg.css).toContain('body{background:#102030}')
     expect(bg.backdrop).toBe('')
     expect(bg.css).not.toContain('pu-look-bg')
@@ -255,11 +255,11 @@ describe('renderBookingLook — the one place a look becomes markup', () => {
   })
 
   it('a background photo sits over a look’s art; a video sits over both', () => {
-    const photo = renderBookingLook(lookOf({ bookingPreset: 'aurora', bookingBackgroundImageKey: IMAGE_KEY }))
+    const photo = renderBookingLook(lookOf({ bookingPreset: 'fold', bookingBackgroundImageKey: IMAGE_KEY }))
     expect(photo.css).toContain(`url("/avatars/${'a'.repeat(64)}-bg.jpg")`)
     expect(photo.backdrop).toBe('')
 
-    const video = renderBookingLook(lookOf({ bookingPreset: 'aurora', bookingBackgroundImageKey: IMAGE_KEY, bookingVideoKey: VIDEO_KEY }))
+    const video = renderBookingLook(lookOf({ bookingPreset: 'fold', bookingBackgroundImageKey: IMAGE_KEY, bookingVideoKey: VIDEO_KEY }))
     expect(video.css).toContain(`url("/avatars/${'a'.repeat(64)}-bg.jpg")`)
     expect(video.backdrop).toContain('<video')
     expect(video.backdrop).not.toContain('<i>')
@@ -270,15 +270,15 @@ describe('renderBookingLook — the one place a look becomes markup', () => {
     expect(alone.css).toContain('font-family:"Fraunces"')
     expect(alone.css).toContain('--pu-font-display:"Fraunces"')
     expect(alone.preloads).toBe('<link rel="preload" href="/fonts/fraunces-variable.woff2" as="font" type="font/woff2" crossorigin>\n')
-    const over = renderBookingLook(lookOf({ bookingPreset: 'noir', bookingFont: 'fraunces' }))
+    const over = renderBookingLook(lookOf({ bookingPreset: 'sawtooth', bookingFont: 'fraunces' }))
     expect(over.css).toContain('--pu-font-display:"Fraunces"')
     expect(over.css).not.toContain('Unbounded')
   })
 
   it('gives the browser bar the accent, else the look’s page colour', () => {
     expect(lookThemeColor(null)).toBeNull()
-    expect(lookThemeColor(lookOf({ bookingPreset: 'noir' }))).toBe(lookPreset('noir')!.art.base)
-    expect(lookThemeColor(lookOf({ bookingPreset: 'noir', bookingAccent: '#123456' }))).toBe('#123456')
+    expect(lookThemeColor(lookOf({ bookingPreset: 'sawtooth' }))).toBe(lookPreset('sawtooth')!.art.base)
+    expect(lookThemeColor(lookOf({ bookingPreset: 'sawtooth', bookingAccent: '#123456' }))).toBe('#123456')
   })
 })
 
@@ -381,9 +381,9 @@ describe('welcome text', () => {
 
 describe('applying a ready-made look', () => {
   it('sets the id and clears the two colour overrides, so the page is the look as its tile showed it', () => {
-    expect(lookPresetFromForm('orbit')).toEqual({
+    expect(lookPresetFromForm('zigzag')).toEqual({
       ok: true,
-      patch: { bookingPreset: 'orbit', bookingAccent: null, bookingBackground: null },
+      patch: { bookingPreset: 'zigzag', bookingAccent: null, bookingBackground: null },
     })
   })
 
@@ -392,7 +392,7 @@ describe('applying a ready-made look', () => {
   })
 
   it('refuses an id that is not one of the ten', () => {
-    for (const bad of ['Orbit', 'orbit ', 'purple', '<script>', '__proto__', 'a'.repeat(200)]) {
+    for (const bad of ['Zigzag', 'zigzag ', 'purple', '<script>', '__proto__', 'a'.repeat(200)]) {
       expect(lookPresetFromForm(bad)).toEqual({ ok: false, error: LOOK_PRESET_ERROR })
     }
   })
@@ -444,11 +444,11 @@ describe('reduced motion and reduced data', () => {
   })
 
   it('a visitor who sent Save-Data: on is not sent the video at all', () => {
-    const look = lookOf({ bookingPreset: 'dune', bookingVideoKey: VIDEO_KEY, bookingBackgroundImageKey: IMAGE_KEY })!
+    const look = lookOf({ bookingPreset: 'sunrise', bookingVideoKey: VIDEO_KEY, bookingBackgroundImageKey: IMAGE_KEY })!
     const saved = lookForRequest(look, new Headers({ 'Save-Data': 'on' }))!
     expect(saved.videoKey).toBeUndefined()
     expect(saved.backgroundImageKey).toBe(IMAGE_KEY)
-    expect(saved.preset).toBe('dune')
+    expect(saved.preset).toBe('sunrise')
     const r = renderBookingLook(saved)
     expect(r.backdrop).not.toContain('<video')
     expect(r.backdrop + r.css).not.toContain(VIDEO_KEY)
@@ -539,12 +539,12 @@ describe('byte ranges', () => {
 })
 
 describe('the picker’s live preview', () => {
-  const stored = { bookingPreset: 'riso', bookingAccent: '#112233', bookingHeadline: 'Saved' }
+  const stored = { bookingPreset: 'ribbon', bookingAccent: '#112233', bookingHeadline: 'Saved' }
   const q = (s: string) => new URLSearchParams(s)
 
   it('lays unsaved choices over the stored look', () => {
     expect(previewLook(stored, q(''))).toEqual(lookOf(stored))
-    expect(previewLook(stored, q('preset=noir'))?.preset).toBe('noir')
+    expect(previewLook(stored, q('preset=sawtooth'))?.preset).toBe('sawtooth')
     expect(previewLook(stored, q('preset='))?.preset).toBeUndefined()
     expect(previewLook(stored, q('accent=%23abcdef'))?.accent).toBe('#abcdef')
     expect(previewLook(stored, q('font=sora'))?.font).toBe('sora')
@@ -579,9 +579,9 @@ describe('the look picker panel', () => {
   })
 
   it('marks the look in use', () => {
-    const html = panel({ bookingPreset: 'holo' })
+    const html = panel({ bookingPreset: 'prism' })
     const inUse = (h: string) => h.match(/name="preset" value="[a-z]*" aria-pressed="true"/g)
-    expect(inUse(html)).toEqual(['name="preset" value="holo" aria-pressed="true"'])
+    expect(inUse(html)).toEqual(['name="preset" value="prism" aria-pressed="true"'])
     expect(inUse(panel())).toEqual(['name="preset" value="" aria-pressed="true"']) // the plain page
   })
 

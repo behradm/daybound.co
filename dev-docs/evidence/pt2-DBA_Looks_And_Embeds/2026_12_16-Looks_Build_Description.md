@@ -6,21 +6,26 @@ Branch `feat/pt2-DBA_Looks_And_Embeds-Looks`. The 10 PNG files in this folder
 
 ## The 10 looks
 
+Style direction from the owner's reference (used as mood only, not copied, not
+in the repo): vivid gradients in electric blue, cyan, magenta, violet, orange
+and yellow, as big abstract shapes on a skewed canvas with a calm off-white or
+near-black frame, and crisp sans-serif text.
+
 | # | Name | Page | Card | Heading font | Accent |
 |---|---|---|---|---|---|
-| 1 | Aurora | Near-black with a green, cyan and lime mesh that drifts, plus grain | Dark glass, blurred, 24 px corners | Space Grotesk | #2dffb0 |
-| 2 | Riso | Cream paper with overprinted orange, yellow and blue circles, plus grain | Cream, black outline, hard offset shadow | Bricolage Grotesque | #ff4a1c |
-| 3 | Blueprint | Cobalt drafting grid with dashed rings that turn slowly | Crisp white, thin blue border, 4 px corners | IBM Plex Mono | #0c37c9 |
-| 4 | Noir | Black with halftone dots, one acid-lime circle and a lime bar | Sharp dark card, 2 px corners | Unbounded | #d6ff3f |
-| 5 | Sorbet | Pastel coral, yellow, lilac and mint mesh that turns slowly, plus grain | Frosted light glass, 28 px corners | Fraunces | #d92e6b |
-| 6 | Confetti | Off-white with a Memphis pattern (circles, triangles, squiggles) that pans | White, thick black border, hard shadow | Syne | #2a5cff |
-| 7 | Dune | Terracotta sunset with a pale sun and 3 layers of dunes | Sand, soft shadow, 18 px corners | Instrument Serif | #c2452d |
-| 8 | Orbit | Deep indigo space with stars, orbit rings and 2 planets that circle | Dark glass, blurred, 20 px corners | Sora | #ff6a3d |
-| 9 | Poster | Swiss poster: red circle, black diagonal bar, yellow dot, black stripes | White, square, black top edge | Inter | #e3170a |
-| 10 | Holo | Iridescent foil that turns, with a sheen and grain | Clear light glass, 22 px corners | Sora | #17132e |
+| 1 | Fold | Blue-to-cyan sky, an orange and magenta dome, a yellow slope fading to paper | White, 22 px corners, soft shadow | Space Grotesk | #1f5eff |
+| 2 | Sweep | One pale arc sweeping across hot magenta, blue and yellow wedge | Warm white, 28 px corners | Fraunces | #c81fbb |
+| 3 | Sawtooth | Violet into magenta into orange, canvas cut with a saw-tooth edge | White, square, black outline, hard offset shadow | Unbounded | #7a2cff |
+| 4 | Bands | Diagonal bands of soft blended colour | White, 30 px corners, pill buttons | Syne | #e0249a |
+| 5 | Ribbon | A folded orange and magenta ribbon on electric blue | White, 18 px corners | Bricolage Grotesque | #ff6a1f |
+| 6 | Zigzag | A magenta chevron folding over deep violet, near-black frame | Dark glass, blurred, 22 px corners | Sora | #ff4fe4 |
+| 7 | Sunrise | Quiet: yellow fading to paper, one warm half-sun | Warm white, 12 px corners, hairline edge | Instrument Serif | #d9480f |
+| 8 | Midnight | Blue, violet and orange rings rising out of a near-black frame | Near-black, 8 px corners, cyan hairline | IBM Plex Mono | #3cc8ff |
+| 9 | Prism | Loud: all six colours turning slowly, full page | Frosted white glass, 26 px corners | Inter | #111114 |
+| 10 | Steps | A staircase of colour climbing out of the corner | White, 10 px corners, black hairline | Sora | #ff3d6e |
 
-All backgrounds are CSS gradients and inline SVG written for this project. No
-photo, video or outside file is used.
+All backgrounds are inline SVG and CSS gradients written for this project. No
+photo, video or outside file is used. Each drifts very slowly (Prism turns).
 
 ## Rules the looks follow
 

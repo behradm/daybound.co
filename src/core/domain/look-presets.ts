@@ -191,36 +191,68 @@ function grain(tone: 'dark' | 'light'): string {
   )
 }
 
-/** One period of a rolling hill, tiled sideways: `d` must start and end at the same height and slope. */
-function wave(fill: string, d: string): string {
-  return svgUrl(
-    `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 300' preserveAspectRatio='none'><path d='${d} V300 H0Z' fill='${fill}'/></svg>`,
+// The palette every look draws from: saturated hues that blend into each
+// other, on a calm off-white (or near-black) frame.
+const BLUE = '#2f6bff'
+const CYAN = '#3cc8ff'
+const MAGENTA = '#f02be0'
+const VIOLET = '#8a3bff'
+const ORANGE = '#ff8a2a'
+const YELLOW = '#ffd23a'
+const PAPER = '#eeedea'
+const NIGHT = '#17171b'
+
+/** A linear gradient for an inline SVG; coordinates are fractions of the shape's own box. */
+function lg(id: string, x1: number, y1: number, x2: number, y2: number, ...stops: string[]): string {
+  const step = stops.length > 1 ? 1 / (stops.length - 1) : 1
+  return (
+    `<linearGradient id='${id}' x1='${x1}' y1='${y1}' x2='${x2}' y2='${y2}'>` +
+    stops
+      .map((s, i) => {
+        const [color, opacity] = s.split('/')
+        return `<stop offset='${Math.round(i * step * 100) / 100}' stop-color='${color}'${opacity ? ` stop-opacity='${opacity}'` : ''}/>`
+      })
+      .join('') +
+    `</linearGradient>`
   )
 }
 
-const CONFETTI = svgUrl(
-  `<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240'>` +
-    `<circle cx='34' cy='40' r='16' fill='#ff3d57'/>` +
-    `<path d='M150 18l22 38h-44z' fill='#2a5cff'/>` +
-    `<path d='M24 150q12-18 24 0t24 0 24 0' fill='none' stroke='#141414' stroke-width='5' stroke-linecap='round'/>` +
-    `<path d='M176 128a26 26 0 0 1 52 0z' fill='#ffc400'/>` +
-    `<path d='M108 96v28M94 110h28' stroke='#00b37a' stroke-width='6' stroke-linecap='round'/>` +
-    `<circle cx='196' cy='206' r='11' fill='none' stroke='#ff3d57' stroke-width='5'/>` +
-    `<rect x='96' y='188' width='24' height='24' rx='3' fill='#141414' transform='rotate(18 108 200)'/>` +
-    `<circle cx='222' cy='70' r='5' fill='#141414'/><circle cx='70' cy='212' r='5' fill='#2a5cff'/>` +
-    `</svg>`,
-)
+/** The skewed canvas most looks print on: a parallelogram with a wide frame around it. */
+const SKEW = 'M70 150 L1530 50 V850 L70 950Z'
+
+/**
+ * One look's artwork: shapes drawn in a 1600×1000 box and clipped to a
+ * canvas, on a flat frame. It covers its container and is cropped, never
+ * stretched, so a phone shows the middle of it.
+ */
+function poster(frame: string, defs: string, body: string, clip = SKEW): string {
+  return svgUrl(
+    `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 1000' preserveAspectRatio='xMidYMid slice'>` +
+      `<defs>${defs}<clipPath id='c'><path d='${clip}'/></clipPath></defs>` +
+      `<rect width='1600' height='1000' fill='${frame}'/><g clip-path='url(#c)'>${body}</g></svg>`,
+  )
+}
 
 const K = (n: number): string => `calc(var(--k)*${n})`
 const fill = 'content:"";position:absolute;inset:0'
 
 /** Keyframes shared by every look's art. `rotate`/`transform` only: both run on the compositor. */
 export const LOOK_KEYFRAMES =
-  '@keyframes pu-lk-drift{from{transform:translate3d(-3%,-2%,0) rotate(0deg) scale(1)}to{transform:translate3d(4%,3%,0) rotate(10deg) scale(1.12)}}' +
-  '@keyframes pu-lk-float{from{transform:translate3d(0,0,0)}to{transform:translate3d(4%,-5%,0)}}' +
+  '@keyframes pu-lk-breathe{from{transform:translate3d(-1%,-.8%,0) scale(1.02)}to{transform:translate3d(1%,.8%,0) scale(1.06)}}' +
   '@keyframes pu-lk-spin{to{rotate:360deg}}' +
-  '@keyframes pu-lk-slide{to{transform:translate3d(-50%,0,0)}}' +
-  `@keyframes pu-lk-pan{to{transform:translate3d(${K(-240)},${K(-240)},0)}}`
+  `@keyframes pu-lk-pan{to{transform:translate3d(${K(-320)},0,0)}}`
+
+/** The art rules for a poster: the frame colour, and the artwork drifting very slowly over it. */
+function posterArt(frame: string, svg: string, seconds: number, extra = ''): string {
+  return (
+    `&{background:${frame}}` +
+    `&::before{content:"";position:absolute;inset:-4%;will-change:transform;background:${svg} center/cover no-repeat;` +
+    `animation:pu-lk-breathe ${seconds}s ease-in-out infinite alternate}` +
+    extra
+  )
+}
+
+const PAPER_GRAIN = `&::after{${fill};background:${grain('dark')};opacity:.16;mix-blend-mode:multiply}`
 
 // ---------------------------------------------------------------------------
 // Looks
@@ -267,360 +299,329 @@ export interface LookPreset {
   }
 }
 
+type LookSpec = Pick<LookPreset, 'id' | 'name' | 'tagline' | 'font' | 'accent' | 'art'> & Partial<LookPreset>
+
+/** A white card with crisp near-black text: the calm frame the colour sits around. */
+const onPaper = (spec: LookSpec): LookPreset => ({
+  scheme: 'light',
+  card: '#ffffff',
+  cardAlpha: 1,
+  blur: 0,
+  raised: '#ffffff',
+  raisedAlpha: 1,
+  sunken: '#f3f2ef',
+  ink: '#111114',
+  soft: '#55555c',
+  line: '#e3e1dc',
+  radius: 10,
+  radiusLg: 14,
+  radiusCard: 20,
+  cardCss: 'box-shadow:0 24px 70px rgba(20,20,30,.2)',
+  ...spec,
+})
+
+const onNight = (spec: LookSpec): LookPreset => ({
+  scheme: 'dark',
+  card: '#141418',
+  cardAlpha: 1,
+  blur: 0,
+  raised: '#1e1e25',
+  raisedAlpha: 1,
+  sunken: '#0c0c0f',
+  ink: '#f6f6f2',
+  soft: '#bdbdc7',
+  line: '#30303a',
+  radius: 10,
+  radiusLg: 14,
+  radiusCard: 20,
+  cardCss: 'border:1px solid rgba(255,255,255,.12);box-shadow:0 30px 90px rgba(0,0,0,.55)',
+  ...spec,
+})
+
+const HUES = [BLUE, CYAN, MAGENTA, VIOLET, ORANGE, YELLOW]
+
 export const LOOK_PRESETS: readonly LookPreset[] = [
-  {
-    id: 'aurora',
-    name: 'Aurora',
-    tagline: 'Northern lights drifting behind dark glass',
-    scheme: 'dark',
+  onPaper({
+    id: 'fold',
+    name: 'Fold',
+    tagline: 'Blue sky, an orange dome and a yellow slope fading to paper',
     font: 'space',
-    accent: '#2dffb0',
-    card: '#070c15',
-    cardAlpha: 0.78,
-    blur: 22,
-    raised: '#132032',
-    raisedAlpha: 0.55,
-    sunken: '#04080f',
-    ink: '#f1f6f4',
-    soft: '#c2d0d4',
-    line: '#2a3b47',
-    radius: 12,
-    radiusLg: 18,
-    radiusCard: 24,
-    cardCss: 'border:1px solid rgba(255,255,255,.14);box-shadow:0 24px 80px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.12)',
-    art: {
-      base: '#04070d',
-      colors: ['#04070d', '#00e5a0', '#0aa6ff', '#b9ff4d', '#00c2c7'],
-      tileK: 0.35,
-      css:
-        '&{background:#04070d}' +
-        '&::before{content:"";position:absolute;inset:-30%;opacity:.8;will-change:transform;' +
-        'background:radial-gradient(38% 44% at 22% 28%,#00e5a0 0,transparent 68%),' +
-        'radial-gradient(42% 50% at 78% 22%,#0aa6ff 0,transparent 70%),' +
-        'radial-gradient(46% 46% at 62% 80%,#b9ff4d 0,transparent 70%),' +
-        'radial-gradient(30% 36% at 30% 78%,#00c2c7 0,transparent 70%);' +
-        'animation:pu-lk-drift 24s ease-in-out infinite alternate}' +
-        '& i:nth-child(1){inset:-30%;opacity:.5;will-change:transform;' +
-        'background:radial-gradient(30% 60% at 50% 40%,#04070d 0,transparent 70%),radial-gradient(26% 30% at 70% 60%,#0aa6ff 0,transparent 70%);' +
-        'animation:pu-lk-drift 31s ease-in-out infinite alternate-reverse}' +
-        `&::after{${fill};background:${grain('light')};opacity:.35;mix-blend-mode:soft-light}`,
-    },
-  },
-  {
-    id: 'riso',
-    name: 'Riso',
-    tagline: 'Overprinted ink circles on cream paper',
-    scheme: 'light',
-    font: 'bricolage',
-    accent: '#ff4a1c',
-    card: '#fffaf0',
-    cardAlpha: 1,
-    blur: 0,
-    raised: '#ffffff',
-    raisedAlpha: 1,
-    sunken: '#f6ecd8',
-    ink: '#1b1420',
-    soft: '#5d5160',
-    line: '#dccfb8',
-    radius: 10,
-    radiusLg: 12,
-    radiusCard: 14,
-    cardCss: 'border:2px solid #1b1420;box-shadow:8px 8px 0 #1b1420',
-    art: {
-      base: '#f7ecd6',
-      colors: ['#f7ecd6', '#ff4a1c', '#ffc21a', '#2f5bff'],
-      tileK: 0.3,
-      css:
-        '&{background:#f7ecd6}' +
-        '& i{border-radius:50%;mix-blend-mode:multiply;will-change:transform;animation:pu-lk-float 16s ease-in-out infinite alternate}' +
-        '& i:nth-child(1){width:64cqmax;height:64cqmax;left:-18cqmax;top:-22cqmax;background:#ff4a1c}' +
-        '& i:nth-child(2){width:46cqmax;height:46cqmax;right:-12cqmax;top:18cqh;background:#ffc21a;animation-duration:21s;animation-direction:alternate-reverse}' +
-        '& i:nth-child(3){width:58cqmax;height:58cqmax;left:22cqw;bottom:-34cqmax;background:#2f5bff;animation-duration:26s}' +
-        `&::after{${fill};background:${grain('dark')};opacity:.4;mix-blend-mode:multiply}`,
-    },
-  },
-  {
-    id: 'blueprint',
-    name: 'Blueprint',
-    tagline: 'Drafting grid on cobalt, set in mono',
-    scheme: 'light',
-    font: 'mono',
-    accent: '#0c37c9',
-    card: '#fdfdfb',
-    cardAlpha: 1,
-    blur: 0,
-    raised: '#ffffff',
-    raisedAlpha: 1,
-    sunken: '#eef2ff',
-    ink: '#0a1a5c',
-    soft: '#4a5a94',
-    line: '#c9d3f5',
-    radius: 2,
-    radiusLg: 4,
-    radiusCard: 4,
-    cardCss: 'border:1px solid #0c37c9;box-shadow:0 0 0 6px rgba(255,255,255,.2),0 30px 60px rgba(4,18,74,.5)',
-    art: {
-      base: '#0c37c9',
-      colors: ['#0c37c9', '#5f8bff'],
-      tileK: 0.3,
-      css:
-        '&{background:#0c37c9}' +
-        '&::after{content:"";position:absolute;inset:-20%;opacity:.55;will-change:transform;' +
-        'background:radial-gradient(40% 40% at 30% 25%,#5f8bff 0,transparent 70%);animation:pu-lk-drift 30s ease-in-out infinite alternate}' +
-        `&::before{${fill};z-index:1;background-image:` +
-        'linear-gradient(rgba(255,255,255,.2) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.2) 1px,transparent 1px),' +
-        'linear-gradient(rgba(255,255,255,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.08) 1px,transparent 1px);' +
-        `background-size:${K(120)} ${K(120)},${K(120)} ${K(120)},${K(24)} ${K(24)},${K(24)} ${K(24)}}` +
-        `& i{z-index:1;border-radius:50%;border:${K(1.5)} dashed rgba(255,255,255,.6)}` +
-        '& i:nth-child(1){width:70cqmin;height:70cqmin;right:-18cqmin;top:-20cqmin;animation:pu-lk-spin 140s linear infinite}' +
-        '& i:nth-child(2){width:36cqmin;height:36cqmin;left:-10cqmin;bottom:-8cqmin;border-style:solid;border-color:rgba(255,255,255,.4)}' +
-        `& i:nth-child(3){width:160cqmax;height:0;border:0;border-top:${K(1.5)} solid rgba(255,255,255,.3);border-radius:0;left:-30cqmax;top:64cqh;transform:rotate(-18deg)}`,
-    },
-  },
-  {
-    id: 'noir',
-    name: 'Noir',
-    tagline: 'Black, halftone dots and one acid-lime sun',
-    scheme: 'dark',
-    font: 'unbounded',
-    accent: '#d6ff3f',
-    card: '#0e0e0e',
-    cardAlpha: 1,
-    blur: 0,
-    raised: '#171717',
-    raisedAlpha: 1,
-    sunken: '#070707',
-    ink: '#f4f4ee',
-    soft: '#a8a8a0',
-    line: '#2c2c2c',
-    radius: 0,
-    radiusLg: 2,
-    radiusCard: 2,
-    cardCss: 'border:1px solid #2c2c2c;box-shadow:0 30px 80px rgba(0,0,0,.8)',
-    art: {
-      base: '#050505',
-      colors: ['#050505', '#d6ff3f', '#f2f2ec'],
-      tileK: 0.4,
-      css:
-        '&{background:#050505}' +
-        `&::before{${fill};opacity:.6;background-image:radial-gradient(#f2f2ec ${K(1.5)},transparent ${K(2)});background-size:${K(16)} ${K(16)};` +
-        '-webkit-mask-image:radial-gradient(75% 65% at 12% 8%,#000 0,transparent 72%);mask-image:radial-gradient(75% 65% at 12% 8%,#000 0,transparent 72%)}' +
-        '& i{border-radius:50%;will-change:transform}' +
-        '& i:nth-child(1){width:52cqmin;height:52cqmin;right:-14cqmin;bottom:-16cqmin;background:#d6ff3f;animation:pu-lk-float 14s ease-in-out infinite alternate}' +
-        `& i:nth-child(2){width:52cqmin;height:52cqmin;right:-5cqmin;bottom:-3cqmin;border:${K(1.5)} solid #f2f2ec;animation:pu-lk-float 19s ease-in-out infinite alternate-reverse}` +
-        `& i:nth-child(3){width:26cqmin;height:${K(10)};border-radius:0;background:#d6ff3f;left:6cqw;bottom:9cqh}` +
-        `&::after{${fill};background:${grain('light')};opacity:.3;mix-blend-mode:soft-light}`,
-    },
-  },
-  {
-    id: 'sorbet',
-    name: 'Sorbet',
-    tagline: 'Melting pastel mesh under frosted glass',
-    scheme: 'light',
-    font: 'fraunces',
-    accent: '#d92e6b',
-    card: '#ffffff',
-    cardAlpha: 0.74,
-    blur: 24,
-    raised: '#ffffff',
-    raisedAlpha: 0.7,
-    sunken: '#fff1e8',
-    ink: '#2a1a2e',
-    soft: '#5f4a5e',
-    line: '#ecd9d2',
-    radius: 14,
-    radiusLg: 22,
-    radiusCard: 28,
-    cardCss: 'border:1px solid rgba(255,255,255,.8);box-shadow:0 20px 60px rgba(180,83,58,.2)',
-    art: {
-      base: '#ffe6d6',
-      colors: ['#ffe6d6', '#ff8f6b', '#ffd76a', '#b9a4ff', '#8fe8c4', '#ff9ccb', '#ffffff'],
-      tileK: 0.35,
-      css:
-        '&{background:#ffe6d6}' +
-        '&::before{content:"";position:absolute;inset:-35%;will-change:transform;' +
-        'background:radial-gradient(36% 40% at 20% 25%,#ff8f6b 0,transparent 70%),' +
-        'radial-gradient(40% 44% at 80% 20%,#ffd76a 0,transparent 70%),' +
-        'radial-gradient(42% 46% at 75% 78%,#b9a4ff 0,transparent 70%),' +
-        'radial-gradient(40% 40% at 22% 80%,#8fe8c4 0,transparent 70%),' +
-        'radial-gradient(30% 30% at 50% 50%,#ff9ccb 0,transparent 70%);' +
-        'animation:pu-lk-spin 60s linear infinite}' +
-        '& i:nth-child(1){inset:-35%;will-change:transform;' +
-        'background:radial-gradient(34% 38% at 60% 30%,rgba(255,255,255,.7) 0,transparent 70%),radial-gradient(30% 34% at 35% 65%,#ffc3a6 0,transparent 70%);' +
-        'animation:pu-lk-spin 85s linear infinite reverse}' +
-        `&::after{${fill};background:${grain('dark')};opacity:.22;mix-blend-mode:multiply}`,
-    },
-  },
-  {
-    id: 'confetti',
-    name: 'Confetti',
-    tagline: 'Memphis shapes, thick outlines, primary colours',
-    scheme: 'light',
-    font: 'syne',
-    accent: '#2a5cff',
-    card: '#ffffff',
-    cardAlpha: 1,
-    blur: 0,
-    raised: '#ffffff',
-    raisedAlpha: 1,
-    sunken: '#f4f1ea',
-    ink: '#141414',
-    soft: '#55524c',
-    line: '#d9d4c8',
-    radius: 12,
-    radiusLg: 16,
+    accent: '#1f5eff',
     radiusCard: 22,
-    cardCss: 'border:3px solid #141414;box-shadow:0 8px 0 #141414',
     art: {
-      base: '#f4f1ea',
-      colors: ['#f4f1ea', '#ff3d57', '#2a5cff', '#ffc400', '#00b37a', '#141414'],
-      tileK: 0.4,
-      css:
-        '&{background:#f4f1ea}' +
-        `&::before{content:"";position:absolute;inset:-45% calc(-45% - ${K(240)}) calc(-45% - ${K(240)}) -45%;rotate:-14deg;will-change:transform;` +
-        `background:${CONFETTI} 0 0/${K(240)} ${K(240)};animation:pu-lk-pan 50s linear infinite}`,
+      base: PAPER,
+      colors: [PAPER, ...HUES],
+      tileK: 0.3,
+      css: posterArt(
+        PAPER,
+        poster(
+          PAPER,
+          lg('a', 0, 0, 1, 1, BLUE, CYAN) + lg('b', 0, 0, 1, 0, MAGENTA, ORANGE) + lg('d', 0, 0, 1, 1, ORANGE, YELLOW) + lg('e', 0, 0, 1, 0, YELLOW, '#fbe9b0', PAPER),
+          `<rect width='1600' height='1000' fill='url(#a)'/>` +
+            `<circle cx='1290' cy='650' r='430' fill='url(#b)'/>` +
+            `<path d='M250 640 Q330 440 500 520 L1700 1080 H250Z' fill='url(#d)'/>` +
+            `<path d='M0 500 L1600 1120 H0Z' fill='url(#e)'/>`,
+        ),
+        22,
+        PAPER_GRAIN,
+      ),
     },
-  },
-  {
-    id: 'dune',
-    name: 'Dune',
-    tagline: 'Rolling terracotta dunes at golden hour',
-    scheme: 'light',
-    font: 'instrument',
-    accent: '#c2452d',
-    card: '#fff7ea',
-    cardAlpha: 1,
-    blur: 0,
-    raised: '#fffdf8',
-    raisedAlpha: 1,
-    sunken: '#f8ead4',
-    ink: '#3a1620',
-    soft: '#7a5a58',
-    line: '#ecd8bc',
-    radius: 10,
-    radiusLg: 14,
-    radiusCard: 18,
-    cardCss: 'border:1px solid #f0dcc0;box-shadow:0 24px 60px rgba(75,29,44,.35)',
+  }),
+  onPaper({
+    id: 'sweep',
+    name: 'Sweep',
+    tagline: 'One pale arc sweeping across hot magenta',
+    font: 'fraunces',
+    accent: '#c81fbb',
+    radius: 14,
+    radiusLg: 18,
+    radiusCard: 28,
+    card: '#fffdfb',
+    cardCss: 'box-shadow:0 30px 80px rgba(120,20,110,.22)',
     art: {
-      base: '#f08a5d',
-      colors: ['#ffd39a', '#ff9e6d', '#e2604a', '#8f2f3a', '#4b1d2c', '#fff1cf'],
-      tileK: 0.35,
-      css:
-        '&{background:linear-gradient(180deg,#ffd39a 0%,#ff9e6d 38%,#e2604a 70%,#8f2f3a 100%)}' +
-        '&::before{content:"";position:absolute;width:30cqmin;height:30cqmin;border-radius:50%;right:12cqw;top:10cqh;background:#fff1cf;' +
-        'box-shadow:0 0 0 6cqmin rgba(255,241,207,.2),0 0 0 13cqmin rgba(255,241,207,.1)}' +
-        '& i{left:0;bottom:0;width:200%;background-repeat:repeat-x;background-position:0 100%;background-size:50% 100%;will-change:transform;animation:pu-lk-slide 70s linear infinite}' +
-        `& i:nth-child(1){height:52cqh;background-image:${wave('#c44d3f', 'M0 120C150 40 450 40 600 120S1050 200 1200 120')}}` +
-        `& i:nth-child(2){height:38cqh;animation-duration:48s;background-image:${wave('#8a2f3b', 'M0 150C75 90 225 90 300 150S525 210 600 150S825 90 900 150S1125 210 1200 150')}}` +
-        `& i:nth-child(3){height:24cqh;animation-duration:34s;background-image:${wave('#4b1d2c', 'M0 110C150 190 450 190 600 110S1050 30 1200 110')}}` +
-        `&::after{${fill};background:${grain('dark')};opacity:.25;mix-blend-mode:multiply}`,
+      base: PAPER,
+      colors: [PAPER, ...HUES],
+      tileK: 0.3,
+      css: posterArt(
+        PAPER,
+        poster(
+          PAPER,
+          lg('a', 0, 0, 1, 1, '#ff5be6', MAGENTA, VIOLET) + lg('b', 0, 1, 1, 0, '#ff9ad0', '#f3d9ee', PAPER) + lg('d', 0, 0, 1, 1, BLUE, VIOLET, `${MAGENTA}/0`) + lg('e', 0, 0, 1, 1, YELLOW, ORANGE),
+          `<rect width='1600' height='1000' fill='url(#a)'/>` +
+            `<path d='M0 0 H1600 V140 Q1380 640 0 700Z' fill='url(#b)'/>` +
+            `<path d='M0 700 L1300 1000 H0Z' fill='url(#d)'/>` +
+            `<path d='M0 700 L430 1000 H0Z' fill='url(#e)'/>`,
+        ),
+        26,
+      ),
     },
-  },
-  {
-    id: 'orbit',
-    name: 'Orbit',
-    tagline: 'Planets circling in deep indigo space',
-    scheme: 'dark',
-    font: 'sora',
-    accent: '#ff6a3d',
-    card: '#100e22',
-    cardAlpha: 0.84,
-    blur: 18,
-    raised: '#1c1838',
-    raisedAlpha: 0.7,
-    sunken: '#0a0918',
-    ink: '#f3f1ff',
-    soft: '#bcb8da',
-    line: '#322d5a',
-    radius: 10,
-    radiusLg: 16,
-    radiusCard: 20,
-    cardCss: 'border:1px solid rgba(255,255,255,.12);box-shadow:0 24px 80px rgba(0,0,0,.6)',
-    art: {
-      base: '#0a0918',
-      colors: ['#0a0918', '#2b1d6e', '#ff6a3d', '#ffd23f', '#7df9ff', '#ffb199'],
-      tileK: 0.4,
-      css:
-        '&{background:#0a0918 radial-gradient(60% 60% at 88% 24%,#2b1d6e 0,#0a0918 70%)}' +
-        `&::before{${fill};background-image:radial-gradient(rgba(255,255,255,.8) ${K(1)},transparent ${K(1.5)}),radial-gradient(rgba(255,255,255,.5) ${K(0.8)},transparent ${K(1.3)});` +
-        `background-size:${K(190)} ${K(170)},${K(130)} ${K(150)};background-position:0 0,${K(60)} ${K(90)}}` +
-        `& i{border-radius:50%;border:${K(1.25)} solid rgba(255,255,255,.18);left:88cqw;top:24cqh;will-change:rotate;animation:pu-lk-spin 38s linear infinite}` +
-        '& i:nth-child(1){width:44cqmin;height:44cqmin;margin:-22cqmin 0 0 -22cqmin}' +
-        '& i:nth-child(2){width:78cqmin;height:78cqmin;margin:-39cqmin 0 0 -39cqmin;animation-duration:64s;animation-direction:reverse}' +
-        '& i:nth-child(3){width:118cqmin;height:118cqmin;margin:-59cqmin 0 0 -59cqmin;animation-duration:96s}' +
-        `& i::before{content:"";position:absolute;top:50%;left:${K(-7)};width:${K(14)};height:${K(14)};margin-top:${K(-7)};border-radius:50%;background:#ff6a3d;box-shadow:0 0 ${K(18)} #ff6a3d}` +
-        `& i:nth-child(2)::before{left:auto;right:${K(-7)};background:#ffd23f;box-shadow:0 0 ${K(18)} #ffd23f}` +
-        `& i:nth-child(3)::before{top:14.6%;left:14.6%;margin:${K(-7)} 0 0 ${K(-7)};background:#7df9ff;box-shadow:0 0 ${K(18)} #7df9ff}` +
-        '&::after{content:"";position:absolute;width:16cqmin;height:16cqmin;left:88cqw;top:24cqh;margin:-8cqmin 0 0 -8cqmin;border-radius:50%;' +
-        'background:radial-gradient(circle at 35% 30%,#ffb199,#ff5a3c 55%,#7a1f3d)}',
-    },
-  },
-  {
-    id: 'poster',
-    name: 'Poster',
-    tagline: 'Swiss poster: red circle, black bar, hard edges',
-    scheme: 'light',
-    font: 'inter',
-    accent: '#e3170a',
-    card: '#ffffff',
-    cardAlpha: 1,
-    blur: 0,
-    raised: '#ffffff',
-    raisedAlpha: 1,
-    sunken: '#f3f1ea',
-    ink: '#141414',
-    soft: '#5a5750',
-    line: '#cfcbc0',
+  }),
+  onPaper({
+    id: 'sawtooth',
+    name: 'Sawtooth',
+    tagline: 'Violet into orange, cut with a saw-tooth edge',
+    font: 'unbounded',
+    accent: '#7a2cff',
     radius: 0,
     radiusLg: 0,
     radiusCard: 0,
-    cardCss: 'border-top:12px solid #141414;box-shadow:0 18px 40px rgba(20,20,20,.18)',
+    cardCss: 'border:2px solid #111114;box-shadow:10px 10px 0 #111114',
     art: {
-      base: '#eeebe3',
-      colors: ['#eeebe3', '#e3170a', '#141414', '#f6c700'],
-      tileK: 0.4,
-      css:
-        '&{background:#eeebe3}' +
-        '&::before{content:"";position:absolute;right:8cqw;top:9cqh;width:9cqmin;height:9cqmin;border-radius:50%;background:#f6c700}' +
-        '& i:nth-child(1){width:86cqmin;height:86cqmin;border-radius:50%;background:#e3170a;left:-24cqmin;bottom:-30cqmin;will-change:transform;animation:pu-lk-float 20s ease-in-out infinite alternate}' +
-        '& i:nth-child(2){width:160cqmax;height:7cqmin;background:#141414;left:-30cqmax;top:20cqh;transform:rotate(-22deg)}' +
-        `& i:nth-child(3){width:22cqmin;height:22cqmin;right:6cqw;bottom:8cqh;background:repeating-linear-gradient(90deg,#141414 0 ${K(3)},transparent ${K(3)} ${K(12)})}`,
+      base: PAPER,
+      colors: [PAPER, ...HUES],
+      tileK: 0.3,
+      css: posterArt(
+        PAPER,
+        poster(
+          PAPER,
+          lg('a', 0, 0, 0, 1, VIOLET, MAGENTA, '#ff7a6b', ORANGE, YELLOW) + lg('b', 0, 0, 1, 1, '#6a35ff', VIOLET) + lg('d', 0, 0, 1, 0, MAGENTA, '#ff4fe9'),
+          `<rect width='1600' height='1000' fill='url(#a)'/>` +
+            `<path d='M70 60 H1530 V560 Q760 760 70 300Z' fill='url(#b)'/>` +
+            `<path d='M560 60 H1530 V470 Q980 560 560 220Z' fill='url(#d)'/>` +
+            `<path d='M1050 60 H1530 V330 Q1250 320 1050 180Z' fill='url(#b)' opacity='.85'/>`,
+          'M70 300 L560 110 V300 L1050 110 V300 L1530 110 V700 L1050 890 V700 L560 890 V700 L70 890Z',
+        ),
+        24,
+      ),
     },
-  },
-  {
-    id: 'holo',
-    name: 'Holo',
-    tagline: 'Iridescent foil turning under clear glass',
-    scheme: 'light',
+  }),
+  onPaper({
+    id: 'bands',
+    name: 'Bands',
+    tagline: 'Diagonal bands of soft colour sliding past each other',
+    font: 'syne',
+    accent: '#e0249a',
+    radius: 99,
+    radiusLg: 22,
+    radiusCard: 30,
+    cardCss: 'box-shadow:0 0 0 1px rgba(17,17,20,.08),0 28px 80px rgba(60,20,120,.22)',
+    art: {
+      base: PAPER,
+      colors: [PAPER, ...HUES],
+      tileK: 0.3,
+      css: posterArt(
+        PAPER,
+        poster(
+          PAPER,
+          lg('a', 0, 0, 1, 0, CYAN, BLUE, MAGENTA, '#f6d6f1', PAPER) +
+            lg('b', 0, 0, 1, 0, MAGENTA, '#f4c9ee', PAPER, '#fbe7a6', YELLOW) +
+            lg('d', 0, 0, 1, 0, VIOLET, MAGENTA, PAPER, '#f2c4ec', MAGENTA) +
+            lg('e', 0, 0, 1, 0, PAPER, '#f9d4f3', MAGENTA, ORANGE, YELLOW),
+          `<g transform='rotate(22 800 500)'>` +
+            ['a', 'b', 'd', 'e', 'a', 'b', 'd', 'e'].map((g, i) => `<rect x='-300' y='${-260 + i * 190}' width='2200' height='191' fill='url(#${g})'/>`).join('') +
+            `</g>`,
+        ),
+        20,
+      ),
+    },
+  }),
+  onPaper({
+    id: 'ribbon',
+    name: 'Ribbon',
+    tagline: 'A folded orange and magenta ribbon on electric blue',
+    font: 'bricolage',
+    accent: '#ff6a1f',
+    radius: 12,
+    radiusLg: 16,
+    radiusCard: 18,
+    cardCss: 'box-shadow:0 26px 70px rgba(20,40,120,.28)',
+    art: {
+      base: PAPER,
+      colors: [PAPER, ...HUES],
+      tileK: 0.3,
+      css: posterArt(
+        PAPER,
+        poster(
+          PAPER,
+          lg('a', 0, 0, 1, 0, BLUE, '#3b8bff', CYAN) + lg('b', 0, 0, 1, 1, VIOLET, MAGENTA, ORANGE) + lg('d', 0, 0, 1, 0, ORANGE, '#ff5fae', MAGENTA) + lg('e', 0, 1, 1, 0, YELLOW, ORANGE, '#d98cff'),
+          `<rect width='1600' height='1000' fill='url(#a)'/>` +
+            `<path d='M1180 300 C1520 520 1000 640 240 840 L240 1040 C1000 820 1700 720 1180 480Z' fill='url(#b)'/>` +
+            `<path d='M-100 400 C300 120 900 80 1180 300 C1300 400 1280 470 1180 480 C900 290 300 360 -100 650Z' fill='url(#d)'/>` +
+            `<path d='M-100 900 C200 700 700 640 1000 700 C700 760 400 860 240 1040 H-100Z' fill='url(#e)'/>`,
+        ),
+        23,
+      ),
+    },
+  }),
+  onNight({
+    id: 'zigzag',
+    name: 'Zigzag',
+    tagline: 'A magenta chevron folding over deep violet, on black',
     font: 'sora',
-    accent: '#17132e',
-    card: '#ffffff',
-    cardAlpha: 0.7,
-    blur: 26,
-    raised: '#ffffff',
+    accent: '#ff4fe4',
+    cardAlpha: 0.86,
+    blur: 20,
     raisedAlpha: 0.7,
-    sunken: '#f1f0ff',
-    ink: '#17132e',
-    soft: '#4f4a72',
-    line: '#dedbf3',
+    radiusCard: 22,
+    art: {
+      base: NIGHT,
+      colors: [NIGHT, MAGENTA, VIOLET, '#4a3cf0', BLUE],
+      tileK: 0.3,
+      css: posterArt(
+        NIGHT,
+        poster(
+          NIGHT,
+          lg('a', 0, 0, 1, 1, '#5a45ff', VIOLET) + lg('b', 0, 0, 1, 1, '#c9c2ff/.55', '#5a45ff/0') + lg('d', 0, 0, 1, 1, '#ff62ea', MAGENTA) + lg('e', 0, 0, 0, 1, '#6a2bd9', '#4a3cf0'),
+          `<rect width='1600' height='1000' fill='url(#a)'/>` +
+            `<circle cx='180' cy='760' r='420' fill='url(#b)'/>` +
+            `<path d='M1040 500 L520 1000 H760 L1220 560Z' fill='url(#e)'/>` +
+            `<path d='M300 0 L1040 500 L1220 560 L1460 500 L720 0Z' fill='url(#d)'/>` +
+            `<path d='M1040 500 L520 1000 H940 L1460 500Z' fill='url(#d)' opacity='.92'/>`,
+        ),
+        25,
+      ),
+    },
+  }),
+  onPaper({
+    id: 'sunrise',
+    name: 'Sunrise',
+    tagline: 'Quiet: sunny yellow fading to paper, one warm half-sun',
+    font: 'instrument',
+    accent: '#d9480f',
+    card: '#fffefb',
+    radius: 8,
+    radiusLg: 10,
+    radiusCard: 12,
+    cardCss: 'box-shadow:0 0 0 1px rgba(17,17,20,.1),0 18px 50px rgba(120,80,0,.14)',
+    art: {
+      base: PAPER,
+      colors: [PAPER, YELLOW, ORANGE, MAGENTA],
+      tileK: 0.3,
+      css: posterArt(
+        PAPER,
+        poster(
+          PAPER,
+          lg('a', 0, 0, 1, 0, YELLOW, '#fde59a', '#f6efd9', PAPER) + lg('b', 0, 0, 1, 1, ORANGE, '#ff5fae', MAGENTA) + lg('d', 0, 0, 1, 0, ORANGE, YELLOW, '#fbe9b0/0'),
+          `<rect width='1600' height='1000' fill='url(#a)'/>` +
+            `<circle cx='1250' cy='980' r='360' fill='url(#b)'/>` +
+            `<path d='M0 720 L1600 1040 H0Z' fill='url(#d)'/>`,
+        ),
+        30,
+        PAPER_GRAIN,
+      ),
+    },
+  }),
+  onNight({
+    id: 'midnight',
+    name: 'Midnight',
+    tagline: 'Electric blue rings rising out of the dark',
+    font: 'mono',
+    accent: '#3cc8ff',
+    card: '#101016',
+    raised: '#191922',
+    radius: 4,
+    radiusLg: 6,
+    radiusCard: 8,
+    cardCss: 'border:1px solid rgba(60,200,255,.35);box-shadow:0 30px 90px rgba(0,0,0,.6)',
+    art: {
+      base: '#0e0e13',
+      colors: ['#0e0e13', BLUE, CYAN, VIOLET, MAGENTA, YELLOW],
+      tileK: 0.3,
+      css: posterArt(
+        '#0e0e13',
+        poster(
+          '#0e0e13',
+          lg('a', 0, 0, 1, 1, '#14153a', '#1d2a8c') + lg('b', 0, 0, 1, 1, BLUE, CYAN) + lg('d', 0, 0, 1, 1, VIOLET, MAGENTA) + lg('e', 0, 0, 1, 1, ORANGE, YELLOW),
+          `<rect width='1600' height='1000' fill='url(#a)'/>` +
+            `<circle cx='1500' cy='940' r='860' fill='url(#b)'/>` +
+            `<circle cx='1500' cy='940' r='650' fill='#1b2fc4'/>` +
+            `<circle cx='1500' cy='940' r='440' fill='url(#d)'/>` +
+            `<circle cx='1500' cy='940' r='230' fill='url(#e)'/>`,
+        ),
+        28,
+      ),
+    },
+  }),
+  onPaper({
+    id: 'prism',
+    name: 'Prism',
+    tagline: 'Loud: every colour turning slowly behind frosted glass',
+    font: 'inter',
+    accent: '#111114',
+    cardAlpha: 0.84,
+    blur: 28,
+    raisedAlpha: 0.85,
     radius: 12,
     radiusLg: 18,
-    radiusCard: 22,
-    cardCss: 'border:1px solid #ffffff;box-shadow:0 18px 50px rgba(107,91,208,.2),inset 0 0 0 1px rgba(255,255,255,.5)',
+    radiusCard: 26,
+    cardCss: 'border:1px solid rgba(255,255,255,.8);box-shadow:0 30px 90px rgba(80,20,140,.3)',
     art: {
-      base: '#e9ecff',
-      colors: ['#e9ecff', '#9ff5ea', '#c9b8ff', '#ffc2ef', '#fff2a6', '#a9ffd1', '#a6d4ff', '#ffffff'],
-      tileK: 0.35,
+      base: '#f3c9f0',
+      colors: ['#ffffff', ...HUES],
+      tileK: 0.3,
       css:
-        '&{background:#e9ecff}' +
-        '&::before{content:"";position:absolute;inset:-60%;will-change:rotate;' +
-        'background:conic-gradient(from 0deg,#9ff5ea,#c9b8ff,#ffc2ef,#fff2a6,#a9ffd1,#a6d4ff,#ffc2ef,#9ff5ea);animation:pu-lk-spin 48s linear infinite}' +
-        '& i:nth-child(1){inset:-60%;mix-blend-mode:soft-light;will-change:rotate;' +
-        'background:conic-gradient(from 180deg at 40% 60%,rgba(255,255,255,0),rgba(255,255,255,.7),rgba(255,255,255,0) 35%,rgba(255,255,255,.55) 60%,rgba(255,255,255,0) 80%);' +
-        'animation:pu-lk-spin 70s linear infinite reverse}' +
-        `&::after{${fill};background:${grain('dark')};opacity:.2;mix-blend-mode:multiply}`,
+        '&{background:#f3c9f0}' +
+        `&::before{content:"";position:absolute;left:50%;top:50%;width:170cqmax;height:170cqmax;margin:-85cqmax 0 0 -85cqmax;will-change:transform;` +
+        `background:conic-gradient(from 20deg,${BLUE},${CYAN},#ffffff,${YELLOW},${ORANGE},${MAGENTA},${VIOLET},${BLUE});animation:pu-lk-spin 90s linear infinite}` +
+        `&::after{${fill};background:${grain('light')};opacity:.25;mix-blend-mode:soft-light}`,
     },
-  },
+  }),
+  onPaper({
+    id: 'steps',
+    name: 'Steps',
+    tagline: 'A staircase of colour climbing out of the corner',
+    font: 'sora',
+    accent: '#ff3d6e',
+    radius: 6,
+    radiusLg: 8,
+    radiusCard: 10,
+    cardCss: 'border:1px solid #111114;box-shadow:0 22px 60px rgba(20,20,30,.2)',
+    art: {
+      base: PAPER,
+      colors: [PAPER, ...HUES],
+      tileK: 0.3,
+      css: posterArt(
+        PAPER,
+        poster(
+          PAPER,
+          lg('a', 0, 0, 1, 1, '#f7f2ff', '#ffe9f8') + lg('b', 0, 0, 0, 1, CYAN, BLUE) + lg('d', 0, 0, 0, 1, BLUE, VIOLET) + lg('e', 0, 0, 0, 1, VIOLET, MAGENTA) + lg('f', 0, 0, 0, 1, MAGENTA, ORANGE) + lg('g', 0, 0, 0, 1, ORANGE, YELLOW),
+          `<rect width='1600' height='1000' fill='url(#a)'/>` +
+            ['b', 'd', 'e', 'f', 'g'].map((g, i) => `<rect x='${1290 - i * 310}' y='${170 + i * 160}' width='400' height='900' fill='url(#${g})'/>`).join(''),
+        ),
+        24,
+      ),
+    },
+  }),
 ]
 
 export const LOOK_PRESET_IDS: readonly string[] = LOOK_PRESETS.map((p) => p.id)

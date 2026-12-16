@@ -242,7 +242,7 @@ beforeAll(async () => {
   // Alice's ready-made look, with her own logo and video; the solo team's video is also Carol's.
   await db
     .prepare('UPDATE users SET booking_preset = ?, booking_font = ?, booking_logo_key = ?, booking_video_key = ?, booking_headline = ?, booking_note = ? WHERE id = ?')
-    .bind('riso', 'syne', ALICE_LOGO, ALICE_VIDEO, 'Hello there', 'Pick a time.', ALICE)
+    .bind('ribbon', 'syne', ALICE_LOGO, ALICE_VIDEO, 'Hello there', 'Pick a time.', ALICE)
     .run()
   await db.prepare('UPDATE teams SET booking_video_key = ? WHERE id = ?').bind(SOLO_VIDEO, TEAM_SOLO).run()
   await db.prepare('UPDATE users SET booking_video_key = ? WHERE id = ?').bind(SOLO_VIDEO, CAROL).run()
@@ -359,7 +359,7 @@ describe('download my data', () => {
       accentColour: '#112233',
       backgroundColour: '#445566',
       hasBackgroundImage: true,
-      readyMadeLook: 'riso',
+      readyMadeLook: 'ribbon',
       font: 'syne',
       hasLogo: true,
       hasBackgroundVideo: true,

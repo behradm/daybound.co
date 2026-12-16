@@ -220,8 +220,8 @@ describe('migration 0021', () => {
   it.each(['users', 'teams'] as const)('%s: refuses malformed values written around the app', async (table) => {
     const bad: Array<[string, string]> = [
       ['booking_preset', ''],
-      ['booking_preset', 'Riso'],
-      ['booking_preset', 'riso;}'],
+      ['booking_preset', 'Ribbon'],
+      ['booking_preset', 'ribbon;}'],
       ['booking_preset', 'a b'],
       ['booking_preset', 'x'.repeat(25)],
       ['booking_preset', '"><script>'],
@@ -253,7 +253,7 @@ describe('migration 0021', () => {
 
   it.each(['users', 'teams'] as const)('%s: accepts well-formed values, and NULL clears each', async (table) => {
     const good: Array<[string, string]> = [
-      ['booking_preset', 'riso'],
+      ['booking_preset', 'ribbon'],
       // Which ids exist is the app's list, not the schema's: a look can be added or retired without a migration.
       ['booking_preset', 'a-look-from-2031'],
       ['booking_font', 'space'],
@@ -300,21 +300,21 @@ describe('applying a ready-made look', () => {
     await postForm('/dashboard/settings/look', carol.cookie, { csrf: carol.csrf, accent: '#123456', background: '#654321' })
     expect(await userLook(CAROL)).toMatchObject({ booking_accent: '#123456', booking_bg_color: '#654321' })
 
-    const res = await postForm('/dashboard/settings/look/preset', carol.cookie, { csrf: carol.csrf, preset: 'orbit' })
+    const res = await postForm('/dashboard/settings/look/preset', carol.cookie, { csrf: carol.csrf, preset: 'zigzag' })
     expect(res.status).toBe(200)
     const settings = await res.text()
-    expect(settings).toContain('Orbit look applied.')
-    expect(settings).toContain('name="preset" value="orbit" aria-pressed="true"')
-    expect(await userLook(CAROL)).toMatchObject({ booking_preset: 'orbit', booking_accent: null, booking_bg_color: null })
+    expect(settings).toContain('Zigzag look applied.')
+    expect(settings).toContain('name="preset" value="zigzag" aria-pressed="true"')
+    expect(await userLook(CAROL)).toMatchObject({ booking_preset: 'zigzag', booking_accent: null, booking_bg_color: null })
 
-    const orbit = LOOK_PRESETS.find((p) => p.id === 'orbit')!
+    const zigzag = LOOK_PRESETS.find((p) => p.id === 'zigzag')!
     for (const path of ['/lk-carol/chat', '/lk-carol/chat?embed=1', `/lk-carol/chat/confirm?start=${NOW + 86_400_000}&tz=UTC`]) {
       const html = await page(path)
-      expect(html, path).toContain(`--pu-green-fill:${orbit.accent}`)
+      expect(html, path).toContain(`--pu-green-fill:${zigzag.accent}`)
       expect(html).toContain('color-scheme:dark')
       expect(html).toContain('<div class="pu-look-bg" aria-hidden="true"><i></i><i></i><i></i></div>')
       expect(html).toContain('<link rel="preload" href="/fonts/sora-variable.woff2" as="font" type="font/woff2" crossorigin>')
-      expect(html).toContain(`<meta name="theme-color" content="${orbit.art.base}">`)
+      expect(html).toContain(`<meta name="theme-color" content="${zigzag.art.base}">`)
       expect(html).toContain('prefers-reduced-motion:reduce){.pu-look-bg')
       // No request leaves the origin: no stylesheet link, no font CDN.
       expect(html).not.toMatch(/fonts\.googleapis|fonts\.gstatic|<link rel="stylesheet"/)
@@ -325,7 +325,7 @@ describe('applying a ready-made look', () => {
     const carol = await as(CAROL)
     const res = await postForm('/dashboard/settings/look', carol.cookie, { csrf: carol.csrf, accent: '#1a73e8', background: '#102030' })
     expect(res.status).toBe(200)
-    expect(await userLook(CAROL)).toMatchObject({ booking_preset: 'orbit', booking_accent: '#1a73e8', booking_bg_color: '#102030' })
+    expect(await userLook(CAROL)).toMatchObject({ booking_preset: 'zigzag', booking_accent: '#1a73e8', booking_bg_color: '#102030' })
     const html = await page('/lk-carol/chat')
     expect(html).toContain('--pu-green-fill:#1a73e8')
     expect(html).toContain('body{background:#102030}')
@@ -339,7 +339,7 @@ describe('applying a ready-made look', () => {
     expect(await page('/lk-carol/chat')).toContain('<div class="pu-look-bg"')
   })
 
-  it.each(['purple', 'Orbit', 'orbit;}body{display:none', '<script>alert(1)</script>', '__proto__'])(
+  it.each(['purple', 'Zigzag', 'zigzag;}body{display:none', '<script>alert(1)</script>', '__proto__'])(
     'refuses %j: 400, nothing stored, nothing on the page',
     async (bad) => {
       const carol = await as(CAROL)
@@ -357,9 +357,9 @@ describe('applying a ready-made look', () => {
     const carol = await as(CAROL)
     const before = await userLook(CAROL)
     for (const path of ['preset', 'text', 'logo', 'logo/delete', 'video', 'video/delete']) {
-      const anonymous = await postForm(`/dashboard/settings/look/${path}`, null, { preset: 'noir', headline: 'x' })
+      const anonymous = await postForm(`/dashboard/settings/look/${path}`, null, { preset: 'sawtooth', headline: 'x' })
       expect([302, 303, 401], path).toContain(anonymous.status)
-      const forged = await postForm(`/dashboard/settings/look/${path}`, carol.cookie, { csrf: 'wrong', preset: 'noir', headline: 'x' })
+      const forged = await postForm(`/dashboard/settings/look/${path}`, carol.cookie, { csrf: 'wrong', preset: 'sawtooth', headline: 'x' })
       expect(forged.status, path).toBe(403)
     }
     expect(await userLook(CAROL)).toEqual(before)
@@ -379,12 +379,12 @@ describe('applying a ready-made look', () => {
 describe('a team’s look', () => {
   it('a team admin applies it, and the team’s booking page wears it', async () => {
     const alice = await as(ALICE)
-    const res = await postForm(`/dashboard/teams/${TEAM}/look/preset`, alice.cookie, { csrf: alice.csrf, preset: 'riso' })
+    const res = await postForm(`/dashboard/teams/${TEAM}/look/preset`, alice.cookie, { csrf: alice.csrf, preset: 'ribbon' })
     expect(res.status).toBe(200)
-    expect(await res.text()).toContain('Lk Crew: Riso look applied.')
-    expect(await teamLook()).toMatchObject({ booking_preset: 'riso' })
+    expect(await res.text()).toContain('Lk Crew: Ribbon look applied.')
+    expect(await teamLook()).toMatchObject({ booking_preset: 'ribbon' })
     const html = await page('/lk-crew/crew-call')
-    expect(html).toContain('--pu-green-fill:#ff4a1c')
+    expect(html).toContain('--pu-green-fill:#ff6a1f')
     expect(html).toContain('pu-look-bg')
     // Alice's own page is hers, untouched.
     expect(await userLook(ALICE)).toMatchObject({ booking_preset: null })
@@ -394,13 +394,13 @@ describe('a team’s look', () => {
     const before = await teamLook()
     for (const who of [await as(BOB), await as(CAROL)]) {
       for (const path of ['preset', 'text', 'logo/delete', 'video/delete']) {
-        const res = await postForm(`/dashboard/teams/${TEAM}/look/${path}`, who.cookie, { csrf: who.csrf, preset: 'noir', headline: 'Taken over' })
+        const res = await postForm(`/dashboard/teams/${TEAM}/look/${path}`, who.cookie, { csrf: who.csrf, preset: 'sawtooth', headline: 'Taken over' })
         expect(res.status, path).toBe(404)
       }
       expect((await upload(`/dashboard/teams/${TEAM}/look/video`, who, 'video', mp4(), 'video/mp4')).status).toBe(404)
       expect((await upload(`/dashboard/teams/${TEAM}/look/logo`, who, 'logo', pngBytes(), 'image/png')).status).toBe(404)
       expect((await get(`/dashboard/teams/${TEAM}/look/preview`, { cookie: who.cookie })).status).toBe(404)
-      expect((await postForm('/dashboard/teams/team_nope/look/preset', who.cookie, { csrf: who.csrf, preset: 'noir' })).status).toBe(404)
+      expect((await postForm('/dashboard/teams/team_nope/look/preset', who.cookie, { csrf: who.csrf, preset: 'sawtooth' })).status).toBe(404)
     }
     expect(await teamLook()).toEqual(before)
   })
@@ -773,14 +773,14 @@ describe('background video', () => {
 describe('live preview', () => {
   it('is the real booking page, frameable by this site only, never cached', async () => {
     const carol = await as(CAROL)
-    await postForm('/dashboard/settings/look/preset', carol.cookie, { csrf: carol.csrf, preset: 'dune' })
+    await postForm('/dashboard/settings/look/preset', carol.cookie, { csrf: carol.csrf, preset: 'sunrise' })
     const res = await get('/dashboard/settings/look/preview', { cookie: carol.cookie })
     expect(res.status).toBe(200)
     expect(res.headers.get('x-frame-options')).toBe('SAMEORIGIN')
     expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'self'")
     expect(res.headers.get('cache-control')).toBe('no-store')
     const html = await res.text()
-    expect(html).toContain('--pu-green-fill:#c2452d')
+    expect(html).toContain('--pu-green-fill:#d9480f')
     expect(html).toContain('Carol Lk')
     expect(html).toContain('pu-look-bg')
   })
@@ -795,7 +795,7 @@ describe('live preview', () => {
   it('follows unsaved choices from the query — validated, escaped, and never stored', async () => {
     const carol = await as(CAROL)
     const before = await userLook(CAROL)
-    const q = new URLSearchParams({ preset: 'noir', accent: '#abcdef', font: 'syne', headline: '<script>alert(1)</script>', note: 'Draft' })
+    const q = new URLSearchParams({ preset: 'sawtooth', accent: '#abcdef', font: 'syne', headline: '<script>alert(1)</script>', note: 'Draft' })
     const html = await (await get(`/dashboard/settings/look/preview?${q}`, { cookie: carol.cookie })).text()
     expect(html).toContain('--pu-green-fill:#abcdef')
     expect(html).toContain('--pu-font-display:"Syne"')
@@ -815,6 +815,6 @@ describe('live preview', () => {
     const res = await get(`/dashboard/teams/${TEAM}/look/preview`, { cookie: alice.cookie })
     expect(res.status).toBe(200)
     expect(res.headers.get('x-frame-options')).toBe('SAMEORIGIN')
-    expect(await res.text()).toContain('--pu-green-fill:#ff4a1c')
+    expect(await res.text()).toContain('--pu-green-fill:#ff6a1f')
   })
 })
