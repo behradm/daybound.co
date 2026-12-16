@@ -1,0 +1,115 @@
+.db-pricing { border-top: var(--story-rule); padding-bottom: 0 }
+.db-pricing > p {
+  margin-top: 18px;
+  font-size: clamp(17px, 1.45vw, 22px);
+  letter-spacing: -.033em;
+}
+.db-plans {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(16px, 2vw, 32px);
+  margin-top: var(--story-gap);
+}
+.db-plan {
+  --inset: clamp(24px, 3.3vw, 52px);
+  container-type: inline-size;
+  position: relative;
+  padding: var(--inset);
+  border-radius: clamp(18px, 1.6vw, 26px);
+  background: #f0efea;
+}
+.db-plan h3 {
+  font-size: clamp(27px, 6cqw, 38px);
+  letter-spacing: -.05em;
+  margin-bottom: 7px;
+}
+.db-plan img {
+  position: absolute;
+  inset: var(--inset) var(--inset) auto auto;
+  width: 37cqw;
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 50%;
+}
+.db-plan + .db-plan img {
+  clip-path: polygon(0 0, 31% 0, 31% 100%, 34.5% 100%, 34.5% 0, 65.5% 0, 65.5% 100%, 69% 100%, 69% 0, 100% 0, 100% 100%, 0 100%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .db-plan img { transition: transform .7s cubic-bezier(.15,.55,.13,1) }
+  .db-plan:is(:hover, :focus-within) img { transform: rotate(12deg) }
+  .db-plan + .db-plan:is(:hover, :focus-within) img { transform: rotate(-12deg) }
+}
+.db-plan p { font-size: clamp(14px, 3.2cqw, 18px) }
+.db-plan .db-amount {
+  display: flex;
+  align-items: baseline;
+  gap: .7em;
+  margin: clamp(24px, 7cqw, 44px) 0 10px;
+  color: var(--ink);
+}
+.db-amount strong {
+  font-weight: 500;
+  font-size: 24cqw;
+  line-height: .96;
+  letter-spacing: -.083em;
+  margin-left: -.04em;
+}
+.db-plan .button { margin-top: clamp(24px, 6cqw, 38px) }
+
+.db-compare table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  margin: var(--story-gap) 0 24px;
+  text-align: center;
+  font-size: clamp(15px, 1.25vw, 19px);
+  line-height: 1.32;
+  font-variant-numeric: tabular-nums;
+}
+.db-compare :is(th, td) {
+  font-weight: 455;
+  padding: clamp(12px, 1.15vw, 19px) 5px;
+  border-bottom: var(--story-rule);
+}
+.db-compare th:first-child { width: 34%; padding-left: 0; text-align: left }
+.db-compare thead th { font-size: 1.12em; font-weight: 555; letter-spacing: -.04em }
+.db-compare thead th:nth-child(2) { border-radius: 14px 14px 0 0 }
+.db-compare tr > :nth-child(2) { background: #f0efea; font-weight: 630 }
+.db-compare tr:last-child td:nth-child(2) { border-radius: 0 0 14px 14px }
+.db-compare tbody tr:last-child > * { border-bottom: none }
+.db-compare tbody tr:nth-child(-n+2) td { font-size: 1.18em; letter-spacing: -.04em }
+.db-compare small {
+  display: block;
+  font-size: .73em;
+  letter-spacing: -.018em;
+  font-weight: 450;
+  color: var(--muted);
+  margin-top: 3px;
+}
+.db-compare [role="img"] { display: grid; place-items: center }
+.db-compare svg { width: 1.22em; height: 1.22em; stroke-width: 2.25 }
+.db-compare p { font-size: clamp(13px, 1vw, 15px); line-height: 1.65 }
+.db-compare p a {
+  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.db-compare a:hover { color: var(--ink) }
+@media (max-width: 720px) {
+  .db-plans { grid-template-columns: 1fr }
+  .db-plan { --inset: clamp(22px, 6vw, 36px) }
+  .db-compare table { font-size: clamp(12px, 3.45vw, 15px) }
+  .db-compare :is(th, td) { padding-inline: 1px; overflow-wrap: anywhere }
+  .db-compare th:first-child { width: 30%; padding-right: 4px }
+  .db-compare thead th { font-size: 1em }
+  .db-compare small { font-size: max(11px, .75em) }
+}
+
+.db-alternative { padding-block: clamp(42px, 5vw, 84px) }
+.db-alternative h1 { font-size: clamp(38px, 5.2vw, 84px); line-height: 1.06 }
+.db-alternative tbody td, .db-alternative tbody tr:nth-child(-n+2) td {
+  padding: 1em .6em; font-weight: 450; font-size: 1em; letter-spacing: -.025em;
+}
+.db-alternative th:first-child { width: 23% }

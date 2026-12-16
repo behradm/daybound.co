@@ -2,6 +2,70 @@ import { describe, expect, it } from 'vitest'
 import { calendlyAlternativePage, landingPage } from '../../src/http/pages/landing.js'
 import { docsIndexPage } from '../../src/http/pages/docs.js'
 
+describe('Daybound marketing page', () => {
+  const opts = { brandName: 'Daybound', baseUrl: 'https://example.test' }
+
+  it('links to sign-up instead of pitching self-hosting or GitHub stars', () => {
+    const html = landingPage(opts)
+    expect(html).toMatch(/<a\b[^>]*\bhref="\/login"/)
+    expect(html).not.toMatch(/self-host(?:ing| for \$0| on the free tier)|Star on GitHub/i)
+  })
+
+  it('shows only sign-in calls to action when public registration is closed', () => {
+    const html = landingPage({ ...opts, signupsOpen: false })
+    expect(html).toContain('href="/login">Sign in')
+    expect(html).not.toMatch(/Try Daybound|Start 14-day trial|Create your page/)
+  })
+
+  it('gives the preview a still image and defers the video request to the motion preference check', () => {
+    const html = landingPage(opts)
+    expect(html).toContain('src="/daybound/ribbon.svg"')
+    expect(html).toContain('data-src="/daybound/ribbon.mp4"')
+    expect(html).toContain('<video data-scene="ribbon" class="active"')
+    expect(html).not.toMatch(/<video[^>]+ src=|<video[^>]+autoplay/)
+    expect(html).toContain('aria-label="Play background"')
+    expect(html).toContain('Preview only. No meeting booked.')
+    expect(html).toContain('content="https://example.test/daybound/social.png"')
+    expect(docsIndexPage(opts)).not.toContain('/daybound/')
+  })
+
+  it('states both annual totals, the trial and the six-person cap consistently', () => {
+    const html = landingPage(opts)
+    expect(html).toContain('Start 14-day trial')
+    expect(html).toContain('For up to 6 people')
+    for (const [plan, month, year] of [['Solo', 3, 36], ['Team', 6, 72]]) {
+      expect(html).toContain(`<strong>€${month}</strong> / month`)
+      expect(html).toContain(`€${year} billed yearly`)
+      expect(html).toContain(`€${year}<small>${plan}</small>`)
+    }
+    expect(html).toContain('Trial only')
+    expect(html).toContain('https://calendly.com/pricing')
+    expect(html).toContain('https://timetuna.com/')
+    expect(html + calendlyAlternativePage(opts)).not.toMatch(/Get started free|Free, forever|self-host for \$0/)
+  })
+
+  it('keeps the two sample calendars separate from real bookings', () => {
+    const html = landingPage(opts)
+    expect(html).toContain('src="/daybound/casa.webp"')
+    expect(html).toContain('data-src="/daybound/sunset.mp4"')
+    expect(html).toContain('aria-label="Full screen preview"')
+    for (const format of ['launcher', 'inline', 'button', 'text', 'badge']) {
+      expect(html).toContain(`button type="button" data-format="${format}"`)
+    }
+    const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map(match => match[1])
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(html).not.toContain('<form')
+    expect(html.match(/No meeting booked/g)).toHaveLength(2)
+  })
+
+  it('escapes the configured brand and operator wherever they appear', () => {
+    const html = landingPage({ ...opts, brandName: 'Day <b> & "Co"', operator: 'Studio <i> & "Co"' })
+    expect(html).toContain('Day &lt;b&gt; &amp; &quot;Co&quot;')
+    expect(html).toContain('Studio &lt;i&gt; &amp; &quot;Co&quot;')
+    expect(html).not.toMatch(/Day <b>|Studio <i>/i)
+  })
+})
+
 /**
  * Regression: a fresh or self-hosted deployment has no host/event type
  * seeded yet. `landingPage` used to fall back to a hardcoded demo identity
@@ -37,6 +101,26 @@ describe('landingPage with a configured demo', () => {
   it('links the CTA to the same demo path', () => {
     const html = landingPage(opts)
     expect(html).toContain('href="/serge/30min">See a booking page')
+  })
+
+  it('supports hyphens in both the host and event slugs', () => {
+    const html = landingPage({ ...opts, demoPath: '/my-team/intro-call' })
+    expect(html).toContain('href="/my-team/intro-call"')
+    expect(html).toContain('data-user="my-team"')
+    expect(html).toContain('data-event="intro-call"')
+  })
+
+  it.each([
+    'https://host/foo/bar',
+    '//evil',
+    'javascript:alert(1)',
+    '/team/intro" onclick="alert(1)',
+    '/team/intro/extra',
+  ])('omits the demo link and embed for an invalid path %s', (demoPath) => {
+    const html = landingPage({ ...opts, demoPath })
+    expect(html).not.toContain('See a booking page')
+    expect(html).not.toContain('embed.js')
+    expect(html).not.toContain(demoPath)
   })
 })
 

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 720" preserveAspectRatio="xMidYMid slice">
+ <defs>
+  <linearGradient id="blade" x1=".1" y1=".22" x2=".91" y2=".8"><stop stop-color="#f4b0fe"/><stop offset=".35" stop-color="#ac58fa"/><stop offset=".86" stop-color="#5221e1"/><stop offset="1" stop-color="#4014ce"/></linearGradient>
+  <linearGradient id="edge" x1=".04" y1=".1" x2=".8" y2=".87"><stop stop-color="#602bff"/><stop offset=".6" stop-color="#ff3af3"/><stop offset=".99" stop-color="#ffaae1"/></linearGradient>
+  <path id="sheet" d="M0 0H900V208L0 0Z"/>
+ </defs>
+ <path fill="url(#blade)" d="M0 0H800V720H0z"/>
+ <g transform="rotate(18 400 360) translate(-200 -120) scale(1.42 1)">
+ <use href="#sheet" fill="url(#edge)"/><use href="#sheet" y="185" fill="url(#edge)"/>
+ <use href="#sheet" y="370" fill="url(#edge)"/><use href="#sheet" y="555" fill="url(#edge)"/>
+ <use href="#sheet" y="740" fill="url(#edge)"/><use href="#sheet" y="925" fill="url(#edge)"/>
+ </g>
+</svg>
