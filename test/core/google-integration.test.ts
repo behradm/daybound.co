@@ -613,3 +613,21 @@ describe('a Meet room that is still being provisioned', () => {
     expect(calls.filter((c) => /\/events\/evt_x/.test(c.url))).toHaveLength(0)
   })
 })
+
+describe('Google token revoke (account delete)', () => {
+  it('posts the refresh token to the revoke endpoint as a form', async () => {
+    const { fetchImpl, calls } = scriptGoogle([[/oauth2\.googleapis\.com\/revoke/, () => ({ json: {} })]])
+    await createGoogleProvider(deps(fetchImpl)).revoke!(connection())
+    expect(calls).toHaveLength(1)
+    expect(calls[0]!.url).toBe('https://oauth2.googleapis.com/revoke')
+    expect(calls[0]!.method).toBe('POST')
+    expect(calls[0]!.body).toEqual({ token: '1//refresh' })
+  })
+
+  it('treats 400 (already invalid) as done, and throws on anything else', async () => {
+    const gone = scriptGoogle([[/revoke/, () => ({ status: 400, json: { error: 'invalid_token' } })]])
+    await expect(createGoogleProvider(deps(gone.fetchImpl)).revoke!(connection())).resolves.toBeUndefined()
+    const down = scriptGoogle([[/revoke/, () => ({ status: 503, json: {} })]])
+    await expect(createGoogleProvider(deps(down.fetchImpl)).revoke!(connection())).rejects.toThrow(/HTTP 503/)
+  })
+})

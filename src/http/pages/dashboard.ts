@@ -54,6 +54,7 @@ import { slotStateClassName } from '../../core/slot-state.js'
 import { slugify } from '../../core/domain/booking-service.js'
 import { formatInZone, localDateString, offsetLabel } from '../../core/time/zone.js'
 import type { ResolvedHost } from '../../core/domain/hosts.js'
+import { accountDataSection } from './account.js'
 import { avatarHtml, escapeHtml, hostsSentence, joinNames, logoHtml, shellFoot, shellHead } from './booking.js'
 
 // ---------------------------------------------------------------------------
@@ -2452,6 +2453,7 @@ export function settingsPage(d: SettingsPageData): string {
   <p class="pu-muted">Besides email: post your bookings to a Slack channel or a Telegram chat. A team's channels are set on its card under Teams.</p>
   ${channelsPanel({ csrf: d.csrf, action: '/dashboard/notifications', channels: d.channels, errorKey: 'channel', errors, draft: d.channelDraft, idPrefix: 'ch' })}
 </section>
+${accountDataSection({ csrf: d.csrf, email: d.user.email, errors })}
 </section>` +
     shellBottom(d.brandName)
   )

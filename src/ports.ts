@@ -66,6 +66,7 @@ export interface Repositories {
   polls: PollRepository
   idempotency: IdempotencyRepository
   settings: SettingsRepository
+  account: AccountRepository
 
   /** Counts for the opt-in telemetry ping (ADR-0006 §5). Nothing identifying. */
   telemetryCounts(): Promise<{ users: number; eventTypes: number; bookings: number }>
@@ -76,6 +77,40 @@ export interface Repositories {
    * than their own last edit. Null when nothing was written.
    */
   bookmark(): string | null
+}
+
+/**
+ * Closing an account (core/domain/account.ts). Separate from `UserRepository`
+ * because the delete spans every table that names a user, and it has to be
+ * ONE batch: a failure part-way must not leave a user who can still sign in
+ * to half an account.
+ */
+export interface AccountRepository {
+  /**
+   * Delete the user and everything that points at them, in one D1 batch.
+   *
+   * Refused — nothing written, `'refused'` — when, at the moment of the
+   * write, the user is the instance's last admin, the last admin of a team
+   * that still has other members, or still hosts a confirmed booking that
+   * starts after `now` (the caller cancels those first, through the normal
+   * cancel path, so the guests are told). The guards are evaluated inside
+   * the batch, so a booking or a role change landing between the caller's
+   * own checks and this write still stops it.
+   *
+   * Teams where the user is the only member go with them, with their event
+   * types. Past bookings they hosted alone are deleted; bookings shared with
+   * other hosts are kept, with the user taken off the host list.
+   *
+   * @returns `'gone'` when there was no such user.
+   */
+  deleteUser(userId: string, now: number): Promise<'deleted' | 'refused' | 'gone'>
+  /**
+   * Whether any row still shows this stored image key — a user's photo, a
+   * team's or an event type's logo, or the instance's company logo. Image
+   * keys are content-addressed, so two people uploading the same picture
+   * share one object, and only an unreferenced one may be removed.
+   */
+  imageInUse(key: string): Promise<boolean>
 }
 
 export interface UserRepository {
@@ -260,6 +295,12 @@ export interface BookingRepository {
   byId(id: string): Promise<Booking | null>
   byManageToken(tokenHash: string): Promise<Booking | null>
   listForHost(hostUserId: string, range: Interval): Promise<Booking[]>
+  /**
+   * Every booking the user hosts or co-hosts, any status, any time, newest
+   * start first — the account export and the account delete, which must
+   * see all of them, not a window or a page.
+   */
+  listAllForHost(hostUserId: string): Promise<Booking[]>
   /**
    * The host's bookings for the dashboard list, one view at a time.
    * `upcoming` is confirmed and not yet over, soonest first; `past` is
@@ -598,6 +639,13 @@ export interface CalendarProvider {
    * account it is for, since the calendar flow asks for no identity scope.
    */
   listCalendars(conn: CalendarConnection): Promise<Array<{ id: string; name: string; primary: boolean; accountEmail?: string }>>
+  /**
+   * Revoke the stored grant at the provider, when the provider has a way to
+   * do that for one token. Absent where it has none (Microsoft: there is no
+   * endpoint that revokes a single refresh token). Best-effort: the caller
+   * deletes the stored tokens either way.
+   */
+  revoke?(conn: CalendarConnection): Promise<void>
 }
 
 /**
@@ -769,6 +817,8 @@ export type SignupPolicy =
 export interface BlobStorage {
   get(key: string): Promise<{ bytes: Uint8Array; contentType: string } | null>
   put(key: string, value: Uint8Array, contentType: string): Promise<void>
+  /** Remove an object; a missing key is not an error. */
+  delete(key: string): Promise<void>
 }
 
 // ---------------------------------------------------------------------------

@@ -25,11 +25,20 @@ import {
   type CalendarProviderDeps,
   expectOk,
   isRecord,
+  loadTokens,
   providerFetch,
   readJson,
 } from '../oauth.js'
 
 const API = 'https://www.googleapis.com/calendar/v3'
+
+/**
+ * Google's token revocation endpoint. Takes an access OR refresh token;
+ * revoking either ends the whole grant. 200 on success, 400 for a token
+ * that is already invalid (developers.google.com/identity/protocols/oauth2/web-server,
+ * "Revoking a token").
+ */
+const REVOKE_URL = 'https://oauth2.googleapis.com/revoke'
 
 /** Google's documented ceiling for a single freeBusy query. */
 const MAX_CALENDARS_PER_QUERY = 50
@@ -156,6 +165,23 @@ export function createGoogleProvider(deps: CalendarProviderDeps): CalendarProvid
       // must still be able to cancel the booking.
       if (res.status === 404 || res.status === 410) return
       await expectOk(conn, res, 'events.delete')
+    },
+
+    async revoke(conn) {
+      const tokens = await loadTokens(deps, conn)
+      const token = tokens.refreshToken || tokens.accessToken
+      if (!token) return
+      const doFetch = deps.fetch ?? globalThis.fetch.bind(globalThis)
+      const res = await doFetch(REVOKE_URL, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ token }).toString(),
+      })
+      // 400 means Google no longer honours this token — revoked already,
+      // which is the outcome wanted. Anything else is worth a log line.
+      if (!res.ok && res.status !== 400) {
+        throw new CalendarApiError('google', `token revoke for connection ${conn.id} failed with HTTP ${res.status}`)
+      }
     },
 
     async listCalendars(conn) {

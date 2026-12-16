@@ -84,6 +84,8 @@ import { changeBookingHosts } from '../core/domain/booking-hosts.js'
 import { saveCalendarConnection } from './calendar-connect.js'
 import { insightsPage } from './pages/insights.js'
 import { mountPollDashboard } from './poll-routes.js'
+import { mountAccountRoutes } from './account-routes.js'
+import { DELETE_ERROR_KEY } from './pages/account.js'
 import { CHANNEL_EVENTS, channelAad, parseChannelEvents, parseDestination, type ChannelConfig, type NotificationChannel } from '../core/domain/chat-notify.js'
 import { postChatMessage } from '../adapters/chat.js'
 import { parseDigestHour } from '../core/domain/digest.js'
@@ -2339,6 +2341,13 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         notice: 'Photo removed.',
       }),
     )
+  })
+
+  // Your data: export and account deletion (account-routes.ts).
+  mountAccountRoutes(app, {
+    ports, requireSession, csrfOk, csrfRejected, cancelBooking, secureCookies,
+    settingsWithError: async (c, message, status) =>
+      c.html(settingsPage({ brandName, baseUrl: ports.config.baseUrl, user: c.get('user'), csrf: c.get('csrf'), emailDelivery, ...(emailProblem ? { emailProblem } : {}), channels: await c.get('repos').channels.listForOwner('user', c.get('user').id), errors: { [DELETE_ERROR_KEY]: message } }), status),
   })
 
   // ===========================================================================
