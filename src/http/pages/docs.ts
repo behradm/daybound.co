@@ -516,36 +516,40 @@ export function docsApiPage(opts: DocsPageOptions): string {
 // /docs/mcp
 // ---------------------------------------------------------------------------
 
-const MCP_TOOLS: Array<[string, string, string, string]> = [
+/** The docs table: group, then [tool, scope, what it does, arguments]. The workers test checks it lists every tool the server registers. */
+export const MCP_TOOL_GROUPS: Array<[string, Array<[string, string, string, string]>]> = [
   [
-    'list_event_types',
-    'read',
-    'List the bookable event types owned by the API key holder — id, title, duration, and public booking URL.',
-    'includeInactive (boolean, optional; default false)',
+    'Scheduling',
+    [
+      ['list_event_types', 'read', 'Your bookable meeting types, and your teams’ — id, title, duration, questions, public link.', 'includeInactive'],
+      ['get_available_slots', 'read', 'Bookable start times for a meeting type in a window, as UTC instants plus a local rendering.', 'eventTypeId; from, to, timezone, limit'],
+      ['create_booking', 'write', 'Book a slot for a guest. start must be copied exactly from get_available_slots.', 'eventTypeId, start, guestName, guestEmail; guestTimezone, answers, idempotencyKey'],
+      ['reschedule_booking', 'write', 'Move a confirmed booking to a new slot. The guest is emailed; a new booking id is returned.', 'bookingId, newStart; reason'],
+      ['cancel_booking', 'write', 'Cancel a confirmed booking, free its time and email the guest. Cannot be undone.', 'bookingId; reason'],
+    ],
   ],
   [
-    'get_available_slots',
-    'read',
-    'List bookable start times for an event type in a window. Each slot is a UTC instant plus a rendering in the requested timezone.',
-    'eventTypeId (required); from, to, timezone, limit (1–200, default 50)',
+    'Your bookings',
+    [
+      ['list_bookings', 'read', 'The bookings you see in your dashboard — yours, plus every booking of a team you are an admin of. Filter and page with a cursor.', 'status (upcoming, past, cancelled, all); from, to ("2026-12-21" or ISO); eventTypeId; guest; timezone; limit (1–100); cursor'],
+      ['get_booking', 'read', 'One booking in full: guest, answers, status, times in UTC and in your and the guest’s timezones, hosts, meeting link.', 'bookingId'],
+    ],
   ],
   [
-    'create_booking',
-    'write',
-    'Book a slot for a guest. start must be exactly a slot start returned by get_available_slots.',
-    'eventTypeId, start, guestName, guestEmail (required); guestTimezone, answers, idempotencyKey',
-  ],
-  [
-    'reschedule_booking',
-    'write',
-    'Move a confirmed booking to a new time. Returns a new booking id — the old one is marked rescheduled.',
-    'bookingId, newStart (required); reason',
-  ],
-  [
-    'cancel_booking',
-    'write',
-    'Cancel a confirmed booking, free its time, and notify the guest. Cannot be undone.',
-    'bookingId (required); reason',
+    'Settings',
+    [
+      ['get_event_type', 'read', 'All settings of one meeting type, and whether you may edit it.', 'eventTypeId'],
+      ['create_event_type', 'write', 'A new meeting type with its own link, for you or a team you are an admin of.', 'title, durationMinutes; slug, description, locationType, locationValue, questions, active, buffers, notice, limits, scheduleId, teamId, schedulingType'],
+      ['update_event_type', 'write', 'Change any of those settings; active false switches it off.', 'eventTypeId; any field above except teamId and schedulingType'],
+      ['list_schedules', 'read', 'Your working-hours schedules: weekly hours per day, timezone, date overrides.', 'none'],
+      ['update_schedule', 'write', 'Change some days’ hours, the timezone or the name of a schedule.', 'scheduleId (default: your default); weekly {"monday": ["09:00-17:00"], "friday": []}; timezone; name'],
+      ['set_date_override', 'write', 'A day off, or different hours on one date.', 'date; ranges (empty = day off); scheduleId'],
+      ['remove_date_override', 'write', 'Back to the usual hours on that date.', 'date; scheduleId'],
+      ['get_booking_look', 'read', 'Your booking page look and your teams’, plus the 10 ready-made looks and the fonts to choose from.', 'none'],
+      ['update_booking_look', 'write', 'Apply a look, set accent and background colours, font, welcome headline and note.', 'look, accent, background, font, headline, note (null removes); teamId'],
+      ['get_profile', 'read', 'Name, email, timezone, job title, company, booking link, teams and your role in each.', 'none'],
+      ['update_profile', 'write', 'Change name, job title, company, company link or timezone.', 'name, jobTitle, company, companyUrl, timezone'],
+    ],
   ],
 ]
 
@@ -553,49 +557,67 @@ function mcpContent(opts: DocsPageOptions): string {
   const githubUrl = opts.githubUrl ?? DEFAULT_GITHUB_URL
   const repoBlob = `${githubUrl}/blob/main`
   const base = opts.baseUrl.replace(/\/$/, '')
+  const count = MCP_TOOL_GROUPS.reduce((n, [, tools]) => n + tools.length, 0)
 
-  const rows = MCP_TOOLS.map(
-    ([name, scope, description, params]) =>
-      `<tr><td class="pu-time">${escapeHtml(name)}</td><td class="pu-time">${escapeHtml(scope)}</td><td>${escapeHtml(description)}</td><td class="pu-muted">${escapeHtml(params)}</td></tr>`,
-  ).join('\n')
-
-  return `
-<p>A Model Context Protocol server at <span class="pu-time">/mcp</span> &mdash;
-  JSON-RPC 2.0 over a single HTTP POST, no SSE stream, no session id. It
-  speaks protocol versions <span class="pu-time">2025-11-25</span>,
-  <span class="pu-time">2025-06-18</span> and
-  <span class="pu-time">2025-03-26</span>.</p>
-
-<h2>Authority</h2>
-<p>An agent's authority is exactly its API key's &mdash; the same
-  authentication and the same <span class="pu-time">read</span>/<span class="pu-time">write</span>
-  scopes as the REST API. An agent can do nothing to a calendar that the
-  key's owner couldn't do themselves, and <span class="pu-time">tools/list</span>
-  only returns the tools the presented key's scopes actually allow.</p>
-
-<h2>Connect</h2>
-${pre(`curl ${base}/mcp \\\n  -X POST \\\n  -H "Authorization: Bearer pk_..." \\\n  -H "Content-Type: application/json" \\\n  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}'`)}
-
-<h2>The five tools</h2>
+  const tables = MCP_TOOL_GROUPS.map(([group, tools]) => {
+    const rows = tools
+      .map(
+        ([name, scope, description, params]) =>
+          `<tr><td class="pu-time">${escapeHtml(name)}</td><td class="pu-time">${escapeHtml(scope)}</td><td>${escapeHtml(description)}</td><td class="pu-muted">${escapeHtml(params)}</td></tr>`,
+      )
+      .join('\n')
+    return `<h3>${escapeHtml(group)}</h3>
 <div class="pu-docs-table-wrap"><table>
-<thead><tr><th scope="col">Tool</th><th scope="col">Scope</th><th scope="col">Does</th><th scope="col">Parameters</th></tr></thead>
+<thead><tr><th scope="col">Tool</th><th scope="col">Scope</th><th scope="col">Does</th><th scope="col">Arguments</th></tr></thead>
 <tbody>
 ${rows}
 </tbody>
-</table></div>
+</table></div>`
+  }).join('\n')
+
+  return `
+<p>A Model Context Protocol server at <span class="pu-time">${escapeHtml(base)}/mcp</span>
+  that lets an AI assistant &mdash; Claude, ChatGPT or any MCP client &mdash; see
+  your bookings and change your settings for you. JSON-RPC 2.0 over a single
+  HTTP POST (Streamable HTTP, no SSE stream, no session id); protocol versions
+  <span class="pu-time">2025-11-25</span>, <span class="pu-time">2025-06-18</span>
+  and <span class="pu-time">2025-03-26</span>.</p>
+
+<h2>Connect</h2>
+<p>Create an API key in the dashboard under <strong>API keys</strong>. A
+  <span class="pu-time">read</span> key sees bookings and settings; a
+  <span class="pu-time">read + write</span> key can also change them. Then add the
+  server to your assistant.</p>
+<p><strong>Claude Code</strong></p>
+${pre(`claude mcp add --transport http daybound ${base}/mcp \\\n  --header "Authorization: Bearer pk_..."`)}
+<p><strong>Any MCP client</strong> that can send a header: server URL
+  <span class="pu-time">${escapeHtml(base)}/mcp</span>, header
+  <span class="pu-time">Authorization: Bearer pk_...</span>.</p>
+${pre(`curl ${base}/mcp \\\n  -X POST \\\n  -H "Authorization: Bearer pk_..." \\\n  -H "Content-Type: application/json" \\\n  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}'`)}
+
+<h2>Authority</h2>
+<p>The assistant can do exactly what you could do in the dashboard, and no
+  more: it sees the bookings your dashboard shows you (yours, plus your teams'
+  when you are a team admin), changes only your own settings and those of teams
+  you are an admin of, and every change passes the same checks as the
+  dashboard's forms. <span class="pu-time">tools/list</span> only returns the
+  tools your key's scopes allow. Nothing destructive is offered: no deleting
+  meeting types, schedules, teams or the account, no removing teammates, no API
+  keys. Settings changes are limited to 120 an hour per account.</p>
+
+<h2>The ${count} tools</h2>
+${tables}
 
 <h2>Example: calling a tool</h2>
-${pre(`{\n  "jsonrpc": "2.0",\n  "id": 2,\n  "method": "tools/call",\n  "params": {\n    "name": "get_available_slots",\n    "arguments": { "eventTypeId": "evt_abc123", "timezone": "Europe/Berlin" }\n  }\n}`)}
+${pre(`{\n  "jsonrpc": "2.0",\n  "id": 2,\n  "method": "tools/call",\n  "params": {\n    "name": "list_bookings",\n    "arguments": { "status": "upcoming", "guest": "acme.com", "limit": 10 }\n  }\n}`)}
 <p class="pu-muted">A tool that ran and refused &mdash; a taken slot, an
-  unknown booking id &mdash; comes back as a normal JSON-RPC result with
-  <span class="pu-time">isError: true</span> and a readable message, so the
-  model can decide what to do next rather than treat it as a transport
-  failure.</p>
+  unknown booking id, a value the dashboard would reject &mdash; comes back as a
+  normal JSON-RPC result with <span class="pu-time">isError: true</span> and a
+  readable message naming the field, so the model can fix it and try again.</p>
 
 <div class="pu-docs-callout">
-  <p>All times are UTC instants; a timezone parameter only changes how a slot
-    is rendered, never which slots exist.
-    <span class="pu-time">create_booking</span>'s
+  <p>All times are UTC instants; a timezone parameter only changes how a time
+    is shown. <span class="pu-time">create_booking</span>'s
     <span class="pu-time">start</span> must be copied exactly from a slot
     returned by <span class="pu-time">get_available_slots</span> &mdash; an
     arbitrary time is refused even if it looks free.</p>
@@ -611,7 +633,7 @@ export function docsMcpPage(opts: DocsPageOptions): string {
     opts,
     '/docs/mcp',
     'MCP server',
-    'A Model Context Protocol server exposing five scheduling tools to AI agents, scoped to the calling API key.',
+    'Connect Claude, ChatGPT or any MCP client to see your bookings and change your settings, with exactly the reach you have in the dashboard.',
     mcpContent(opts),
   )
 }

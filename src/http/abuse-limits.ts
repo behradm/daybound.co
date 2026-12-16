@@ -46,6 +46,13 @@ export const API_BOOKING_USER_LIMIT: AbuseLimit = { limit: 60, windowSeconds: 36
  */
 export const API_AUTH_FAILURE_IP_LIMIT: AbuseLimit = { limit: 30, windowSeconds: 600 }
 
+/**
+ * MCP settings changes (meeting types, hours, look, profile) per user, across
+ * every key and connected app. A person changes settings a handful of times
+ * a day; an agent stuck in a loop is stopped at 120 an hour.
+ */
+export const MCP_SETTINGS_USER_LIMIT: AbuseLimit = { limit: 120, windowSeconds: 3600 }
+
 /** Webhooks one user may register. */
 export const MAX_WEBHOOKS_PER_USER = 10
 

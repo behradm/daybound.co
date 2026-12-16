@@ -2764,18 +2764,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const jobTitleRaw = String(form.get('job_title') ?? '').trim()
     const companyRaw = String(form.get('company') ?? '').trim()
     const companyUrlRaw = String(form.get('company_url') ?? '').trim()
-    const errors: Record<string, string> = {}
-
-    if (name.length === 0) errors['name'] = 'Name is required'
-    else if (name.length > 120) errors['name'] = 'Must be 120 characters or fewer'
-    if (jobTitleRaw.length > 120) errors['job_title'] = 'Must be 120 characters or fewer'
-    if (companyRaw.length > 120) errors['company'] = 'Must be 120 characters or fewer'
-    // The URL lands in an href on a public page — only absolute http(s), so a
-    // stored value can never be a javascript:/data: scheme.
-    if (companyUrlRaw.length > 200) errors['company_url'] = 'Must be 200 characters or fewer'
-    else if (companyUrlRaw !== '' && !isHttpUrl(companyUrlRaw)) {
-      errors['company_url'] = 'Must be a full link starting with https://'
-    }
+    const errors = validateProfileFields({ name, jobTitle: jobTitleRaw, company: companyRaw, companyUrl: companyUrlRaw })
 
     if (Object.keys(errors).length > 0) {
       return c.html(
@@ -4498,13 +4487,33 @@ function locationTypeOf(value: string): EventType['locationType'] {
 }
 
 /**
+ * The profile form's rules — name, job title, company and company link,
+ * already trimmed. Keyed by the form's field names. Shared with the MCP
+ * server's `update_profile`, so the two cannot drift.
+ */
+export function validateProfileFields(input: { name: string; jobTitle: string; company: string; companyUrl: string }): Record<string, string> {
+  const errors: Record<string, string> = {}
+  if (input.name.length === 0) errors['name'] = 'Name is required'
+  else if (input.name.length > 120) errors['name'] = 'Must be 120 characters or fewer'
+  if (input.jobTitle.length > 120) errors['job_title'] = 'Must be 120 characters or fewer'
+  if (input.company.length > 120) errors['company'] = 'Must be 120 characters or fewer'
+  // The URL lands in an href on a public page — only absolute http(s), so a
+  // stored value can never be a javascript:/data: scheme.
+  if (input.companyUrl.length > 200) errors['company_url'] = 'Must be 200 characters or fewer'
+  else if (input.companyUrl !== '' && !isHttpUrl(input.companyUrl)) {
+    errors['company_url'] = 'Must be a full link starting with https://'
+  }
+  return errors
+}
+
+/**
  * Field-level validation for an event type.
  *
  * The duration rule is not cosmetic: bookings claim 5-minute buckets
  * (ADR-0002 §1), so a duration off the grid would claim a bucket it does not
  * fill and quietly block time nobody booked.
  */
-async function validateEventType(
+export async function validateEventType(
   repos: Repositories,
   user: User,
   draft: EventType,

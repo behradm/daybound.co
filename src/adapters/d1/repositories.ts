@@ -726,6 +726,63 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
       }
       return rows.map((r) => mapBooking(r)!).filter(Boolean)
     },
+    async search(opts) {
+      // Visibility first, exactly as `/dashboard/bookings/:id` decides it:
+      // the user attends the booking, or it was booked through an event type
+      // of a team they manage. A deleted event type is gone from
+      // `event_types`, so its bookings fall back to "attends" only — the
+      // same as the dashboard, which finds no team for them either.
+      const visible: string[] = [`(host_user_id = ? OR host_user_ids_json LIKE '%"' || ? || '"%')`]
+      const binds: unknown[] = [opts.userId, opts.userId]
+      if (opts.allTeams) {
+        visible.push('event_type_id IN (SELECT id FROM event_types WHERE owner_team_id IS NOT NULL)')
+      } else if (opts.managedTeamIds.length > 0) {
+        visible.push(`event_type_id IN (SELECT id FROM event_types WHERE owner_team_id IN (${opts.managedTeamIds.map(() => '?').join(',')}))`)
+        binds.push(...opts.managedTeamIds)
+      }
+      const where: string[] = [`(${visible.join(' OR ')})`]
+
+      if (opts.view === 'upcoming') {
+        where.push(`status = 'confirmed' AND end_utc > ?`)
+        binds.push(opts.now)
+      } else if (opts.view === 'past') {
+        where.push(`status = 'confirmed' AND end_utc <= ?`)
+        binds.push(opts.now)
+      } else if (opts.view === 'cancelled') {
+        where.push(`status = 'cancelled'`)
+      }
+      if (opts.from !== undefined) {
+        where.push('start_utc >= ?')
+        binds.push(opts.from)
+      }
+      if (opts.to !== undefined) {
+        where.push('start_utc < ?')
+        binds.push(opts.to)
+      }
+      if (opts.eventTypeId !== undefined) {
+        where.push('event_type_id = ?')
+        binds.push(opts.eventTypeId)
+      }
+      if (opts.guest !== undefined && opts.guest !== '') {
+        // LIKE is ASCII-case-insensitive in SQLite; the pattern's own
+        // wildcards are escaped so "50%" finds "50%", not everything.
+        const pattern = `%${opts.guest.toLowerCase().replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`
+        where.push(`(lower(guest_name) LIKE ? ESCAPE '\\' OR lower(guest_email) LIKE ? ESCAPE '\\')`)
+        binds.push(pattern, pattern)
+      }
+      const ascending = opts.view === 'upcoming'
+      if (opts.after) {
+        where.push(ascending ? '(start_utc > ? OR (start_utc = ? AND id > ?))' : '(start_utc < ? OR (start_utc = ? AND id < ?))')
+        binds.push(opts.after.startUtc, opts.after.startUtc, opts.after.id)
+      }
+      const dir = ascending ? 'ASC' : 'DESC'
+      const rows = await all<Record<string, unknown>>(
+        `SELECT * FROM bookings WHERE ${where.join(' AND ')} ORDER BY start_utc ${dir}, id ${dir} LIMIT ?`,
+        ...binds,
+        opts.limit,
+      )
+      return rows.map((r) => mapBooking(r)!).filter(Boolean)
+    },
     async statsForEventTypes(eventTypeIds, range) {
       if (eventTypeIds.length === 0) return []
       const marks = eventTypeIds.map(() => '?').join(',')

@@ -1488,9 +1488,22 @@ describe('MCP server', () => {
     expect(tools.map((t) => t.name).sort()).toEqual([
       'cancel_booking',
       'create_booking',
+      'create_event_type',
       'get_available_slots',
+      'get_booking',
+      'get_booking_look',
+      'get_event_type',
+      'get_profile',
+      'list_bookings',
       'list_event_types',
+      'list_schedules',
+      'remove_date_override',
       'reschedule_booking',
+      'set_date_override',
+      'update_booking_look',
+      'update_event_type',
+      'update_profile',
+      'update_schedule',
     ])
     expect(tools.find((t) => t.name === 'create_booking')!.inputSchema.required).toContain('start')
   })
@@ -1502,7 +1515,16 @@ describe('MCP server', () => {
 
     const list = await rpc(app, seed.apiKey, 'tools/list')
     const tools = list.body.result?.['tools'] as Array<{ name: string }>
-    expect(tools.map((t) => t.name).sort()).toEqual(['get_available_slots', 'list_event_types'])
+    expect(tools.map((t) => t.name).sort()).toEqual([
+      'get_available_slots',
+      'get_booking',
+      'get_booking_look',
+      'get_event_type',
+      'get_profile',
+      'list_bookings',
+      'list_event_types',
+      'list_schedules',
+    ])
 
     const denied = await rpc(app, seed.apiKey, 'tools/call', {
       name: 'cancel_booking',
@@ -1644,14 +1666,18 @@ describe('MCP server', () => {
     const app = buildApp(ports)
     const seed = await seedHost(ports)
 
+    // Unknown tool: -32602, the spec's own example (2025-11-25 and later).
     const unknown = await rpc(app, seed.apiKey, 'tools/call', { name: 'delete_everything', arguments: {} })
-    expect(unknown.body.error?.code).toBe(-32601)
+    expect(unknown.body.error?.code).toBe(-32602)
 
     const badArgs = await rpc(app, seed.apiKey, 'tools/call', {
       name: 'get_available_slots',
       arguments: { eventTypeId: seed.eventType.id, timezone: 'Mars/Olympus' },
     })
-    expect(badArgs.body.error?.code).toBe(-32602)
+    // Bad tool arguments are a tool execution error the model can read and
+    // fix (spec 2025-11-25: input validation errors are not protocol errors).
+    expect(badArgs.body.error).toBeUndefined()
+    expect(badArgs.body.result?.['isError']).toBe(true)
 
     const badMethod = await rpc(app, seed.apiKey, 'resources/list')
     expect(badMethod.body.error?.code).toBe(-32601)
@@ -1682,7 +1708,8 @@ describe('MCP server', () => {
         guestEmail: 'not-an-email',
       },
     })
-    expect(badEmail.body.error?.code).toBe(-32602)
+    expect(badEmail.body.result?.['isError']).toBe(true)
+    expect(JSON.stringify(badEmail.body.result)).toContain('guestEmail')
   })
 })
 

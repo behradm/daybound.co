@@ -31,6 +31,7 @@ import type { InsightsPort,
   TeamInviteRepository,
   BlobStorage,
   BookingListOptions,
+  BookingSearchOptions,
   BookingRepository,
   CalendarConnectionRepository,
   EmailMessage,
@@ -285,6 +286,35 @@ export function createFakeRepositories(): FakeRepositories {
         if (b.status === 'cancelled' && b.cancelledAt !== null && b.cancelledAt >= range.start && b.cancelledAt < range.end) bump(b.eventTypeId, b.cancelledAt, 'cancelled')
       }
       return [...out.values()]
+    },
+    async search(opts: BookingSearchOptions) {
+      // The fake keeps no event types (`eventTypes` is unimplemented), so the
+      // managed-team half of visibility is exercised against D1 only.
+      const ascending = opts.view === 'upcoming'
+      const guest = opts.guest?.toLowerCase()
+      return [...bookings.values()]
+        .filter((b) => {
+          if (b.hostUserId !== opts.userId && !b.hostUserIds.includes(opts.userId)) return false
+          if (opts.view === 'upcoming' && !(b.status === 'confirmed' && b.endUtc > opts.now)) return false
+          if (opts.view === 'past' && !(b.status === 'confirmed' && b.endUtc <= opts.now)) return false
+          if (opts.view === 'cancelled' && b.status !== 'cancelled') return false
+          if (opts.from !== undefined && b.startUtc < opts.from) return false
+          if (opts.to !== undefined && b.startUtc >= opts.to) return false
+          if (opts.eventTypeId !== undefined && b.eventTypeId !== opts.eventTypeId) return false
+          if (guest && !b.guestName.toLowerCase().includes(guest) && !b.guestEmail.toLowerCase().includes(guest)) return false
+          if (opts.after) {
+            const a = opts.after
+            const later = b.startUtc > a.startUtc || (b.startUtc === a.startUtc && b.id > a.id)
+            const earlier = b.startUtc < a.startUtc || (b.startUtc === a.startUtc && b.id < a.id)
+            if (ascending ? !later : !earlier) return false
+          }
+          return true
+        })
+        .sort((a, b) => {
+          const d = a.startUtc - b.startUtc || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+          return ascending ? d : -d
+        })
+        .slice(0, opts.limit)
     },
     async listForHostByStatus(hostUserId: string, opts: BookingListOptions) {
       const mine = [...bookings.values()].filter((b) => b.hostUserId === hostUserId || b.hostUserIds.includes(hostUserId))

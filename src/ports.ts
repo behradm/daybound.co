@@ -352,6 +352,15 @@ export interface BookingRepository {
    */
   listForHostByStatus(hostUserId: string, opts: BookingListOptions): Promise<Booking[]>
   /**
+   * The bookings one user may see, filtered and paged — the MCP server's
+   * `list_bookings`. A row is visible when the user attends it (same
+   * primary-OR-co-host match as `listForHost`) or when it was booked through
+   * an event type of a team they manage (`managedTeamIds`, or every team's
+   * for `allTeams`) — exactly the rows `/dashboard/bookings/:id` opens for
+   * them. Keyset paging on (start_utc, id) in the view's order.
+   */
+  search(opts: BookingSearchOptions): Promise<Booking[]>
+  /**
    * Confirmed bookings whose `start_utc` falls in `range` — the caller
    * resolves a host-local calendar day to a UTC range (`dayRange`) before
    * calling this, because only the caller knows which host's timezone that
@@ -461,6 +470,28 @@ export interface BookingListOptions {
   view: BookingListView
   now: number
   /** Cap on rows, so a busy host's history cannot become a full scan. */
+  limit: number
+}
+
+/** `upcoming`/`past`/`cancelled` as on the dashboard; `all` is every status, newest start first. */
+export type BookingSearchView = BookingListView | 'all'
+
+export interface BookingSearchOptions {
+  userId: string
+  /** Teams whose bookings the user may see without attending (they manage them). */
+  managedTeamIds: string[]
+  /** The instance admin: every team's bookings. */
+  allTeams: boolean
+  view: BookingSearchView
+  now: number
+  /** Start time window, `start_utc >= from` and `start_utc < to`. */
+  from?: number
+  to?: number
+  eventTypeId?: string
+  /** Case-insensitive substring of the guest's name or email. */
+  guest?: string
+  /** The last row of the previous page; the next page starts after it. */
+  after?: { startUtc: number; id: string }
   limit: number
 }
 
