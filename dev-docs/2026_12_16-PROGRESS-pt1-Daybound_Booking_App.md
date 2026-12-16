@@ -73,6 +73,8 @@ Behrad, 16.12.2026: "want to keep the first version" — version 1 stays small. 
 | Booking emails to guest and host | ✅ in Punctual, needs an email provider when online |
 | Behrad's design, video backgrounds | To build |
 | Daybound name and logo everywhere (no "punctual" footer) | To build |
+| Team invites by email (teammate accepts before joining) | To build |
+| Each customer's own colours and background | To build |
 
 | Not in version 1 | Why |
 |---|---|
@@ -82,7 +84,7 @@ Behrad, 16.12.2026: "want to keep the first version" — version 1 stays small. 
 | Separate locked spaces per company | Not needed for one-person businesses and small teams |
 | Mobile apps | Web page works on phones |
 
-**Open — Behrad to decide:** are "team invites by email" (scope item 3) and "each customer's own colours and background" (scope item 4) in version 1 or later?
+**Decided by Behrad, 16.12.2026:** team invites by email (scope item 3) and each customer's own colours and background (scope item 4) are in version 1 ("v1").
 
 **Done when:** a stranger can sign up, connect Google Calendar, share a Daybound link styled by Behrad's design, and a guest can book, reschedule and cancel, with real emails arriving.
 
@@ -130,6 +132,7 @@ npm run dev            # http://localhost:8787
 | Base: CCCrafts/punctual | Claude, on Behrad's MIT requirement | MIT; teams, calendars and reminders already built; 968 tests |
 | Repo at `/Users/abm/CascadeProjects/daybound.co`, worktrees in `/Users/abm/CascadeProjects/daybound.co-worktrees/` | Claude | Behrad created and named this folder |
 | Upstream kept as git remote `upstream` | Claude | Pull Punctual fixes later |
+| Team invites by email and per-customer colours are in version 1 | Behrad, 16.12.2026 | "v1" |
 
 **Open items (assumed, not confirmed by Behrad):**
 - Product name "Daybound" taken from the folder name `daybound.co`.
@@ -151,7 +154,7 @@ npm run dev            # http://localhost:8787
 - **Proof:** `npm test` 57 files, 975 tests passed (7 new in `test/core/local-inbox.test.ts`); typecheck clean.
 - **Owner:** Behrad
 - **Blocker:** none
-- **Next:** Behrad decides whether team invites and per-customer colours are in version 1.
+- **Next:** push to GitHub once Behrad approves the `workflow` permission; then Behrad's design direction.
 
 ### 2026-12-16 — Claude
 
