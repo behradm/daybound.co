@@ -1,28 +1,27 @@
 ---
 date_created: 2026-12-16
-date_edited: 2026-12-16T22:25
+date_edited: 2026-12-16
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
 status: PROGRESS
 series: daybound-booking-app
 part: 7
 lineage: ["DBA"]
 progress:
-  start_line: 57
+  start_line: 56
   start_heading: "## Progress"
-  updated_by: Claude
+  updated_by: Codex
   summary: >
-    An Opus agent is adding a features section between pricing and FAQ on the homepage,
-    in worktree pt7-DBA_Homepage_Features.
+    Pushed the five homepage previews and 36-feature directory to GitHub at
+    9390234 on feat/pt7-DBA_Homepage_Features. Awaiting integration.
 executive_summary: >
-  Add a homepage section between pricing and FAQ that explains every Daybound feature in
-  illustrated cards, including the newest ones such as the AI assistant connection (MCP).
+  Let visitors try the key scheduling features, starting with MCP, and find
+  the rest on one searchable page.
 problem: >
-  The homepage does not show the full feature set, including the recent looks, embeds and MCP.
+  A long list of 36 cards pushed the FAQ out of reach and made individual features hard to find.
 evidence: >
-  Behrad's layout reference (numbered illustrated cards in a 3-column grid), kept outside the
-  repo because it shows another product.
+  The original pt7 inventory maps the shipped capabilities to code and tests.
 solutions: >
-  PROGRESS → one card per real, shipped feature; claims checked against the code.
+  A single homepage preview with five tabs and a separate directory with linked headings.
 related_files:
   - dev-docs/2026_12_16-PROGRESS-pt3-DBA_Homepage.md
   - dev-docs/2026_12_16-READY4QA-pt2-DBA_Looks_And_Embeds.md
@@ -34,13 +33,12 @@ tags: [dev-docs, homepage, features]
 
 # pt7: DBA_Homepage_Features
 
-> Add a homepage section between pricing and FAQ that explains every Daybound feature in illustrated cards, including the newest ones such as the AI assistant connection (MCP).
+> Show five interactive examples between the comparison and FAQs. List all 36 features on one page.
 
 ## Scope
 
-**Objective:** "between pricing and FAQ, add a section like to explain every feature include the recent ones like mcp" (Behrad, 16.12.2026, with a layout reference image).
-**In scope:** one section, one card per shipped feature, small illustration per card, desktop + phone.
-**Not in scope:** other homepage changes; claiming features Daybound does not have.
+The homepage highlights scheduling through MCP, availability, team scheduling, group polls and reminders.
+The full list lives at `/features`. Keep the booking flow and guest profiles intact.
 
 ## Context
 
@@ -57,6 +55,23 @@ tags: [dev-docs, homepage, features]
 
 ## Progress
 
+### 2026-12-16 — Codex
+
+- **State** — Pushed [9390234](https://github.com/behradm/daybound.co/commit/93902347bdb0fe91e65fe84bab8b719489d16cc1) to `feat/pt7-DBA_Homepage_Features`. No merge to main or deployment.
+- **Changed** — GitHub commit 85ee866 combines the published homepage and dashboard. Commit c204f2f adds the existing MCP and OAuth dependencies. The final 17-file change includes the pt7 inventory and redesign. The local equivalent c89b263 builds on 7bf2054. Project notes and screenshots stayed local.
+- **Proof** — Verified all three GitHub trees and file lists. The published code matches the local checkout outside dev-docs. Both typechecks, CLI build, 904 core tests, 43 CLI tests and 24 SQLite fallback checks passed.
+- **Blocker** — The Workers test runner could not listen on 127.0.0.1 (EPERM).
+- **Next** — Local main already contains the dependencies. Apply only 9390234 when integrating onto that base, then run the Workers suite.
+
+### 2026-12-16 — Codex
+
+- **State** — Local design ready for review, based on the pt7 inventory at 7bf2054. No push or deployment.
+- **Changed** — Replaced the cards and earlier duplicate highlights with one interactive section. The searchable directory uses seven chapter links and individual feature links. Existing bookable profiles named `features` keep their URLs. On those installations the directory uses `/features?catalog=1`.
+- **Proof** — Both typechecks, CLI build, 904 core tests and 43 CLI tests passed. The six homepage and 18 embed route tests passed using Node SQLite with temporary Cloudflare stubs. Both pages fit at 21 browser widths from 320 to 1680 pixels. Checked the five tabs, keyboard navigation, sample requests, breaks, host rotation, voting, search and category links.
+- **Owner** — Codex
+- **Blocker** — The Workers test runner could not listen on 127.0.0.1 (EPERM). Verify Workers and D1 before release.
+- **Next** — Review the [homepage](http://localhost:8787/dist/pt7/#features) and [directory](http://localhost:8787/dist/pt7/features). The static preview uses the main checkout’s ignored `assets/dist/pt7` directory and should be excluded from deployments.
+
 ### 2026-12-16 — Claude
 
 - **State:** in progress
@@ -65,6 +80,10 @@ tags: [dev-docs, homepage, features]
 - **Owner:** Claude
 - **Blocker:** none
 - **Next:** review the agent's section.
+
+### Local handoff
+
+The original pt7 checkout is outside the writable project. The design is in `.claude/worktrees/pt7-DBA_Homepage_Features` under the main project root. The matching patch `.claude/worktrees/pt7-design.patch` applies to the original branch at 7bf2054. Use only one copy. The two checkouts have separate Git metadata.
 
 ## Lessons
 
