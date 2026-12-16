@@ -230,6 +230,8 @@ export interface LoginPageData {
   providers: CalendarProviderName[]
   /** True after a magic link request — identical for known and unknown addresses. */
   sent?: boolean
+  /** Daybound: running on this machine with no email provider — point at /dev/inbox. */
+  localInbox?: boolean
   error?: string
   /** Echoed back only on a malformed address, never on the neutral "sent" state. */
   email?: string
@@ -275,7 +277,12 @@ export function loginPage(d: LoginPageData): string {
   const body = d.sent
     ? `${mark}
   <h1>Check your inbox</h1>
-  <p class="pu-muted">If that address can sign in, a link is on its way. It works once and expires in 15 minutes.</p>
+  <p class="pu-muted">If that address can sign in, a link is on its way. It works once and expires in 15 minutes.</p>${
+    d.localInbox
+      ? `
+  <p class="pu-muted" style="margin-top:1rem">Running locally: emails are not sent. Your link is in the <a href="/dev/inbox">local inbox</a>.</p>`
+      : ''
+  }
   <p style="margin-top:1.25rem"><a class="pu-btn pu-btn-ghost" href="/login">Back to sign in</a></p>`
     : `${mark}
   <h1>${d.signupsOpen ? 'Sign in or create an account' : 'Sign in'}</h1>

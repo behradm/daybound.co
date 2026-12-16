@@ -29,6 +29,7 @@
  *     each write.
  */
 
+import { isLocalInbox } from '../adapters/email/local-inbox.js'
 import { Hono, type Context, type MiddlewareHandler } from 'hono'
 import { notifyBookingCancelled, notifyWebhooks } from '../adapters/notify.js'
 import { dispatchConfirmation } from '../adapters/queue/consumer.js'
@@ -279,7 +280,12 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
    */
   async function loginChrome() {
     const policy = await effectiveSignupPolicy(ports.repositories({ consistency: 'bookmark' }))
-    return { brandName, providers: ports.calendars.available(), signupsOpen: policy.mode === 'open' }
+    return {
+      brandName,
+      providers: ports.calendars.available(),
+      signupsOpen: policy.mode === 'open',
+      localInbox: isLocalInbox(ports.config),
+    }
   }
 
   app.get('/login', async (c) => c.html(loginPage(await loginChrome())))

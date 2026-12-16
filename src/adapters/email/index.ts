@@ -10,6 +10,7 @@
  * permanently missing confirmation.
  */
 
+import { recordLocalEmail } from './local-inbox.js'
 import { sanitizeHeader } from '../../core/email-templates.js'
 import type { EmailMessage, EmailSender } from '../../ports.js'
 
@@ -73,6 +74,8 @@ export function createConsoleSender(): EmailSender {
       // Attachment bodies are base64 blobs; logging their names is useful,
       // logging their contents would bury the log.
       const attachments = (message.attachments ?? []).map((a) => `${a.filename} (${a.contentType})`)
+      // Daybound: kept for /dev/inbox too (local-inbox.ts decides whether it is shown).
+      recordLocalEmail({ at: Date.now(), to: message.to, subject: message.subject, text: message.text })
       console.log('[email]', {
         to: message.toName ? `${message.toName} <${message.to}>` : message.to,
         subject: message.subject,

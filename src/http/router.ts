@@ -12,6 +12,8 @@
  */
 
 import { Hono, type Context } from 'hono'
+import { isLocalInbox, localInboxEntries } from '../adapters/email/local-inbox.js'
+import { localInboxPage } from './pages/local-inbox.js'
 import { streamPage } from './streaming.js'
 import { buildApiRoutes } from './api/rest.js'
 import { buildMcpRoutes } from './mcp/server.js'
@@ -305,6 +307,14 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
   // component, so it never collides with the two-segment catch-all below
   // either. `avatars` is reserved in `core/domain/slugs.ts` for this reason.
   app.route('/', buildAvatarRoutes(ports))
+
+  // Daybound: local inbox for development. Two path segments, so it must be
+  // registered before the booking-page catch-all below. 404 everywhere except
+  // a localhost instance with no email provider (adapters/email/local-inbox.ts).
+  app.get('/dev/inbox', (c) => {
+    if (!isLocalInbox(ports.config)) return c.notFound()
+    return c.html(localInboxPage(ports.config.brandName, localInboxEntries()))
+  })
 
   // -------------------------------------------------------------------------
   // Booking page: /:userSlug/:eventSlug
