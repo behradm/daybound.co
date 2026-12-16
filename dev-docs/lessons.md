@@ -1,6 +1,15 @@
 # Lessons Learned — Daybound
 > Entries dated ≤ 2026-12-16 are compressed one-liners; full narratives in dev-docs/lessons-archive.md.
 
+### 2026-12-16 — Gate dev-only pages on an explicit opt-in, never on BASE_URL
+`src/index.ts` falls back to `BASE_URL=http://localhost:8787` when unset, so a deploy missing it looked "local" and `/dev/inbox` (sign-in links) would have gone live. Require `LOCAL_INBOX=1` plus a loopback request host.
+
+### 2026-12-16 — Never match accounts on Microsoft's email claim; require xms_edov
+Through the `/common` endpoint anyone's own Entra tenant can assert any `email`; Microsoft says never use it for authorization. Microsoft sign-in now needs `xms_edov === true` (optional claim on the app registration) or it is refused.
+
+### 2026-12-16 — Keep GLOB/LIKE patterns in D1 CHECK constraints short
+D1 accepted a 61-character GLOB in the migration, then refused every write with "LIKE or GLOB pattern too complex" (migration 0020 booking colours).
+
 ### 2026-12-16 — Read local sign-in links at /dev/inbox, never ask a designer for the terminal
 "Check your inbox" with no email provider sent nothing; Behrad's own-email sign-in looked broken. `/dev/inbox` (console sender + localhost origin only) shows them; keep it 404 on any public origin or anyone can sign in as anyone.
 
