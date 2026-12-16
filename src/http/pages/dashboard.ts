@@ -2833,7 +2833,9 @@ export function hostBookingPage(data: HostBookingPageData): string {
         : `On ${synced} calendars`
 
   const location = d.eventType ? locationLabel(d.eventType) : null
-  const locationRow = b.conferenceUrl
+  // Daybound: only http(s) becomes a link (a calendar provider's value today,
+  // but never trust a stored URL's scheme in an href).
+  const locationRow = b.conferenceUrl && /^https?:\/\//i.test(b.conferenceUrl)
     ? `<dd><a href="${escapeHtml(b.conferenceUrl)}" target="_blank" rel="noopener">${escapeHtml(b.conferenceUrl)}</a></dd>`
     : location
       ? `<dd>${escapeHtml(location)}</dd>`

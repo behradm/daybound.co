@@ -550,7 +550,11 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     const guestTimezone = resolveGuestTimezone(String(form.get('tz') ?? ''), c.req.raw, host.tz)
     const name = String(form.get('name') ?? '').trim()
     const email = String(form.get('email') ?? '').trim()
-    const holdId = form.get('hold') ? String(form.get('hold')) : undefined
+    // Daybound security fix: the public form never takes a hold id. Nothing in
+    // the public flow creates one, and accepting it let anyone with a poll
+    // link (holds are named `poll:<pollId>`) book a held time and wipe the
+    // poll's hold (test/workers/public-hold.test.ts).
+    const holdId: string | undefined = undefined
     // The form posts to a query-string-free action, so embed state only
     // survives as the hidden field `confirmForm` renders — see booking.ts.
     const embed = form.get('embed') === '1'
