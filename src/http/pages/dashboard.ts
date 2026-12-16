@@ -1881,6 +1881,18 @@ function teamCard(d: TeamsPageData, view: TeamView): string {
   const add = d.addValues?.teamId === team.id ? d.addValues : { teamId: team.id, email: '', weight: '1' }
   const adminCount = view.members.filter((m) => isManagingRole(m.member.role)).length
   const small = 'padding:.3rem .6rem;font-size:.8125rem'
+  // Leave: for anyone ON the team, whatever their role. Not offered where
+  // it can only fail — the only member, the last admin — same rule as the
+  // Remove button. A required-host refusal is not knowable from this data;
+  // the server answers that one with its reason.
+  const mine = view.members.find((m) => m.member.userId === d.user.id)
+  const leaveForm =
+    mine && view.members.length > 1 && !(isManagingRole(mine.member.role) && adminCount <= 1)
+      ? `<form method="post" action="/dashboard/teams/${teamId}/leave" style="margin:.75rem 0 0">
+    ${csrfField(d.csrf)}
+    <button class="pu-btn pu-btn-ghost" type="submit" style="${small}">Leave team</button>
+  </form>`
+      : ''
 
   const rows = view.members
     .map((m) => {
@@ -2010,6 +2022,7 @@ function teamCard(d: TeamsPageData, view: TeamView): string {
     <tbody>${rows}</tbody>
   </table></div>
   ${view.canManage ? `<p class="pu-muted" style="font-size:.8125rem;margin:.5rem 0 0">A team's last admin can't be demoted or removed.</p>` : ''}
+  ${leaveForm}
   ${teamInvitesTable(d, view)}
   ${addForm}
   ${settings}

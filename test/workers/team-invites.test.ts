@@ -426,6 +426,112 @@ describe('invitations on the teams page', () => {
   })
 })
 
+describe('no direct add, no account enumeration', () => {
+  const noticeIn = (html: string) => /<p class="pu-notice" role="status">([^<]*)<\/p>/.exec(html)?.[1] ?? ''
+
+  it('an address with an account and one without get the same answer and the same email, and nobody joins', async () => {
+    const admin = await seedSession(ADMIN.id)
+    // OTHER_ADMIN has an account (on another team); the second address has none.
+    const withAccount = await invite(OTHER_ADMIN.email, admin)
+    const withoutAccount = await invite('no-account-yet@example.test', admin)
+    expect(withAccount.status).toBe(200)
+    expect(withoutAccount.status).toBe(200)
+    const a = noticeIn(await withAccount.text()).replace(OTHER_ADMIN.email, 'ADDRESS')
+    const b = noticeIn(await withoutAccount.text()).replace('no-account-yet@example.test', 'ADDRESS')
+    expect(a).not.toBe('')
+    expect(a).toBe(b)
+
+    const mailA = [...emails.sent].reverse().find((m) => m.to === OTHER_ADMIN.email)!
+    const mailB = [...emails.sent].reverse().find((m) => m.to === 'no-account-yet@example.test')!
+    const strip = (t: string) => t.replace(/token=[^\s"&]+/g, 'token=T')
+    expect(mailA.subject).toBe(mailB.subject)
+    expect(strip(mailA.text)).toBe(strip(mailB.text))
+    expect(strip(mailA.html)).toBe(strip(mailB.html))
+
+    // The route that used to add an existing account at once added nobody.
+    expect(await memberRow(TEAM_ID, OTHER_ADMIN.id)).toBeNull()
+    expect(await inviteRows(TEAM_ID, OTHER_ADMIN.email)).toHaveLength(1)
+  })
+})
+
+describe('leaving a team', () => {
+  const ET = 'et_inv_sync'
+
+  beforeAll(async () => {
+    // Bob is a required host on an active collective event type of the team.
+    await db
+      .prepare('INSERT INTO event_types (id,owner_user_id,owner_team_id,scheduling_type,slug,title,description,duration_minutes,active,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
+      .bind(ET, null, TEAM_ID, 'collective', 'inv-sync', 'Crew sync', '', 30, 1, clock)
+      .run()
+    await db.prepare('INSERT INTO event_type_hosts (event_type_id,user_id,required) VALUES (?,?,1)').bind(ET, BOB.id).run()
+  })
+
+  const leave = async (userId: string, extra: Record<string, string> = {}, teamId = TEAM_ID) => {
+    const cookie = await seedSession(userId)
+    return post(`/dashboard/teams/${teamId}/leave`, { csrf: await csrfFor(cookie), ...extra }, cookie)
+  }
+
+  it('a plain member is offered "Leave team"; the last admin is not', async () => {
+    const memberPage = await (await get('/dashboard/teams', await seedSession(MEMBER.id))).text()
+    expect(memberPage).toContain(`action="/dashboard/teams/${TEAM_ID}/leave"`)
+    expect(memberPage).toContain('>Leave team</button>')
+    const adminPage = await (await get('/dashboard/teams', await seedSession(ADMIN.id))).text()
+    expect(adminPage).not.toContain(`action="/dashboard/teams/${TEAM_ID}/leave"`)
+  })
+
+  it('needs the CSRF token', async () => {
+    const cookie = await seedSession(MEMBER.id)
+    expect((await post(`/dashboard/teams/${TEAM_ID}/leave`, {}, cookie)).status).toBe(403)
+    expect((await post(`/dashboard/teams/${TEAM_ID}/leave`, { csrf: 'forged' }, cookie)).status).toBe(403)
+    expect(await memberRow(TEAM_ID, MEMBER.id)).not.toBeNull()
+  })
+
+  it('someone not on the team gets a 404 and changes nothing', async () => {
+    expect((await leave(MALLORY.id)).status).toBe(404)
+    expect((await leave(OTHER_ADMIN.id)).status).toBe(404)
+    const n = await db.prepare('SELECT COUNT(*) AS n FROM team_members WHERE team_id = ?').bind(TEAM_ID).first<{ n: number }>()
+    expect(n?.n).toBe(3)
+  })
+
+  it('a required host on an active event type is refused, and told why', async () => {
+    const res = await leave(BOB.id)
+    expect(res.status).toBe(400)
+    expect(await res.text()).toContain('You can&#39;t leave yet: you are a required host on &quot;Crew sync&quot;.')
+    expect(await memberRow(TEAM_ID, BOB.id)).not.toBeNull()
+  })
+
+  it('once optional they can leave, and their optional host row goes with them', async () => {
+    await db.prepare('UPDATE event_type_hosts SET required = 0 WHERE event_type_id = ? AND user_id = ?').bind(ET, BOB.id).run()
+    const res = await leave(BOB.id)
+    expect(res.status).toBe(200)
+    expect(await res.text()).toContain('You left Crew &lt;img src=x onerror=alert(1)&gt;.')
+    expect(await memberRow(TEAM_ID, BOB.id)).toBeNull()
+    const host = await db.prepare('SELECT 1 FROM event_type_hosts WHERE event_type_id = ? AND user_id = ?').bind(ET, BOB.id).first()
+    expect(host).toBeNull()
+  })
+
+  it('the last admin is refused, and told to make someone else an admin first', async () => {
+    const res = await leave(ADMIN.id)
+    expect(res.status).toBe(400)
+    expect(await res.text()).toContain('you are its last admin. Make someone else an admin first.')
+    expect(await memberRow(TEAM_ID, ADMIN.id)).not.toBeNull()
+  })
+
+  it('removes only the signed-in member, whatever user id the form carries', async () => {
+    const res = await leave(MEMBER.id, { userId: ADMIN.id, user_id: ADMIN.id })
+    expect(res.status).toBe(200)
+    expect(await memberRow(TEAM_ID, MEMBER.id)).toBeNull()
+    expect(await memberRow(TEAM_ID, ADMIN.id)).toEqual({ role: 'admin', rr_weight: 1 })
+  })
+
+  it('the only member is refused, and told why', async () => {
+    const res = await leave(ADMIN.id)
+    expect(res.status).toBe(400)
+    expect(await res.text()).toContain('you are its only member.')
+    expect(await memberRow(TEAM_ID, ADMIN.id)).not.toBeNull()
+  })
+})
+
 describe('abuse limits', () => {
   it(`refuses to send past the team's cap of waiting invitations`, async () => {
     const insert = `INSERT INTO team_invitations (id,team_id,email,role,rr_weight,token_hash,invited_by,expires_at,created_at)

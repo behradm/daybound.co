@@ -1969,6 +1969,47 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   })
 
   /**
+   * Leave a team: a signed-in member removes THEMSELVES — the session's
+   * user, never an id from the request, so there is nobody else this route
+   * can take off a team. Joining takes the person's consent (the invitation
+   * flow above); leaving does not need anyone else's.
+   *
+   * The same guarded delete as an admin's Remove, so the same three refusals
+   * apply, and each is named: a required host on one of the team's active
+   * event types, the team's only member, its last admin.
+   */
+  app.post('/dashboard/teams/:id/leave', requireSession, async (c) => {
+    const form = await c.req.formData()
+    if (!(await csrfOk(c, form))) return csrfRejected(c)
+
+    const repos = c.get('repos')
+    const user = c.get('user')
+    const teamId = c.req.param('id') ?? ''
+    // Not on the team: the same 404 as a wrong id — an instance admin
+    // managing a team they are not on has nothing to leave either.
+    const membership = (await repos.teams.memberships(user.id)).find((m) => m.teamId === teamId)
+    const team = membership ? await repos.teams.byId(teamId) : null
+    if (!membership || !team) return notFound(c)
+
+    const left = await repos.teams.removeMemberGuarded(team.id, user.id)
+    if (!left) {
+      const members = await repos.teams.members(team.id)
+      // Already gone — a double submit, or an admin removed them meanwhile.
+      if (!members.some((m) => m.userId === user.id)) return c.html(teamsPage(await teamsData(c)))
+      const requiredOn = await repos.eventTypeHosts.requiredOn(team.id, user.id)
+      const reason =
+        requiredOn.length > 0
+          ? `You can't leave yet: you are a required host on ${requiredOn.map((et) => `"${et.title}"`).join(', ')}. Ask a team admin to take you off it, or make you optional, first.`
+          : members.length <= 1
+            ? `You can't leave ${team.name}: you are its only member.`
+            : `You can't leave ${team.name}: you are its last admin. Make someone else an admin first.`
+      return c.html(teamsPage({ ...(await teamsData(c)), errors: { [`members-${team.id}`]: reason } }), 400)
+    }
+    await advanceBookmark(c)
+    return c.html(teamsPage({ ...(await teamsData(c)), notice: `You left ${team.name}.` }))
+  })
+
+  /**
    * Rename or re-slug a team. The slug rules and the two-table collision
    * check are the settings page's, for the same reason: a team's slug is
    * the first segment of its booking links and shares one namespace with
