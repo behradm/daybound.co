@@ -43,6 +43,11 @@ export const users = sqliteTable(
     // for that). A fresh instance's first user bootstraps as admin in code;
     // everyone else defaults to 'member'.
     role: text('role').notNull().default('member'),
+    // The host's booking-page look (migration 0020): "#rrggbb" colours and
+    // a background image's thumbnail key, all null until set.
+    bookingAccent: text('booking_accent'),
+    bookingBgColor: text('booking_bg_color'),
+    bookingBgImageKey: text('booking_bg_image_key'),
     createdAt: integer('created_at').notNull(),
   },
   (t) => [uniqueIndex('users_email_idx').on(t.email), uniqueIndex('users_slug_idx').on(t.slug)],
@@ -59,6 +64,10 @@ export const teams = sqliteTable(
     logoShape: text('logo_shape').notNull().default('circle'),
     // 1 = guests see the team's name after the hosts' names (migration 0015).
     showName: integer('show_name').notNull().default(1),
+    // The team's booking-page look; same columns as on users (migration 0020).
+    bookingAccent: text('booking_accent'),
+    bookingBgColor: text('booking_bg_color'),
+    bookingBgImageKey: text('booking_bg_image_key'),
     createdAt: integer('created_at').notNull(),
   },
   (t) => [uniqueIndex('teams_slug_idx').on(t.slug)],

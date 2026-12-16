@@ -34,6 +34,7 @@ import type { SlotService } from '../engine.js'
 import { daysWithSlots, monthRange } from '../engine.js'
 import type { EventType, User } from '../core/domain/types.js'
 import { hostUsers as hostUsers_, resolveHosts as resolveEventTypeHosts } from '../core/domain/hosts.js'
+import { bookingLookFor } from '../core/domain/booking-look.js'
 import { isValidTimeZone, localDateString } from '../core/time/zone.js'
 import {
   bookedConfirmation,
@@ -334,6 +335,8 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     const ctx = await repos.eventTypes.bookingPageContext(userSlug, eventSlug)
     if (!ctx) return notFound(c, ports)
     const { host, eventType, team, companyLogo } = ctx
+    // The team's look on a team page, the host's on a personal one.
+    const look = bookingLookFor({ eventType, host, team })
 
     const guestTimezone = resolveGuestTimezone(c.req.query('tz'), c.req.raw, host.tz)
     const embed = c.req.query('embed') === '1'
@@ -432,6 +435,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
         // this one result; the embedded copy (`?embed=1`, an iframe on the
         // host's own site) is not a page in its own right and is left out.
         ...(embed ? {} : { canonical: `${ports.config.baseUrl.replace(/\/$/, '')}/${userSlug}/${eventSlug}` }),
+        look,
       }) + eventHeader(headerData)
 
     return streamPage(head, async () => {
@@ -485,6 +489,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     const ctx = await repos.eventTypes.bookingPageContext(userSlug, eventSlug)
     if (!ctx) return notFound(c, ports)
     const { host, eventType, team, companyLogo } = ctx
+    const look = bookingLookFor({ eventType, host, team })
 
     const start = Number(c.req.query('start'))
     if (!Number.isSafeInteger(start) || Math.abs(start) > 8.64e15) return notFound(c, ports)
@@ -509,7 +514,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     }
 
     const html =
-      shellHead({ title: `Confirm · ${eventType.title}`, brandName: ports.config.brandName }) +
+      shellHead({ title: `Confirm · ${eventType.title}`, brandName: ports.config.brandName, look }) +
       eventHeader(data) +
       hostsRow(data) +
       confirmForm(data, start) +
@@ -541,6 +546,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     const ctx = await repos.eventTypes.bookingPageContext(userSlug, eventSlug)
     if (!ctx) return notFound(c, ports)
     const { host, eventType, team, companyLogo } = ctx
+    const look = bookingLookFor({ eventType, host, team })
 
     const form = await c.req.formData()
     const start = Number(form.get('start'))
@@ -594,7 +600,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
 
     if (Object.keys(errors).length > 0) {
       return c.html(
-        shellHead({ title: `Confirm · ${eventType.title}`, brandName: ports.config.brandName }) +
+        shellHead({ title: `Confirm · ${eventType.title}`, brandName: ports.config.brandName, look }) +
           eventHeader(data) +
           // `declared` (not raw `answers`): a stale-form submission that
           // posted under the built-in q_agenda key while the event type's
@@ -629,7 +635,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
           ? slotTakenPage(data, localDateString(start, guestTimezone))
           : errorPage('Could not complete booking', outcome.detail ?? 'Please try another time.')
       return c.html(
-        shellHead({ title: 'Time unavailable', brandName: ports.config.brandName }) +
+        shellHead({ title: 'Time unavailable', brandName: ports.config.brandName, look }) +
           eventHeader(data) +
           body +
           shellFoot(true, embed, displayCompany(data)),
@@ -643,7 +649,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
       `${ports.config.baseUrl}/booking/${outcome.booking.id}` +
       (outcome.manageToken ? `?token=${encodeURIComponent(outcome.manageToken)}` : '')
     return c.html(
-      shellHead({ title: 'Booked', brandName: ports.config.brandName }) +
+      shellHead({ title: 'Booked', brandName: ports.config.brandName, look }) +
         bookedConfirmation({
           eventTitle: eventType.title,
           // Who actually attends — the round-robin pick, or the required

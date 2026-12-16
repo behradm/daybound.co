@@ -52,6 +52,16 @@ export interface User {
   digestHour?: number | null
   /** Host-local date (YYYY-MM-DD) the digest last went out on. */
   digestSentOn?: string | null
+  /**
+   * The host's own look on their personal booking pages
+   * (core/domain/booking-look.ts): accent and background colour as
+   * "#rrggbb", and the background image's thumbnail key. Null or absent =
+   * not set; the page then looks exactly as it always has. Optional for
+   * older fixtures; the repository always fills them.
+   */
+  bookingAccent?: string | null
+  bookingBackground?: string | null
+  bookingBackgroundImageKey?: string | null
   createdAt: number
 }
 
@@ -71,6 +81,10 @@ export interface Team {
    * repository always fills it, and absent means shown.
    */
   showName?: boolean
+  /** The team's look on its event types' booking pages — same fields and rules as `User.bookingAccent` and friends. */
+  bookingAccent?: string | null
+  bookingBackground?: string | null
+  bookingBackgroundImageKey?: string | null
   createdAt: number
 }
 

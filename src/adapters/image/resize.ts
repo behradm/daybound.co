@@ -21,7 +21,13 @@
  */
 
 import { PhotonImage, crop, resize as photonResize, SamplingFilter } from '@cf-wasm/photon/workerd'
-import { FIT_HEIGHT, FIT_MAX_WIDTH, THUMB_DIMENSION } from '../../core/domain/media.js'
+import {
+  BACKGROUND_JPEG_QUALITY,
+  BACKGROUND_MAX_DIMENSION,
+  FIT_HEIGHT,
+  FIT_MAX_WIDTH,
+  THUMB_DIMENSION,
+} from '../../core/domain/media.js'
 
 /**
  * Decodes `bytes`, center-crops to a square (cover, not stretch — an avatar
@@ -111,5 +117,52 @@ export function resizeToFitThumbnail(bytes: Uint8Array): Uint8Array | null {
   } finally {
     decoded?.free()
     resized?.free()
+  }
+}
+
+/**
+ * A booking-page background: the whole image, uncropped (the page crops it
+ * to the screen with CSS `cover`), scaled down so its long side is at most
+ * `BACKGROUND_MAX_DIMENSION` — never up — and re-encoded as JPEG (see
+ * `backgroundKeyFor` in media.ts for why not WebP). JPEG has no
+ * transparency, so transparent pixels are laid on white first; left alone
+ * they would come out black. Same `null`-on-failure contract.
+ */
+export function resizeToBackground(bytes: Uint8Array): Uint8Array | null {
+  let decoded: PhotonImage | undefined
+  let resized: PhotonImage | undefined
+  let flat: PhotonImage | undefined
+  try {
+    decoded = PhotonImage.new_from_byteslice(bytes)
+    const width = decoded.get_width()
+    const height = decoded.get_height()
+    if (width === 0 || height === 0) return null
+    const scale = Math.min(1, BACKGROUND_MAX_DIMENSION / Math.max(width, height))
+    const targetW = Math.max(1, Math.round(width * scale))
+    const targetH = Math.max(1, Math.round(height * scale))
+    // Always a distinct object from `decoded` (same double-free reasoning as
+    // the crop in resizeToSquareThumbnail), even when no scaling is needed.
+    resized = photonResize(decoded, targetW, targetH, SamplingFilter.Lanczos3)
+    const pixels = resized.get_raw_pixels()
+    let transparent = false
+    for (let i = 3; i < pixels.length; i += 4) {
+      const a = pixels[i]!
+      if (a === 255) continue
+      transparent = true
+      const keep = a / 255
+      pixels[i - 3] = Math.round(pixels[i - 3]! * keep + 255 * (1 - keep))
+      pixels[i - 2] = Math.round(pixels[i - 2]! * keep + 255 * (1 - keep))
+      pixels[i - 1] = Math.round(pixels[i - 1]! * keep + 255 * (1 - keep))
+      pixels[i] = 255
+    }
+    if (!transparent) return resized.get_bytes_jpeg(BACKGROUND_JPEG_QUALITY)
+    flat = new PhotonImage(pixels, resized.get_width(), resized.get_height())
+    return flat.get_bytes_jpeg(BACKGROUND_JPEG_QUALITY)
+  } catch {
+    return null
+  } finally {
+    decoded?.free()
+    resized?.free()
+    flat?.free()
   }
 }

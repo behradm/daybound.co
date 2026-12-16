@@ -56,6 +56,7 @@ import { slugify } from '../../core/domain/booking-service.js'
 import { formatInZone, localDateString, offsetLabel } from '../../core/time/zone.js'
 import type { ResolvedHost } from '../../core/domain/hosts.js'
 import { avatarHtml, escapeHtml, hostsSentence, joinNames, logoHtml, shellFoot, shellHead } from './booking.js'
+import { LOOK_PICKER_DEFAULTS, lookOf, parseHexColor, type BookingLook, type LookFields } from '../../core/domain/booking-look.js'
 
 // ---------------------------------------------------------------------------
 // Chrome
@@ -1759,6 +1760,8 @@ export interface TeamsPageData extends DashboardChrome {
   /** Echo of a failed rename / re-slug submit, scoped to one team's settings form. */
   editValues?: { teamId: string; name: string; slug: string; showName: boolean }
   channelDraft?: { teamId: string; kind?: string; webhookUrl?: string; chatId?: string; events?: string[] }
+  /** The team whose look was just changed or refused — its settings open on render. */
+  lookTeamId?: string
   errors?: Record<string, string>
   notice?: string
 }
@@ -1978,8 +1981,8 @@ function teamCard(d: TeamsPageData, view: TeamView): string {
   // must not squeeze even before the stylesheet applies.
   const edit = d.editValues?.teamId === team.id ? d.editValues : { teamId: team.id, name: team.name, slug: team.slug, showName: team.showName !== false }
   const settings = view.canManage
-    ? `<details class="pu-team-settings"${d.editValues?.teamId === team.id || d.channelDraft?.teamId === team.id ? ' open' : ''}>
-    <summary>Team settings — name, address, visibility</summary>
+    ? `<details class="pu-team-settings"${d.editValues?.teamId === team.id || d.channelDraft?.teamId === team.id || d.lookTeamId === team.id ? ' open' : ''}>
+    <summary>Team settings — name, address, visibility, look</summary>
     <form method="post" action="/dashboard/teams/${teamId}" style="margin-top:.5rem">
       ${csrfField(d.csrf)}
       <div class="pu-grid" style="grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));gap:0 1rem">
@@ -2003,6 +2006,9 @@ function teamCard(d: TeamsPageData, view: TeamView): string {
       </label>
       <div style="margin-top:.75rem"><button class="pu-btn pu-btn-ghost" type="submit">Save team</button></div>
     </form>
+    <h3 style="margin:1.25rem 0 .35rem;font-size:1rem">Booking page look</h3>
+    <p class="pu-muted" style="font-size:.875rem;margin:0 0 .5rem">This team&rsquo;s colours and background on its event types&rsquo; booking pages. Members&rsquo; own looks don&rsquo;t apply to them.</p>
+    ${lookPanel({ csrf: d.csrf, action: `/dashboard/teams/${teamId}/look`, fields: team, errors, suffix: `-${team.id}` })}
     <h3 style="margin:1.25rem 0 .35rem;font-size:1rem">Notifications</h3>
     <p class="pu-muted" style="font-size:.875rem;margin:0 0 .5rem">Every booking of this team's event types, posted to a Slack channel or a Telegram chat.</p>
     ${channelsPanel({ csrf: d.csrf, action: `/dashboard/teams/${teamId}/notifications`, channels: view.channels ?? [], errorKey: `channel-${team.id}`, errors, draft: d.channelDraft?.teamId === team.id ? d.channelDraft : undefined, idPrefix: `ch-${team.id}` })}
@@ -2540,6 +2546,84 @@ export function channelsPanel(o: {
   </details>`
 }
 
+/**
+ * "Booking page look" — an owner's accent colour, background colour and
+ * background image (core/domain/booking-look.ts). A host's own on
+ * Settings, a team's inside its settings on Teams. Colours post together
+ * to `action`, each with its own Remove; the image uploads to
+ * `${action}/image` and is removed at `${action}/image/delete`, the same
+ * shape as the profile photo. `suffix` keeps ids and error keys apart when
+ * several panels share a page.
+ */
+export function lookPanel(o: {
+  csrf: string
+  action: string
+  fields: LookFields
+  errors: Record<string, string>
+  suffix: string
+}): string {
+  const accent = parseHexColor(o.fields.bookingAccent)
+  const background = parseHexColor(o.fields.bookingBackground)
+  const imageKey = lookOf({ bookingBackgroundImageKey: o.fields.bookingBackgroundImageKey ?? null })?.backgroundImageKey ?? null
+  const action = escapeHtml(o.action)
+  const hint = 'font-size:.8125rem;margin:.25rem 0 0'
+  const colour = (field: 'accent' | 'background', label: string, help: string, value: string | null): string => {
+    const id = `look-${field}${o.suffix}`
+    // An <input type="color"> cannot be empty: unset shows the default
+    // colour, and posting that back unchanged leaves the colour unset
+    // (lookColorsFromForm). "Remove" is its own submit button.
+    return `<div style="min-width:0">
+        <label for="${escapeHtml(id)}">${label}</label>
+        <div style="display:flex;align-items:center;gap:.6rem;flex-wrap:wrap">
+          <input type="color" id="${escapeHtml(id)}" name="${field}" value="${value ?? LOOK_PICKER_DEFAULTS[field]}"
+                 style="width:3.25rem;height:2.25rem;padding:.15rem;cursor:pointer"${describedBy(id, o.errors)}>
+          ${value ? `<code>${escapeHtml(value)}</code>
+          <button class="pu-btn-plain" type="submit" name="remove" value="${field}">Remove</button>` : '<span class="pu-muted" style="font-size:.875rem">Not set</span>'}
+        </div>
+        <p class="pu-muted" style="${hint}">${help}</p>
+        ${fieldError(id, o.errors)}
+      </div>`
+  }
+  const imageId = `look-image${o.suffix}`
+  return `<form method="post" action="${action}">
+    ${csrfField(o.csrf)}
+    <div class="pu-grid" style="grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.75rem 1rem">
+      ${colour('accent', 'Accent colour', 'Buttons, chosen times and links. Button text turns white or black to stay readable.', accent)}
+      ${colour('background', 'Background colour', 'Around the booking card. The card itself keeps its normal colours.', background)}
+    </div>
+    <div style="margin-top:.75rem"><button class="pu-btn pu-btn-ghost" type="submit">Save colours</button></div>
+  </form>
+  <div style="margin-top:1.25rem">
+    <p style="font-weight:600;margin:0 0 .4rem">Background image</p>
+    <div style="display:flex;gap:1rem;align-items:center;flex-wrap:wrap">
+      ${
+        imageKey
+          ? `<img src="/avatars/${encodeURIComponent(imageKey)}" alt="Current background image" width="72" height="72"
+           style="width:72px;height:72px;object-fit:cover;border-radius:var(--pu-radius);display:block;flex:none" loading="lazy">`
+          : ''
+      }
+      <form method="post" action="${action}/image" enctype="multipart/form-data" style="margin:0">
+        ${csrfField(o.csrf)}
+        <label class="pu-btn pu-btn-ghost pu-file-btn">${imageKey ? 'Replace image' : 'Upload image'}
+          <input type="file" name="image" accept="image/png,image/jpeg,image/webp" class="pu-sr"
+                 aria-label="Choose a background image" onchange="this.form.submit()"${describedBy(imageId, o.errors)}>
+        </label>
+        <noscript><button class="pu-btn" type="submit" style="margin-left:.5rem">Upload</button></noscript>
+      </form>
+      ${
+        imageKey
+          ? `<form method="post" action="${action}/image/delete" style="margin:0">
+        ${csrfField(o.csrf)}
+        <button class="pu-btn-plain" type="submit">Remove</button>
+      </form>`
+          : ''
+      }
+    </div>
+    <p class="pu-muted" style="${hint}">PNG, JPEG or WebP, up to 5&nbsp;MB. Fills the screen behind the booking card, so its edges may be cropped.</p>
+    ${fieldError(imageId, o.errors)}
+  </div>`
+}
+
 export function settingsPage(d: SettingsPageData): string {
   const errors = d.errors ?? {}
   const slugValue = d.slugValue ?? d.user.slug
@@ -2621,6 +2705,13 @@ export function settingsPage(d: SettingsPageData): string {
     </form>
   </div>
 </section>
+<section class="pu-card" aria-label="Booking page look" style="margin-bottom:1.25rem">
+  <h2>Booking page look</h2>
+  <p class="pu-muted">Your colours and background on your booking pages, and on the confirm, booked and
+    reschedule or cancel pages your guests see. Team event types use their team&rsquo;s look. Nothing set
+    keeps the standard look.</p>
+  ${lookPanel({ csrf: d.csrf, action: '/dashboard/settings/look', fields: d.user, errors, suffix: '' })}
+</section>
 <section class="pu-card" aria-label="Account settings">
   <h2>Your booking page slug</h2>
   <p class="pu-muted">Every one of your event types is published at
@@ -2683,6 +2774,8 @@ export interface BookingDetailPageData {
   /** Set once the guest chose a time, so the page can ask for confirmation. */
   newStart?: number
   error?: string
+  /** The look of the booking page this booking came from (core/domain/booking-look.ts). */
+  look?: BookingLook | null
 }
 
 export function bookingDetailPage(d: BookingDetailPageData): string {
@@ -2699,7 +2792,7 @@ export function bookingDetailPage(d: BookingDetailPageData): string {
   const tokenField = `<input type="hidden" name="token" value="${escapeHtml(d.token)}">`
 
   return (
-    shellHead({ title: `${title} · ${d.brandName}`, brandName: d.brandName }) +
+    shellHead({ title: `${title} · ${d.brandName}`, brandName: d.brandName, look: d.look ?? null }) +
     `<section class="pu-card" aria-label="Your booking">
   <p><span class="pu-badge"${cancelled ? ' style="background:var(--pu-paper-dim);color:var(--pu-ink-500)"' : ''}>${escapeHtml(statusLabel(d.booking))}</span></p>
   <h1>${escapeHtml(title)}</h1>

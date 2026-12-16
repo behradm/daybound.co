@@ -21,9 +21,12 @@ type Env = Record<string, unknown>
  * EXIF (GPS, device serial, capture time) a host never agreed to publish —
  * only the re-encoded, metadata-free thumbnail is meant to be public. This
  * pattern also keeps the route from being usable as a generic "fetch any
- * key" probe against the bucket.
+ * key" probe against the bucket. `-fit.webp` and a booking background's
+ * `-bg.jpg` (`backgroundKeyFor`) are re-encoded from decoded pixels the
+ * same way, so they carry no metadata either; the `-bg` suffix is what
+ * keeps an original `{hash}.jpg` unservable.
  */
-const KEY_PATTERN = /^[a-f0-9]{64}-(thumb|fit)\.webp$/
+const KEY_PATTERN = /^[a-f0-9]{64}-(?:(?:thumb|fit)\.webp|bg\.jpg)$/
 
 // A year, immutable: the key IS the hash of the bytes, so nothing this route
 // serves can ever change under a fixed key (contrast the OG card route's

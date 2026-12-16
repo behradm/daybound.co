@@ -178,6 +178,9 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
       if (patch.companyUrl !== undefined) (sets.push('company_url = ?'), binds.push(patch.companyUrl))
       if (patch.role !== undefined) (sets.push('role = ?'), binds.push(patch.role))
       if (patch.digestHour !== undefined) (sets.push('digest_hour = ?'), binds.push(patch.digestHour))
+      if (patch.bookingAccent !== undefined) (sets.push('booking_accent = ?'), binds.push(patch.bookingAccent))
+      if (patch.bookingBackground !== undefined) (sets.push('booking_bg_color = ?'), binds.push(patch.bookingBackground))
+      if (patch.bookingBackgroundImageKey !== undefined) (sets.push('booking_bg_image_key = ?'), binds.push(patch.bookingBackgroundImageKey))
       if (sets.length === 0) return true
       binds.push(id)
       try {
@@ -258,7 +261,9 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
            COALESCE(u.job_title, ru.job_title) AS u_job_title,
            COALESCE(u.company_url, ru.company_url) AS u_company_url,
            COALESCE(u.created_at, ru.created_at) AS u_created_at,
+           u.booking_accent AS u_booking_accent, u.booking_bg_color AS u_booking_bg_color, u.booking_bg_image_key AS u_booking_bg_image_key,
            t.id AS t_id, t.name AS t_name, t.slug AS t_slug, t.logo_key AS t_logo_key, t.show_name AS t_show_name, t.created_at AS t_created_at,
+           t.booking_accent AS t_booking_accent, t.booking_bg_color AS t_booking_bg_color, t.booking_bg_image_key AS t_booking_bg_image_key,
            NULLIF((SELECT value FROM instance_settings WHERE key = 'company_logo_key'), '') AS company_logo_key,
            (SELECT value FROM instance_settings WHERE key = 'company_logo_shape') AS company_logo_shape,
            et.*
@@ -289,6 +294,12 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
         job_title: row['u_job_title'],
         company_url: row['u_company_url'],
         created_at: row['u_created_at'],
+        // `u.` only, never COALESCEd with the representative member `ru`:
+        // a team page wears the team's look, and a member's personal look
+        // must not ride along on `host` where something could pick it up.
+        booking_accent: row['u_booking_accent'],
+        booking_bg_color: row['u_booking_bg_color'],
+        booking_bg_image_key: row['u_booking_bg_image_key'],
       })
       const eventType = mapEventType(row)
       // The team, for a team-owned page's header — name and logo are the
@@ -303,6 +314,9 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
               logo_key: row['t_logo_key'],
               show_name: row['t_show_name'],
               created_at: row['t_created_at'],
+              booking_accent: row['t_booking_accent'],
+              booking_bg_color: row['t_booking_bg_color'],
+              booking_bg_image_key: row['t_booking_bg_image_key'],
             })
       // The company logo rides along in the same round trip (two scalar
       // subqueries) rather than costing the page a second D1 call.
@@ -1199,6 +1213,9 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
       if (patch.name !== undefined) (sets.push('name = ?'), binds.push(patch.name))
       if (patch.slug !== undefined) (sets.push('slug = ?'), binds.push(patch.slug))
       if (patch.showName !== undefined) (sets.push('show_name = ?'), binds.push(patch.showName ? 1 : 0))
+      if (patch.bookingAccent !== undefined) (sets.push('booking_accent = ?'), binds.push(patch.bookingAccent))
+      if (patch.bookingBackground !== undefined) (sets.push('booking_bg_color = ?'), binds.push(patch.bookingBackground))
+      if (patch.bookingBackgroundImageKey !== undefined) (sets.push('booking_bg_image_key = ?'), binds.push(patch.bookingBackgroundImageKey))
       if (sets.length === 0) return true
       binds.push(id)
       try {
@@ -1677,6 +1694,9 @@ function mapUser(row: Record<string, unknown> | null): User | null {
     role: row['role'] === 'admin' ? 'admin' : 'member',
     digestHour: row['digest_hour'] == null ? null : Number(row['digest_hour']),
     digestSentOn: row['digest_sent_on'] == null ? null : String(row['digest_sent_on']),
+    bookingAccent: row['booking_accent'] == null ? null : String(row['booking_accent']),
+    bookingBackground: row['booking_bg_color'] == null ? null : String(row['booking_bg_color']),
+    bookingBackgroundImageKey: row['booking_bg_image_key'] == null ? null : String(row['booking_bg_image_key']),
     createdAt: Number(row['created_at']),
   }
 }
@@ -1689,6 +1709,9 @@ function mapTeam(row: Record<string, unknown> | null): Team | null {
     slug: String(row['slug']),
     logoKey: row['logo_key'] == null ? null : String(row['logo_key']),
     showName: row['show_name'] == null ? true : Number(row['show_name']) === 1,
+    bookingAccent: row['booking_accent'] == null ? null : String(row['booking_accent']),
+    bookingBackground: row['booking_bg_color'] == null ? null : String(row['booking_bg_color']),
+    bookingBackgroundImageKey: row['booking_bg_image_key'] == null ? null : String(row['booking_bg_image_key']),
     createdAt: Number(row['created_at']),
   }
 }
