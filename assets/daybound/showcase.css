@@ -1,0 +1,104 @@
+/* The same working calendar travels into the full-screen preview. */
+.showcase { min-width: 0 }
+.expand, .motion {
+  display: grid; place-items: center; position: absolute; z-index: 1;
+  background: #ffffffdf; border-radius: 50%; width: 36px; height: 36px;
+  top: clamp(16px, 1.55vw, 26px); bottom: auto; right: clamp(16px, 1.55vw, 26px);
+  transition: background .2s, transform .2s;
+}
+.motion { left: clamp(16px, 1.55vw, 26px); right: auto }
+.expand:hover { background: white; transform: scale(1.05) }
+.expand svg:last-child, .cinema .expand svg:first-child { display: none }
+.cinema .expand svg:last-child { display: block }
+.swatches {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: clamp(11px, 1.15vw, 20px);
+  background: #fffffff2; box-shadow: 0 6px 24px #3a083022; backdrop-filter: blur(16px);
+  padding: 13px 15px 10px;
+  bottom: 4.3%;
+  border-radius: 22px;
+}
+.swatch {
+  display: grid; place-items: center; transition: transform .2s;
+  width: clamp(42px, 3.4vw, 57px); border-radius: 10px; gap: 7px;
+}
+.swatch img { object-fit: cover; width: clamp(30px, 2.45vw, 40px); height: auto; aspect-ratio: 1; border-radius: 50% }
+.swatch span { color: #575754; font-size: clamp(11px, .84vw, 14px); font-weight: 485; letter-spacing: -.02em }
+.swatch[aria-pressed=true] img { outline: 2px solid #141412; outline-offset: 2px }
+.swatch[aria-pressed=true] span { color: #141412; font-weight: 680 }
+.poster { min-height: clamp(540px, 37vw, 736px); max-height: 740px }
+.poster .sample { transition: transform .6s cubic-bezier(.15,.55,.13,1), background .4s, border-radius .4s }
+:is(.poster, .example)[data-look=tide] { --petal: #bef3ff; --accent: #263bbf }
+:is(.poster, .example)[data-look=casa] { --petal: #ffcdac; --accent: #983d22 }
+:is(.poster, .example)[data-look=sunset] { --petal: #ffd594; --accent: #72364b }
+:is(.poster, .example)[data-look=minimal] { --petal: #e4e4e4 }
+.paper [data-scene=casa], .paper [data-scene=sunset] { object-position: 8% center }
+:is(.poster, .example)[data-look=casa] .sample {
+  background: #fffaf1; border-radius: .45em;
+  font-family: 'Helvetica Neue', Arial, sans-serif;
+}
+:is(.poster, .example)[data-look=casa] .host h3 { font: normal 1.84em/1.1 Georgia, serif; letter-spacing: -.055em }
+:is(.poster, .example)[data-look=casa] .days > *, :is(.poster, .example)[data-look=casa] .slots > * { border-radius: .3em }
+:is(.poster, .example)[data-look=casa] .days button:not([aria-pressed=true]) { background-color: #f3eadc }
+:is(.poster, .example)[data-look=sunset] .sample {
+  background-color: #fff7f0e0; backdrop-filter: blur(26px); border-radius: 2em;
+}
+:is(.poster, .example)[data-look=sunset] .host h3 { font: italic 1.8em/1.1 Georgia, serif }
+:is(.poster, .example)[data-look=sunset] .days > * { border-radius: 3em }
+:is(.poster, .example)[data-look=sunset] .slots button { border-color: #3023234a; border-radius: 2em }
+:is(.poster, .example)[data-look=sunset] .meta { border-color: #482c3a21 }
+:is(.poster, .example)[data-look=tide] .sample {
+  border-radius: 0; background-color: #f5fcff; color: #1d2c93;
+  box-shadow: .48em .48em 0 #162491; outline: 2px solid #162491;
+}
+:is(.poster, .example)[data-look=tide] .host h3 { font: 600 1.38em/1.25 ui-monospace, monospace; letter-spacing: -.06em }
+:is(.poster, .example)[data-look=tide] :is(.days, .slots) > * { border-radius: 0; border: 1px solid #9098c9 }
+:is(.poster, .example)[data-look=minimal] .sample { border-radius: 4px; box-shadow: 0 15px 35px #3937301a }
+:is(.poster, .example)[data-look=minimal] .days button:not([aria-pressed=true]) { background-color: transparent; border-bottom: 1px solid var(--line) }
+:is(.poster, .example)[data-look=minimal] .sample button { border-radius: 2px }
+:is(.poster, .example)[data-look=minimal] .host h3 { font-weight: 450 }
+:is(.poster, .example)[data-look=minimal] .host p { text-transform: uppercase; letter-spacing: .16em; font-size: .73em }
+.cinema { border: 0; padding: 0; width: 100%; max-width: none; height: 100%; max-height: none; color: var(--ink) }
+.cinema::backdrop { background: #111 }
+html:has(.cinema[open]) { overflow: hidden }
+.cinema .poster { border-radius: 0; aspect-ratio: auto; height: 100%; max-height: none; min-height: 550px; padding: 66px 0 112px }
+.cinema .sample { margin: 0; font-size: clamp(14px, min(2.2vh, 1.44vw), 20px) }
+.cinema .paper { inset: -3% }
+.cinema .swatches { bottom: 3.4% }
+@media (min-width: 700px) {
+  .poster:is([data-look=casa], [data-look=sunset]) .sample { transform: translateX(12%) }
+  .cinema .poster:is([data-look=casa], [data-look=sunset]) .sample { transform: translateX(18vw) }
+}
+@media (min-width: 861px) and (max-width: 1080px) {
+  #sections { gap: 19px; font-size: 14px }
+  header .wordmark { font-size: 26px }
+  .actions { gap: 18px }
+  .actions .button { padding-inline: 16px; height: 42px }
+  .poster { min-height: 515px }
+  .poster:is([data-look=casa], [data-look=sunset]) .sample { transform: translateX(7%) }
+  .intro p { font-size: 17px }
+}
+@media (min-width: 861px) and (max-width: 1320px) {
+  .intro .calls { margin-top: 26px }
+  .intro .sync { margin-top: 32px }
+}
+@media (max-width: 860px) {
+  .poster { min-height: 545px }
+  .hero { margin-top: 30px }
+}
+@media (max-width: 560px) {
+  .poster { min-height: 0; padding: 66px 0 108px }
+  .cinema .sample { font-size: clamp(12px, 3.65vw, 15px) }
+  .paper [data-scene=sunset] { object-position: 19% center }
+  .swatches { bottom: 4.2%; gap: clamp(7px, 2.5vw, 11px); padding: 12px 12px 9px }
+  .swatch { width: clamp(40px, 11vw, 47px) }
+  .swatch img { width: 28px }
+  .expand, .motion { height: 34px; width: 34px }
+  .intro .calls { gap: 16px }
+}
+@media (max-width: 370px) {
+  .intro .calls { gap: 10px }
+  .intro .button { padding: 0 12px; gap: 5px }
+  .actions .button { font-size: 12px; padding-inline: 12px }
+  .swatch span { font-size: 10px }
+}

@@ -24,6 +24,7 @@ import { buildOgRoutes } from './og/route.js'
 import { buildAvatarRoutes } from './avatars/route.js'
 import { privacyPage, termsPage } from './pages/legal.js'
 import { calendlyAlternativePage, landingPage } from './pages/landing.js'
+import { parseSignupPolicy } from '../core/domain/auth-flows.js'
 import { instanceHomePage } from './pages/home.js'
 import { HOME_KEYS, homeFeatured, homeGroups, homeItems, parseHomeSettings, withTeamPeople } from '../core/domain/home.js'
 import { COMPANY_LOGO_KEY, COMPANY_LOGO_SHAPE, companyLogoFrom } from '../core/domain/media.js'
@@ -133,7 +134,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     // The instance decides what its front page is (core/domain/home.ts):
     // the Punctual landing, or an index of its own booking links.
     const repos = ports.repositories({ consistency: 'unconstrained' })
-    const values = await repos.settings.getMany([...HOME_KEYS, COMPANY_LOGO_KEY, COMPANY_LOGO_SHAPE])
+    const values = await repos.settings.getMany([...HOME_KEYS, COMPANY_LOGO_KEY, COMPANY_LOGO_SHAPE, 'signups'])
     const home = parseHomeSettings(values)
     if (home.mode === 'index') {
       const items = await withTeamPeople(repos, homeItems(home, await repos.eventTypes.listActiveWithOwners()))
@@ -155,6 +156,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     }
     return c.html(
       landingPage({
+        signupsOpen: (ports.config.signupPolicy ?? parseSignupPolicy(values.signups ?? undefined)).mode === 'open',
         brandName: ports.config.brandName,
         baseUrl: ports.config.baseUrl,
         ...(ports.config.demoBookingPath ? { demoPath: ports.config.demoBookingPath } : {}),

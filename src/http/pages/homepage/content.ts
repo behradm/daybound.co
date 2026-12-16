@@ -1,0 +1,71 @@
+import { brandMark, escapeHtml } from '../booking.js'
+import type { LandingPageOptions } from '../landing.js'
+import { google, icon, outlook, sun } from './art.js'
+import { embedding, preview } from './demos.js'
+import { plans } from './pricing.js'
+import { story } from './story.js'
+
+function liveDemo(path?: string): string {
+  // A real booking requires a configured local event. The separate sample
+  // picker never touches the host's calendar.
+  const match = /^\/([a-z0-9]+(?:-[a-z0-9]+)*)\/([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(path ?? '')
+  if (!match) return ''
+  return `<section aria-label="Live demo" class="demo">
+    <h2>Book a real meeting</h2>
+    <a href="${match[0]}">See a booking page</a>
+    <script src="/embed.js" data-user="${match[1]}" data-event="${match[2]}" data-height="560"></script>
+  </section>`
+}
+
+export function homepageContent(opts: LandingPageOptions) {
+  const brand = escapeHtml(opts.brandName)
+  const cta = (text: string) => `<a class="button" href="/login">${opts.signupsOpen === false ? 'Sign in' : text}${icon('arrow', 19)}</a>`
+  const links = '<a href="#embeds" hidden>Embeds</a><a href="#how">How it works</a><a href="#pricing">Pricing</a><a href="#compare">Compare</a><a href="#faq">FAQs</a>'
+  return `<div class="page" id="top">
+    <header>
+      <a class="wordmark" href="/" aria-label="${brand} home"><img src="/daybound/mark.svg" alt="" width="34" height="32">${escapeHtml(opts.brandName.toLowerCase())}</a>
+      <nav id="sections" aria-label="Main">${links}${opts.signupsOpen === false ? '' : '<a class="phone-login" href="/login">Log in</a>'}</nav>
+      <div class="actions">
+        ${opts.signupsOpen === false ? '' : '<a href="/login">Log in</a>'}
+        ${cta('Try Daybound')}
+        <button class="menu" type="button" hidden aria-expanded="false" aria-label="Toggle navigation" aria-controls="sections">${icon('menu', 23)}${icon('close', 23)}</button>
+      </div>
+    </header>
+    <main>
+      <section class="hero" aria-labelledby="headline">
+        <div class="intro">
+          <h1 id="headline">Scheduling,<br>as personal<br>as you are.${sun}</h1>
+          <p>Design your booking page with photos, video and your own branding. Share a link or let clients book on your site.</p>
+          <div class="calls">
+            ${cta('Start 14-day trial')}
+            <a class="learn" href="#pricing">From €${plans.solo.monthly}/month ${icon('down', 17)}</a>
+          </div>
+          <div class="sync">Works with <span>${google}Google Calendar</span><span>${outlook}Outlook</span></div>
+        </div>
+        ${preview()}
+      </section>
+      ${embedding()}
+      ${liveDemo(opts.demoPath)}
+      ${story(brand, opts.signupsOpen !== false)}
+      <section class="end"><h2>Make it yours.</h2>${cta('Start 14-day trial')}</section>
+    </main>
+    <footer>
+      <div class="signature"><a class="pu-mark" href="/">${brandMark(opts.brandName)}</a>
+        <span id="pu-hero-clock" aria-hidden="true"></span></div>
+      ${opts.operator ? `<p>${escapeHtml(opts.operator)}</p>` : ''}
+      <nav aria-label="Footer"><a href="/docs">Docs</a><a href="/calendly-alternative">vs. Calendly</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
+    </footer>
+  </div>
+  <script>
+    (function(){
+      var el = document.getElementById('pu-hero-clock');
+      function tick() {
+        el.textContent = new Date().toLocaleTimeString('en-GB', {hour:'2-digit', minute:'2-digit'});
+      }
+      tick();
+      el.classList.add('pu-in');
+      setInterval(tick, 15000);
+    })();
+  </script>
+  <script src="/daybound/preview.js" defer></script>`
+}
