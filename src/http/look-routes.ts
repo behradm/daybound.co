@@ -53,7 +53,7 @@ import {
 import { blobKeysFor } from '../core/domain/account.js'
 import { localDateString, localTimeToInstant } from '../core/time/zone.js'
 import { errorPage, eventHeader, monthGrid, shellFoot, shellHead, slotList, type BookingPageData } from './pages/booking.js'
-import { MAX_VIDEO_REQUEST_BYTES } from './abuse-limits.js'
+import { MAX_UPLOAD_REQUEST_BYTES, MAX_VIDEO_REQUEST_BYTES } from './abuse-limits.js'
 import { SAME_ORIGIN_FRAME_HEADERS } from './security-headers.js'
 
 type Env = Record<string, unknown>
@@ -124,6 +124,42 @@ export async function readCapped(body: ReadableStream<Uint8Array> | null, cap: n
     offset += chunk.byteLength
   }
   return out.buffer
+}
+
+export const IMAGE_TOO_LARGE_PAGE = 'That file is larger than 5 MB. Choose a smaller image and try again.'
+
+/**
+ * For an upload route, before it calls `formData()`. A body that declared a
+ * Content-Length was already checked against the cap by the dashboard
+ * middleware (dashboard-routes.ts); one that declared none is read here
+ * through `readCapped`, so nothing over `cap` is ever held in memory, and
+ * the bytes read are handed to Hono's body cache for the form parser.
+ * Returns the 413 page when the body is over the cap, otherwise null.
+ * Called after the session check, so an anonymous request is never read.
+ */
+export async function capUndeclaredBody(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  c: Context<any>,
+  cap: number,
+  message: string,
+  brandName: string,
+): Promise<Response | null> {
+  if (/^\d+$/.test(c.req.header('content-length') ?? '')) return null
+  const body = await readCapped(c.req.raw.body, cap)
+  if (body === null) {
+    return c.html(shellHead({ title: 'Upload too large', brandName }) + errorPage('Upload too large', message) + shellFoot(), 413)
+  }
+  ;(c.req.bodyCache as { arrayBuffer?: Promise<ArrayBuffer> }).arrayBuffer = Promise.resolve(body)
+  return null
+}
+
+/** The image uploads' cap: the 5 MB file plus the form around it (abuse-limits.ts). */
+export function capUndeclaredImageBody(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  c: Context<any>,
+  brandName: string,
+): Promise<Response | null> {
+  return capUndeclaredBody(c, MAX_UPLOAD_REQUEST_BYTES, IMAGE_TOO_LARGE_PAGE, brandName)
 }
 
 export function mountLookRoutes(app: App, deps: LookRouteDeps): void {
@@ -223,6 +259,8 @@ export function mountLookRoutes(app: App, deps: LookRouteDeps): void {
 
     // ---- logo ----
     app.post(`${base}/logo`, requireSession, async (c) => {
+      const tooBig = await capUndeclaredImageBody(c, brandName)
+      if (tooBig) return tooBig
       const form = await c.req.formData()
       if (!(await csrfOk(c, form))) return csrfRejected(c)
       const owner = await resolve(c)
@@ -257,13 +295,8 @@ export function mountLookRoutes(app: App, deps: LookRouteDeps): void {
       // (dashboard-routes.ts). A body that declares no length is read
       // through a counter that stops at the cap, then handed to the form
       // parser — so nothing larger is ever held in memory either way.
-      if (!/^\d+$/.test(c.req.header('content-length') ?? '')) {
-        const body = await readCapped(c.req.raw.body, MAX_VIDEO_REQUEST_BYTES)
-        if (body === null) {
-          return c.html(shellHead({ title: 'Upload too large', brandName }) + errorPage('Upload too large', VIDEO_TOO_LARGE_PAGE) + shellFoot(), 413)
-        }
-        ;(c.req.bodyCache as { arrayBuffer?: Promise<ArrayBuffer> }).arrayBuffer = Promise.resolve(body)
-      }
+      const tooBig = await capUndeclaredBody(c, MAX_VIDEO_REQUEST_BYTES, VIDEO_TOO_LARGE_PAGE, brandName)
+      if (tooBig) return tooBig
       const form = await c.req.formData()
       if (!(await csrfOk(c, form))) return csrfRejected(c)
       const owner = await resolve(c)

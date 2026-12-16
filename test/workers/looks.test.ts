@@ -15,7 +15,7 @@ import { createD1Repositories } from '../../src/adapters/d1/repositories.js'
 import { MAX_VIDEO_BYTES, VIDEO_ERRORS, fitKeyFor } from '../../src/core/domain/media.js'
 import { LOOK_FONT_ERROR, LOOK_HEADLINE_ERROR, LOOK_NOTE_ERROR, LOOK_PRESET_ERROR } from '../../src/core/domain/booking-look.js'
 import { LOOK_PRESETS } from '../../src/core/domain/look-presets.js'
-import { MAX_VIDEO_REQUEST_BYTES } from '../../src/http/abuse-limits.js'
+import { MAX_UPLOAD_REQUEST_BYTES, MAX_VIDEO_REQUEST_BYTES } from '../../src/http/abuse-limits.js'
 import { mp4, webm } from '../video-fixtures.js'
 import { escapeHtml } from '../../src/http/pages/booking.js'
 import { createR2BlobStorage } from '../../src/adapters/storage/r2-blob.js'
@@ -491,6 +491,66 @@ describe('logo', () => {
       }),
     )
     expect(res.status).toBe(413)
+  })
+
+  // A streamed body with no Content-Length: the middleware has nothing to
+  // check, so each image route reads it through a counter that stops at
+  // MAX_UPLOAD_REQUEST_BYTES (6 MB), like the video route at its own cap.
+  it('an image upload that declares no length stops being read just past the 6 MB cap', async () => {
+    const carol = await as(CAROL)
+    const CHUNK = 1024 * 1024
+    for (const path of ['/dashboard/settings/look/logo', '/dashboard/settings/look/image', '/dashboard/settings/avatar']) {
+      let sent = 0
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (sent >= 64 * CHUNK) return controller.close()
+          sent += CHUNK
+          controller.enqueue(new Uint8Array(CHUNK))
+        },
+      })
+      const res = await app.fetch(
+        new Request(`${BASE}${path}`, {
+          method: 'POST',
+          body,
+          headers: { cookie: carol.cookie, 'content-type': 'multipart/form-data; boundary=x' },
+          // @ts-expect-error — a streamed request body; the option is not in every lib's types
+          duplex: 'half',
+        }),
+      )
+      expect(res.status, path).toBe(413)
+      expect(await res.text(), path).toContain('larger than 5 MB')
+      // 64 MB were on offer; reading stopped just past the 6 MB cap.
+      expect(sent, path).toBeLessThanOrEqual(MAX_UPLOAD_REQUEST_BYTES + 3 * CHUNK)
+    }
+    expect((await userLook(CAROL))!.booking_logo_key).toBeNull()
+  })
+
+  it('a logo that declares no length but is under the cap is still saved', async () => {
+    const carol = await as(CAROL)
+    const form = new FormData()
+    form.append('csrf', carol.csrf)
+    form.append('logo', new File([pngBytes()], 'logo.png', { type: 'image/png' }))
+    const encoded = new Request(BASE, { method: 'POST', body: form })
+    const bytes = new Uint8Array(await encoded.arrayBuffer())
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes)
+        controller.close()
+      },
+    })
+    const res = await app.fetch(
+      new Request(`${BASE}/dashboard/settings/look/logo`, {
+        method: 'POST',
+        body,
+        headers: { cookie: carol.cookie, 'content-type': encoded.headers.get('content-type')! },
+        // @ts-expect-error — see above
+        duplex: 'half',
+      }),
+    )
+    expect(res.status).toBe(200)
+    expect(await res.text()).toContain('Logo updated.')
+    expect((await userLook(CAROL))!.booking_logo_key).toMatch(/-thumb\.webp$/)
+    await postForm('/dashboard/settings/look/logo/delete', carol.cookie, { csrf: carol.csrf })
   })
 
   it('a PNG goes through the photo pipeline, shows at the top of every page of the flow, and is removed with its files', async () => {

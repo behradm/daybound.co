@@ -114,7 +114,7 @@ import { MAX_DECODED_PIXELS,
 import { resizeToBackground, resizeToFitThumbnail, resizeToSquareThumbnail } from '../adapters/image/resize.js'
 import { bookingLookFor, lookColorsFromForm, lookForRequest, type LookFields } from '../core/domain/booking-look.js'
 import { MAX_UPLOAD_REQUEST_BYTES, MAX_VIDEO_REQUEST_BYTES, rateLimitIp } from './abuse-limits.js'
-import { VIDEO_TOO_LARGE_PAGE, mountLookRoutes } from './look-routes.js'
+import { IMAGE_TOO_LARGE_PAGE, VIDEO_TOO_LARGE_PAGE, capUndeclaredImageBody, mountLookRoutes } from './look-routes.js'
 import { errorPage, shellFoot, shellHead } from './pages/booking.js'
 import {
   CSRF_FIELD,
@@ -345,7 +345,8 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
    * `storeUploadedImage` only ran after a 90 MB body had already been
    * buffered. Every dashboard POST is covered: the only large forms are the
    * image uploads, and nothing else comes near the cap. The 5 MB check stays
-   * as the precise one (a body without Content-Length still reaches it).
+   * as the precise one; a body without Content-Length is read through a
+   * counter by each upload route instead (`capUndeclaredBody`, look-routes.ts).
    */
   app.use('/dashboard/*', async (c, next) => {
     if (c.req.method === 'POST') {
@@ -366,7 +367,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       } else if (Number.isFinite(length) && length > MAX_UPLOAD_REQUEST_BYTES) {
         return c.html(
           shellHead({ title: 'Upload too large', brandName }) +
-            errorPage('Upload too large', 'That file is larger than 5 MB. Choose a smaller image and try again.') +
+            errorPage('Upload too large', IMAGE_TOO_LARGE_PAGE) +
             shellFoot(),
           413,
         )
@@ -1292,6 +1293,9 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   }
 
   app.post('/dashboard/event-types/:id/logo', requireSession, async (c) => {
+    // No Content-Length: read through a counter that stops at the cap (look-routes.ts).
+    const tooBig = await capUndeclaredImageBody(c, brandName)
+    if (tooBig) return tooBig
     const form = await c.req.formData()
     if (!(await csrfOk(c, form))) return csrfRejected(c)
     const existing = await ownedEventType(c)
@@ -2391,6 +2395,9 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   })
 
   app.post('/dashboard/teams/:id/look/image', requireSession, async (c) => {
+    // No Content-Length: read through a counter that stops at the cap (look-routes.ts).
+    const tooBig = await capUndeclaredImageBody(c, brandName)
+    if (tooBig) return tooBig
     const form = await c.req.formData()
     if (!(await csrfOk(c, form))) return csrfRejected(c)
     const team = await managedTeam(c)
@@ -2913,6 +2920,9 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   }
 
   app.post('/dashboard/settings/avatar', requireSession, async (c) => {
+    // No Content-Length: read through a counter that stops at the cap (look-routes.ts).
+    const tooBig = await capUndeclaredImageBody(c, brandName)
+    if (tooBig) return tooBig
     const form = await c.req.formData()
     if (!(await csrfOk(c, form))) return csrfRejected(c)
 
@@ -3040,6 +3050,9 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   })
 
   app.post('/dashboard/settings/look/image', requireSession, async (c) => {
+    // No Content-Length: read through a counter that stops at the cap (look-routes.ts).
+    const tooBig = await capUndeclaredImageBody(c, brandName)
+    if (tooBig) return tooBig
     const form = await c.req.formData()
     if (!(await csrfOk(c, form))) return csrfRejected(c)
     const user = c.get('user')
@@ -3123,6 +3136,9 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
    * stored as two `instance_settings` rows, an empty key meaning removed.
    */
   app.post('/dashboard/admin/logo', requireSession, requireAdmin, async (c) => {
+    // No Content-Length: read through a counter that stops at the cap (look-routes.ts).
+    const tooBig = await capUndeclaredImageBody(c, brandName)
+    if (tooBig) return tooBig
     const form = await c.req.formData()
     if (!(await csrfOk(c, form))) return csrfRejected(c)
     const stored = await storeUploadedImage(form.get('logo'))
