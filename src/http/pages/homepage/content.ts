@@ -17,27 +17,51 @@ function liveDemo(path?: string): string {
   </section>`
 }
 
-export function homepageContent(opts: LandingPageOptions) {
+function cta(opts: LandingPageOptions, text: string) {
+  return `<a class="button" href="/login">${opts.signupsOpen === false ? 'Sign in' : text}${icon('arrow', 19)}</a>`
+}
+
+export function marketingHeader(opts: LandingPageOptions, directory = false) {
   const brand = escapeHtml(opts.brandName)
-  const cta = (text: string) => `<a class="button" href="/login">${opts.signupsOpen === false ? 'Sign in' : text}${icon('arrow', 19)}</a>`
-  const links = '<a href="#embeds" hidden>Embeds</a><a href="#how">How it works</a><a href="#pricing">Pricing</a><a href="#compare">Compare</a><a href="#faq">FAQs</a>'
-  return `<div class="page" id="top">
-    <header>
+  const home = directory ? '/' : ''
+  const links = `
+        <a href="${home}#embeds" hidden>Embeds</a>
+        <a href="${home}#how">How it works</a>
+        <a href="${home}#pricing">Pricing</a>
+        <a href="${home}#compare">Compare</a>
+        <a href="${directory ? '#top' : '#features'}"${directory ? ' aria-current="page"' : ''}>Features</a>
+        <a href="${home}#faq">FAQs</a>`
+  return `<header>
       <a class="wordmark" href="/" aria-label="${brand} home"><img src="/daybound/mark.svg" alt="" width="34" height="32">${escapeHtml(opts.brandName.toLowerCase())}</a>
       <nav id="sections" aria-label="Main">${links}${opts.signupsOpen === false ? '' : '<a class="phone-login" href="/login">Log in</a>'}</nav>
       <div class="actions">
         ${opts.signupsOpen === false ? '' : '<a href="/login">Log in</a>'}
-        ${cta('Try Daybound')}
+        ${cta(opts, 'Try Daybound')}
         <button class="menu" type="button" hidden aria-expanded="false" aria-label="Toggle navigation" aria-controls="sections">${icon('menu', 23)}${icon('close', 23)}</button>
       </div>
-    </header>
+    </header>`
+}
+
+export function marketingFooter(opts: LandingPageOptions, directory = false) {
+  return `<footer>
+      <div class="signature"><a class="pu-mark" href="/">${brandMark(opts.brandName)}</a>
+        ${directory ? '' : '<span id="pu-hero-clock" aria-hidden="true"></span>'}</div>
+      ${opts.operator ? `<p>${escapeHtml(opts.operator)}</p>` : ''}
+      <nav aria-label="Footer">${directory ? '<a href="/">Home</a>' : `<a href="${escapeHtml(opts.featuresPath ?? '/features')}">All features</a>`}<a href="/docs">Docs</a><a href="/calendly-alternative">vs. Calendly</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
+    </footer>`
+}
+
+export function homepageContent(opts: LandingPageOptions) {
+  const brand = escapeHtml(opts.brandName)
+  return `<div class="page" id="top">
+    ${marketingHeader(opts)}
     <main>
       <section class="hero" aria-labelledby="headline">
         <div class="intro">
           <h1 id="headline">Scheduling,<br>as personal<br>as you are.${sun}</h1>
           <p>Design your booking page with photos, video and your own branding. Share a link or let clients book on your site.</p>
           <div class="calls">
-            ${cta('Start 14-day trial')}
+            ${cta(opts, 'Start 14-day trial')}
             <a class="learn" href="#pricing">From €${plans.solo.monthly}/month ${icon('down', 17)}</a>
           </div>
           <div class="sync">Works with <span>${google}Google Calendar</span><span>${outlook}Outlook</span></div>
@@ -46,15 +70,10 @@ export function homepageContent(opts: LandingPageOptions) {
       </section>
       ${embedding()}
       ${liveDemo(opts.demoPath)}
-      ${story(brand, opts.signupsOpen !== false)}
-      <section class="end"><h2>Make it yours.</h2>${cta('Start 14-day trial')}</section>
+      ${story(brand, opts.signupsOpen !== false, escapeHtml(opts.featuresPath ?? '/features'))}
+      <section class="end"><h2>Make it yours.</h2>${cta(opts, 'Start 14-day trial')}</section>
     </main>
-    <footer>
-      <div class="signature"><a class="pu-mark" href="/">${brandMark(opts.brandName)}</a>
-        <span id="pu-hero-clock" aria-hidden="true"></span></div>
-      ${opts.operator ? `<p>${escapeHtml(opts.operator)}</p>` : ''}
-      <nav aria-label="Footer"><a href="/docs">Docs</a><a href="/calendly-alternative">vs. Calendly</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
-    </footer>
+    ${marketingFooter(opts)}
   </div>
   <script>
     (function(){
@@ -67,5 +86,6 @@ export function homepageContent(opts: LandingPageOptions) {
       setInterval(tick, 15000);
     })();
   </script>
-  <script src="/daybound/preview.js" defer></script>`
+  <script src="/daybound/preview.js" defer></script>
+  <script src="/daybound/features.js" defer></script>`
 }

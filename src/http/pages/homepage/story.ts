@@ -1,5 +1,6 @@
 import { pricing } from './pricing.js'
-import { google, outlook, icon, print } from './art.js'
+import { highlights } from './highlights.js'
+import { google, outlook, icon } from './art.js'
 
 /** Decorative illustrations. The adjacent summaries are the only controls. */
 function stepPreview(): string {
@@ -31,15 +32,8 @@ function stepPreview(): string {
   </div>`
 }
 
-const features = [
-  ['tide', 'Local times', 'Guests see available times in their own time zone.'],
-  ['solar', 'Time between calls', 'Leave a gap between meetings and limit how many you take each day.'],
-  ['prism', 'Team bookings', 'Rotate bookings between teammates or find a time everyone can join.'],
-  ['grove', 'Email reminders', 'Guests get a confirmation when they book and a reminder before you meet.'],
-] as const
-
 /** The caller passes the HTML-escaped brand name. */
-export function story(brand: string, signupsOpen: boolean): string {
+export function story(brand: string, signupsOpen: boolean, featuresPath: string): string {
   return `<section class="db-story db-how" id="how" aria-labelledby="how-title">
     ${stepPreview()}
     <h2 id="how-title">How it works</h2>
@@ -59,18 +53,9 @@ export function story(brand: string, signupsOpen: boolean): string {
     </div>
   </section>
 
-  <section class="db-story db-benefits" id="features" aria-labelledby="features-title">
-    <h2 id="features-title">Behind every booking</h2>
-    <div class="db-columns">
-      ${features.map(([symbol, title, copy]) => `<div>
-        <img width="66" height="66" src="${print(symbol)}" alt="" loading="lazy">
-        <h3>${title}</h3>
-        <p>${copy}</p>
-      </div>`).join('\n')}
-    </div>
-  </section>
-
   ${pricing(signupsOpen)}
+
+  ${highlights(featuresPath)}
 
   <section class="db-story db-faq" id="faq" aria-labelledby="faq-title">
     <h2 id="faq-title">FAQs</h2>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calendlyAlternativePage, landingPage } from '../../src/http/pages/landing.js'
+import { calendlyAlternativePage, featuresPage, landingPage } from '../../src/http/pages/landing.js'
 import { docsIndexPage } from '../../src/http/pages/docs.js'
 
 describe('Daybound marketing page', () => {
@@ -227,5 +227,275 @@ describe('marketing/docs page analytics', () => {
     const html = landingPage({ ...base, analyticsId: "'); alert(1); //" })
     expect(html).not.toContain('googletagmanager.com')
     expect(html).not.toContain('alert(1)')
+  })
+})
+
+// Check the public claims in the feature directory against the source.
+// See dev-docs/evidence/pt7-DBA_Homepage_Features for the supporting references.
+describe('feature highlights and directory', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { featureGroups } = await import('../../src/http/pages/homepage/features.js')
+  const { LOOK_PRESETS, LOOK_FONTS } = await import('../../src/core/domain/look-presets.js')
+  const { EMBED_STYLES, EMBED_STYLE_OPTIONS } = await import('../../src/http/embed-snippets.js')
+  const { CHANNEL_EVENTS } = await import('../../src/core/domain/chat-notify.js')
+  const { DIGEST_HOURS } = await import('../../src/core/domain/digest.js')
+  const { accountDataSection } = await import('../../src/http/pages/account.js')
+  const { consentPage } = await import('../../src/http/pages/oauth.js')
+  const source = (file: string) => readFileSync(`${import.meta.dirname}/../../${file}`, 'utf8')
+  const code = {
+    types: source('src/core/domain/types.ts'),
+    dashboard: source('src/http/pages/dashboard.ts'),
+    routes: source('src/http/dashboard-routes.ts'),
+    router: source('src/http/router.ts'),
+  }
+
+  const opts = { brandName: 'Daybound', baseUrl: 'https://example.test' }
+  const html = landingPage(opts)
+  const section = featuresPage(opts)
+  const entries = section.split('<article id="feature-').slice(1)
+  const entry = (id: string) => {
+    const found = entries.find(c => c.startsWith(`${id}" data-feature="${id}"`))
+    expect(found, id).toBeDefined()
+    return found!.split('</article>')[0]!.replace(/\s+/g, ' ')
+  }
+
+  it('previews five features after the pricing comparison, before the FAQ', () => {
+    const start = html.indexOf('id="features"')
+    expect(start).toBeGreaterThan(html.indexOf('id="pricing"'))
+    expect(start).toBeGreaterThan(html.indexOf('id="compare"'))
+    expect(start).toBeLessThan(html.indexOf('id="faq"'))
+    const tour = html.slice(start, html.indexOf('</section>', start))
+    expect(tour.match(/class="ft-panel"/g)).toHaveLength(5)
+    expect(tour).toContain('AI assistant (MCP)')
+    expect(tour).toContain('href="/docs/mcp"')
+    expect(tour).toContain(`href="/features" aria-label="See all ${entries.length} features"`)
+    expect(html).not.toContain('data-feature=')
+    for (const id of ['mcp', 'booking-rules', 'round-robin', 'polls', 'reminders']) {
+      expect(tour).toContain(`href="/features#feature-${id}"`)
+      expect(tour).toContain(`id="preview-${id}"`)
+      entry(id)
+    }
+  })
+
+  it('makes all seven groups and 36 descriptions available without scripts', () => {
+    const all = featureGroups.flatMap(g => g.features)
+    expect(featureGroups).toHaveLength(7)
+    expect(all).toHaveLength(36)
+    expect(entries).toHaveLength(all.length)
+    expect(section).toContain('rel="canonical" href="https://example.test/features"')
+    for (const group of featureGroups) {
+      expect(section).toContain(`href="#${group.id}"`)
+      expect(section).toContain(`id="group-${group.id}"`)
+    }
+    for (const f of all) {
+      expect(entry(f.id)).toContain(`>${f.title}<`)
+      expect(entry(f.id)).toMatch(/<p>[^<]{20,}<\/p>/)
+    }
+    for (const page of [html, section]) {
+      const ids = [...page.matchAll(/\sid="([^"]+)"/g)].map(match => match[1])
+      expect(new Set(ids).size).toBe(ids.length)
+      for (const [, ref] of page.matchAll(/href="#([^"]+)"/g)) expect(ids).toContain(ref)
+      expect(page).not.toMatch(/db-card|db-feature-art/)
+    }
+  })
+
+  it('respects disabled signups, branding, escaping and analytics on the directory', () => {
+    const closed = featuresPage({ ...opts, signupsOpen: false, brandName: '<Shop>', operator: 'A & B', analyticsId: 'G-ABC123' })
+    expect(closed).not.toMatch(/Try Daybound|Start 14-day trial|<Shop>/)
+    expect(closed).toContain('href="/login">Sign in')
+    expect(closed).toContain('&lt;Shop&gt;')
+    expect(closed).toContain('A &amp; B')
+    expect(closed).toContain('gtag/js?id=G-ABC123')
+    expect(section).not.toContain('googletagmanager.com')
+  })
+
+  it('never claims Zoom, Microsoft Teams, payments or iCal feeds', () => {
+    expect(section).not.toMatch(/zoom|stripe|payment|paid booking|\bical\b|microsoft teams|teams (?:link|meeting|call)/i)
+    expect(code.types).toContain("LocationType = 'google_meet' | 'custom_link' | 'phone' | 'in_person'\n")
+    expect(code.types).toContain("provider: 'google' | 'microsoft'")
+  })
+
+  // Your booking page
+  it('meeting types: own link, length, description, questions and logo', () => {
+    expect(entry('meeting-types')).toContain('own length, description and questions')
+    expect(code.dashboard).toContain('<label for="questions">Custom questions</label>')
+    expect(code.routes).toContain("app.post('/dashboard/event-types/:id/logo'")
+  })
+  it('looks: the count is the preset count, with a preview', () => {
+    expect(entry('looks')).toContain(`one of ${LOOK_PRESETS.length} designs`)
+    expect(LOOK_PRESETS).toHaveLength(10)
+    expect(source('src/http/look-routes.ts')).toContain('app.get(`${base}/preview`')
+  })
+  it('brand: logo, the font count, colours and welcome line', () => {
+    expect(entry('branding')).toContain(`one of ${LOOK_FONTS.length} fonts`)
+    expect(LOOK_FONTS).toHaveLength(9)
+    expect(code.dashboard).toContain("colour('accent', 'Accent colour'")
+    const look = source('src/http/look-routes.ts')
+    expect(look).toContain('app.post(`${base}/logo`')
+    expect(look).toContain("Font and welcome text saved.")
+  })
+  it('background: photo upload and video upload exist', () => {
+    entry('background')
+    expect(code.routes).toContain("app.post('/dashboard/settings/look/image'")
+    expect(source('src/http/look-routes.ts')).toContain('app.post(`${base}/video`')
+  })
+  it('profile: photo, job title, company with a link', () => {
+    entry('profile')
+    expect(code.types).toMatch(/jobTitle: string \| null/)
+    expect(code.types).toContain('Optional https URL wrapped around the company name')
+    expect(code.routes).toContain("app.post('/dashboard/settings/avatar'")
+  })
+  it('one page for all meetings, for people and teams', () => {
+    expect(entry('all-meetings')).toContain('Teams get one too')
+    expect(code.router).toContain('publicMeetingTypes(owner, types)')
+    expect(code.router).toContain("owner = { kind: 'team'")
+  })
+  it('time zones: guests can switch', () => {
+    entry('time-zones')
+    expect(source('src/http/pages/booking.ts')).toContain('export function timezoneOptionsHtml')
+  })
+  it('link previews: name and meeting length', () => {
+    expect(entry('link-previews')).toContain('your name and the meeting length')
+    const og = source('src/http/og/render.ts')
+    expect(og).toContain('Book ${input.durationMinutes} min')
+    expect(og).toContain('with ${input.hostName}')
+  })
+
+  // Calendars and availability
+  it('calendar sync: Google or Outlook, several accounts, conflict and write calendars', () => {
+    expect(entry('calendar-sync')).toContain('Google Calendar or Outlook')
+    expect(code.dashboard).toContain("'Connect another calendar'")
+    expect(code.dashboard).toContain('Check these for conflicts')
+    expect(code.dashboard).toContain('Write bookings to</label>')
+  })
+  it('working hours: several schedules, days off and single-date changes', () => {
+    entry('working-hours')
+    expect(code.routes).toContain("app.post('/dashboard/availability/new'")
+    expect(code.dashboard).toContain('A date on its own is a day off.')
+  })
+  it('booking rules: buffers, notice, horizon, daily limit', () => {
+    entry('booking-rules')
+    for (const f of ['bufferBeforeMinutes', 'bufferAfterMinutes', 'minNoticeMinutes', 'maxHorizonDays', 'maxPerDay']) {
+      expect(code.dashboard).toContain(`'${f}',`)
+    }
+  })
+  it('where you meet: four places; Meet links only with Google', () => {
+    expect(entry('meeting-places')).toContain('Choose Google Meet with Google Calendar connected')
+    for (const label of ['Google Meet', 'Custom link', 'Phone call', 'In person']) expect(code.dashboard).toContain(`label: '${label}'`)
+    expect(source('src/adapters/queue/consumer.ts')).toContain("createConference: eventType.locationType === 'google_meet'")
+  })
+
+  // On your website
+  it('embeds: every style named exists, with its options', () => {
+    for (const style of ['inline', 'button', 'text', 'badge', 'launcher']) expect(EMBED_STYLES).toContain(style)
+    expect(entry('launcher')).toContain('Choose its text, colour and side')
+    expect(EMBED_STYLE_OPTIONS.launcher).toEqual(['text', 'color', 'position'])
+    expect(EMBED_STYLE_OPTIONS.badge).toEqual(['text', 'color', 'position'])
+    expect(entry('popup-embed')).toContain('pick the button colour')
+    expect(EMBED_STYLE_OPTIONS.button).toContain('color')
+  })
+  it('copy and paste: one meeting type or all, with preview and Copy code', () => {
+    entry('embed-code')
+    expect(code.routes).toContain("app.get('/dashboard/embed'")
+    expect(code.routes).toContain("app.get('/dashboard/event-types/:id/embed'")
+    expect(source('src/http/pages/embed-builder.ts')).toContain('>Copy code</button>')
+  })
+
+  // Teams and groups
+  it('teams: invites with consent, round robin weights, collective hosts, team look', () => {
+    entry('team-invites')
+    expect(source('src/core/domain/team-invites.ts')).toContain('becomes a member only after signing in with THAT address and pressing')
+    expect(code.routes).toContain('/dashboard/teams/:id/members/:userId/availability')
+    expect(code.types).toContain("SchedulingType = 'personal' | 'round_robin' | 'collective'")
+    expect(code.types).toContain('rrWeight: number | null')
+    expect(code.types).toContain('a required host must be free for a slot to exist at all')
+    expect(code.routes).toContain("app.post('/dashboard/teams/:id/look'")
+  })
+  it('group polls: no account, must-attend, places, then book', () => {
+    expect(entry('polls')).toContain('without making an account')
+    const polls = source('src/core/domain/polls.ts')
+    expect(polls).toContain('nothing here creates an account')
+    expect(polls).toContain('MAX_POLL_PLACES')
+    expect(source('src/http/pages/polls.ts')).toContain("['required', 'Must attend']")
+    expect(source('src/http/poll-routes.ts')).toContain("app.post('/dashboard/polls/:id/book'")
+  })
+
+  // Bookings and reminders
+  it('emails: every booking email carries the calendar invite', () => {
+    expect(entry('emails')).toContain('booked, moved or cancelled')
+    expect(source('src/adapters/email/index.ts')).toContain('Every booking email carries an .ics attachment')
+  })
+  it('reminders: a day and an hour before', () => {
+    expect(entry('reminders')).toContain('a day and an hour before')
+    const cron = source('src/adapters/scheduled.ts')
+    expect(cron).toContain("label: '24h', from: now + DAY")
+    expect(cron).toContain("label: '1h', from: now + HOUR")
+  })
+  it('reschedule, cancel and change hosts from guest links and the dashboard', () => {
+    entry('reschedule')
+    entry('co-hosts')
+    for (const r of ["app.post('/booking/:id/cancel'", "app.post('/booking/:id/reschedule'",
+      "app.post('/dashboard/bookings/:id/cancel'", "app.post('/dashboard/bookings/:id/reschedule'",
+      "app.post('/dashboard/bookings/:id/hosts/add'", "app.post('/dashboard/bookings/:id/hosts/:userId/remove'"]) {
+      expect(code.routes).toContain(r)
+    }
+  })
+  it('morning summary: opt-in hour', () => {
+    expect(entry('digest')).toContain('at an hour you choose')
+    expect(DIGEST_HOURS.length).toBeGreaterThan(1)
+  })
+  it('Slack and Telegram: new, moved and cancelled, personal or team', () => {
+    expect(entry('chat-alerts')).toContain('new, moved and cancelled bookings')
+    const events = CHANNEL_EVENTS.map(e => e.value)
+    for (const e of ['booking.created', 'booking.rescheduled', 'booking.cancelled']) expect(events).toContain(e)
+    expect(code.routes).toContain("app.post('/dashboard/teams/:id/notifications'")
+  })
+  it('insights: booked, rescheduled and cancelled per meeting type', () => {
+    expect(entry('insights')).toContain('booked, moved or cancelled, for each meeting type')
+    expect(source('src/http/pages/insights.ts')).toMatch(/<th>Event type<\/th>.*Rescheduled<\/th><th class="pu-num">Cancelled/)
+  })
+
+  // AI assistant and developers
+  it('MCP: plain name, assistants named, and the tools it claims', () => {
+    const c = entry('mcp')
+    expect(c).toContain('Connect your AI assistant (MCP)')
+    expect(c).toContain('Claude, ChatGPT or another AI assistant')
+    const tools = source('src/http/mcp/server.ts') + source('src/http/mcp/tools-bookings.ts') + source('src/http/mcp/tools-settings.ts')
+    for (const t of ['list_bookings', 'create_booking', 'reschedule_booking', 'cancel_booking', 'update_event_type', 'update_schedule', 'update_booking_look']) {
+      expect(tools).toContain(`name: '${t}'`)
+    }
+  })
+  it('AI sign-in: OAuth consent with read only, and disconnect', () => {
+    expect(entry('ai-sign-in')).toContain('Choose read only or read and change')
+    const consent = consentPage({ brandName: 'Daybound', csrf: 'x', userEmail: 'a@b.test', clientName: 'Claude', redirectHost: 'claude.ai', wantsWrite: true, params: {} })
+    expect(consent).toContain('<strong>Read only</strong>')
+    expect(consent).toContain('<strong>Read and change</strong>')
+    expect(code.routes).toContain("app.post('/dashboard/api-keys/apps/:id/delete'")
+  })
+  it('API keys: read or write scopes, REST API and webhooks', () => {
+    entry('api')
+    entry('webhooks')
+    expect(code.dashboard).toContain("{ value: 'read', what: 'list event types, availability, bookings' }")
+    expect(code.dashboard).toContain("{ value: 'write', what: 'create, reschedule, cancel bookings' }")
+    expect(code.router).toContain("app.route('/api/v1'")
+    expect(source('src/http/api/rest.ts')).toContain("app.post('/webhooks'")
+  })
+
+  // Your account
+  it('sign-in: email link, Google or Microsoft, sign out everywhere', () => {
+    entry('sign-in')
+    expect(code.dashboard).toContain('>Email me a link</button>')
+    expect(code.dashboard).toContain("p === 'google' ? 'Google' : 'Microsoft'")
+    expect(code.routes).toContain("app.post('/logout/everywhere'")
+  })
+  it('data: export what the card lists, delete, MIT licence', () => {
+    expect(entry('export')).toContain('profile, bookings, guest details and settings')
+    const data = accountDataSection({ csrf: 'x', email: 'a@b.test', errors: {} })
+    expect(data).toContain('your profile, bookings, guest details and settings')
+    expect(data).toContain('href="/dashboard/settings/export"')
+    entry('delete')
+    expect(source('src/http/account-routes.ts')).toContain("app.post('/dashboard/settings/delete-account'")
+    expect(entry('open-source')).toContain('MIT licence')
+    expect(source('LICENSE')).toMatch(/^MIT License/)
   })
 })
