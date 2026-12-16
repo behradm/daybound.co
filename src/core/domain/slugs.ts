@@ -23,7 +23,7 @@ export const RESERVED_SLUGS = new Set([
   // Daybound pt2: since `/:slug` is a host's page of meeting types, every
   // first segment the router or the asset folder answers must be here too
   // (test/workers/embeds.test.ts checks the router's own route list).
-  'calendly-alternative', 'dev', 'fonts', 'brand',
+  'calendly-alternative', 'features', 'dev', 'fonts', 'brand',
   // Near-misses and likely future routes
   'admin', 'settings', 'account', 'billing', 'pricing', 'signup', 'signin',
   'register', 'app', 'www', 'static', 'assets', 'public', 'docs', 'help',

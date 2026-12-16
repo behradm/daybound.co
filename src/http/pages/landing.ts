@@ -3,12 +3,15 @@
  * keeps its existing typography and navigation.
  */
 
+import { directory } from './homepage/directory.js'
 import { homepageContent } from './homepage/content.js'
 import { brandMark, escapeHtml } from './booking.js'
 import { pageCss, LANDING_CSS } from '../styles.js'
 
 export interface LandingPageOptions {
   signupsOpen?: boolean
+  /** Alternate path when an existing host owns the features slug. */
+  featuresPath?: string
   brandName: string
   baseUrl: string
   /** Path to a real, live booking page used for the "see a booking page" CTA. */
@@ -95,7 +98,7 @@ ${opts.homepage
 <link rel="stylesheet" href="/daybound/story.css">
 <link rel="stylesheet" href="/daybound/showcase.css">
 <link rel="stylesheet" href="/daybound/embeds.css">
-<link rel="stylesheet" href="/daybound/pricing.css">`
+<link rel="stylesheet" href="/daybound/pricing.css">${opts.path === '/calendly-alternative' ? '' : '\n<link rel="stylesheet" href="/daybound/features.css">'}`
   : `<link rel="preload" href="/fonts/schibstedgrotesk-600.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/ibmplexmono-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/ibmplexmono-600.woff2" as="font" type="font/woff2" crossorigin>
@@ -134,6 +137,18 @@ export function landingPage(opts: LandingPageOptions): string {
     brandName: opts.brandName,
     analyticsId: opts.analyticsId,
   }, homepageContent(opts))
+}
+
+export function featuresPage(opts: LandingPageOptions): string {
+  return shell({
+    title: `All features — ${opts.brandName}`,
+    description: 'Explore booking pages, calendar sync, team scheduling, polls, reminders, website embeds and AI assistants connected through MCP.',
+    baseUrl: opts.baseUrl,
+    path: opts.featuresPath ?? '/features',
+    homepage: true,
+    brandName: opts.brandName,
+    analyticsId: opts.analyticsId,
+  }, directory(opts))
 }
 
 /** Keep the standalone page qualitative. Dated prices are maintained in one

@@ -196,42 +196,13 @@
 }
 .db-copied svg { color: #80ffb4 }
 
-.db-benefits, .db-faq { border-top: var(--story-rule) }
-.db-columns {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--story-gap);
-  margin-top: clamp(52px, 5.2vw, 88px);
-}
-.db-columns img {
-  display: block; object-fit: cover; border-radius: 50%;
-  transition: transform .6s cubic-bezier(.15,.55,.13,1);
-}
-.db-columns > div:nth-child(2) img { clip-path: polygon(0 0,100% 0,100% 46%,0 46%,0 54%,100% 54%,100% 100%,0 100%) }
-.db-columns > div:nth-child(3) img {
-  clip-path: polygon(0 0,29% 0,29% 100%,36% 100%,36% 0,64% 0,64% 100%,71% 100%,71% 0,100% 0,100% 100%,0 100%);
-}
-.db-columns > div:nth-child(4) img { border-radius: 100% 100% 10px 10px }
-@media (prefers-reduced-motion: no-preference) {
-  .db-columns > div:hover img { transform: rotate(12deg) scale(1.06) }
-}
-.db-columns h3 { font-size: clamp(21px, 1.75vw, 28px); letter-spacing: -.045em; margin: 1.2em 0 .55em }
-
-@media (max-width: 950px) {
-  .db-columns { grid-template-columns: repeat(2, minmax(0, 1fr)) }
-}
+.db-faq { border-top: var(--story-rule) }
 @media (max-width: 760px) {
   .db-how, .db-faq { display: flex; flex-direction: column; align-items: stretch }
   .db-how h2 { order: -1; padding-bottom: 28px }
   .db-scenes { aspect-ratio: 1.34; margin-bottom: 28px }
   .db-faq h2 { margin-bottom: var(--story-gap) }
   .db-sample { max-width: 400px }
-}
-@media (max-width: 540px) {
-  .db-columns { grid-template-columns: 1fr; gap: 30px; margin-top: 40px }
-  .db-columns > div { display: grid; grid-template-columns: 42px 1fr; column-gap: 18px }
-  .db-columns img { grid-row: span 2; width: 42px; height: 42px }
-  .db-columns h3 { margin-top: 2px }
 }
 @media (prefers-reduced-motion: no-preference) {
   .db-paint .db-sample, .db-share .db-sample { transform: translateY(8%) scale(.96) }

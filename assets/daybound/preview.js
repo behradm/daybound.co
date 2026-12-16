@@ -2,30 +2,6 @@
    holds, contact details or bookings. A configured real event uses /embed.js. */
 (() => {
   const find = (selector) => document.querySelector(selector)
-  const menu = find('.menu')
-  const header = find('header')
-  const setMenu = (open) => {
-    menu.setAttribute('aria-expanded', String(open))
-    header.classList.toggle('open', open)
-  }
-  menu.hidden = false
-  menu.addEventListener('click', () => {
-    setMenu(!header.classList.contains('open'))
-    if (header.classList.contains('open')) find('#sections a').focus({preventScroll: true})
-  })
-  document.addEventListener('click', (event) => {
-    if (!menu.contains(event.target)) setMenu(false)
-  })
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && header.classList.contains('open')) {
-      setMenu(false)
-      menu.focus()
-    }
-  })
-  header.addEventListener('focusout', (event) => {
-    if (!header.contains(event.relatedTarget)) setMenu(false)
-  })
-
   const poster = find('.poster')
   const showcase = find('.showcase')
   const cinema = find('.cinema')

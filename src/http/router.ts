@@ -24,14 +24,14 @@ import { buildPollRoutes } from './poll-routes.js'
 import { buildOgRoutes } from './og/route.js'
 import { buildAvatarRoutes } from './avatars/route.js'
 import { privacyPage, termsPage } from './pages/legal.js'
-import { calendlyAlternativePage, landingPage } from './pages/landing.js'
+import { calendlyAlternativePage, featuresPage, landingPage } from './pages/landing.js'
 import { parseSignupPolicy } from '../core/domain/auth-flows.js'
 import { instanceHomePage } from './pages/home.js'
 import { HOME_KEYS, homeFeatured, homeGroups, homeItems, parseHomeSettings, withTeamPeople } from '../core/domain/home.js'
 import { COMPANY_LOGO_KEY, COMPANY_LOGO_SHAPE, companyLogoFrom } from '../core/domain/media.js'
 import { insightEventFor, isLikelyBot, refererHost, type InsightKind } from '../core/domain/insights.js'
 import { docsApiPage, docsIndexPage, docsMcpPage, docsSelfHostingPage } from './pages/docs.js'
-import type { EnginePorts, RequestScope } from '../ports.js'
+import type { EnginePorts, Repositories, RequestScope } from '../ports.js'
 import { BOOKING_EVENT_TYPE_LIMIT, BOOKING_GUEST_EMAIL_LIMIT, canonicalGuestEmail, limitFor, rateLimitIp } from './abuse-limits.js'
 import { allowFraming, securityHeaders, type FramingVars } from './security-headers.js'
 import type { SlotService } from '../engine.js'
@@ -142,16 +142,24 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     })
   })
 
-  // Marketing landing page and docs index. Registered before every other
-  // route so they win regardless of what else claims '/' — same reasoning as
-  // the /privacy and /terms mounts below.
-  app.get('/', async (c) => {
+  // An existing bookable /features profile keeps its URL, embeds and meeting
+  // links. Only those instances need a different link to the feature list.
+  app.on('GET', ['/', '/features'], async (c) => {
+    const catalogue = c.req.path === '/features'
+    const repos = ports.repositories(publicScope)
+    const [values, legacyProfile] = await Promise.all([
+      repos.settings.getMany(catalogue ? ['signups'] : [...HOME_KEYS, COMPANY_LOGO_KEY, COMPANY_LOGO_SHAPE, 'signups']),
+      readProfile(repos, 'features'),
+    ])
+    if (catalogue && legacyProfile && c.req.query('catalog') !== '1') {
+      const denied = await bookingPageRateLimited(ports, c)
+      return denied ?? renderProfile(c, legacyProfile)
+    }
+
     // The instance decides what its front page is (core/domain/home.ts):
     // the Punctual landing, or an index of its own booking links.
-    const repos = ports.repositories({ consistency: 'unconstrained' })
-    const values = await repos.settings.getMany([...HOME_KEYS, COMPANY_LOGO_KEY, COMPANY_LOGO_SHAPE, 'signups'])
-    const home = parseHomeSettings(values)
-    if (home.mode === 'index') {
+    const home = catalogue ? null : parseHomeSettings(values)
+    if (home?.mode === 'index') {
       const items = await withTeamPeople(repos, homeItems(home, await repos.eventTypes.listActiveWithOwners()))
       const featured = homeFeatured(home, items)
       return c.html(
@@ -169,8 +177,10 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
         }),
       )
     }
+    const render = catalogue ? featuresPage : landingPage
     return c.html(
-      landingPage({
+      render({
+        featuresPath: legacyProfile ? '/features?catalog=1' : '/features',
         signupsOpen: (ports.config.signupPolicy ?? parseSignupPolicy(values.signups ?? undefined)).mode === 'open',
         brandName: ports.config.brandName,
         baseUrl: ports.config.baseUrl,
@@ -773,24 +783,32 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
   // -------------------------------------------------------------------------
   // A host's or a team's meeting types: /:slug (Daybound pt2, pages/profile.ts)
   // -------------------------------------------------------------------------
-  // Last, so every fixed one-segment route above (/docs, /login, /health …)
-  // wins; and no host can hold one of those words — every first segment the
-  // router answers is in RESERVED_SLUGS (test/workers/embeds.test.ts).
+  // Fixed routes win. Every first segment the router answers is reserved
+  // for new slugs (test/workers/embeds.test.ts).
   app.get('/:ownerSlug', async (c) => {
     const slug = c.req.param('ownerSlug')
     if (!validateSlug(slug).ok || slug !== slug.toLowerCase()) return notFound(c, ports)
     const denied = await bookingPageRateLimited(ports, c)
     if (denied) return denied
 
-    const repos = ports.repositories(publicScope)
+    const profile = await readProfile(ports.repositories(publicScope), slug)
+    return profile ? renderProfile(c, profile) : notFound(c, ports)
+  })
+
+  async function readProfile(repos: Repositories, slug: string) {
     let owner: ProfileOwner | null = null
     let types: EventType[] = []
-    const user = await repos.users.bySlug(slug)
+    // On the marketing pages neither owner normally exists. Start both
+    // indexed lookups alongside settings, without adding a round trip.
+    const [user, existingTeam] = await Promise.all([
+      repos.users.bySlug(slug),
+      slug === 'features' ? repos.teams.bySlug(slug) : undefined,
+    ])
     if (user) {
       owner = { kind: 'user', user }
       types = await repos.eventTypes.listForUser(user.id)
     } else {
-      const team = await repos.teams.bySlug(slug)
+      const team = existingTeam === undefined ? await repos.teams.bySlug(slug) : existingTeam
       if (team) {
         const values = await repos.settings.getMany([COMPANY_LOGO_KEY, COMPANY_LOGO_SHAPE])
         owner = { kind: 'team', team, companyLogo: companyLogoFrom(values[COMPANY_LOGO_KEY], values[COMPANY_LOGO_SHAPE]) }
@@ -800,8 +818,13 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     // Nothing bookable is the same answer as nobody: the page does not
     // confirm that an account exists unless it has something to offer.
     const eventTypes = owner ? publicMeetingTypes(owner, types) : []
-    if (!owner || eventTypes.length === 0) return notFound(c, ports)
+    return owner && eventTypes.length > 0 ? { slug, owner, eventTypes } : null
+  }
 
+  function renderProfile(
+    c: Context<{ Bindings: Env; Variables: FramingVars }>,
+    { slug, owner, eventTypes }: { slug: string; owner: ProfileOwner; eventTypes: EventType[] },
+  ) {
     allowFraming(c)
     const embed = c.req.query('embed') === '1'
     const embedOptions = embed ? embedOptionsFromQuery(new URL(c.req.url).searchParams) : null
@@ -828,7 +851,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
         panel: embed && c.req.query('view') === 'panel',
       }),
     )
-  })
+  }
 
   app.notFound((c) => notFound(c, ports))
 
