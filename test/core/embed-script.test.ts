@@ -369,3 +369,18 @@ describe('the booking page side', () => {
     expect(s).not.toMatch(/email|name|value/)
   })
 })
+
+describe('embed.js targets a whole meeting types page too', () => {
+  it('data-user alone points at /:slug, with no trailing slash', () => {
+    const t = setup()
+    t.load({ user: 'serge' })
+    expect(t.iframes()[0]!.src.startsWith(`${ORIGIN}/serge?embed=1`)).toBe(true)
+  })
+  it('the launcher opens a /:slug page on its teaser view', () => {
+    const t = setup()
+    t.load({ url: `${ORIGIN}/serge`, style: 'launcher' })
+    t.document.body.all().find((e) => e.className.includes('dbd-round'))!.click()
+    const u = new URL(t.iframes()[0]!.src)
+    expect([u.pathname, u.searchParams.get('view')]).toEqual(['/serge', 'panel'])
+  })
+})

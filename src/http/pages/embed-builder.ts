@@ -12,7 +12,6 @@
  * (`frame-ancestors 'self'`): the corner styles need a whole page to sit in.
  */
 
-import type { EventType } from '../../core/domain/types.js'
 import {
   EMBED_STYLES,
   EMBED_STYLE_LABELS,
@@ -24,9 +23,17 @@ import { escapeHtml } from './booking.js'
 import { dashboardShell, type DashboardChrome } from './dashboard.js'
 
 export interface EmbedBuilderData extends DashboardChrome {
-  eventType: EventType
-  /** The public booking URL, for the "this page" line. */
+  /** What is being embedded: a meeting type's title, or "All your meeting types". */
+  targetName: string
+  /** Where this page's routes live: `/dashboard/event-types/:id/embed` or `/dashboard/embed`. */
+  base: string
+  back: { href: string; label: string }
+  /** The public page the code embeds, for the "this page" line. */
   bookingUrl: string
+  /** "All meeting types" only: whose page — the user's or one of their teams'. */
+  ownerChoices?: Array<{ value: string; label: string; selected: boolean }>
+  /** A line shown above the form, e.g. that the chosen page lists nothing yet. */
+  warning?: string
   options: SnippetOptions
   /** `embedSnippet(...)` for `options`. */
   code: string
@@ -45,7 +52,18 @@ function selected(on: boolean): string {
 
 export function embedBuilderPage(d: EmbedBuilderData): string {
   const o = d.options
-  const base = `/dashboard/event-types/${encodeURIComponent(d.eventType.id)}/embed`
+  const base = d.base
+  const owners = d.ownerChoices ?? []
+  const ownerField =
+    owners.length > 1
+      ? `<fieldset class="pu-fs">
+      <legend>Whose meeting types</legend>
+      <label for="embed-owner" class="pu-sr">Whose meeting types</label>
+      <select id="embed-owner" name="owner">
+        ${owners.map((o) => `<option value="${escapeHtml(o.value)}"${selected(o.selected)}>${escapeHtml(o.label)}</option>`).join('')}
+      </select>
+    </fieldset>`
+      : ''
   const styleChoices = EMBED_STYLES.map((s) => {
     const label = EMBED_STYLE_LABELS[s]
     return `<label class="pu-check"><input type="radio" name="style" value="${s}"${o.style === s ? ' checked' : ''}>
@@ -55,11 +73,13 @@ export function embedBuilderPage(d: EmbedBuilderData): string {
   return (
     dashboardShell.top(d, 'Embed on your website', 'events') +
     `<section class="pu-card" aria-labelledby="embed-h">
-  <p style="margin:0 0 .5rem"><a href="/dashboard/event-types/${encodeURIComponent(d.eventType.id)}">&larr; ${escapeHtml(d.eventType.title)}</a></p>
+  <p style="margin:0 0 .5rem"><a href="${escapeHtml(d.back.href)}">&larr; ${escapeHtml(d.back.label)}</a></p>
   <h1 id="embed-h">Embed on your website</h1>
-  <p class="pu-muted">Put <a href="${escapeHtml(d.bookingUrl)}" target="_blank" rel="noopener">${escapeHtml(d.eventType.title)}</a> on your own site: pick a style, adjust it, copy the code, and paste it into your site&rsquo;s HTML.</p>
+  <p class="pu-muted">Put <a href="${escapeHtml(d.bookingUrl)}" target="_blank" rel="noopener">${escapeHtml(d.targetName)}</a> on your own site: pick a style, adjust it, copy the code, and paste it into your site&rsquo;s HTML.</p>
+  ${d.warning ? `<p class="pu-notice" role="status">${escapeHtml(d.warning)}</p>` : ''}
 
   <form id="pu-embed-form" method="get" action="${escapeHtml(base)}">
+    ${ownerField}
     <fieldset class="pu-fs">
       <legend>Style</legend>
       ${styleChoices}
@@ -148,7 +168,7 @@ function update(){clearTimeout(t);t=setTimeout(function(){
 var q=new URLSearchParams(new FormData(f)).toString();
 fetch(base+'/code?'+q,{credentials:'same-origin'}).then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(c){code.value=c;st.textContent='Code updated'}).catch(function(){st.textContent='Could not update the code. Reload the page.'});
 pv.src=base+'/preview?'+q;history.replaceState(null,'',base+'?'+q)},300)}
-f.addEventListener('change',function(){show();update()});f.addEventListener('input',update);
+f.addEventListener('change',function(e){if(e.target.name==='owner'){location.href=base+'?'+new URLSearchParams(new FormData(f)).toString();return}show();update()});f.addEventListener('input',update);
 f.addEventListener('submit',function(e){e.preventDefault();update()});show()})()</script>` +
     dashboardShell.bottom(d.brandName)
   )

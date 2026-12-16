@@ -39,6 +39,8 @@ import { hostUsers as hostUsers_, resolveHosts as resolveEventTypeHosts } from '
 import { bookingLookFor } from '../core/domain/booking-look.js'
 import { embedLook, embedOptionsFromForm, embedOptionsFromQuery } from './embed-options.js'
 import { embedTeaser } from './pages/embed-panel.js'
+import { profilePage, publicMeetingTypes, type ProfileOwner } from './pages/profile.js'
+import { validateSlug } from '../core/domain/slugs.js'
 import { isValidTimeZone, localDateString } from '../core/time/zone.js'
 import {
   bookedConfirmation,
@@ -752,6 +754,66 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
           embed,
         }) +
         shellFoot(true, embed, displayCompany(data), 'booked'),
+    )
+  })
+
+  // -------------------------------------------------------------------------
+  // A host's or a team's meeting types: /:slug (Daybound pt2, pages/profile.ts)
+  // -------------------------------------------------------------------------
+  // Last, so every fixed one-segment route above (/docs, /login, /health …)
+  // wins; and no host can hold one of those words — every first segment the
+  // router answers is in RESERVED_SLUGS (test/workers/embeds.test.ts).
+  app.get('/:ownerSlug', async (c) => {
+    const slug = c.req.param('ownerSlug')
+    if (!validateSlug(slug).ok || slug !== slug.toLowerCase()) return notFound(c, ports)
+    const denied = await bookingPageRateLimited(ports, c)
+    if (denied) return denied
+
+    const repos = ports.repositories(publicScope)
+    let owner: ProfileOwner | null = null
+    let types: EventType[] = []
+    const user = await repos.users.bySlug(slug)
+    if (user) {
+      owner = { kind: 'user', user }
+      types = await repos.eventTypes.listForUser(user.id)
+    } else {
+      const team = await repos.teams.bySlug(slug)
+      if (team) {
+        const values = await repos.settings.getMany([COMPANY_LOGO_KEY, COMPANY_LOGO_SHAPE])
+        owner = { kind: 'team', team, companyLogo: companyLogoFrom(values[COMPANY_LOGO_KEY], values[COMPANY_LOGO_SHAPE]) }
+        types = await repos.eventTypes.listForTeam(team.id)
+      }
+    }
+    // Nothing bookable is the same answer as nobody: the page does not
+    // confirm that an account exists unless it has something to offer.
+    const eventTypes = owner ? publicMeetingTypes(owner, types) : []
+    if (!owner || eventTypes.length === 0) return notFound(c, ports)
+
+    allowFraming(c)
+    const embed = c.req.query('embed') === '1'
+    const embedOptions = embed ? embedOptionsFromQuery(new URL(c.req.url).searchParams) : null
+    const look = embedLook(
+      bookingLookFor({
+        eventType: { ownerTeamId: owner.kind === 'team' ? owner.team.id : null },
+        host: owner.kind === 'user' ? owner.user : null,
+        team: owner.kind === 'team' ? owner.team : null,
+      }),
+      embedOptions,
+    )
+    const tz = c.req.query('tz')
+    return c.html(
+      profilePage({
+        owner,
+        ownerSlug: slug,
+        eventTypes,
+        brandName: ports.config.brandName,
+        baseUrl: ports.config.baseUrl,
+        guestTimezone: tz && isValidTimeZone(tz) ? tz : null,
+        look,
+        embed,
+        embedOptions,
+        panel: embed && c.req.query('view') === 'panel',
+      }),
     )
   })
 

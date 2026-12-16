@@ -51,6 +51,7 @@ export const EMBED_CLOSE_TYPE = 'daybound:close:1'
 
 /** Steps → the event name the parent page sees, as `daybound:<name>` on `window`. */
 export const EMBED_EVENTS: Record<EmbedStep, string> = {
+  profile: 'profile_viewed',
   teaser: 'teaser_viewed',
   calendar: 'page_viewed',
   confirm: 'time_selected',
@@ -144,7 +145,7 @@ function ready(f){d.body?f():d.addEventListener('DOMContentLoaded',f)}
 function css(){if(d.getElementById('dbd-css'))return;var e=el('style');e.id='dbd-css';e.textContent=${JSON.stringify(WIDGET_CSS)};(d.head||d.documentElement).appendChild(e)}
 function yes(v){return v===true||(typeof v==='string'&&v!=='false'&&v!=='0')}
 function link(o,extra){
-var u=o.url&&String(o.url).indexOf(B+'/')===0?String(o.url).split('#')[0]:o.user?B+'/'+encodeURIComponent(o.user)+'/'+encodeURIComponent(o.event||''):'';
+var u=o.url&&String(o.url).indexOf(B+'/')===0?String(o.url).split('#')[0]:o.user?B+'/'+encodeURIComponent(o.user)+(o.event?'/'+encodeURIComponent(o.event):''):'';
 if(!u)return'';
 var q=['embed=1'],p=o.prefill||{},a=p.answers||{},t=o.utm||{},l,k,i,tz=o.tz;
 function add(k,v){if(v!=null&&v!=='')q.push(k+'='+encodeURIComponent(v))}

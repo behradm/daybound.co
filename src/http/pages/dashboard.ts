@@ -426,7 +426,10 @@ export function dashboardHome(d: DashboardHomeData): string {
   <section aria-label="Event types">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:.75rem">
       <h1 style="margin:0">Event types</h1>
-      <a class="pu-btn" href="/dashboard/event-types/new">New event type</a>
+      <span style="display:flex;gap:.5rem;flex-wrap:wrap">
+        <a class="pu-btn pu-btn-ghost" href="/dashboard/embed">Embed all on your website</a>
+        <a class="pu-btn" href="/dashboard/event-types/new">New event type</a>
+      </span>
     </div>
     <div style="display:grid;gap:1rem">${events}</div>
   </section>

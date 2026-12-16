@@ -15,7 +15,7 @@ import { escapeHtml } from './booking.js'
 /** The call to action under the header. `timesHref` is the calendar URL, already carrying the embed options. */
 export function embedTeaser(timesHref: string): string {
   return `<section class="pu-card pu-teaser" aria-label="Book a meeting" style="text-align:center">
-  <p class="pu-muted" style="margin:0 0 1rem">Pick a time that suits you &mdash; it takes under a minute.</p>
+  <p class="pu-muted" style="margin:0 0 1rem">See the open times and pick one that suits you.</p>
   <a class="pu-btn" href="${escapeHtml(timesHref)}" style="display:inline-block;min-width:60%">See available times</a>
 </section>`
 }

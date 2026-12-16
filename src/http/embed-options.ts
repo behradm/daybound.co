@@ -29,7 +29,7 @@ import { lookOf, parseHexColor, type BookingLook } from '../core/domain/booking-
 export type EmbedTheme = 'light' | 'dark'
 
 /** Which page of the flow the embedded copy is showing; posted to the parent page. */
-export type EmbedStep = 'teaser' | 'calendar' | 'confirm' | 'booked'
+export type EmbedStep = 'profile' | 'teaser' | 'calendar' | 'confirm' | 'booked'
 
 export interface EmbedOptions {
   theme: EmbedTheme | null

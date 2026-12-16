@@ -63,8 +63,8 @@ Part: dev-docs/2026_12_16-SCOPE-pt2-DBA_Looks_And_Embeds.md
 | Hide cookie banner | Skipped | Daybound shows no cookie banner (the booking page sets no cookie) |
 | Prefill name, email, answers | Built | `data-name`, `data-email`, `Daybound.open({prefill})` → `name=`, `email=`, `q_<id>=` |
 | UTM pass-through | Built | `data-utm-*`, plus the host page's own `utm_*` copied automatically |
-| Page events | Built | `window` events `daybound:teaser_viewed`, `daybound:page_viewed`, `daybound:time_selected`, `daybound:booked` |
-| Landing page (all event types) | Skipped | Daybound has no "all event types" page per host yet; each embed is one meeting type |
+| Page events | Built | `window` events `daybound:profile_viewed`, `daybound:teaser_viewed`, `daybound:page_viewed`, `daybound:time_selected`, `daybound:booked` |
+| Landing page (all event types) | Built (added 16.12.2026 on Behrad's "build it") | New public page `/:slug` lists a host's or a team's active meeting types; every embed style can target it; in the launcher it is the teaser; dashboard → Event types → "Embed all on your website" |
 | `salesforce_uuid` | Skipped | No Salesforce integration in Daybound |
 | `translucent` / `background=false` (TimeTuna) | Skipped | Belongs to the looks build (backgrounds); the embed passes the host's look as is |
 | React components, platform guides, email | Skipped | Not product code; the one snippet works in any site builder that takes HTML |

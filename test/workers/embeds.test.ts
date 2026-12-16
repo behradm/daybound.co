@@ -271,3 +271,153 @@ describe('dashboard: Embed on your website', () => {
     expect(edit).toContain(`href="/dashboard/event-types/${page.eventTypeId}/embed">Embed on your website</a>`)
   })
 })
+
+// ---------------------------------------------------------------------------
+// /:slug — a host's or a team's meeting types (pages/profile.ts)
+// ---------------------------------------------------------------------------
+
+async function addEventType(id: string, owner: { user?: string; team?: string }, slug: string, title: string, active = 1): Promise<void> {
+  await env.DB.prepare(
+    `INSERT INTO event_types
+     (id,owner_user_id,owner_team_id,scheduling_type,slug,title,description,duration_minutes,
+      slot_interval_minutes,buffer_before_minutes,buffer_after_minutes,min_notice_minutes,
+      max_horizon_days,max_per_day,location_type,location_value,questions_json,active,created_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+  ).bind(id, owner.user ?? null, owner.team ?? null, owner.team ? 'round_robin' : 'personal', slug, title, '', 45, null, 0, 0, 0, 60, null, 'phone', null, '[]', active, Date.now()).run()
+}
+
+async function seedTeam(prefix: string, memberId: string): Promise<{ teamId: string; slug: string }> {
+  const n = ++counter
+  const teamId = `tm_${prefix}_${n}`
+  const slug = `${prefix}-team-${n}`
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO teams (id,name,slug,created_at) VALUES (?,?,?,?)').bind(teamId, `Crew <b>${n}</b>`, slug, Date.now()),
+    env.DB.prepare('INSERT INTO team_members (team_id,user_id,role) VALUES (?,?,?)').bind(teamId, memberId, 'admin'),
+  ])
+  return { teamId, slug }
+}
+
+function listedTitles(html: string): string[] {
+  return [...html.matchAll(/<span class="pu-home-item-title">([^<]*)<\/span>/g)].map((m) => m[1]!)
+}
+
+describe('all meeting types page (/:slug)', () => {
+  it("lists only the host's own active meeting types, each linking to its booking page", async () => {
+    const ports = makePorts()
+    const page = await seedBookable('prof')
+    const other = await seedBookable('profother')
+    await addEventType(`${page.eventTypeId}_hidden`, { user: page.userId }, 'secret-one', 'Hidden one', 0)
+    await addEventType(`${page.eventTypeId}_second`, { user: page.userId }, 'deep-dive', 'Deep dive')
+    const team = await seedTeam('prof', page.userId)
+    await addEventType(`${team.teamId}_et`, { team: team.teamId }, 'team-call', 'Team call')
+
+    const res = await fetchVia(ports, `/${page.slug}`)
+    expect(res.status).toBe(200)
+    expectFrameable(res)
+    expect(res.headers.get('set-cookie')).toBeNull()
+    const html = await res.text()
+    expect(listedTitles(html)).toEqual(['Intro call', 'Deep dive'])
+    expect(html).not.toContain('Hidden one')
+    expect(html).not.toContain('Team call')
+    expect(html).not.toContain(other.slug)
+    expect(html).toContain(`href="/${page.slug}/intro"`)
+    expect(html).toContain(`href="/${page.slug}/deep-dive"`)
+    expect(html).toContain(`<link rel="canonical" href="${BASE}/${page.slug}">`)
+    expect(html).toContain('Grace Host')
+  })
+
+  it("a team's page lists the team's active meeting types, not its members'", async () => {
+    const ports = makePorts()
+    const member = await seedBookable('teamprof')
+    const team = await seedTeam('teamprof', member.userId)
+    await addEventType(`${team.teamId}_a`, { team: team.teamId }, 'sales', 'Sales call')
+    await addEventType(`${team.teamId}_b`, { team: team.teamId }, 'old', 'Old call', 0)
+    const html = await (await fetchVia(ports, `/${team.slug}`)).text()
+    expect(listedTitles(html)).toEqual(['Sales call'])
+    expect(html).not.toContain('Intro call')
+    // The team's name is escaped.
+    expect(html).toContain('Crew &lt;b&gt;')
+    expect(html).not.toContain('Crew <b>')
+  })
+
+  it('is a 404 — not a page, not frameable — for nobody, for nothing bookable, and for a non-slug', async () => {
+    const ports = makePorts()
+    const page = await seedBookable('empty')
+    await env.DB.prepare('UPDATE event_types SET active = 0 WHERE id = ?').bind(page.eventTypeId).run()
+    for (const path of [`/${page.slug}`, '/nobody-here-at-all', '/Not_A_Slug', '/x']) {
+      const res = await fetchVia(ports, path)
+      expect(res.status).toBe(404)
+      expectNoFraming(res)
+    }
+  })
+
+  it('never shadows a system route, and every first segment the router answers is reserved', async () => {
+    const { buildRouter } = await import('../../src/http/router.js')
+    const { createSlotService } = await import('../../src/engine.js')
+    const { validateSlug } = await import('../../src/core/domain/slugs.js')
+    const ports = makePorts()
+    const app = buildRouter(ports, createSlotService(ports))
+    const first = new Set(
+      app.routes.map((r) => r.path.split('/')[1] ?? '').filter((s) => s !== '' && !s.startsWith(':') && s !== '*'),
+    )
+    expect(first.size).toBeGreaterThan(10)
+    for (const seg of [...first, 'fonts', 'brand', 'og']) expect({ seg, ok: validateSlug(seg).ok }).toEqual({ seg, ok: false })
+    // The fixed routes still answer as themselves.
+    expect(await (await fetchVia(ports, '/docs')).text()).not.toContain('aria-label="Meeting types"')
+    expect((await fetchVia(ports, '/health')).headers.get('content-type')).toContain('json')
+  })
+
+  it('works embedded: options carried on every link; the launcher panel is its teaser', async () => {
+    const ports = makePorts()
+    const page = await seedBookable('profembed')
+    const res = await fetchVia(ports, `/${page.slug}?embed=1&view=panel&theme=dark&utm_source=site&tz=Europe%2FBerlin`)
+    expectFrameable(res)
+    const html = await res.text()
+    expect(html).toContain('<html lang="en" data-theme="dark">')
+    expect(html).toContain('<meta name="robots" content="noindex">')
+    expect(html).toContain(`href="/${page.slug}/intro?tz=Europe%2FBerlin&amp;embed=1&amp;theme=dark&amp;utm_source=site"`)
+    expect(html).toContain(`s:'teaser'`)
+    const plain = await (await fetchVia(ports, `/${page.slug}?embed=1`)).text()
+    expect(plain).toContain(`s:'profile'`)
+    expect(plain).toContain(`href="/${page.slug}/intro?embed=1"`)
+  })
+})
+
+describe('dashboard: embed all meeting types', () => {
+  it("gives code for the user's page, or a team's they are on, never another team's", async () => {
+    const ports = makePorts()
+    const page = await seedBookable('allcode')
+    const cookie = await seedSession(ports, page.userId)
+    const mine = await seedTeam('allcode', page.userId)
+    const stranger = await seedBookable('allcodestranger')
+    const theirs = await seedTeam('allcodex', stranger.userId)
+
+    const res = await fetchVia(ports, '/dashboard/embed?style=launcher', { headers: { cookie } })
+    expect(res.status).toBe(200)
+    expectNoFraming(res)
+    const html = await res.text()
+    expect(html).toContain(`data-url=&quot;${BASE}/${page.slug}&quot; data-style=&quot;launcher&quot;`)
+    expect(html).toContain(`<option value="${mine.teamId}">Team: Crew &lt;b&gt;`)
+    expect(html).not.toContain(theirs.teamId)
+
+    const team = await (await fetchVia(ports, `/dashboard/embed/code?owner=${mine.teamId}&style=text`, { headers: { cookie } })).text()
+    expect(team).toContain(`data-url="${BASE}/${mine.slug}"`)
+    const notMine = await (await fetchVia(ports, `/dashboard/embed/code?owner=${theirs.teamId}`, { headers: { cookie } })).text()
+    expect(notMine).toContain(`data-url="${BASE}/${page.slug}"`)
+
+    const preview = await fetchVia(ports, '/dashboard/embed/preview?style=iframe', { headers: { cookie } })
+    expect(preview.headers.get('x-frame-options')).toBe('SAMEORIGIN')
+    expect(await preview.text()).toContain(`src="${BASE}/${page.slug}?embed=1"`)
+    // The team page has nothing active yet: the builder says so.
+    expect(await (await fetchVia(ports, `/dashboard/embed?owner=${mine.teamId}`, { headers: { cookie } })).text()).toContain(
+      'no active meeting types yet',
+    )
+  })
+
+  it('is linked from the dashboard home', async () => {
+    const ports = makePorts()
+    const page = await seedBookable('alllink')
+    const cookie = await seedSession(ports, page.userId)
+    expect(await (await fetchVia(ports, '/dashboard', { headers: { cookie } })).text()).toContain('href="/dashboard/embed">Embed all on your website</a>')
+  })
+})
