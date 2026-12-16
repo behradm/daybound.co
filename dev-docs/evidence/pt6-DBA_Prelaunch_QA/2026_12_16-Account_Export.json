@@ -1,0 +1,694 @@
+{
+  "format": "daybound-account-export/1",
+  "exportedAt": "2026-12-16T22:20:46.186Z",
+  "profile": {
+    "id": "usr_DE8ftRrziTZEGq-k",
+    "email": "test@example.com",
+    "name": "Maya Okafor",
+    "timezone": "Europe/London",
+    "slug": "maya-okafor",
+    "company": "Okafor Studio",
+    "jobTitle": "Design lead",
+    "companyLink": "https://example.com",
+    "role": "admin",
+    "morningDigestHour": 7,
+    "hasPhoto": true,
+    "bookingPageLook": {
+      "accentColour": "#e4572e",
+      "backgroundColour": null,
+      "hasBackgroundImage": true,
+      "readyMadeLook": "midnight",
+      "font": null,
+      "hasLogo": true,
+      "hasBackgroundVideo": true,
+      "welcomeHeadline": "Book a time with Maya",
+      "welcomeNote": "Pick any open slot."
+    },
+    "createdAt": "2026-12-16T21:59:16.861Z"
+  },
+  "schedules": [
+    {
+      "id": "sch_TndMo7K6lrGtni2u",
+      "name": "Working hours",
+      "isDefault": true,
+      "timezone": "Europe/London",
+      "weekly": [
+        [],
+        [
+          {
+            "startMinute": 540,
+            "endMinute": 720
+          },
+          {
+            "startMinute": 780,
+            "endMinute": 1020
+          }
+        ],
+        [
+          {
+            "startMinute": 540,
+            "endMinute": 1020
+          }
+        ],
+        [
+          {
+            "startMinute": 540,
+            "endMinute": 1020
+          }
+        ],
+        [
+          {
+            "startMinute": 540,
+            "endMinute": 1020
+          }
+        ],
+        [
+          {
+            "startMinute": 540,
+            "endMinute": 1020
+          }
+        ],
+        [
+          {
+            "startMinute": 600,
+            "endMinute": 840
+          }
+        ]
+      ],
+      "overrides": [
+        {
+          "date": "2026-12-28",
+          "windows": []
+        },
+        {
+          "date": "2026-12-29",
+          "windows": [
+            {
+              "startMinute": 600,
+              "endMinute": 720
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sch_-YWv1Lzpae13aDXt",
+      "name": "Evenings",
+      "isDefault": false,
+      "timezone": "Europe/London",
+      "weekly": [
+        [],
+        [
+          {
+            "startMinute": 780,
+            "endMinute": 1020
+          },
+          {
+            "startMinute": 1080,
+            "endMinute": 1200
+          }
+        ],
+        [
+          {
+            "startMinute": 1080,
+            "endMinute": 1200
+          }
+        ],
+        [
+          {
+            "startMinute": 1080,
+            "endMinute": 1200
+          }
+        ],
+        [
+          {
+            "startMinute": 1080,
+            "endMinute": 1200
+          }
+        ],
+        [
+          {
+            "startMinute": 1080,
+            "endMinute": 1200
+          }
+        ],
+        [
+          {
+            "startMinute": 600,
+            "endMinute": 840
+          }
+        ]
+      ],
+      "overrides": []
+    }
+  ],
+  "eventTypes": [
+    {
+      "id": "evt_wcMwJoliLI7jRQrp",
+      "slug": "intro",
+      "title": "Intro call",
+      "description": "",
+      "durationMinutes": 30,
+      "slotIntervalMinutes": null,
+      "bufferBeforeMinutes": 0,
+      "bufferAfterMinutes": 0,
+      "minNoticeMinutes": 0,
+      "maxHorizonDays": 60,
+      "maxPerDay": null,
+      "location": {
+        "type": "google_meet",
+        "value": null
+      },
+      "questions": [],
+      "active": true,
+      "scheduleId": null,
+      "createdAt": "2026-12-16T22:01:33.542Z"
+    },
+    {
+      "id": "evt_GfEW-v_tpw7dtjaY",
+      "slug": "loc-meet",
+      "title": "Meet chat",
+      "description": "",
+      "durationMinutes": 30,
+      "slotIntervalMinutes": null,
+      "bufferBeforeMinutes": 0,
+      "bufferAfterMinutes": 0,
+      "minNoticeMinutes": 0,
+      "maxHorizonDays": 60,
+      "maxPerDay": null,
+      "location": {
+        "type": "google_meet",
+        "value": null
+      },
+      "questions": [],
+      "active": true,
+      "scheduleId": null,
+      "createdAt": "2026-12-16T22:10:30.702Z"
+    },
+    {
+      "id": "evt_eufVbiOM4vmUUfqO",
+      "slug": "loc-link",
+      "title": "Video chat",
+      "description": "",
+      "durationMinutes": 60,
+      "slotIntervalMinutes": null,
+      "bufferBeforeMinutes": 0,
+      "bufferAfterMinutes": 0,
+      "minNoticeMinutes": 0,
+      "maxHorizonDays": 60,
+      "maxPerDay": null,
+      "location": {
+        "type": "custom_link",
+        "value": "https://example.com/room"
+      },
+      "questions": [],
+      "active": true,
+      "scheduleId": null,
+      "createdAt": "2026-12-16T22:10:31.211Z"
+    },
+    {
+      "id": "evt_GwxcV2gVFuNidCXO",
+      "slug": "loc-phone",
+      "title": "Phone chat",
+      "description": "",
+      "durationMinutes": 30,
+      "slotIntervalMinutes": null,
+      "bufferBeforeMinutes": 0,
+      "bufferAfterMinutes": 0,
+      "minNoticeMinutes": 0,
+      "maxHorizonDays": 60,
+      "maxPerDay": null,
+      "location": {
+        "type": "phone",
+        "value": "+44 20 7946 0000"
+      },
+      "questions": [],
+      "active": false,
+      "scheduleId": null,
+      "createdAt": "2026-12-16T22:10:31.651Z"
+    },
+    {
+      "id": "evt_ZsGDWdx3VGRmOQLg",
+      "slug": "design-review",
+      "title": "Design review",
+      "description": "Walk through your design together.",
+      "durationMinutes": 45,
+      "slotIntervalMinutes": null,
+      "bufferBeforeMinutes": 0,
+      "bufferAfterMinutes": 0,
+      "minNoticeMinutes": 0,
+      "maxHorizonDays": 60,
+      "maxPerDay": null,
+      "location": {
+        "type": "custom_link",
+        "value": "https://example.com/room"
+      },
+      "questions": [
+        {
+          "id": "company",
+          "label": "Company",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "topic",
+          "label": "Topic",
+          "type": "select",
+          "required": false,
+          "options": [
+            "Sales",
+            "Support"
+          ]
+        },
+        {
+          "id": "agenda",
+          "label": "Agenda",
+          "type": "textarea",
+          "required": false
+        }
+      ],
+      "active": true,
+      "scheduleId": "sch_-YWv1Lzpae13aDXt",
+      "createdAt": "2026-12-16T22:10:32.937Z"
+    },
+    {
+      "id": "evt__ho_FnH740Fe8Gx7",
+      "slug": "limited",
+      "title": "Limited",
+      "description": "",
+      "durationMinutes": 30,
+      "slotIntervalMinutes": null,
+      "bufferBeforeMinutes": 0,
+      "bufferAfterMinutes": 0,
+      "minNoticeMinutes": 2880,
+      "maxHorizonDays": 7,
+      "maxPerDay": 1,
+      "location": {
+        "type": "google_meet",
+        "value": null
+      },
+      "questions": [],
+      "active": true,
+      "scheduleId": null,
+      "createdAt": "2026-12-16T22:10:34.096Z"
+    },
+    {
+      "id": "evt_PgKiZoJWpEfE_cde",
+      "slug": "buffered",
+      "title": "Buffered",
+      "description": "",
+      "durationMinutes": 30,
+      "slotIntervalMinutes": 30,
+      "bufferBeforeMinutes": 30,
+      "bufferAfterMinutes": 30,
+      "minNoticeMinutes": 0,
+      "maxHorizonDays": 60,
+      "maxPerDay": null,
+      "location": {
+        "type": "google_meet",
+        "value": null
+      },
+      "questions": [],
+      "active": true,
+      "scheduleId": null,
+      "createdAt": "2026-12-16T22:10:34.859Z"
+    }
+  ],
+  "bookings": [
+    {
+      "id": "fed64f22-48b2-430e-8fdd-d6ee3a364904",
+      "eventTypeId": "evt_wcMwJoliLI7jRQrp",
+      "eventTitle": "Intro call",
+      "status": "cancelled",
+      "start": "2026-12-31T16:30:00.000Z",
+      "end": "2026-12-31T17:00:00.000Z",
+      "guest": {
+        "name": "Sam Guest",
+        "email": "guest7@example.com",
+        "timezone": "Europe/London"
+      },
+      "answers": {},
+      "groupGuests": null,
+      "meetingLink": null,
+      "otherHosts": 0,
+      "rescheduledFrom": "dfc460a2-dd92-47cb-9e2b-99f7c6c493b7",
+      "rescheduledTo": null,
+      "createdAt": "2026-12-16T22:16:52.179Z",
+      "cancelledAt": "2026-12-16T22:17:01.974Z"
+    },
+    {
+      "id": "dfc460a2-dd92-47cb-9e2b-99f7c6c493b7",
+      "eventTypeId": "evt_wcMwJoliLI7jRQrp",
+      "eventTitle": "Intro call",
+      "status": "rescheduled",
+      "start": "2026-12-31T09:30:00.000Z",
+      "end": "2026-12-31T10:00:00.000Z",
+      "guest": {
+        "name": "Sam Guest",
+        "email": "guest7@example.com",
+        "timezone": "Europe/London"
+      },
+      "answers": {},
+      "groupGuests": null,
+      "meetingLink": null,
+      "otherHosts": 0,
+      "rescheduledFrom": null,
+      "rescheduledTo": "fed64f22-48b2-430e-8fdd-d6ee3a364904",
+      "createdAt": "2026-12-16T22:16:21.413Z",
+      "cancelledAt": null
+    },
+    {
+      "id": "3ecdd9e1-c969-430f-83ec-35036eee912a",
+      "eventTypeId": "evt_wcMwJoliLI7jRQrp",
+      "eventTitle": "Intro call",
+      "status": "confirmed",
+      "start": "2026-12-31T09:30:00.000Z",
+      "end": "2026-12-31T10:00:00.000Z",
+      "guest": {
+        "name": "Sam Guest",
+        "email": "guest6@example.com",
+        "timezone": "Europe/London"
+      },
+      "answers": {},
+      "groupGuests": null,
+      "meetingLink": null,
+      "otherHosts": 0,
+      "rescheduledFrom": null,
+      "rescheduledTo": null,
+      "createdAt": "2026-12-16T22:17:03.945Z",
+      "cancelledAt": null
+    },
+    {
+      "id": "4173f2cc-e2d5-488c-96db-31732f060d11",
+      "eventTypeId": "evt_wcMwJoliLI7jRQrp",
+      "eventTitle": "Intro call",
+      "status": "confirmed",
+      "start": "2026-12-31T09:00:00.000Z",
+      "end": "2026-12-31T09:30:00.000Z",
+      "guest": {
+        "name": "Sam Guest",
+        "email": "guest@example.com",
+        "timezone": "<redacted: the zone Cloudflare guessed from the dev network>"
+      },
+      "answers": {},
+      "groupGuests": null,
+      "meetingLink": null,
+      "otherHosts": 0,
+      "rescheduledFrom": null,
+      "rescheduledTo": null,
+      "createdAt": "2026-12-16T22:16:01.548Z",
+      "cancelledAt": null
+    },
+    {
+      "id": "f0cc5fc5-8420-44a8-b125-dbea7a588b45",
+      "eventTypeId": "evt_lUI5ow5R_cTR5vxn",
+      "eventTitle": "Team intro",
+      "status": "confirmed",
+      "start": "2026-12-30T10:00:00.000Z",
+      "end": "2026-12-30T10:30:00.000Z",
+      "guest": {
+        "name": "Sam Guest",
+        "email": "guest11@example.com",
+        "timezone": "Europe/London"
+      },
+      "answers": {},
+      "groupGuests": null,
+      "meetingLink": null,
+      "otherHosts": 0,
+      "rescheduledFrom": null,
+      "rescheduledTo": null,
+      "createdAt": "2026-12-16T22:19:35.398Z",
+      "cancelledAt": null
+    },
+    {
+      "id": "150fc54c-4cd9-4e12-9b4c-79ded81c2c65",
+      "eventTypeId": "evt_wcMwJoliLI7jRQrp",
+      "eventTitle": "Intro call",
+      "status": "confirmed",
+      "start": "2026-12-30T09:00:00.000Z",
+      "end": "2026-12-30T09:30:00.000Z",
+      "guest": {
+        "name": "Sam Guest",
+        "email": "probe@example.com",
+        "timezone": "Europe/London"
+      },
+      "answers": {},
+      "groupGuests": null,
+      "meetingLink": null,
+      "otherHosts": 0,
+      "rescheduledFrom": null,
+      "rescheduledTo": null,
+      "createdAt": "2026-12-16T22:15:22.366Z",
+      "cancelledAt": null
+    },
+    {
+      "id": "d7931bfa-2120-4a06-b95e-c46e5291b0fd",
+      "eventTypeId": "evt__H6IrRrldFh0V-GW",
+      "eventTitle": "Team review",
+      "status": "confirmed",
+      "start": "2026-12-29T10:00:00.000Z",
+      "end": "2026-12-29T10:30:00.000Z",
+      "guest": {
+        "name": "Sam Guest",
+        "email": "guest12@example.com",
+        "timezone": "Europe/London"
+      },
+      "answers": {},
+      "groupGuests": null,
+      "meetingLink": null,
+      "otherHosts": 1,
+      "rescheduledFrom": null,
+      "rescheduledTo": null,
+      "createdAt": "2026-12-16T22:19:35.717Z",
+      "cancelledAt": null
+    },
+    {
+      "id": "d366fe2f-c22f-4d63-93a8-4d9c57b881d1",
+      "eventTypeId": "evt_PgKiZoJWpEfE_cde",
+      "eventTitle": "Buffered",
+      "status": "confirmed",
+      "start": "2026-12-24T12:00:00.000Z",
+      "end": "2026-12-24T12:30:00.000Z",
+      "guest": {
+        "name": "Sam Guest",
+        "email": "guest5@example.com",
+        "timezone": "Europe/London"
+      },
+      "answers": {},
+      "groupGuests": null,
+      "meetingLink": null,
+      "otherHosts": 0,
+      "rescheduledFrom": null,
+      "rescheduledTo": null,
+      "createdAt": "2026-12-16T22:11:21.729Z",
+      "cancelledAt": null
+    },
+    {
+      "id": "c7e111f0-0508-4477-80f4-3275d85d058d",
+      "eventTypeId": "evt_GfEW-v_tpw7dtjaY",
+      "eventTitle": "Meet chat",
+      "status": "confirmed",
+      "start": "2026-12-23T09:00:00.000Z",
+      "end": "2026-12-23T09:30:00.000Z",
+      "guest": {
+        "name": "Sam Guest",
+        "email": "guest4@example.com",
+        "timezone": "Europe/London"
+      },
+      "answers": {},
+      "groupGuests": null,
+      "meetingLink": null,
+      "otherHosts": 0,
+      "rescheduledFrom": null,
+      "rescheduledTo": null,
+      "createdAt": "2026-12-16T22:10:37.209Z",
+      "cancelledAt": null
+    },
+    {
+      "id": "217aae3a-a1dd-4c5a-80f5-f7e021cfe7c8",
+      "eventTypeId": "evt_PgKiZoJWpEfE_cde",
+      "eventTitle": "Buffered",
+      "status": "confirmed",
+      "start": "2026-12-22T12:00:00.000Z",
+      "end": "2026-12-22T12:30:00.000Z",
+      "guest": {
+        "name": "Sam Guest",
+        "email": "guest3@example.com",
+        "timezone": "Europe/London"
+      },
+      "answers": {},
+      "groupGuests": null,
+      "meetingLink": null,
+      "otherHosts": 0,
+      "rescheduledFrom": null,
+      "rescheduledTo": null,
+      "createdAt": "2026-12-16T22:10:35.202Z",
+      "cancelledAt": null
+    },
+    {
+      "id": "7b1fa377-ac34-4b55-83cb-94d5ebd75b83",
+      "eventTypeId": "evt__ho_FnH740Fe8Gx7",
+      "eventTitle": "Limited",
+      "status": "confirmed",
+      "start": "2026-12-22T09:00:00.000Z",
+      "end": "2026-12-22T09:30:00.000Z",
+      "guest": {
+        "name": "Sam Guest",
+        "email": "guest2@example.com",
+        "timezone": "Europe/London"
+      },
+      "answers": {},
+      "groupGuests": null,
+      "meetingLink": null,
+      "otherHosts": 0,
+      "rescheduledFrom": null,
+      "rescheduledTo": null,
+      "createdAt": "2026-12-16T22:10:34.521Z",
+      "cancelledAt": null
+    },
+    {
+      "id": "3ca86074-82de-4e6c-8bfa-d13fcbd00257",
+      "eventTypeId": "evt_ZsGDWdx3VGRmOQLg",
+      "eventTitle": "Design review",
+      "status": "confirmed",
+      "start": "2026-12-21T09:00:00.000Z",
+      "end": "2026-12-21T09:45:00.000Z",
+      "guest": {
+        "name": "Sam Guest",
+        "email": "guest@example.com",
+        "timezone": "Europe/London"
+      },
+      "answers": {
+        "company": "Example Ltd",
+        "topic": "Support"
+      },
+      "groupGuests": null,
+      "meetingLink": null,
+      "otherHosts": 0,
+      "rescheduledFrom": null,
+      "rescheduledTo": null,
+      "createdAt": "2026-12-16T22:10:33.752Z",
+      "cancelledAt": null
+    },
+    {
+      "id": "91e70ce2-343b-4616-a36a-8d60a366e383",
+      "eventTypeId": "evt_wcMwJoliLI7jRQrp",
+      "eventTitle": "Intro call",
+      "status": "confirmed",
+      "start": "2026-12-19T10:00:00.000Z",
+      "end": "2026-12-19T10:30:00.000Z",
+      "guest": {
+        "name": "Sam Guest",
+        "email": "guest9@example.com",
+        "timezone": "Europe/London"
+      },
+      "answers": {},
+      "groupGuests": null,
+      "meetingLink": null,
+      "otherHosts": 0,
+      "rescheduledFrom": null,
+      "rescheduledTo": null,
+      "createdAt": "2026-12-16T22:17:58.948Z",
+      "cancelledAt": null
+    },
+    {
+      "id": "316e83fd-218e-4181-8a86-bd2be97acc25",
+      "eventTypeId": "evt_wcMwJoliLI7jRQrp",
+      "eventTitle": "Intro call",
+      "status": "confirmed",
+      "start": "2026-12-18T09:00:00.000Z",
+      "end": "2026-12-18T09:30:00.000Z",
+      "guest": {
+        "name": "Sam Guest",
+        "email": "guest8@example.com",
+        "timezone": "Europe/London"
+      },
+      "answers": {},
+      "groupGuests": null,
+      "meetingLink": null,
+      "otherHosts": 0,
+      "rescheduledFrom": null,
+      "rescheduledTo": null,
+      "createdAt": "2026-12-16T22:17:44.511Z",
+      "cancelledAt": null
+    }
+  ],
+  "teams": [
+    {
+      "id": "team_oo6I-f-az-WG1KtP",
+      "name": "Okafor Studio Team",
+      "slug": "okafor-team",
+      "role": "admin"
+    }
+  ],
+  "calendarConnections": [],
+  "apiKeys": [],
+  "webhooks": [],
+  "notificationChannels": [
+    {
+      "id": "nch_RiGA7qSPLtIKMMRa",
+      "type": "slack",
+      "events": [
+        "booking.created",
+        "booking.rescheduled",
+        "booking.cancelled",
+        "booking.hosts_changed"
+      ],
+      "active": true,
+      "createdAt": "2026-12-16T22:06:38.346Z"
+    },
+    {
+      "id": "nch_AsooArzB-Xz1aCVy",
+      "type": "slack",
+      "events": [
+        "booking.created",
+        "booking.rescheduled",
+        "booking.cancelled",
+        "booking.hosts_changed"
+      ],
+      "active": true,
+      "createdAt": "2026-12-16T22:07:23.764Z"
+    },
+    {
+      "id": "nch_uGh77y8LXhxkfcVx",
+      "type": "slack",
+      "events": [
+        "booking.created",
+        "booking.rescheduled",
+        "booking.cancelled",
+        "booking.hosts_changed"
+      ],
+      "active": true,
+      "createdAt": "2026-12-16T22:08:06.503Z"
+    },
+    {
+      "id": "nch_thmHmQHvsJAUX4q0",
+      "type": "slack",
+      "events": [
+        "booking.created",
+        "booking.rescheduled",
+        "booking.cancelled",
+        "booking.hosts_changed"
+      ],
+      "active": true,
+      "createdAt": "2026-12-16T22:08:59.071Z"
+    },
+    {
+      "id": "nch_J1Co0AjhtFGZBfyM",
+      "type": "slack",
+      "events": [
+        "booking.created",
+        "booking.rescheduled",
+        "booking.cancelled",
+        "booking.hosts_changed"
+      ],
+      "active": true,
+      "createdAt": "2026-12-16T22:09:22.264Z"
+    }
+  ],
+  "teamInvitations": {
+    "received": [],
+    "sent": []
+  },
+  "polls": []
+}

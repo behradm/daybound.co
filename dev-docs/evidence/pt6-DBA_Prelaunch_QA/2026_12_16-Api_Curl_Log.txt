@@ -1,0 +1,36 @@
+$ curl -X GET /api/v1/event-types
+401 {"type":"urn:punctual:problem:unauthorized","title":"Unauthorized","status":401,"detail":"Provide an API key as `Authorization: Bearer pk_…`."}
+
+$ curl -X GET /api/v1/event-types
+401 {"type":"urn:punctual:problem:unauthorized","title":"Unauthorized","status":401,"detail":"That is not a well-formed API key."}
+
+$ curl -X GET /api/v1/event-types
+200 {"data":[{"id":"evt_wcMwJoliLI7jRQrp","slug":"intro","url":"http://localhost:8788/maya-okafor/intro","title":"Intro call","description":"","schedulingType":"personal","ownerTeamId":null,"logoUrl":null,"hosts":[{"userId":"usr_DE8ftRrziTZEGq-k","name":"Maya Okafor","required":true,"weight":1,"scheduleId":null}],"durationMinutes":30,"slotIntervalMinutes":null,"bufferBeforeMinutes":0,"bufferAfterMinutes":0,"minNoticeMinutes":0,"maxHorizonDays":60,"maxPerDay":null,"locationType":"google_meet","locationValue":null,"questions":[{"id":"agenda","label":"What would you like to discuss?","type":"textarea
+
+$ curl -X GET /api/v1/availability
+200 {"data":{"timezone":"Europe/London","weekly":[[],[{"startMinute":540,"endMinute":720},{"startMinute":780,"endMinute":1020}],[{"startMinute":540,"endMinute":1020}],[{"startMinute":540,"endMinute":1020}],[{"startMinute":540,"endMinute":1020}],[{"startMinute":540,"endMinute":1020}],[{"startMinute":600,"endMinute":840}]],"overrides":[{"date":"2026-12-28","windows":[]},{"date":"2026-12-29","windows":[{"startMinute":600,"endMinute":720}]}]}}
+
+$ curl -X PUT /api/v1/availability -d '{"timezone": "Europe/London", "weekly": [[], [], [], [], [], [], []], "overrides": [{"date": "2026-02-30", "windows": []}]}'
+400 {"type":"urn:punctual:problem:invalid-request","title":"Invalid request","status":400,"detail":"The request body did not validate.","errors":[{"field":"overrides.0.date","message":"not a real date"}]}
+
+$ curl -X GET /api/v1/slots?eventTypeId=evt_wcMwJoliLI7jRQrp&from=2027-01-04T00:00:00Z&to=2027-01-06T00:00:00Z&tz=Europe/London
+200 {"data":[{"start":{"iso":"2027-01-04T09:00:00.000Z","epochMs":1799053200000},"end":{"iso":"2027-01-04T09:30:00.000Z","epochMs":1799055000000},"localDate":"2027-01-04","localTime":"09:00 AM","eligibleHostIds":["usr_DE8ftRrziTZEGq-k"]},{"start":{"iso":"2027-01-04T09:30:00.000Z","epochMs":1799055000000},"end":{"iso":"2027-01-04T10:00:00.000Z","epochMs":1799056800000},"localDate":"2027-01-04","localTime":"09:30 AM","eligibleHostIds":["usr_DE8ftRrziTZEGq-k"]},{"start":{"iso":"2027-01-04T10:00:00.000Z","epochMs":1799056800000},"end":{"iso":"2027-01-04T10:30:00.000Z","epochMs":1799058600000},"localDa
+
+$ curl -X POST /api/v1/bookings -d '{"eventTypeId": "evt_wcMwJoliLI7jRQrp", "start": "2027-01-04T09:00:00.000Z", "guestName": "Sam Guest", "guestEmail": "guest20@example.com", "guestTimezone": "Europe/London"}'
+201 {"data":{"id":"69b1f93f-936b-4e2e-877d-51c9e9fa40ca","eventTypeId":"evt_wcMwJoliLI7jRQrp","hostUserId":"usr_DE8ftRrziTZEGq-k","hostUserIds":["usr_DE8ftRrziTZEGq-k"],"guestName":"Sam Guest","guestEmail":"guest20@example.com","guestTimezone":"Europe/London","start":{"iso":"2027-01-04T09:00:00.000Z","epochMs":1799053200000},"end":{"iso":"2027-01-04T09:30:00.000Z","epochMs":1799055000000},"localDate":"2027-01-04","status":"confirmed","answers":{},"rescheduleOf":null,"rescheduledTo":null,"cancelledAt":null,"createdAt":{"iso":"2026-12-16T22:23:48.432Z","epochMs":1797459828432}}}
+
+$ curl -X GET /api/v1/bookings
+200 {"data":[{"id":"316e83fd-218e-4181-8a86-bd2be97acc25","eventTypeId":"evt_wcMwJoliLI7jRQrp","hostUserId":"usr_DE8ftRrziTZEGq-k","hostUserIds":["usr_DE8ftRrziTZEGq-k"],"guestName":"Sam Guest","guestEmail":"guest8@example.com","guestTimezone":"Europe/London","start":{"iso":"2026-12-18T09:00:00.000Z","epochMs":1797584400000},"end":{"iso":"2026-12-18T09:30:00.000Z","epochMs":1797586200000},"localDate":"2026-12-18","status":"confirmed","answers":{},"rescheduleOf":null,"rescheduledTo":null,"cancelledAt":null,"createdAt":{"iso":"2026-12-16T22:17:44.511Z","epochMs":1797459464511}},{"id":"91e70ce2-343b-
+
+$ curl -X POST /api/v1/bookings/69b1f93f-936b-4e2e-877d-51c9e9fa40ca/reschedule -d '{"start": "2027-01-04T10:00:00.000Z", "reason": "QA move"}'
+201 {"data":{"id":"6fa89929-4067-4085-b714-976ea17c9295","eventTypeId":"evt_wcMwJoliLI7jRQrp","hostUserId":"usr_DE8ftRrziTZEGq-k","hostUserIds":["usr_DE8ftRrziTZEGq-k"],"guestName":"Sam Guest","guestEmail":"guest20@example.com","guestTimezone":"Europe/London","start":{"iso":"2027-01-04T10:00:00.000Z","epochMs":1799056800000},"end":{"iso":"2027-01-04T10:30:00.000Z","epochMs":1799058600000},"localDate":"2027-01-04","status":"confirmed","answers":{},"rescheduleOf":"69b1f93f-936b-4e2e-877d-51c9e9fa40ca","rescheduledTo":null,"cancelledAt":null,"createdAt":{"iso":"2026-12-16T22:23:48.470Z","epochMs":179
+
+$ curl -X POST /api/v1/bookings/6fa89929-4067-4085-b714-976ea17c9295/cancel -d '{"reason": "QA cancel"}'
+200 {"data":{"id":"6fa89929-4067-4085-b714-976ea17c9295","eventTypeId":"evt_wcMwJoliLI7jRQrp","hostUserId":"usr_DE8ftRrziTZEGq-k","hostUserIds":["usr_DE8ftRrziTZEGq-k"],"guestName":"Sam Guest","guestEmail":"guest20@example.com","guestTimezone":"Europe/London","start":{"iso":"2027-01-04T10:00:00.000Z","epochMs":1799056800000},"end":{"iso":"2027-01-04T10:30:00.000Z","epochMs":1799058600000},"localDate":"2027-01-04","status":"cancelled","answers":{},"rescheduleOf":"69b1f93f-936b-4e2e-877d-51c9e9fa40ca","rescheduledTo":null,"cancelledAt":{"iso":"2026-12-16T22:23:48.491Z","epochMs":1797459828491},"crea
+
+$ curl -X POST /api/v1/event-types -d '{"title": "API made", "slug": "api-made", "durationMinutes": 15}'
+201 {"data":{"id":"evt_qwR9WcnV0oFkYftJ","slug":"api-made","url":"http://localhost:8788/maya-okafor/api-made","title":"API made","description":"","schedulingType":"personal","ownerTeamId":null,"logoUrl":null,"hosts":[{"userId":"usr_DE8ftRrziTZEGq-k","name":"Maya Okafor","required":true,"weight":1,"scheduleId":null}],"durationMinutes":15,"slotIntervalMinutes":null,"bufferBeforeMinutes":0,"bufferAfterMinutes":0,"minNoticeMinutes":0,"maxHorizonDays":60,"maxPerDay":null,"locationType":"google_meet","locationValue":null,"questions":[{"id":"agenda","label":"What would you like to discuss?","type":"texta
+
+$ curl -X DELETE /api/v1/event-types/evt_qwR9WcnV0oFkYftJ
+204 
+

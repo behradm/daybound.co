@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { EventType, Schedule, Team, User, WeeklySchedule } from '../../src/core/domain/types.js'
 import {
   MAX_RANGES_PER_DAY,
+  parseOverrides,
   parseWeeklyDraft,
   scheduleForm,
   schedulesPage,
@@ -74,6 +75,24 @@ const teamEventType: EventType = {
   createdAt: 0,
   scheduleId: null,
 }
+
+describe('parseOverrides', () => {
+  it('reads a day off and a day with hours', () => {
+    expect(parseOverrides('2026-12-28\n2026-12-29 10:00-12:00')).toEqual([
+      { date: '2026-12-28', windows: [] },
+      { date: '2026-12-29', windows: [{ startMinute: 600, endMinute: 720 }] },
+    ])
+  })
+
+  // A date that does not exist matches no calendar day: saved, the host's
+  // "day off" would silently never apply. Found in the pt6 walkthrough.
+  it('refuses a date that does not exist', () => {
+    expect(parseOverrides('2026-02-30')).toBeNull()
+    expect(parseOverrides('2026-13-01')).toBeNull()
+    expect(parseOverrides('2026-04-31 10:00-12:00')).toBeNull()
+    expect(parseOverrides('2028-02-29')).toEqual([{ date: '2028-02-29', windows: [] }])
+  })
+})
 
 describe('parseWeeklyDraft', () => {
   it('saves a single range on an enabled day', () => {

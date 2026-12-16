@@ -1,0 +1,10 @@
+$ curl -X POST /oauth/register (client_name "QA Test Agent", redirect http://127.0.0.1:8799/callback)
+201 {"client_id":"dbc_TscxpZCi7Q0SEkU52VAhwQ","client_id_issued_at":1797459931,"client_name":"QA Test Agent","redirect_uris":["http://127.0.0.1:8799/callback"],"grant_types":["authorization_code","refresh_token"],"response_types":["code"],"token_endpoint_auth_method":"none"}
+
+$ curl -X POST /oauth/token grant_type=authorization_code (code, verifier)
+200 {"access_token":"<hidden>","token_type":"Bearer","expires_in":3600,"refresh_token":"<hidden>","scope":"read write"}
+
+$ same code again
+{"error":"invalid_grant","error_description":"The authorization code is unknown, expired or already used."} -> 400
+
+$ after Disconnect: /mcp tools/list with the token -> 401; refresh_token grant -> {"error":"invalid_grant","error_description":"The refresh token is unknown, revoked or already used."} -> 400

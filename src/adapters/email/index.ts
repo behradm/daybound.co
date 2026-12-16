@@ -76,7 +76,13 @@ export function createConsoleSender(opts: { keepForLocalInbox?: boolean } = {}):
       const attachments = (message.attachments ?? []).map((a) => `${a.filename} (${a.contentType})`)
       // Daybound: kept for /dev/inbox only when the local inbox is allowed (local-inbox.ts).
       if (opts.keepForLocalInbox) {
-        recordLocalEmail({ at: Date.now(), to: message.to, subject: message.subject, text: message.text })
+        recordLocalEmail({
+          at: Date.now(),
+          to: message.to,
+          subject: message.subject,
+          text: message.text,
+          ...(message.attachments?.length ? { attachments: message.attachments } : {}),
+        })
       }
       console.log('[email]', {
         to: message.toName ? `${message.toName} <${message.to}>` : message.to,

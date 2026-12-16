@@ -1,0 +1,24 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Punctual//Punctual Scheduling Engine//EN
+CALSCALE:GREGORIAN
+METHOD:CANCEL
+BEGIN:VEVENT
+UID:dfc460a2-dd92-47cb-9e2b-99f7c6c493b7@punctual
+SEQUENCE:2
+DTSTAMP:20261216T221701Z
+DTSTART:20261231T163000Z
+DTEND:20261231T170000Z
+SUMMARY:Intro call: Sam Guest with Maya Okafor (Okafor Studio)
+DESCRIPTION:Participants\n• Sam Guest — guest7@example.com (guest)\n•
+  Maya Okafor — Design lead\, Okafor Studio — test@example.com (host)
+LOCATION:Online meeting link to follow
+STATUS:CANCELLED
+TRANSP:TRANSPARENT
+ORGANIZER;CN=Maya Okafor:mailto:test@example.com
+ATTENDEE;CN=Sam Guest;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:
+ mailto:guest7@example.com
+ATTENDEE;CN=Maya Okafor;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRU
+ E:mailto:test@example.com
+END:VEVENT
+END:VCALENDAR

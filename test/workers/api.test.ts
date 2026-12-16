@@ -461,6 +461,19 @@ describe('availability', () => {
     const body = (await res.json()) as { errors: Array<{ field: string }> }
     expect(body.errors[0]!.field).toBe('timezone')
   })
+
+  it('rejects a date override on a day that does not exist', async () => {
+    const ports = testPorts()
+    const app = buildApp(ports)
+    const seed = await seedHost(ports)
+
+    const res = await app.request('/api/v1/availability', {
+      method: 'PUT',
+      headers: { ...auth(seed.apiKey), 'content-type': 'application/json' },
+      body: JSON.stringify({ timezone: 'Europe/London', weekly: [[], [], [], [], [], [], []], overrides: [{ date: '2026-02-30', windows: [] }] }),
+    })
+    expect(res.status).toBe(400)
+  })
 })
 
 describe('GET /slots', () => {
