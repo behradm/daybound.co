@@ -1,6 +1,6 @@
 ---
 date_created: 2026-12-16
-date_edited: 2026-12-16T22:10
+date_edited: 2026-12-16T23:00
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
 status: PROGRESS
 series: daybound-booking-app
@@ -65,6 +65,25 @@ pt3 (homepage) and pt5 (dashboard redesign) came from origin/feat/pt3-DBA_Homepa
 **Open:** Microsoft — Daybound connects Outlook / Microsoft 365 calendars, but has no "Microsoft Teams link" meeting location (only Google Meet, own link, phone, in person). Asked Behrad.
 
 ## Progress
+
+### 2026-12-16 — Claude (23:00)
+
+- **State:** walkthrough done; fixes merged into local main (not pushed)
+- **Changed:** walkthrough (148 checks: 141 pass, 2 failed and fixed in f6ee6ce, 4 need Google/Microsoft keys) merged; design session's origin/feat/pt7-DBA_Homepage_Features (9390234) merged into main.
+- **Proof:** typecheck 0; core 907/907; cli 43 + build. Workers: 3 failures in test/workers/homepage.test.ts after the pt7 merge (legacy /features page) — fix delegated, not yet done.
+- **Owner:** Behrad + Claude, 17.12.2026
+- **Blocker:** keys and decisions below
+- **Next — list for 17.12.2026 (Behrad: "tomorrow: heavylifting including calendar integration"):**
+  1. Google Calendar: Behrad creates the Google Cloud OAuth client; test connect, busy times, Meet links.
+  2. Microsoft: Behrad creates the Entra app; test Outlook connect and Teams links; decide the "Google Meet" label rename.
+  3. Pricing on launch: "free during early access" or build billing (walkthrough finding 1).
+  4. Email sending: sending domain + provider key; replace the placeholder sender address.
+  5. Go live: Cloudflare account, daybound.co domain, database/storage, secrets, first deploy.
+  6. Start Google verification and Microsoft publisher verification.
+  7. Product calls: max-per-day per meeting type; 10 bookings/hour per network; CSV export.
+  8. Bug to fix: admin logo on every team page (hosted service).
+  9. Test a real Claude / ChatGPT connection on the live site.
+  10. Push main to GitHub (list exactly what goes out first).
 
 ### 2026-12-16 — Claude
 
