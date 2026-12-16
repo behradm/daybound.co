@@ -33,6 +33,11 @@ import { pageCss } from '../styles.js'
  */
 export const PUNCTUAL_SITE_URL = 'https://punctual.sh'
 
+/** Daybound: the text wordmark (`daybound:`) for a brand name, escaped. */
+export function brandMark(brandName: string): string {
+  return `${escapeHtml(brandName.toLowerCase())}<span>:</span>`
+}
+
 export function escapeHtml(s: string): string {
   return s
     .replace(/&/g, '&amp;')

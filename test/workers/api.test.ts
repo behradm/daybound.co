@@ -1481,7 +1481,7 @@ describe('MCP server', () => {
     // The client asked for a version we speak, so it is echoed rather than
     // silently upgraded.
     expect(init.body.result?.['protocolVersion']).toBe('2025-06-18')
-    expect(init.body.result?.['serverInfo']).toMatchObject({ name: 'punctual' })
+    expect(init.body.result?.['serverInfo']).toMatchObject({ name: 'daybound' })
 
     const list = await rpc(app, seed.apiKey, 'tools/list')
     const tools = list.body.result?.['tools'] as Array<{ name: string; inputSchema: { required?: string[] } }>

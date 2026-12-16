@@ -8,3 +8,8 @@
 BASE_URL=http://localhost:8787
 ENCRYPTION_KEY_V1=ZGV2LW9ubHktZW5jcnlwdGlvbi1rZXktMzItYnl0ZXM=
 SIGNING_KEY=ZGV2LW9ubHktc2lnbmluZy1rZXktLTMyLWJ5dGVzISE=
+
+# Daybound: show emails (sign-in links, booking emails) at
+# http://localhost:8787/dev/inbox, since nothing is sent locally. Never set
+# this in wrangler.toml or as a deployment secret.
+LOCAL_INBOX=1

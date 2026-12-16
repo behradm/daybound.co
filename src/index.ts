@@ -17,6 +17,7 @@ import { createKvBlobCache } from './adapters/cache/kv-blob.js'
 import { createR2BlobStorage } from './adapters/storage/r2-blob.js'
 import { createBrevoSender, createCloudflareSender, createConsoleSender, createResendSender } from './adapters/email/index.js'
 import { selectEmailDelivery } from './adapters/email/select.js'
+import { localInboxAllowed } from './adapters/email/local-inbox.js'
 import { createAnalyticsEngineInsights } from './adapters/insights/analytics-engine.js'
 import { createZoneAnalytics } from './adapters/insights/zone-analytics.js'
 import { createEnvOAuthCredentials } from './adapters/oauth.js'
@@ -52,6 +53,8 @@ export interface Env {
   FROM_NAME?: string
   SUPPORT_EMAIL?: string
   TELEMETRY_ENABLED?: string
+  /** Daybound: '1' only in .dev.vars — shows logged emails at /dev/inbox (src/adapters/email/local-inbox.ts). */
+  LOCAL_INBOX?: string
   ENCRYPTION_KEY_V1?: string
   ENCRYPTION_KEY_V2?: string
   SIGNING_KEY?: string
@@ -142,7 +145,7 @@ export function buildPorts(env: Env): EnginePorts {
   // add deliverability later (ADR-0003 — the port exists so this is a choice,
   // not a gate).
   const emailFrom = env.FROM_EMAIL ?? 'hello@example.com'
-  const emailFromName = env.FROM_NAME ?? 'Punctual'
+  const emailFromName = env.FROM_NAME ?? 'Daybound'
   // Resolved ONCE, next to the sender it describes, so the two cannot drift:
   // a mode that claimed 'brevo' while the console sender was actually wired
   // would be worse than no signal at all.
@@ -150,6 +153,7 @@ export function buildPorts(env: Env): EnginePorts {
   // a missing key or binding is a reported problem, not a quiet fallback
   // (adapters/email/select.ts).
   const { delivery: emailDelivery, problem: emailProblem } = selectEmailDelivery(env)
+  const localInbox = localInboxAllowed({ optIn: env.LOCAL_INBOX, emailDelivery, baseUrl })
   const email =
     emailDelivery === 'cloudflare'
       ? createCloudflareSender({ binding: env.EMAIL!, from: emailFrom, fromName: emailFromName })
@@ -157,7 +161,7 @@ export function buildPorts(env: Env): EnginePorts {
         ? createResendSender({ apiKey: env.RESEND_API_KEY!, from: emailFrom, fromName: emailFromName })
         : emailDelivery === 'brevo'
           ? createBrevoSender({ apiKey: env.BREVO_API_KEY!, from: emailFrom, fromName: emailFromName })
-          : createConsoleSender()
+          : createConsoleSender({ keepForLocalInbox: localInbox })
 
   if (emailProblem) console.warn(`[punctual] ${emailProblem}. See /health and docs/self-hosting.md.`)
   if (emailDelivery === 'console') {
@@ -207,17 +211,18 @@ export function buildPorts(env: Env): EnginePorts {
     }),
     config: {
       baseUrl,
-      brandName: env.BRAND_NAME ?? 'Punctual',
+      brandName: env.BRAND_NAME ?? 'Daybound',
       ...(env.LEGAL_OPERATOR ? { legalOperator: env.LEGAL_OPERATOR } : {}),
       ...(env.DEMO_BOOKING_PATH ? { demoBookingPath: env.DEMO_BOOKING_PATH } : {}),
       ...(env.GA_MEASUREMENT_ID ? { analyticsId: env.GA_MEASUREMENT_ID } : {}),
       ...(env.SIGNUPS ? { signupPolicy: parseSignupPolicy(env.SIGNUPS) } : {}),
       supportEmail: env.SUPPORT_EMAIL ?? 'hello@example.com',
       fromEmail: env.FROM_EMAIL ?? 'hello@example.com',
-      fromName: env.FROM_NAME ?? 'Punctual',
+      fromName: env.FROM_NAME ?? 'Daybound',
       emailDelivery,
       ...(emailProblem ? { emailProblem } : {}),
       telemetryEnabled: env.TELEMETRY_ENABLED === '1',
+      localInbox,
     },
     // Constructed last: it needs the other ports.
     coordinator: undefined as never,

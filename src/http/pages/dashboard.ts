@@ -3311,7 +3311,7 @@ function homepageForm(d: AdminPageData, errors: Record<string, string>): string 
     ${csrfField(d.csrf)}
     <fieldset style="border:0;padding:0;margin:0 0 1rem">
       <legend style="font-weight:600;margin-bottom:.35rem">Show</legend>
-      <label style="${row('margin:.25rem 0')}"><input type="radio" name="home_mode" value="landing"${h.mode === 'landing' ? ' checked' : ''} style="margin-top:.2rem"><span><strong>The ${escapeHtml(d.brandName)} landing</strong> <span class="pu-muted">— what punctual.sh shows: the product, the pledge, the docs</span></span></label>
+      <label style="${row('margin:.25rem 0')}"><input type="radio" name="home_mode" value="landing"${h.mode === 'landing' ? ' checked' : ''} style="margin-top:.2rem"><span><strong>The ${escapeHtml(d.brandName)} landing</strong> <span class="pu-muted">— the product page and the docs</span></span></label>
       <label style="${row('margin:.25rem 0')}"><input type="radio" name="home_mode" value="index"${h.mode === 'index' ? ' checked' : ''} style="margin-top:.2rem"><span><strong>This instance</strong> <span class="pu-muted">— your company logo, a title and intro, your site and contact, and the booking links below</span></span></label>
     </fieldset>
     <div class="pu-grid" style="grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:0 1rem">

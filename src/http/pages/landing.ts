@@ -16,7 +16,7 @@
  * page is the fastest way to lose the trust the pledge is supposed to buy.
  */
 
-import { escapeHtml, PUNCTUAL_SITE_URL } from './booking.js'
+import { brandMark, escapeHtml } from './booking.js'
 import { pageCss, LANDING_CSS } from '../styles.js'
 
 export interface LandingPageOptions {
@@ -72,7 +72,7 @@ gtag('config', '${safeId}');
 
 /** Exported for pages/docs.ts: the docs pages want the exact same page frame. */
 export function shell(
-  opts: { title: string; description: string; baseUrl: string; path?: string; analyticsId?: string },
+  opts: { title: string; description: string; baseUrl: string; path?: string; analyticsId?: string; brandName: string },
   body: string,
 ): string {
   const origin = opts.baseUrl.replace(/\/$/, '')
@@ -95,7 +95,7 @@ ${analyticsTag(opts.analyticsId)}
      pages/booking.ts), only the image is shared until per-page OG images
      exist. -->
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="Punctual">
+<meta property="og:site_name" content="${escapeHtml(opts.brandName)}">
 <meta property="og:url" content="${escapeHtml(url)}">
 <meta property="og:title" content="${escapeHtml(opts.title)}">
 <meta property="og:description" content="${escapeHtml(opts.description)}">
@@ -122,7 +122,7 @@ ${body}
 }
 
 /** Exported for pages/docs.ts: the docs footer must match the marketing footer exactly. */
-export function footer(githubUrl: string, operator?: string): string {
+export function footer(githubUrl: string, operator: string | undefined, brandName: string): string {
   return `<footer class="pu-landing-footer">
   <nav aria-label="Footer">
     <a href="${escapeHtml(githubUrl)}">GitHub</a>
@@ -132,7 +132,7 @@ export function footer(githubUrl: string, operator?: string): string {
     <a href="/terms">Terms</a>
   </nav>
   <p class="pu-muted" style="text-align:center;margin:0">
-    <a class="pu-mark" href="${PUNCTUAL_SITE_URL}" target="_blank" rel="noopener">punctual<span>:</span></a> — scheduling that shows up on time
+    <a class="pu-mark" href="/">${brandMark(brandName)}</a>
   </p>
   ${operator ? `<p class="pu-muted" style="text-align:center;margin:.35rem 0 0;font-size:.8125rem">${escapeHtml(operator)}</p>` : ''}
 </footer>`
@@ -151,7 +151,7 @@ export function landingPage(opts: LandingPageOptions): string {
 
   const body = `<div class="pu-landing">
 <header class="pu-hero">
-  <p class="pu-mark">punctual<span>:</span><span class="pu-hero-clock" id="pu-hero-clock" aria-hidden="true"></span></p>
+  <p class="pu-mark">${brandMark(opts.brandName)}<span class="pu-hero-clock" id="pu-hero-clock" aria-hidden="true"></span></p>
   <h1>Scheduling that shows up on time</h1>
   <p class="pu-hero-lede">An open, edge-native scheduler — a full single-team alternative to
     Calendly, teams and round-robin included, that runs entirely on Cloudflare Workers.</p>
@@ -284,7 +284,7 @@ ${
 
 </main>
 
-${footer(githubUrl, opts.operator)}
+${footer(githubUrl, opts.operator, opts.brandName)}
 </div>`
 
   return shell(
@@ -294,6 +294,7 @@ ${footer(githubUrl, opts.operator)}
         'Open, edge-native scheduling on Cloudflare Workers. Self-host for $0, MIT licensed, with a built-in MCP server for AI agents.',
       baseUrl: opts.baseUrl,
       path: '/',
+      brandName: opts.brandName,
       analyticsId: opts.analyticsId,
     },
     body,
@@ -322,7 +323,7 @@ export function calendlyAlternativePage(opts: CalendlyAlternativePageOptions): s
 
   const body = `<div class="pu-landing">
 <header class="pu-hero">
-  <p class="pu-mark"><a href="/" style="color:inherit;text-decoration:none">punctual<span>:</span></a></p>
+  <p class="pu-mark"><a href="/" style="color:inherit;text-decoration:none">${brandMark(opts.brandName)}</a></p>
   <h1>The open-source Calendly alternative</h1>
   <p class="pu-hero-lede">A full single-team scheduler you can self-host for $0 — not a trial,
     not a seat-limited tier, the whole product, MIT licensed.</p>
@@ -377,7 +378,7 @@ export function calendlyAlternativePage(opts: CalendlyAlternativePageOptions): s
 
 </main>
 
-${footer(githubUrl, opts.operator)}
+${footer(githubUrl, opts.operator, opts.brandName)}
 </div>`
 
   return shell(
@@ -387,6 +388,7 @@ ${footer(githubUrl, opts.operator)}
         'Punctual is a self-hosted, MIT-licensed alternative to Calendly — no seat limits, your calendar data stays yours, deployed on your own Cloudflare account for $0.',
       baseUrl: opts.baseUrl,
       path: '/calendly-alternative',
+      brandName: opts.brandName,
       analyticsId: opts.analyticsId,
     },
     body,

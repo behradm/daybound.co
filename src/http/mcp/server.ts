@@ -68,14 +68,14 @@ const LATEST_PROTOCOL_VERSION = SUPPORTED_PROTOCOL_VERSIONS[0]
 /** Absent `MCP-Protocol-Version` means the pre-header revision, per the transport spec. */
 const ASSUMED_PROTOCOL_VERSION = '2025-03-26'
 
-const SERVER_INFO = { name: 'punctual', title: 'Punctual scheduling', version: '0.1.0' }
+const SERVER_INFO = { name: 'daybound', title: 'Daybound scheduling', version: '0.1.0' }
 
 /**
  * Shown to the model once, at connect time. Two facts it cannot infer and will
  * otherwise get wrong: slot starts are not free-form, and times are instants.
  */
 const INSTRUCTIONS = [
-  'Punctual is a scheduling engine. Use list_event_types to find what can be booked,',
+  'This is a scheduling service. Use list_event_types to find what can be booked,',
   'get_available_slots to see when, then create_booking with a `start` copied exactly',
   'from a slot — an arbitrary time will be refused even if it looks free.',
   'All times are UTC instants; a timezone parameter only affects how they are rendered.',
@@ -391,7 +391,7 @@ export function buildMcpRoutes(ports: EnginePorts, slots: SlotService): Hono<{ B
         status === 429 ? RATE_LIMITED : UNAUTHORIZED,
         status === 429
           ? 'Rate limit exceeded for this API key. Retry shortly.'
-          : 'Provide a Punctual API key as `Authorization: Bearer pk_…`.',
+          : 'Provide an API key as `Authorization: Bearer pk_…`.',
         status,
         { httpStatus: status },
       )

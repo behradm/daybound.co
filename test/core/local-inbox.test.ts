@@ -5,37 +5,67 @@
 
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createConsoleSender } from '../../src/adapters/email/index.js'
-import { clearLocalInbox, isLocalInbox, localInboxEntries } from '../../src/adapters/email/local-inbox.js'
+import {
+  clearLocalInbox,
+  isLocalInbox,
+  isLocalUrl,
+  localInboxAllowed,
+  localInboxEntries,
+} from '../../src/adapters/email/local-inbox.js'
 import { loginPage } from '../../src/http/pages/dashboard.js'
 import { localInboxPage } from '../../src/http/pages/local-inbox.js'
 
-describe('isLocalInbox', () => {
-  it('is on only for the console sender on a localhost http origin', () => {
-    expect(isLocalInbox({ emailDelivery: 'console', baseUrl: 'http://localhost:8787' })).toBe(true)
-    expect(isLocalInbox({ emailDelivery: 'console', baseUrl: 'http://127.0.0.1:8787' })).toBe(true)
+describe('local inbox gate', () => {
+  const local = { emailDelivery: 'console' as const, baseUrl: 'http://localhost:8787' }
+
+  it('needs the explicit LOCAL_INBOX=1 opt-in', () => {
+    expect(localInboxAllowed({ ...local, optIn: '1' })).toBe(true)
+    // A deployment with BASE_URL unset falls back to http://localhost:8787 in src/index.ts:
+    // without the opt-in it must stay off.
+    for (const optIn of [undefined, '', '0', 'true']) {
+      expect(localInboxAllowed({ ...local, optIn })).toBe(false)
+    }
   })
 
-  it('is off on a public origin even with no email provider', () => {
-    expect(isLocalInbox({ emailDelivery: 'console', baseUrl: 'https://daybound.co' })).toBe(false)
-    expect(isLocalInbox({ emailDelivery: 'console', baseUrl: 'http://localhost.evil.com' })).toBe(false)
-    expect(isLocalInbox({ emailDelivery: 'console', baseUrl: 'not a url' })).toBe(false)
+  it('is off on a public origin even with the opt-in and no email provider', () => {
+    for (const baseUrl of ['https://daybound.co', 'http://localhost.evil.com', 'https://localhost:8787', 'not a url']) {
+      expect(localInboxAllowed({ emailDelivery: 'console', baseUrl, optIn: '1' })).toBe(false)
+    }
   })
 
   it('is off whenever a real email provider is configured', () => {
     for (const emailDelivery of ['cloudflare', 'resend', 'brevo'] as const) {
-      expect(isLocalInbox({ emailDelivery, baseUrl: 'http://localhost:8787' })).toBe(false)
+      expect(localInboxAllowed({ emailDelivery, baseUrl: 'http://localhost:8787', optIn: '1' })).toBe(false)
+      expect(isLocalInbox({ emailDelivery, baseUrl: 'http://localhost:8787', localInbox: true })).toBe(false)
     }
+  })
+
+  it('isLocalInbox needs the resolved flag', () => {
+    expect(isLocalInbox({ ...local, localInbox: true })).toBe(true)
+    expect(isLocalInbox(local)).toBe(false)
+  })
+
+  it('recognises only this machine as a local request', () => {
+    expect(isLocalUrl('http://localhost:8787/dev/inbox')).toBe(true)
+    expect(isLocalUrl('http://127.0.0.1:8787/dev/inbox')).toBe(true)
+    expect(isLocalUrl('https://daybound.co/dev/inbox')).toBe(false)
+    expect(isLocalUrl('http://localhost.evil.com/dev/inbox')).toBe(false)
   })
 })
 
-describe('console sender keeps emails for the local inbox', () => {
+describe('console sender keeps emails only for an allowed local inbox', () => {
   beforeEach(() => clearLocalInbox())
 
-  it('records each email, newest first', async () => {
-    const sender = createConsoleSender()
+  it('records each email, newest first, when asked to', async () => {
+    const sender = createConsoleSender({ keepForLocalInbox: true })
     await sender.send({ to: 'a@example.com', subject: 'First', html: '', text: 'one' })
     await sender.send({ to: 'b@example.com', subject: 'Second', html: '', text: 'two' })
     expect(localInboxEntries().map((e) => e.subject)).toEqual(['Second', 'First'])
+  })
+
+  it('keeps nothing by default', async () => {
+    await createConsoleSender().send({ to: 'a@example.com', subject: 'Sign in', html: '', text: 'secret link' })
+    expect(localInboxEntries()).toEqual([])
   })
 })
 

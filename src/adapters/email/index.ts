@@ -68,14 +68,16 @@ export function createResendSender(opts: ResendOptions): EmailSender {
  * have been sent, rather than a broken flow they have to debug before their
  * first booking (spec §15).
  */
-export function createConsoleSender(): EmailSender {
+export function createConsoleSender(opts: { keepForLocalInbox?: boolean } = {}): EmailSender {
   return {
     async send(message: EmailMessage) {
       // Attachment bodies are base64 blobs; logging their names is useful,
       // logging their contents would bury the log.
       const attachments = (message.attachments ?? []).map((a) => `${a.filename} (${a.contentType})`)
-      // Daybound: kept for /dev/inbox too (local-inbox.ts decides whether it is shown).
-      recordLocalEmail({ at: Date.now(), to: message.to, subject: message.subject, text: message.text })
+      // Daybound: kept for /dev/inbox only when the local inbox is allowed (local-inbox.ts).
+      if (opts.keepForLocalInbox) {
+        recordLocalEmail({ at: Date.now(), to: message.to, subject: message.subject, text: message.text })
+      }
       console.log('[email]', {
         to: message.toName ? `${message.toName} <${message.to}>` : message.to,
         subject: message.subject,

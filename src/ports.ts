@@ -937,6 +937,8 @@ export interface EngineConfig {
    * happens to read the logs.
    */
   emailDelivery: EmailDelivery
+  /** Daybound: logged emails are kept and shown at /dev/inbox (local development only; see adapters/email/local-inbox.ts). */
+  localInbox?: boolean
   /**
    * The operator named a provider (EMAIL_PROVIDER) that could not be used —
    * its key or binding is missing, or the name is unknown — in one

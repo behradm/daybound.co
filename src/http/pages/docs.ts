@@ -18,7 +18,7 @@
  * canonical source on GitHub instead of being re-derived here.
  */
 
-import { escapeHtml } from './booking.js'
+import { brandMark, escapeHtml } from './booking.js'
 import { DEFAULT_GITHUB_URL, footer, shell } from './landing.js'
 
 export interface DocsPageOptions {
@@ -69,7 +69,7 @@ function docsPage(opts: DocsPageOptions, activePath: string, title: string, lede
 
   const body = `<div class="pu-landing">
 <header class="pu-hero pu-docs-hero">
-  <p class="pu-mark"><a href="/" style="color:inherit;text-decoration:none">punctual<span>:</span></a></p>
+  <p class="pu-mark"><a href="/" style="color:inherit;text-decoration:none">${brandMark(opts.brandName)}</a></p>
   <h1>${escapeHtml(title)}</h1>
   <p class="pu-hero-lede">${escapeHtml(lede)}</p>
 </header>
@@ -83,7 +83,7 @@ ${contentHtml}
 </div>
 </main>
 
-${footer(githubUrl, opts.operator)}
+${footer(githubUrl, opts.operator, opts.brandName)}
 </div>`
 
   return shell(
@@ -92,6 +92,7 @@ ${footer(githubUrl, opts.operator)}
       description: lede,
       baseUrl: opts.baseUrl,
       path: activePath,
+      brandName: opts.brandName,
       analyticsId: opts.analyticsId,
     },
     body,

@@ -7,11 +7,16 @@
  * a designer never looks at. The console sender now also keeps the last
  * emails here, and `/dev/inbox` shows them.
  *
- * Only ever active when BOTH hold: emails are not being delivered (console
- * sender) AND the public origin is this machine (http://localhost or
- * 127.0.0.1). A deployed instance with a missing email key keeps its normal
- * behaviour — showing sign-in links on a public URL would let anyone sign in
- * as anyone.
+ * Showing sign-in links on a public URL would let anyone sign in as anyone,
+ * so it is only active when ALL of these hold:
+ *   1. LOCAL_INBOX=1 is set explicitly (only .dev.vars does; wrangler.toml
+ *      never does) — so a deployment missing BASE_URL, which falls back to
+ *      http://localhost:8787 in src/index.ts, still cannot turn it on;
+ *   2. emails are not being delivered (console sender);
+ *   3. the configured origin is this machine (http://localhost, 127.0.0.1, [::1]);
+ *   4. per request, the URL actually requested is on this machine too
+ *      (checked in the /dev/inbox route).
+ * When it is off, emails are not kept in memory at all.
  *
  * Memory only: the list is empty after the dev server restarts.
  */
@@ -43,12 +48,23 @@ export function clearLocalInbox(): void {
   entries.length = 0
 }
 
-export function isLocalInbox(config: { emailDelivery: EmailDelivery; baseUrl: string }): boolean {
-  if (config.emailDelivery !== 'console') return false
+const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]'])
+
+/** True for an http:// URL whose host is this machine. */
+export function isLocalUrl(raw: string): boolean {
   try {
-    const url = new URL(config.baseUrl)
-    return url.protocol === 'http:' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1')
+    const url = new URL(raw)
+    return url.protocol === 'http:' && LOCAL_HOSTNAMES.has(url.hostname)
   } catch {
     return false
   }
+}
+
+/** Conditions 1–3 above; the route adds condition 4 per request. */
+export function localInboxAllowed(opts: { optIn: string | undefined; emailDelivery: EmailDelivery; baseUrl: string }): boolean {
+  return opts.optIn === '1' && opts.emailDelivery === 'console' && isLocalUrl(opts.baseUrl)
+}
+
+export function isLocalInbox(config: { localInbox?: boolean; emailDelivery: EmailDelivery; baseUrl: string }): boolean {
+  return config.localInbox === true && config.emailDelivery === 'console' && isLocalUrl(config.baseUrl)
 }

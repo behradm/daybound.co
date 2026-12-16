@@ -105,13 +105,13 @@ crons = ["*/5 * * * *"]
 # Your Worker's public origin — the URL `wrangler deploy` prints, or your
 # custom domain. Used in every link the engine writes into emails and .ics.
 BASE_URL = "https://punctual.YOUR-SUBDOMAIN.workers.dev"
-BRAND_NAME = "Punctual"
+BRAND_NAME = "Daybound"
 # Optional: the legal entity named on /privacy and /terms (defaults to
 # BRAND_NAME), and a live booking page to embed on your landing page.
 #LEGAL_OPERATOR = "Your Company Ltd"
 #DEMO_BOOKING_PATH = "/you/30min"
 FROM_EMAIL = "scheduling@your-domain.example"
-FROM_NAME = "Punctual"
+FROM_NAME = "Daybound"
 # Optional: name the email sender instead of inferring it from what is set
 # (RESEND_API_KEY, then BREVO_API_KEY, then the [[send_email]] binding, else
 # the console). Named, a missing key or binding is reported on /health and

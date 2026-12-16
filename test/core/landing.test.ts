@@ -62,15 +62,13 @@ describe('footer operator line', () => {
     expect(docsIndexPage(opts)).toContain('Creative Content Crafts (CCCrafts)')
   })
 
-  it('the footer wordmark links to punctual.sh, not this deployment\'s own homepage', () => {
-    // Same reasoning as booking.ts's shellFoot: on a self-hosted install,
-    // "/" is that operator's own homepage, not the project.
-    expect(landingPage(base)).toContain(
-      '<a class="pu-mark" href="https://punctual.sh" target="_blank" rel="noopener">',
-    )
-    expect(docsIndexPage(base)).toContain(
-      '<a class="pu-mark" href="https://punctual.sh" target="_blank" rel="noopener">',
-    )
+  it('the footer wordmark is this deployment\'s own brand, linking home', () => {
+    // Daybound: the product is the deployment, so the mark is the configured
+    // brand and links to "/" — not to the upstream project's site.
+    for (const html of [landingPage(base), docsIndexPage(base)]) {
+      expect(html).toContain(`<a class="pu-mark" href="/">${base.brandName.toLowerCase()}<span>:</span></a>`)
+      expect(html).not.toContain('https://punctual.sh')
+    }
   })
 })
 

@@ -10,7 +10,7 @@
 
 import type { CompanyLogo } from '../../core/domain/types.js'
 import type { HomeGroup, HomeItem, HomeOwner } from '../../core/domain/home.js'
-import { avatarHtml, escapeHtml, logoHtml, shellHead } from './booking.js'
+import { avatarHtml, brandMark, escapeHtml, logoHtml, shellHead } from './booking.js'
 
 export interface InstanceHomeData {
   brandName: string
@@ -26,7 +26,6 @@ export interface InstanceHomeData {
 }
 
 /** The Punctual site, for the one small line of attribution. */
-const PUNCTUAL_SITE_URL = 'https://punctual.sh'
 
 /**
  * Text with its URLs and addresses made clickable. One pass over the RAW
@@ -168,7 +167,7 @@ export function instanceHomePage(d: InstanceHomeData): string {
   ]
     .filter(Boolean)
     .join(' <span aria-hidden="true">·</span> ')}</p>
-  <p class="pu-home-foot-by">Scheduling by <a class="pu-mark" href="${PUNCTUAL_SITE_URL}" target="_blank" rel="noopener">punctual<span>:</span></a> <span aria-hidden="true">·</span> <a href="/login">Sign in</a></p>
+  <p class="pu-home-foot-by">Scheduling by <span class="pu-mark">${brandMark(d.brandName)}</span> <span aria-hidden="true">·</span> <a href="/login">Sign in</a></p>
 </footer>
 </body></html>`
   )
