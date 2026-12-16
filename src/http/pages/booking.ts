@@ -23,7 +23,8 @@ import { effectiveQuestions } from '../../core/domain/booking-service.js'
 import { slotStateClassName } from '../../core/slot-state.js'
 import { formatInZone, localDateString, offsetLabel } from '../../core/time/zone.js'
 import { embedResizeScriptTag } from '../embed.js'
-import { pageCss } from '../styles.js'
+import { bookingLookCss, pageCss } from '../styles.js'
+import { parseHexColor, type BookingLook } from '../../core/domain/booking-look.js'
 
 /**
  * The wordmark in a public-facing footer always points here, not at `/` —
@@ -69,12 +70,22 @@ export interface PageChrome {
    * folds back into one result.
    */
   canonical?: string
+  /**
+   * The host's or team's own look (core/domain/booking-look.ts), on the
+   * booking-flow pages only: the booking page, confirm, booked, and the
+   * guest's manage pages. Absent or empty → the head is byte for byte what
+   * it was without it.
+   */
+  look?: BookingLook | null
 }
 
 /**
  * Everything before the first data-dependent byte. Flushed immediately.
  */
 export function shellHead(chrome: PageChrome): string {
+  const lookCss = bookingLookCss(chrome.look)
+  // The browser's own bar takes the accent, when the page has one.
+  const themeColor = chrome.themeColor ?? parseHexColor(chrome.look?.accent) ?? '#0E7C4C'
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -83,7 +94,7 @@ export function shellHead(chrome: PageChrome): string {
 <title>${escapeHtml(chrome.title)}</title>
 ${chrome.description ? `<meta name="description" content="${escapeHtml(chrome.description)}">` : ''}
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="${chrome.themeColor ?? '#0E7C4C'}">
+<meta name="theme-color" content="${escapeHtml(themeColor)}">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 ${
   chrome.canonical
@@ -115,7 +126,7 @@ ${chrome.description ? `<meta name="twitter:description" content="${escapeHtml(c
 <link rel="preload" href="/fonts/ibmplexmono-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/ibmplexmono-600.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/ibmplexmono-700.woff2" as="font" type="font/woff2" crossorigin>
-<style>${pageCss()}</style>
+<style>${pageCss()}</style>${lookCss ? `\n<style>${lookCss}</style>` : ''}
 </head>
 <body>
 <div class="pu-wrap">`

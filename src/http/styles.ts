@@ -23,6 +23,8 @@
  * total fallback if a self-hoster strips assets/fonts/ from their deploy.
  */
 
+import { accentPalette, backgroundImageUrl, parseHexColor, type BookingLook } from '../core/domain/booking-look.js'
+
 /**
  * `unicode-range` scoped to Latin (spec: English everywhere) so a browser
  * never fetches a font file to render a codepoint punctual doesn't ship
@@ -960,6 +962,75 @@ form:has(#locationType option[value="google_meet"]:checked) .pu-loc-wrap{display
 
 export function pageCss(): string {
   return FONT_FACES + TOKENS + BASE_CSS
+}
+
+/**
+ * A host's or team's own look (core/domain/booking-look.ts) as a second
+ * stylesheet, emitted after `pageCss()` on booking-flow pages only. Empty
+ * when the look sets nothing valid — the page is then exactly the default.
+ *
+ * Every colour is re-validated here (`parseHexColor`) and every derived
+ * colour is computed from one, so the output only ever contains "#rrggbb"
+ * literals, fixed CSS, and an image URL built from a pattern-checked key —
+ * nothing a host typed reaches this string.
+ *
+ * The accent rewrites the green tokens:
+ * - fills (`--pu-green-fill*`, buttons and the pressed slot) take the accent
+ *   as chosen, pinned across themes like the default fill, with
+ *   `--pu-text-on-accent` white or near-black by its luminance. The danger
+ *   fills share that text token, so they are pinned back to white.
+ * - text/marks (`--pu-green-700/800`: links, days with times, the selected
+ *   day, the focus ring) and the tint take the readable variant per theme,
+ *   overriding the dark-mode block with the same selectors.
+ * - "Confirmed" (`--pu-status-success*`) stays green: it is a status, and a
+ *   red accent must not make a confirmation read as an error.
+ * - the two brand dots (the meta row's, the confirmation ring's) follow the
+ *   accent fill; the "punctual:" attribution keeps its own colour.
+ *
+ * A background colour or image goes AROUND the content: `.pu-wrap` becomes a
+ * panel on the normal page surface (which still follows the theme), so text
+ * never sits on the customer's colour or photo. The image is a fixed layer
+ * the size of the screen, cropped with `cover` — a page-length background
+ * would stretch it, and `background-attachment:fixed` is ignored on iOS.
+ * The background colour itself is the same in both themes.
+ */
+export function bookingLookCss(look: BookingLook | null | undefined): string {
+  if (!look) return ''
+  const rules: string[] = []
+  const accent = parseHexColor(look.accent)
+  if (accent) {
+    const p = accentPalette(accent)
+    const dark =
+      `--pu-green-700:${p.dark.text};--pu-green-800:${p.dark.text};--pu-green-tint:${p.dark.tint};` +
+      '--pu-status-success:#1FC16B;--pu-status-success-bg:#153A28'
+    rules.push(
+      `:root{--pu-green-fill:${p.fill};--pu-green-fill-hover:${p.fillHover};--pu-text-on-accent:${p.onFill};` +
+        `--pu-green-700:${p.light.text};--pu-green-800:${p.light.text};--pu-green-tint:${p.light.tint};` +
+        '--pu-status-success:#0E7C4C;--pu-status-success-bg:#E4F5EC}',
+      `@media (prefers-color-scheme:dark){:root:not([data-theme=light]){${dark}}}`,
+      `:root[data-theme=dark]{${dark}}`,
+      '.pu-btn-danger,.pu-err::before{color:#FFFFFF}',
+      '.pu-dot{background:var(--pu-green-fill)}.pu-ring-dot{fill:var(--pu-green-fill)}',
+    )
+  }
+  const background = parseHexColor(look.background)
+  const image = backgroundImageUrl(look.backgroundImageKey)
+  if (background || image) {
+    if (background) rules.push(`body{background:${background}}`)
+    if (image) {
+      rules.push(`body::before{content:"";position:fixed;inset:0;z-index:-1;background:url("${image}") center/cover no-repeat}`)
+    }
+    rules.push(
+      '.pu-wrap{max-width:min(900px,calc(100% - 1.5rem));margin:1.5rem auto;padding:1.5rem 1.25rem 2.5rem;' +
+        'background:var(--pu-surface-canvas);border-radius:var(--pu-radius-lg);box-shadow:0 8px 32px rgba(0,0,0,.18)}',
+      '.pu-foot{width:fit-content;max-width:calc(100% - 1.5rem);margin:0 auto 1.5rem;padding:.35rem .9rem;' +
+        'border-radius:99px;background:var(--pu-surface-canvas)}',
+    )
+  }
+  const css = rules.join('\n')
+  // Unreachable by construction (see above); kept so a future edit that lets
+  // free text in cannot close the element.
+  return /[<>]/.test(css) ? '' : css
 }
 
 /**

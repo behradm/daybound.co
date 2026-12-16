@@ -113,7 +113,21 @@ export interface UserRepository {
   update(
     id: string,
     patch: Partial<
-      Pick<User, 'name' | 'tz' | 'slug' | 'avatarKey' | 'company' | 'jobTitle' | 'companyUrl' | 'role' | 'digestHour'>
+      Pick<
+        User,
+        | 'name'
+        | 'tz'
+        | 'slug'
+        | 'avatarKey'
+        | 'company'
+        | 'jobTitle'
+        | 'companyUrl'
+        | 'role'
+        | 'digestHour'
+        | 'bookingAccent'
+        | 'bookingBackground'
+        | 'bookingBackgroundImageKey'
+      >
     >,
   ): Promise<boolean>
 }
@@ -433,13 +447,18 @@ export interface TeamRepository {
   /** Every team on the instance, oldest first — for the instance admin's view, which is not membership-scoped. */
   list(): Promise<Team[]>
   /**
-   * Rename and/or re-slug a team. A slug change moves the team's claim in
-   * `slug_claims` in the same batch as the row update, so the shared
-   * user/team slug namespace is arbitrated by that table's primary key —
-   * the same shape as `UserRepository.update` with a slug.
+   * Rename and/or re-slug a team, or change its booking-page look. A slug
+   * change moves the team's claim in `slug_claims` in the same batch as the
+   * row update, so the shared user/team slug namespace is arbitrated by that
+   * table's primary key — the same shape as `UserRepository.update` with a
+   * slug. Look values are stored as given: the caller validates them
+   * (core/domain/booking-look.ts).
    * @returns false when the new slug is already claimed (nothing changed).
    */
-  update(teamId: string, patch: { name?: string; slug?: string; showName?: boolean }): Promise<boolean>
+  update(
+    teamId: string,
+    patch: Partial<Pick<Team, 'name' | 'slug' | 'showName' | 'bookingAccent' | 'bookingBackground' | 'bookingBackgroundImageKey'>>,
+  ): Promise<boolean>
   /**
    * Insert, or update the weight of, a membership. `member.role` applies to
    * the INSERT only — an existing row keeps its role, because role changes

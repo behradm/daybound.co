@@ -385,6 +385,15 @@ export function createFakeRepositories(): FakeRepositories {
       async memberships() {
         return []
       },
+      async update(id: string, patch: Partial<Team>) {
+        const existing = teams.get(id)
+        if (!existing) return true
+        if (patch.slug !== undefined) {
+          for (const t of teams.values()) if (t.id !== id && t.slug === patch.slug) return false
+        }
+        teams.set(id, { ...existing, ...patch })
+        return true
+      },
     }),
     connections: connectionRepo,
     webhooks: unimplemented('webhooks'),

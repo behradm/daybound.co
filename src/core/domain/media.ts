@@ -67,6 +67,25 @@ export function fitKeyFor(thumbKey: string): string {
   return thumbKey.replace(/-thumb\.webp$/, '-fit.webp')
 }
 
+/**
+ * A booking-page background's full-size rendering: same source as the
+ * thumbnail, at most BACKGROUND_MAX_DIMENSION on its long side, re-encoded
+ * as JPEG (no metadata survives the decode). JPEG, not WebP like the other
+ * renderings, because the WebP encoder here is lossless only: a 1920 px
+ * photo came out 1.1–3.3 MB as WebP against 0.2–0.4 MB as JPEG at
+ * BACKGROUND_JPEG_QUALITY (measured 16.12.2026). Derived from the thumb
+ * key, like `fitKeyFor`, so the one stored key finds every rendering.
+ */
+export function backgroundKeyFor(thumbKey: string): string {
+  return thumbKey.replace(/-thumb\.webp$/, '-bg.jpg')
+}
+export const BACKGROUND_MAX_DIMENSION = 1920
+export const BACKGROUND_JPEG_QUALITY = 82
+export const BACKGROUND_CONTENT_TYPE = 'image/jpeg'
+
+/** A stored thumbnail key — the only shape a page may build an image URL from. */
+export const THUMB_KEY_PATTERN = /^[a-f0-9]{64}-thumb\.webp$/
+
 /** The original's key candidates for a thumb key — the extension is not stored, so the caller tries each. */
 export function originalKeyCandidates(thumbKey: string): string[] {
   const base = thumbKey.replace(/-thumb\.webp$/, '')

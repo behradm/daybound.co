@@ -96,8 +96,10 @@ import { MAX_DECODED_PIXELS,
   deriveBlobKey,
   isAllowedImageType,
   readImageDimensions,
-  thumbKeyFor, fitKeyFor, originalKeyCandidates, isLogoShape, COMPANY_LOGO_KEY, COMPANY_LOGO_SHAPE, companyLogoFrom } from '../core/domain/media.js'
-import { resizeToFitThumbnail, resizeToSquareThumbnail } from '../adapters/image/resize.js'
+  thumbKeyFor, fitKeyFor, originalKeyCandidates, isLogoShape, COMPANY_LOGO_KEY, COMPANY_LOGO_SHAPE, companyLogoFrom,
+  BACKGROUND_CONTENT_TYPE, backgroundKeyFor } from '../core/domain/media.js'
+import { resizeToBackground, resizeToFitThumbnail, resizeToSquareThumbnail } from '../adapters/image/resize.js'
+import { bookingLookFor, lookColorsFromForm, type LookFields } from '../core/domain/booking-look.js'
 import { errorPage, shellFoot, shellHead } from './pages/booking.js'
 import {
   CSRF_FIELD,
@@ -1805,6 +1807,56 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     return c.html(teamsPage({ ...(await teamsData(c)), notice: raw !== team.slug ? `Team updated. Its booking links now start with /${raw}.` : 'Team updated.' }))
   })
 
+  /**
+   * A team's booking-page look: the same form and rules as a host's own on
+   * Settings, behind the same gate as every other team setting —
+   * `managedTeam` lets the team's admins and the instance admin through and
+   * gives everyone else, plain members included, the same 404 as a wrong id.
+   */
+  async function teamLookPage(
+    c: Ctx,
+    team: Team,
+    extra: { notice?: string; errors?: Record<string, string> },
+    status = 200,
+  ): Promise<Response> {
+    return c.html(teamsPage({ ...(await teamsData(c)), lookTeamId: team.id, ...extra }), status as 200)
+  }
+
+  app.post('/dashboard/teams/:id/look', requireSession, async (c) => {
+    const form = await c.req.formData()
+    if (!(await csrfOk(c, form))) return csrfRejected(c)
+    const team = await managedTeam(c)
+    if (!team) return notFound(c)
+    const result = lookColorsFromForm(lookFormInput(form), team)
+    if (!result.ok) return teamLookPage(c, team, { errors: lookErrors(result.errors, `-${team.id}`) }, 400)
+    if (Object.keys(result.patch).length === 0) return teamLookPage(c, team, { notice: 'Nothing to change.' })
+    await c.get('repos').teams.update(team.id, result.patch)
+    await advanceBookmark(c)
+    return teamLookPage(c, team, { notice: `${team.name}: ${lookNotice(result.patch)}` })
+  })
+
+  app.post('/dashboard/teams/:id/look/image', requireSession, async (c) => {
+    const form = await c.req.formData()
+    if (!(await csrfOk(c, form))) return csrfRejected(c)
+    const team = await managedTeam(c)
+    if (!team) return notFound(c)
+    const stored = await storeUploadedImage(form.get('image'), { background: true })
+    if (!stored.ok) return teamLookPage(c, team, { errors: { [`look-image-${team.id}`]: stored.message } }, 400)
+    await c.get('repos').teams.update(team.id, { bookingBackgroundImageKey: stored.key })
+    await advanceBookmark(c)
+    return teamLookPage(c, team, { notice: `${team.name}: Background image updated.` })
+  })
+
+  app.post('/dashboard/teams/:id/look/image/delete', requireSession, async (c) => {
+    const form = await c.req.formData()
+    if (!(await csrfOk(c, form))) return csrfRejected(c)
+    const team = await managedTeam(c)
+    if (!team) return notFound(c)
+    await c.get('repos').teams.update(team.id, { bookingBackgroundImageKey: null })
+    await advanceBookmark(c)
+    return teamLookPage(c, team, { notice: `${team.name}: Background image removed.` })
+  })
+
   app.post('/dashboard/teams/:id/members/:userId/role', requireSession, async (c) => {
     const form = await c.req.formData()
     if (!(await csrfOk(c, form))) return csrfRejected(c)
@@ -2239,7 +2291,10 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
    * so the three cannot drift on limits or on what "too large" means.
    * Returns the THUMBNAIL key, the only one a page ever references.
    */
-  async function storeUploadedImage(file: string | File | null): Promise<{ ok: true; key: string } | { ok: false; message: string }> {
+  async function storeUploadedImage(
+    file: string | File | null,
+    opts: { background?: boolean } = {},
+  ): Promise<{ ok: true; key: string } | { ok: false; message: string }> {
     if (!(file instanceof File) || file.size === 0) return { ok: false, message: 'Choose an image to upload' }
     if (file.size > MAX_UPLOAD_BYTES) return { ok: false, message: 'That file is larger than 5 MB' }
     if (!isAllowedImageType(file.type)) return { ok: false, message: 'PNG, JPEG or WebP images only' }
@@ -2261,6 +2316,14 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     if (!(await ports.blobStorage.get(fitKeyFor(thumbKey)))) {
       const fit = resizeToFitThumbnail(bytes)
       if (fit) await ports.blobStorage.put(fitKeyFor(thumbKey), fit, THUMB_CONTENT_TYPE)
+    }
+    // A booking-page background also needs its full-size rendering (up to
+    // 1920 px, JPEG — see backgroundKeyFor). Unlike the fit variant this one
+    // is required: the page has nothing else to show.
+    if (opts.background && !(await ports.blobStorage.get(backgroundKeyFor(thumbKey)))) {
+      const background = resizeToBackground(bytes)
+      if (!background) return { ok: false, message: 'Could not process that image. Try a different file.' }
+      await ports.blobStorage.put(backgroundKeyFor(thumbKey), background, BACKGROUND_CONTENT_TYPE)
     }
     return { ok: true, key: thumbKey }
   }
@@ -2339,6 +2402,92 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         notice: 'Photo removed.',
       }),
     )
+  })
+
+  // ===========================================================================
+  // Booking page look — the host's own (core/domain/booking-look.ts)
+  //
+  // Always the signed-in user's own row: no route here names a user, so
+  // there is no one else's look to reach. A team's look is under Teams,
+  // for that team's admins.
+  // ===========================================================================
+
+  async function renderSettings(
+    c: Ctx,
+    user: User,
+    extra: Pick<SettingsPageData, 'notice' | 'errors'>,
+    status = 200,
+  ): Promise<Response> {
+    return c.html(
+      settingsPage({
+        channels: await c.get('repos').channels.listForOwner('user', user.id),
+        brandName,
+        baseUrl: ports.config.baseUrl,
+        user,
+        csrf: c.get('csrf'),
+        emailDelivery,
+        ...(emailProblem ? { emailProblem } : {}),
+        ...extra,
+      }),
+      status as 200,
+    )
+  }
+
+  /** The colour form's fields as strings; a missing field (or a file in its place) reads as absent. */
+  function lookFormInput(form: FormData): { accent: string | null; background: string | null; remove: string | null } {
+    const str = (name: string) => {
+      const v = form.get(name)
+      return typeof v === 'string' ? v : null
+    }
+    return { accent: str('accent'), background: str('background'), remove: str('remove') }
+  }
+
+  /** `lookColorsFromForm`'s errors under the keys `lookPanel` renders them at. */
+  function lookErrors(errors: Partial<Record<'accent' | 'background', string>>, suffix: string): Record<string, string> {
+    const out: Record<string, string> = {}
+    for (const [field, message] of Object.entries(errors)) if (message) out[`look-${field}${suffix}`] = message
+    return out
+  }
+
+  function lookNotice(patch: LookFields): string {
+    const changed = Object.keys(patch)
+    if (changed.length === 1 && patch.bookingAccent === null) return 'Accent colour removed.'
+    if (changed.length === 1 && patch.bookingBackground === null) return 'Background colour removed.'
+    return 'Booking page look updated.'
+  }
+
+  app.post('/dashboard/settings/look', requireSession, async (c) => {
+    const form = await c.req.formData()
+    if (!(await csrfOk(c, form))) return csrfRejected(c)
+    const user = c.get('user')
+    const result = lookColorsFromForm(lookFormInput(form), user)
+    if (!result.ok) return renderSettings(c, user, { errors: lookErrors(result.errors, '') }, 400)
+    if (Object.keys(result.patch).length === 0) return renderSettings(c, user, { notice: 'Nothing to change.' })
+    await c.get('repos').users.update(user.id, result.patch)
+    await advanceBookmark(c)
+    return renderSettings(c, { ...user, ...result.patch }, { notice: lookNotice(result.patch) })
+  })
+
+  app.post('/dashboard/settings/look/image', requireSession, async (c) => {
+    const form = await c.req.formData()
+    if (!(await csrfOk(c, form))) return csrfRejected(c)
+    const user = c.get('user')
+    const stored = await storeUploadedImage(form.get('image'), { background: true })
+    if (!stored.ok) return renderSettings(c, user, { errors: { 'look-image': stored.message } }, 400)
+    await c.get('repos').users.update(user.id, { bookingBackgroundImageKey: stored.key })
+    await advanceBookmark(c)
+    return renderSettings(c, { ...user, bookingBackgroundImageKey: stored.key }, { notice: 'Background image updated.' })
+  })
+
+  app.post('/dashboard/settings/look/image/delete', requireSession, async (c) => {
+    const form = await c.req.formData()
+    if (!(await csrfOk(c, form))) return csrfRejected(c)
+    const user = c.get('user')
+    // Only the reference goes; the R2 objects are content-addressed and may
+    // be shared with someone else's identical upload (same as the photo).
+    await c.get('repos').users.update(user.id, { bookingBackgroundImageKey: null })
+    await advanceBookmark(c)
+    return renderSettings(c, { ...user, bookingBackgroundImageKey: null }, { notice: 'Background image removed.' })
   })
 
   // ===========================================================================
@@ -3207,6 +3356,22 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   // Guest manage page — authenticated by the manage token, never by a session
   // ===========================================================================
 
+  /**
+   * The look of the booking page this booking was made on: its team's for a
+   * team event type, otherwise the event type's OWNER's — not
+   * `booking.hostUserId`'s, which a host handoff can change. None once the
+   * event type is gone (core/domain/booking-look.ts).
+   */
+  async function lookForBooking(repos: Repositories, eventType: EventType | null, host: User | null) {
+    if (!eventType) return null
+    if (eventType.ownerTeamId !== null) {
+      return bookingLookFor({ eventType, host: null, team: await repos.teams.byId(eventType.ownerTeamId) })
+    }
+    const owner =
+      eventType.ownerUserId === null ? null : host?.id === eventType.ownerUserId ? host : await repos.users.byId(eventType.ownerUserId)
+    return bookingLookFor({ eventType, host: owner })
+  }
+
   app.get('/booking/:id', async (c) => {
     const token = c.req.query('token') ?? ''
     const verified = await verifyManageLink(token, c.req.param('id') ?? '')
@@ -3263,6 +3428,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         eventType,
         host,
         token,
+        look: await lookForBooking(repos, eventType, host),
         // Pass the RAW purpose. Collapsing 'manage' to 'reschedule' here is
         // what hid the cancel form from every real guest.
         purpose,
@@ -3291,9 +3457,11 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
 
     const cancelled = await cancelBooking(repos, verified.booking, { cancelledBy: 'guest' })
     if (!cancelled) return manageError(c, 'This booking is no longer active.')
+    const eventType = await repos.eventTypes.byId(verified.booking.eventTypeId)
+    const look = await lookForBooking(repos, eventType, await repos.users.byId(verified.booking.hostUserId))
 
     return c.html(
-      shellHead({ title: `Cancelled · ${brandName}`, brandName }) +
+      shellHead({ title: `Cancelled · ${brandName}`, brandName, look }) +
         errorPage('Booking cancelled', 'The time has been released and the host has been notified.') +
         shellFoot(),
     )
@@ -3340,6 +3508,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
           eventType,
           host,
           token,
+          look: await lookForBooking(repos, eventType, host),
           purpose: 'reschedule',
           error:
             moved.reason === 'slot_taken'
