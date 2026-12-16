@@ -8,8 +8,12 @@
     python3 -m http.server 8790 -d dev-docs/evidence/pt2-DBA_Looks_And_Embeds
     open "http://localhost:8790/embed-test-page.html?base=http://localhost:8788&page=/embed-demo/intro"
 
-  `page` is any booking page path on that server. Events the widget fires
-  (daybound:page_viewed, daybound:booked, ...) are listed at the bottom.
+  `page` is any booking page path on that server. Add `&launcher=/<slug>` to
+  point the chat-style launcher at a host's all-meeting-types page instead,
+  and `&tz=<zone>` to pin the plain iframe's guest timezone (the script
+  styles send the browser's own).
+  Events the widget fires (daybound:page_viewed, daybound:booked, ...) are
+  listed at the bottom.
 -->
 <html lang="en">
 <head>
@@ -41,19 +45,19 @@ code{background:#f1f0ea;padding:1px 5px;border-radius:4px;font-size:.85em}
 </main>
 <script>
 (function(){
-var p=new URLSearchParams(location.search),base=(p.get('base')||'http://localhost:8788').replace(/\/$/,''),page=p.get('page')||'/embed-demo/intro',url=base+page;
+var p=new URLSearchParams(location.search),base=(p.get('base')||'http://localhost:8788').replace(/\/$/,''),page=p.get('page')||'/embed-demo/intro',url=base+page,launcherUrl=p.get('launcher')?base+p.get('launcher'):url;
 document.getElementById('base').textContent=base;document.getElementById('page').textContent=page;document.getElementById('origin').textContent=location.origin;
 var log=document.getElementById('log');
-['teaser_viewed','page_viewed','time_selected','booked'].forEach(function(n){window.addEventListener('daybound:'+n,function(e){log.textContent+=new Date().toLocaleTimeString()+'  daybound:'+n+'  '+e.detail.url+'\n'})});
+['profile_viewed','teaser_viewed','page_viewed','time_selected','booked'].forEach(function(n){window.addEventListener('daybound:'+n,function(e){log.textContent+=new Date().toLocaleTimeString()+'  daybound:'+n+'  '+e.detail.url+'\n'})});
 function script(into,data){var s=document.createElement('script');s.src=base+'/embed.js';for(var k in data)s.setAttribute('data-'+k,data[k]);(typeof into==='string'?document.getElementById(into):into).appendChild(s);return s}
 script('inline',{url:url,style:'inline',theme:'dark',height:'600'});
 script('button',{url:url,style:'button',text:'Book a call',color:'#e4572e'});
 script('text',{url:url,style:'text',text:'book a time'});
 var own=document.getElementById('own');own.setAttribute('data-daybound-open','');own.setAttribute('data-url',url);own.setAttribute('data-hide-details','true');
 document.getElementById('prog').onclick=function(){window.Daybound&&window.Daybound.open({url:url,prefill:{name:'Test Guest',email:'guest@example.com'},utm:{utmSource:'test-page'}})};
-var f=document.createElement('iframe');f.src=url+'?embed=1&theme=light';f.title='Booking page';f.width='100%';f.height='700';f.style.border='0';document.getElementById('iframe').appendChild(f);
+var f=document.createElement('iframe');f.src=url+'?embed=1&theme=light'+(p.get('tz')?'&tz='+encodeURIComponent(p.get('tz')):'');f.title='Booking page';f.width='100%';f.height='700';f.style.border='0';document.getElementById('iframe').appendChild(f);
 script(document.body,{url:url,style:'badge',position:'left',text:'Book now'});
-script(document.body,{url:url,style:'launcher',text:'Book a meeting',color:'#1f3a93'});
+script(document.body,{url:launcherUrl,style:'launcher',text:'Book a meeting',color:'#1f3a93'});
 })();
 </script>
 </body>
