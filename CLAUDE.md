@@ -7,7 +7,7 @@ Scope, progress and handoffs live in `dev-docs/`, following the `project-docs-st
 
 ## Run
 - `npm run dev` → http://localhost:8787. Emails are not sent locally: read them, including the sign-in link, at http://localhost:8787/dev/inbox.
-- `npm run migrate:local` sets up the local database; `npm run typecheck` and `npm test` must pass before a commit.
+- `npm run migrate:local` sets up the local database; `npm run typecheck` and `npm test` must pass before a commit, and in `cli/` too (`cd cli && npm ci && npm run typecheck && npm test && npm run build`) — GitHub CI runs both.
 
 ## Where the look lives
 `src/http/styles.ts` (tokens `--pu-*`), `src/http/pages/booking.ts` (guest page), `src/http/pages/dashboard.ts`, `src/core/email-templates.ts`, `assets/`.

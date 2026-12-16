@@ -49,7 +49,7 @@ describe('against the engine wrangler.toml template', () => {
   it('patches BASE_URL and leaves the other vars alone', () => {
     const patched = patchBaseUrl(template, 'https://punctual.example.workers.dev')
     expect(patched).toContain('BASE_URL = "https://punctual.example.workers.dev"')
-    expect(patched).toContain('BRAND_NAME = "Punctual"')
+    expect(patched).toContain('BRAND_NAME = "Daybound"')
     expect(hasBaseUrlPlaceholder(patched)).toBe(false)
   })
 

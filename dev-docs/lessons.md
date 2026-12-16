@@ -1,6 +1,9 @@
 # Lessons Learned — Daybound
 > Entries dated ≤ 2026-12-16 are compressed one-liners; full narratives in dev-docs/lessons-archive.md.
 
+### 2026-12-16 — Run the cli/ suite too: root `npm test` skips it
+GitHub CI also runs `npm ci && npm run typecheck && npm test && npm run build` in `cli/`; a `wrangler.toml` change (BRAND_NAME) passed 1167 root tests and failed `cli/test/init.test.ts` on GitHub.
+
 ### 2026-12-16 — Gate dev-only pages on an explicit opt-in, never on BASE_URL
 `src/index.ts` falls back to `BASE_URL=http://localhost:8787` when unset, so a deploy missing it looked "local" and `/dev/inbox` (sign-in links) would have gone live. Require `LOCAL_INBOX=1` plus a loopback request host.
 
