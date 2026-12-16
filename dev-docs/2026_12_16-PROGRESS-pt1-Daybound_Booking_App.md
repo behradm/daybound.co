@@ -1,21 +1,21 @@
 ---
 date_created: 2026-12-16
-date_edited: 2026-12-16T17:35
+date_edited: 2026-12-16T18:05
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
 status: PROGRESS
 series: daybound-booking-app
 part: 1
 lineage: []
 progress:
-  start_line: 171
+  start_line: 173
   start_heading: "## Progress"
   updated_by: Claude
   summary: >
-    Version 1 features except Behrad's design are built and tested on branch
-    feat/pt1-Daybound_Booking_App (not yet on main or GitHub): team invites with consent,
-    per-customer colours and background, Daybound name, and fixes for a full security review
-    (1 critical, 2 high, 8 medium), account delete and data export. 1167 tests pass. Merged
-    to main, pushed to GitHub, running on localhost:8787. Nothing online. Next: Behrad's design.
+    Version 1 features except Behrad's design are built, on main and on GitHub (CI green),
+    running on localhost:8787: team invites with consent, per-customer colours and background,
+    Daybound name, security review fixes, account delete and data export, and 3 fixes from a
+    Codex build review (dual-plan PASS in round 3). 1173 tests + 43 cli tests pass. Nothing
+    online. Next: Behrad's design.
 executive_summary: >
   Daybound is a booking app (a Calendly replacement) for one-person businesses and small
   teams, built over Christmas 2026 on the open source project Punctual. This part gets it
@@ -39,8 +39,10 @@ related_files:
   - dev-docs/evidence/pt1-Daybound_Booking_App/2026_12_16-Open_Source_Repo_Check.md
   - dev-docs/evidence/pt1-Daybound_Booking_App/2026_12_16-Security_Review.md
   - dev-docs/lessons.md
+  - dev-docs/transcripts/2026_12_16-PROGRESS-pt1-Daybound_Booking_App-transcrpt.md
   - /Users/abm/CascadeProjects/claude_brain/dev-docs/evidence/what_to_build/README.md
-claude_plans: []
+claude_plans:
+  - ~/.claude/plans/daybound-pt1-build-review.md
 tags: [dev-docs, booking, calendly-alternative, punctual, christmas-2026]
 ---
 
@@ -169,6 +171,15 @@ npm run dev            # http://localhost:8787
 - Old Punctual names remain in internal identifiers that users don't see (webhook header `x-punctual-*`, Worker name `punctual` in `wrangler.toml`, test fixtures).
 
 ## Progress
+
+### 2026-12-16 — Claude (Codex build review)
+
+- **State:** merged to main (fast-forward to a889fd3) and pushed to GitHub; running on localhost; not deployed.
+- **Changed:** Behrad asked "let codex review the build based on /dual-plan". Codex reviewed version 1 (all but the design) in 3 rounds. Round 1 FAIL (3 major), round 2 FAIL (1 new major), round 3 PASS. Fixes: b140151 (a member can always leave a team, even when marked required host; an admin's Remove still respects the mark), 0651c04 (account delete moves shared calendar events to the next host; deleting the last member cancels every upcoming booking of the deleted team with the usual emails), a889fd3 (same calendar release after a host handover). Codex feedback overruled: none. Behrad approved the merge and push ("go ahead, merge and push").
+- **Proof:** on main a889fd3: `npm run typecheck` exit 0; `npm test` 70 files / 1173 passed; `cli/` typecheck + 43 tests + build passed. Codex verdicts verbatim in `dev-docs/transcripts/2026_12_16-PROGRESS-pt1-Daybound_Booking_App-transcrpt.md`.
+- **Owner:** Behrad (design)
+- **Blocker:** none
+- **Next:** Behrad's design. Still unproven: a real Google or Microsoft calendar failing during a delete, and a delete interrupted halfway (tests use simulated calendars).
 
 ### 2026-12-16 — Claude (version 1 build and security review)
 
