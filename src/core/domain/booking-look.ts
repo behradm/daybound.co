@@ -19,7 +19,8 @@
  * Pure: no Workers imports, so it runs in `test/core`.
  */
 
-import { THUMB_KEY_PATTERN, backgroundKeyFor } from './media.js'
+import { THUMB_KEY_PATTERN, VIDEO_KEY_PATTERN, backgroundKeyFor, fitKeyFor } from './media.js'
+import { lookFont, lookPreset } from './look-presets.js'
 import type { EventType } from './types.js'
 
 /** The only colour format accepted anywhere: "#" and exactly six hex digits. No names, no shorthand, no functions. */
@@ -36,19 +37,69 @@ export interface LookFields {
   bookingAccent?: string | null
   bookingBackground?: string | null
   bookingBackgroundImageKey?: string | null
+  /** A ready-made look's id (core/domain/look-presets.ts). */
+  bookingPreset?: string | null
+  /** A font pairing's id; overrides the look's own. */
+  bookingFont?: string | null
+  /** The owner's logo: an uploaded image's thumbnail key. */
+  bookingLogoKey?: string | null
+  /** The background video's key (`VIDEO_KEY_PATTERN`). */
+  bookingVideoKey?: string | null
+  /** Welcome headline and note: plain text, escaped on render. */
+  bookingHeadline?: string | null
+  bookingNote?: string | null
 }
 
-/** A validated look: every value here has passed its pattern. */
+/**
+ * A validated look: every value here has passed its pattern or its list.
+ * The fields added with the ready-made looks are present only when set, so
+ * a colours-only look is the same object it always was.
+ */
 export interface BookingLook {
   accent: string | null
   background: string | null
   /** The stored THUMBNAIL key; the page shows its `-bg.jpg` sibling (media.ts). */
   backgroundImageKey: string | null
+  /** A ready-made look's id — one of `LOOK_PRESET_IDS`. */
+  preset?: string
+  /** A font pairing's id — one of `LOOK_FONTS`. */
+  font?: string
+  /** The logo's THUMBNAIL key; the page shows its uncropped `-fit.webp` sibling. */
+  logoKey?: string
+  videoKey?: string
+  headline?: string
+  note?: string
+}
+
+export const HEADLINE_MAX = 80
+export const NOTE_MAX = 280
+
+/** Characters as the database counts them (code points), not UTF-16 units. */
+function charCount(s: string): number {
+  let n = 0
+  for (const _ of s) n++
+  return n
+}
+
+/**
+ * Welcome text as stored: control characters dropped (a note keeps its line
+ * breaks, at most two in a row), trimmed. Null when nothing is left or it
+ * is longer than `max` characters. Never HTML: the page escapes it.
+ */
+export function cleanLookText(value: unknown, max: number, multiline: boolean): string | null {
+  if (typeof value !== 'string') return null
+  let text = value.replace(/\r\n?/g, '\n')
+  // eslint-disable-next-line no-control-regex
+  text = multiline ? text.replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '') : text.replace(/[\u0000-\u001f\u007f]/g, ' ')
+  text = text.replace(/\n{3,}/g, '\n\n').trim()
+  if (text === '' || charCount(text) > max) return null
+  return text
 }
 
 /**
  * The look an owner's stored fields describe, re-validated — anything that
- * fails its pattern counts as not set. Null when nothing valid is set.
+ * fails its pattern or is not on its list counts as not set. Null when
+ * nothing valid is set.
  */
 export function lookOf(fields: LookFields | null | undefined): BookingLook | null {
   if (!fields) return null
@@ -56,8 +107,26 @@ export function lookOf(fields: LookFields | null | undefined): BookingLook | nul
   const background = parseHexColor(fields.bookingBackground)
   const key = fields.bookingBackgroundImageKey
   const backgroundImageKey = typeof key === 'string' && THUMB_KEY_PATTERN.test(key) ? key : null
-  if (!accent && !background && !backgroundImageKey) return null
-  return { accent, background, backgroundImageKey }
+  const preset = lookPreset(fields.bookingPreset)?.id
+  const font = lookFont(fields.bookingFont)?.id
+  const logo = fields.bookingLogoKey
+  const logoKey = typeof logo === 'string' && THUMB_KEY_PATTERN.test(logo) ? logo : undefined
+  const video = fields.bookingVideoKey
+  const videoKey = typeof video === 'string' && VIDEO_KEY_PATTERN.test(video) ? video : undefined
+  const headline = cleanLookText(fields.bookingHeadline, HEADLINE_MAX, false) ?? undefined
+  const note = cleanLookText(fields.bookingNote, NOTE_MAX, true) ?? undefined
+  if (!accent && !background && !backgroundImageKey && !preset && !font && !logoKey && !videoKey && !headline && !note) return null
+  return {
+    accent,
+    background,
+    backgroundImageKey,
+    ...(preset ? { preset } : {}),
+    ...(font ? { font } : {}),
+    ...(logoKey ? { logoKey } : {}),
+    ...(videoKey ? { videoKey } : {}),
+    ...(headline ? { headline } : {}),
+    ...(note ? { note } : {}),
+  }
 }
 
 /**
@@ -80,6 +149,31 @@ export function bookingLookFor(d: {
 export function backgroundImageUrl(thumbKey: unknown): string | null {
   if (typeof thumbKey !== 'string' || !THUMB_KEY_PATTERN.test(thumbKey)) return null
   return `/avatars/${encodeURIComponent(backgroundKeyFor(thumbKey))}`
+}
+
+/** The logo's URL (its uncropped rendering) on the media route, or null when the key is not a stored thumbnail key. */
+export function lookLogoUrl(thumbKey: unknown): string | null {
+  if (typeof thumbKey !== 'string' || !THUMB_KEY_PATTERN.test(thumbKey)) return null
+  return `/avatars/${encodeURIComponent(fitKeyFor(thumbKey))}`
+}
+
+/** The background video's URL on the media route, or null when the key is not a stored video key. */
+export function lookVideoUrl(videoKey: unknown): string | null {
+  if (typeof videoKey !== 'string' || !VIDEO_KEY_PATTERN.test(videoKey)) return null
+  return `/avatars/${encodeURIComponent(videoKey)}`
+}
+
+/**
+ * The look as this one request should see it: a visitor who asked for less
+ * data (`Save-Data: on`) is not sent the video — the page then shows the
+ * background photo, colour or art underneath, as it does under reduced
+ * motion.
+ */
+export function lookForRequest(look: BookingLook | null, headers: { get(name: string): string | null }): BookingLook | null {
+  if (!look?.videoKey) return look
+  if ((headers.get('save-data') ?? '').trim().toLowerCase() !== 'on') return look
+  const { videoKey: _dropped, ...rest } = look
+  return rest
 }
 
 // ---------------------------------------------------------------------------
@@ -109,6 +203,31 @@ export function contrastRatio(a: string, b: string): number {
   const la = relativeLuminance(a)
   const lb = relativeLuminance(b)
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
+}
+
+/** `top` at opacity `alpha` laid over `under` — what a see-through card actually shows. */
+export function over(top: string, alpha: number, under: string): string {
+  return mixHex(under, top, Math.min(1, Math.max(0, alpha)))
+}
+
+/** `color` as `rgba()` text at `alpha`. Only ever called with a validated "#rrggbb". */
+export function rgba(hex: string, alpha: number): string {
+  const [r, g, b] = rgb(hex)
+  return alpha >= 1 ? hex : `rgba(${r},${g},${b},${Math.round(alpha * 100) / 100})`
+}
+
+/**
+ * `color` stepped toward `toward` until it reaches `min` contrast against
+ * EVERY surface given — the card, its panels, a tint — so one text colour
+ * reads wherever it lands. Ends at `toward` (the look's own ink) at worst.
+ */
+export function readableOnAll(color: string, surfaces: string[], toward: string, min = 4.5): string {
+  const worst = (c: string) => Math.min(...surfaces.map((s) => contrastRatio(c, s)))
+  for (let step = 0; step <= 20; step++) {
+    const candidate = mixHex(color, toward, step / 20)
+    if (worst(candidate) >= min) return candidate
+  }
+  return toward
 }
 
 /** `a` moved toward `b` by `t` (0 = a, 1 = b), per sRGB channel. */
@@ -245,6 +364,68 @@ export function lookColorsFromForm(
     if (now === null && parsed === LOOK_PICKER_DEFAULTS[field]) continue
     patch[key] = parsed
   }
+  if (Object.keys(errors).length > 0) return { ok: false, errors }
+  return { ok: true, patch }
+}
+
+// ---------------------------------------------------------------------------
+// The look picker, font and welcome-text forms
+// ---------------------------------------------------------------------------
+
+export const LOOK_PRESET_ERROR = 'Pick one of the looks shown.'
+export const LOOK_FONT_ERROR = 'Pick one of the fonts listed.'
+export const LOOK_HEADLINE_ERROR = `Keep the headline to ${HEADLINE_MAX} characters.`
+export const LOOK_NOTE_ERROR = `Keep the note to ${NOTE_MAX} characters.`
+
+/**
+ * Applying a ready-made look: the preset id is set and the two colour
+ * overrides are cleared, so the page is the look as its tile showed it —
+ * the owner can change the colours again afterwards. An uploaded photo,
+ * video, logo, the font and the welcome text are left alone. An empty id
+ * removes the look and nothing else.
+ */
+export function lookPresetFromForm(
+  value: unknown,
+): { ok: true; patch: Pick<LookFields, 'bookingPreset' | 'bookingAccent' | 'bookingBackground'> } | { ok: false; error: string } {
+  if (value === '' || value === null || value === undefined) return { ok: true, patch: { bookingPreset: null } }
+  const preset = lookPreset(value)
+  if (!preset) return { ok: false, error: LOOK_PRESET_ERROR }
+  return { ok: true, patch: { bookingPreset: preset.id, bookingAccent: null, bookingBackground: null } }
+}
+
+export type LookTextField = 'font' | 'headline' | 'note'
+
+/**
+ * The font and welcome text a submitted form asks for. An empty field
+ * clears it. One bad value rejects the whole submit — nothing is half-saved.
+ */
+export function lookTextFromForm(input: {
+  font?: string | null
+  headline?: string | null
+  note?: string | null
+}):
+  | { ok: true; patch: Pick<LookFields, 'bookingFont' | 'bookingHeadline' | 'bookingNote'> }
+  | { ok: false; errors: Partial<Record<LookTextField, string>> } {
+  const errors: Partial<Record<LookTextField, string>> = {}
+  const patch: Pick<LookFields, 'bookingFont' | 'bookingHeadline' | 'bookingNote'> = {}
+
+  const font = (input.font ?? '').trim()
+  if (font === '') patch.bookingFont = null
+  else if (lookFont(font)) patch.bookingFont = font
+  else errors.font = LOOK_FONT_ERROR
+
+  const text = (raw: string | null | undefined, max: number, multiline: boolean, field: 'headline' | 'note', key: 'bookingHeadline' | 'bookingNote', error: string) => {
+    if (raw === undefined || raw === null || raw.trim() === '') {
+      patch[key] = null
+      return
+    }
+    const cleaned = cleanLookText(raw, max, multiline)
+    if (cleaned === null) errors[field] = error
+    else patch[key] = cleaned
+  }
+  text(input.headline, HEADLINE_MAX, false, 'headline', 'bookingHeadline', LOOK_HEADLINE_ERROR)
+  text(input.note, NOTE_MAX, true, 'note', 'bookingNote', LOOK_NOTE_ERROR)
+
   if (Object.keys(errors).length > 0) return { ok: false, errors }
   return { ok: true, patch }
 }

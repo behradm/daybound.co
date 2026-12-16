@@ -23,8 +23,9 @@ import { effectiveQuestions } from '../../core/domain/booking-service.js'
 import { slotStateClassName } from '../../core/slot-state.js'
 import { formatInZone, localDateString, offsetLabel } from '../../core/time/zone.js'
 import { embedResizeScriptTag } from '../embed.js'
-import { bookingLookCss, pageCss } from '../styles.js'
-import { parseHexColor, type BookingLook } from '../../core/domain/booking-look.js'
+import { pageCss } from '../styles.js'
+import { lookThemeColor, renderBookingLook } from '../look-render.js'
+import type { BookingLook } from '../../core/domain/booking-look.js'
 
 /**
  * The wordmark in a public-facing footer always points here, not at `/` —
@@ -81,15 +82,24 @@ export interface PageChrome {
    * it was without it.
    */
   look?: BookingLook | null
+  /**
+   * Show the look's welcome headline and note at the top of the card. Only
+   * the booking page itself sets it (so its `?embed=1` copy has it too);
+   * confirm, booked and the manage pages carry the logo alone.
+   */
+  welcome?: boolean
 }
 
 /**
  * Everything before the first data-dependent byte. Flushed immediately.
  */
 export function shellHead(chrome: PageChrome): string {
-  const lookCss = bookingLookCss(chrome.look)
+  // One call renders the whole look (look-render.ts): stylesheet, font
+  // preloads, the layer behind the card, and the logo and welcome text.
+  const look = renderBookingLook(chrome.look, { welcome: chrome.welcome === true })
+  const lookCss = look.css
   // The browser's own bar takes the accent, when the page has one.
-  const themeColor = chrome.themeColor ?? parseHexColor(chrome.look?.accent) ?? '#0E7C4C'
+  const themeColor = chrome.themeColor ?? lookThemeColor(chrome.look) ?? '#0E7C4C'
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -130,10 +140,10 @@ ${chrome.description ? `<meta name="twitter:description" content="${escapeHtml(c
 <link rel="preload" href="/fonts/ibmplexmono-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/ibmplexmono-600.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/ibmplexmono-700.woff2" as="font" type="font/woff2" crossorigin>
-<style>${pageCss()}</style>${lookCss ? `\n<style>${lookCss}</style>` : ''}
+${look.preloads}<style>${pageCss()}</style>${lookCss ? `\n<style>${lookCss}</style>` : ''}
 </head>
 <body>
-<div class="pu-wrap">`
+${look.backdrop}<div class="pu-wrap">${look.intro ? `\n${look.intro}` : ''}`
 }
 
 /**

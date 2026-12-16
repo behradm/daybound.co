@@ -19,6 +19,17 @@ export function createR2BlobStorage(bucket: R2Bucket): BlobStorage {
       return { bytes, contentType: obj.httpMetadata?.contentType ?? 'application/octet-stream' }
     },
 
+    async size(key: string) {
+      const head = await bucket.head(key)
+      return head ? head.size : null
+    },
+
+    async getRange(key: string, offset: number, length: number) {
+      const obj = await bucket.get(key, { range: { offset, length } })
+      if (!obj) return null
+      return new Uint8Array(await obj.arrayBuffer())
+    },
+
     async put(key: string, value: Uint8Array, contentType: string) {
       await bucket.put(key, value, { httpMetadata: { contentType } })
     },

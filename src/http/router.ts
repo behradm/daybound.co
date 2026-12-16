@@ -36,7 +36,7 @@ import type { SlotService } from '../engine.js'
 import { daysWithSlots, monthRange } from '../engine.js'
 import type { EventType, User } from '../core/domain/types.js'
 import { hostUsers as hostUsers_, resolveHosts as resolveEventTypeHosts } from '../core/domain/hosts.js'
-import { bookingLookFor } from '../core/domain/booking-look.js'
+import { bookingLookFor, lookForRequest } from '../core/domain/booking-look.js'
 import { isValidTimeZone, localDateString } from '../core/time/zone.js'
 import {
   bookedConfirmation,
@@ -346,7 +346,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     if (!ctx) return notFound(c, ports)
     const { host, eventType, team, companyLogo } = ctx
     // The team's look on a team page, the host's on a personal one.
-    const look = bookingLookFor({ eventType, host, team })
+    const look = lookForRequest(bookingLookFor({ eventType, host, team }), c.req.raw.headers)
 
     const guestTimezone = resolveGuestTimezone(c.req.query('tz'), c.req.raw, host.tz)
     const embed = c.req.query('embed') === '1'
@@ -446,6 +446,9 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
         // host's own site) is not a page in its own right and is left out.
         ...(embed ? {} : { canonical: `${ports.config.baseUrl.replace(/\/$/, '')}/${userSlug}/${eventSlug}` }),
         look,
+        // The welcome headline and note greet the guest here, and so in the
+        // embedded copy too; the later steps carry the logo only.
+        welcome: true,
       }) + eventHeader(headerData)
 
     return streamPage(head, async () => {
@@ -500,7 +503,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     const ctx = await repos.eventTypes.bookingPageContext(userSlug, eventSlug)
     if (!ctx) return notFound(c, ports)
     const { host, eventType, team, companyLogo } = ctx
-    const look = bookingLookFor({ eventType, host, team })
+    const look = lookForRequest(bookingLookFor({ eventType, host, team }), c.req.raw.headers)
 
     const start = Number(c.req.query('start'))
     if (!Number.isSafeInteger(start) || Math.abs(start) > 8.64e15) return notFound(c, ports)
@@ -558,7 +561,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     const ctx = await repos.eventTypes.bookingPageContext(userSlug, eventSlug)
     if (!ctx) return notFound(c, ports)
     const { host, eventType, team, companyLogo } = ctx
-    const look = bookingLookFor({ eventType, host, team })
+    const look = lookForRequest(bookingLookFor({ eventType, host, team }), c.req.raw.headers)
 
     const form = await c.req.formData()
     const start = Number(form.get('start'))

@@ -24,6 +24,15 @@ export function allowFraming(c: { set(key: 'frameable', value: boolean): void })
   c.set('frameable', true)
 }
 
+/**
+ * For a page this app shows inside its OWN pages only: framing by the same
+ * origin, and by nobody else.
+ */
+export const SAME_ORIGIN_FRAME_HEADERS = {
+  'x-frame-options': 'SAMEORIGIN',
+  'content-security-policy': "frame-ancestors 'self'",
+} as const
+
 /** Paths served cross-origin to customers' pages, outside the booking routes. */
 const FRAMEABLE_PATHS = new Set(['/embed.js'])
 
@@ -42,10 +51,15 @@ export function securityHeaders(baseUrl: string): MiddlewareHandler<{ Variables:
     const path = c.req.path
     const frameable = c.get('frameable') === true || FRAMEABLE_PATHS.has(path)
     if (!frameable) {
-      headers['x-frame-options'] = 'DENY'
+      // A route may narrow itself to same-origin framing (the look picker's
+      // preview, shown inside Settings) by sending SAME_ORIGIN_FRAME_HEADERS;
+      // that is still no framing by any other site.
+      const sameOrigin = (existing.get('x-frame-options') ?? '').toUpperCase() === 'SAMEORIGIN'
+      const ancestors = sameOrigin ? "frame-ancestors 'self'" : "frame-ancestors 'none'"
+      if (!sameOrigin) headers['x-frame-options'] = 'DENY'
       const csp = existing.get('content-security-policy')
-      if (!csp) headers['content-security-policy'] = "frame-ancestors 'none'"
-      else if (!/frame-ancestors/i.test(csp)) headers['content-security-policy'] = `${csp}; frame-ancestors 'none'`
+      if (!csp) headers['content-security-policy'] = ancestors
+      else if (!/frame-ancestors/i.test(csp)) headers['content-security-policy'] = `${csp}; ${ancestors}`
     }
 
     // The guest manage page's URL carries the booking's token: never send it

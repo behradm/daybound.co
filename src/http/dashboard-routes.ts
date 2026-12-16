@@ -111,8 +111,9 @@ import { MAX_DECODED_PIXELS,
   thumbKeyFor, fitKeyFor, originalKeyCandidates, isLogoShape, COMPANY_LOGO_KEY, COMPANY_LOGO_SHAPE, companyLogoFrom,
   BACKGROUND_CONTENT_TYPE, backgroundKeyFor } from '../core/domain/media.js'
 import { resizeToBackground, resizeToFitThumbnail, resizeToSquareThumbnail } from '../adapters/image/resize.js'
-import { bookingLookFor, lookColorsFromForm, type LookFields } from '../core/domain/booking-look.js'
-import { MAX_UPLOAD_REQUEST_BYTES, rateLimitIp } from './abuse-limits.js'
+import { bookingLookFor, lookColorsFromForm, lookForRequest, type LookFields } from '../core/domain/booking-look.js'
+import { MAX_UPLOAD_REQUEST_BYTES, MAX_VIDEO_REQUEST_BYTES, rateLimitIp } from './abuse-limits.js'
+import { VIDEO_TOO_LARGE_PAGE, mountLookRoutes } from './look-routes.js'
 import { errorPage, shellFoot, shellHead } from './pages/booking.js'
 import {
   CSRF_FIELD,
@@ -344,7 +345,20 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   app.use('/dashboard/*', async (c, next) => {
     if (c.req.method === 'POST') {
       const length = Number(c.req.header('content-length') ?? '')
-      if (Number.isFinite(length) && length > MAX_UPLOAD_REQUEST_BYTES) {
+      // The one larger form: a booking-page background video (look-routes.ts).
+      // A declared size over its cap is refused here, without reading a
+      // byte; a body that declares none is read through a counter by the
+      // route itself, after the session check.
+      if (/\/look\/video$/.test(c.req.path)) {
+        if (Number.isFinite(length) && length > MAX_VIDEO_REQUEST_BYTES) {
+          return c.html(
+            shellHead({ title: 'Upload too large', brandName }) +
+              errorPage('Upload too large', VIDEO_TOO_LARGE_PAGE) +
+              shellFoot(),
+            413,
+          )
+        }
+      } else if (Number.isFinite(length) && length > MAX_UPLOAD_REQUEST_BYTES) {
         return c.html(
           shellHead({ title: 'Upload too large', brandName }) +
             errorPage('Upload too large', 'That file is larger than 5 MB. Choose a smaller image and try again.') +
@@ -2822,7 +2836,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   async function renderSettings(
     c: Ctx,
     user: User,
-    extra: Pick<SettingsPageData, 'notice' | 'errors'>,
+    extra: Pick<SettingsPageData, 'notice' | 'errors' | 'lookFocus'>,
     status = 200,
   ): Promise<Response> {
     return c.html(
@@ -2868,11 +2882,11 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     if (!(await csrfOk(c, form))) return csrfRejected(c)
     const user = c.get('user')
     const result = lookColorsFromForm(lookFormInput(form), user)
-    if (!result.ok) return renderSettings(c, user, { errors: lookErrors(result.errors, '') }, 400)
-    if (Object.keys(result.patch).length === 0) return renderSettings(c, user, { notice: 'Nothing to change.' })
+    if (!result.ok) return renderSettings(c, user, { errors: lookErrors(result.errors, ''), lookFocus: true }, 400)
+    if (Object.keys(result.patch).length === 0) return renderSettings(c, user, { notice: 'Nothing to change.', lookFocus: true })
     await c.get('repos').users.update(user.id, result.patch)
     await advanceBookmark(c)
-    return renderSettings(c, { ...user, ...result.patch }, { notice: lookNotice(result.patch) })
+    return renderSettings(c, { ...user, ...result.patch }, { notice: lookNotice(result.patch), lookFocus: true })
   })
 
   app.post('/dashboard/settings/look/image', requireSession, async (c) => {
@@ -2880,10 +2894,10 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     if (!(await csrfOk(c, form))) return csrfRejected(c)
     const user = c.get('user')
     const stored = await storeUploadedImage(form.get('image'), { background: true })
-    if (!stored.ok) return renderSettings(c, user, { errors: { 'look-image': stored.message } }, 400)
+    if (!stored.ok) return renderSettings(c, user, { errors: { 'look-image': stored.message }, lookFocus: true }, 400)
     await c.get('repos').users.update(user.id, { bookingBackgroundImageKey: stored.key })
     await advanceBookmark(c)
-    return renderSettings(c, { ...user, bookingBackgroundImageKey: stored.key }, { notice: 'Background image updated.' })
+    return renderSettings(c, { ...user, bookingBackgroundImageKey: stored.key }, { notice: 'Background image updated.', lookFocus: true })
   })
 
   app.post('/dashboard/settings/look/image/delete', requireSession, async (c) => {
@@ -2894,7 +2908,16 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     // be shared with someone else's identical upload (same as the photo).
     await c.get('repos').users.update(user.id, { bookingBackgroundImageKey: null })
     await advanceBookmark(c)
-    return renderSettings(c, { ...user, bookingBackgroundImageKey: null }, { notice: 'Background image removed.' })
+    return renderSettings(c, { ...user, bookingBackgroundImageKey: null }, { notice: 'Background image removed.', lookFocus: true })
+  })
+
+  // The look picker: ready-made looks, font and welcome text, logo, video
+  // and the live preview — for a host and for a team (look-routes.ts).
+  mountLookRoutes(app, {
+    ports, requireSession, csrfOk, csrfRejected, notFound, advanceBookmark, managedTeam,
+    storeUploadedImage: (file) => storeUploadedImage(file),
+    settingsPage: (c, user, extra, status) => renderSettings(c, user, { ...extra, lookFocus: true }, status),
+    teamPage: (c, team, extra, status) => teamLookPage(c, team, extra, status),
   })
 
   // ===========================================================================
@@ -3835,7 +3858,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         eventType,
         host,
         token,
-        look: await lookForBooking(repos, eventType, host),
+        look: lookForRequest(await lookForBooking(repos, eventType, host), c.req.raw.headers),
         // Pass the RAW purpose. Collapsing 'manage' to 'reschedule' here is
         // what hid the cancel form from every real guest.
         purpose,
@@ -3865,7 +3888,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const cancelled = await cancelBooking(repos, verified.booking, { cancelledBy: 'guest' })
     if (!cancelled) return manageError(c, 'This booking is no longer active.')
     const eventType = await repos.eventTypes.byId(verified.booking.eventTypeId)
-    const look = await lookForBooking(repos, eventType, await repos.users.byId(verified.booking.hostUserId))
+    const look = lookForRequest(await lookForBooking(repos, eventType, await repos.users.byId(verified.booking.hostUserId)), c.req.raw.headers)
 
     return c.html(
       shellHead({ title: `Cancelled · ${brandName}`, brandName, look }) +
@@ -3915,7 +3938,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
           eventType,
           host,
           token,
-          look: await lookForBooking(repos, eventType, host),
+          look: lookForRequest(await lookForBooking(repos, eventType, host), c.req.raw.headers),
           purpose: 'reschedule',
           error:
             moved.reason === 'slot_taken'

@@ -45,7 +45,8 @@
  *   team_invitations       sent by the user, addressed to their email, or of a
  *                          deleted team: deleted
  *   users / teams look columns (booking_accent, booking_bg_color,
- *                          booking_bg_image_key) go with their row; the caller
+ *                          booking_bg_image_key, and 0021's preset, font,
+ *                          logo, video and welcome text) go with their row; the caller
  *                          removes the image files once nothing uses them
  */
 
@@ -225,12 +226,24 @@ export function createAccountRepository(session: D1DatabaseSession): AccountRepo
       const row = await session
         .prepare(
           `SELECT
-             EXISTS (SELECT 1 FROM users WHERE avatar_key = ?1 OR booking_bg_image_key = ?1)
-             OR EXISTS (SELECT 1 FROM teams WHERE logo_key = ?1 OR booking_bg_image_key = ?1)
+             EXISTS (SELECT 1 FROM users WHERE avatar_key = ?1 OR booking_bg_image_key = ?1 OR booking_logo_key = ?1)
+             OR EXISTS (SELECT 1 FROM teams WHERE logo_key = ?1 OR booking_bg_image_key = ?1 OR booking_logo_key = ?1)
              OR EXISTS (SELECT 1 FROM event_types WHERE logo_key = ?1)
              OR EXISTS (SELECT 1 FROM instance_settings WHERE key = ?2 AND value = ?1) AS used`,
         )
         .bind(key, COMPANY_LOGO_KEY)
+        .first<{ used: number }>()
+      return Number(row?.used ?? 0) === 1
+    },
+
+    async videoInUse(key) {
+      const row = await session
+        .prepare(
+          `SELECT
+             EXISTS (SELECT 1 FROM users WHERE booking_video_key = ?1)
+             OR EXISTS (SELECT 1 FROM teams WHERE booking_video_key = ?1) AS used`,
+        )
+        .bind(key)
         .first<{ used: number }>()
       return Number(row?.used ?? 0) === 1
     },

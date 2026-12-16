@@ -1,6 +1,9 @@
 # Lessons Learned — Daybound
 > Entries dated ≤ 2026-12-16 are compressed one-liners; full narratives in dev-docs/lessons-archive.md.
 
+### 2026-12-16 — A guard that blanks output needs a test that it stays silent on our own content
+`renderBookingLook` drops its CSS if it contains `<` or `>`; the looks' art used the `>` child selector, so all 10 looks rendered as an unstyled page while typecheck passed. Assert the output is non-empty for every built-in look, and look at a real render before calling a design done.
+
 ### 2026-12-16 — Run the cli/ suite too: root `npm test` skips it
 GitHub CI also runs `npm ci && npm run typecheck && npm test && npm run build` in `cli/`; a `wrangler.toml` change (BRAND_NAME) passed 1167 root tests and failed `cli/test/init.test.ts` on GitHub.
 

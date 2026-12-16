@@ -8,6 +8,16 @@ still change interfaces.
 
 ### Added
 
+- **Ready-made looks for booking pages.** Settings → Booking page look (and
+  each team's card) now has ten looks that apply in one click — colours, a
+  background drawn in CSS, a font pairing and a card style — with a live
+  preview of the real booking page. The accent and background colour can
+  still be changed afterwards. Also new there: a background video (MP4 with
+  H.264, or WebM, up to 20 MB; muted and looping, and not played for
+  visitors who ask for reduced motion or reduced data), your own logo (PNG,
+  JPEG or WebP), a choice of nine self-hosted fonts, and a welcome headline
+  and note above the times. The embedded booking page carries all of it.
+  Migration 0021.
 - **Meeting polls.** Offer several of your free times with one link. Guests
   mark each time yes, if needed or no, confirm their email with a six-digit
   code and need no account. You see the answers, privately mark who must

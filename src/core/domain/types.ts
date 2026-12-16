@@ -62,6 +62,17 @@ export interface User {
   bookingAccent?: string | null
   bookingBackground?: string | null
   bookingBackgroundImageKey?: string | null
+  /**
+   * The rest of the look (migration 0021): a ready-made look's id, a font
+   * pairing's id, the owner's logo (a thumbnail key), a background video's
+   * key, and a welcome headline and note in plain text.
+   */
+  bookingPreset?: string | null
+  bookingFont?: string | null
+  bookingLogoKey?: string | null
+  bookingVideoKey?: string | null
+  bookingHeadline?: string | null
+  bookingNote?: string | null
   createdAt: number
 }
 
@@ -85,6 +96,12 @@ export interface Team {
   bookingAccent?: string | null
   bookingBackground?: string | null
   bookingBackgroundImageKey?: string | null
+  bookingPreset?: string | null
+  bookingFont?: string | null
+  bookingLogoKey?: string | null
+  bookingVideoKey?: string | null
+  bookingHeadline?: string | null
+  bookingNote?: string | null
   createdAt: number
 }
 

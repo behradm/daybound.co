@@ -129,6 +129,8 @@ export interface AccountRepository {
    * share one object, and only an unreferenced one may be removed.
    */
   imageInUse(key: string): Promise<boolean>
+  /** Whether any user or team still points at this background video key. */
+  videoInUse(key: string): Promise<boolean>
 }
 
 export interface UserRepository {
@@ -180,6 +182,12 @@ export interface UserRepository {
         | 'bookingAccent'
         | 'bookingBackground'
         | 'bookingBackgroundImageKey'
+        | 'bookingPreset'
+        | 'bookingFont'
+        | 'bookingLogoKey'
+        | 'bookingVideoKey'
+        | 'bookingHeadline'
+        | 'bookingNote'
       >
     >,
   ): Promise<boolean>
@@ -516,7 +524,13 @@ export interface TeamRepository {
    */
   update(
     teamId: string,
-    patch: Partial<Pick<Team, 'name' | 'slug' | 'showName' | 'bookingAccent' | 'bookingBackground' | 'bookingBackgroundImageKey'>>,
+    patch: Partial<
+      Pick<
+        Team,
+        | 'name' | 'slug' | 'showName' | 'bookingAccent' | 'bookingBackground' | 'bookingBackgroundImageKey'
+        | 'bookingPreset' | 'bookingFont' | 'bookingLogoKey' | 'bookingVideoKey' | 'bookingHeadline' | 'bookingNote'
+      >
+    >,
   ): Promise<boolean>
   /**
    * Insert, or update the weight of, a membership. `member.role` applies to
@@ -888,6 +902,14 @@ export type SignupPolicy =
  */
 export interface BlobStorage {
   get(key: string): Promise<{ bytes: Uint8Array; contentType: string } | null>
+  /** The object's size in bytes without reading it; null when it does not exist. */
+  size(key: string): Promise<number | null>
+  /**
+   * `length` bytes from `offset` — for a `Range` request on a video, so a
+   * seek never loads the whole file into the Worker. Null when the object
+   * does not exist. The caller has already clamped the range to `size`.
+   */
+  getRange(key: string, offset: number, length: number): Promise<Uint8Array | null>
   put(key: string, value: Uint8Array, contentType: string): Promise<void>
   /** Remove an object; a missing key is not an error. */
   delete(key: string): Promise<void>
