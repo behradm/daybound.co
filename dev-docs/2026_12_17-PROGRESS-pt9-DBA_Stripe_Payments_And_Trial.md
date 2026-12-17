@@ -116,6 +116,15 @@ All open questions closed 17.12.2026.
 
 ## Progress
 
+### 2026-12-17 — Claude (main deployed to daybound.co, billing off)
+
+- **State:** deployed (production), billing switched off.
+- **Changed:** Behrad: "go". pt9 merged into main (fae435a, 1710 tests pass); production D1 migrations 0024–0028 applied (restore bookmark before them: 0000007a-00000000-00005144-cb6adcbd3405e3c0aa8be9a25253a31a); main deployed to worker `daybound`, version 5c81bf52 (previous 27a115a5). Includes the pt10 sign-in and pt11 Booking Studio redesign.
+- **Proof:** BILLING_ENABLED "0" in the deploy output; /, /login, /terms, /privacy, /imprint, /coming-soon, /behrad 200; /dashboard 302 (sign-in); /login shows the new design; no "Cancel contracts here" footer and /cancel-contract 404 (inert while billing is off, by design).
+- **Owner:** Behrad
+- **Blocker:** none
+- **Next:** push main to GitHub (not done, needs Behrad's go); Behrad's payment test on staging; go-live steps for billing.
+
 ### 2026-12-17 — Claude (Codex review rounds 1–5, test copy redeployed)
 
 - **State:** Codex review PASS (round 5); deployed to staging.daybound.co only.
