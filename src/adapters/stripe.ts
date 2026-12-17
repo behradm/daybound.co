@@ -24,6 +24,9 @@ export class StripeError extends Error {
   }
 }
 
+/** `cancellation_details.comment` prefix of every subscription Daybound itself cancelled now. */
+export const DAYBOUND_CANCEL_COMMENT = 'daybound:'
+
 /** The parts of a Stripe Subscription Daybound reads. Times are unix SECONDS, as Stripe sends them. */
 export interface StripeSubscription {
   id: string
@@ -36,6 +39,12 @@ export interface StripeSubscription {
   cancel_at_period_end: boolean
   cancel_at: number | null
   trial_end: number | null
+  /** When it was cancelled: for an end set ahead, the time of the request, not the end (unix seconds). */
+  canceled_at?: number | null
+  /** When it actually ended (unix seconds). */
+  ended_at?: number | null
+  /** `comment` starts with "daybound:" when Daybound ended it itself (`cancelSubscription`). */
+  cancellation_details?: { comment?: string | null; reason?: string | null } | null
   metadata: Record<string, string>
   items: {
     data: Array<{
@@ -106,6 +115,14 @@ export interface PaidInvoice {
   /** e.g. subscription_create, subscription_cycle (a new period), subscription_update (a proration). */
   billing_reason: string | null
   created: number
+  /**
+   * The service period the invoice paid for (unix seconds), from its
+   * subscription line: the ORIGINAL paid-through date, which a later
+   * `cancel_at` does not shorten (Stripe shortens only the subscription's
+   * `current_period_end`). Null when the invoice has no subscription line.
+   */
+  period_start: number | null
+  period_end: number | null
 }
 
 export interface StripeApi {
@@ -116,8 +133,12 @@ export interface StripeApi {
   getSubscription(id: string): Promise<StripeSubscription>
   /** Set the quantity of the subscription's (only) item. */
   setQuantity(subscriptionId: string, itemId: string, quantity: number): Promise<StripeSubscription>
-  /** Cancel now (the account was deleted, or a consumer withdrew). */
-  cancelSubscription(subscriptionId: string): Promise<StripeSubscription>
+  /**
+   * Cancel now (the account was deleted, a consumer withdrew, a duplicate).
+   * `why` goes to `cancellation_details.comment` as "daybound:<why>" in the
+   * same call: the webhook knows the end was Daybound's own.
+   */
+  cancelSubscription(subscriptionId: string, why: string): Promise<StripeSubscription>
   /**
    * End the subscription later: at the end of the paid period, or at a
    * given moment (unix seconds) after it, without prorating. Stripe refuses
@@ -127,10 +148,16 @@ export interface StripeApi {
   /**
    * `mark`: written in the same call to `metadata.daybound_cancel` — the
    * `cancel_at` (unix seconds) Daybound's own cancellation set, so the
-   * webhook can tell it apart from one made in the portal or the Dashboard.
+   * webhook can tell it apart from one made in the Stripe Dashboard.
    */
   scheduleCancel(subscriptionId: string, at: 'period_end' | number, mark?: string): Promise<StripeSubscription>
-  /** Undo a scheduled end (`cancel_at_period_end` and a `cancel_at` are each cleared on their own). */
+  /**
+   * Undo a scheduled end (`cancel_at_period_end` and a `cancel_at` are each
+   * cleared on their own) and clear `metadata.daybound_cancel`, so a later
+   * end set outside Daybound for the same date is not taken for Daybound's.
+   * Stripe then restores the period end a `cancel_at` had shortened
+   * (checked in test mode 17.12.2026).
+   */
   resume(subscription: Pick<StripeSubscription, 'id' | 'cancel_at_period_end' | 'cancel_at'>): Promise<StripeSubscription>
   /**
    * Refund every paid invoice of a subscription in full, each through a
@@ -252,8 +279,10 @@ export function createStripeApi(opts: { secretKey: string; fetch?: typeof fetch 
       })
     },
 
-    async cancelSubscription(subscriptionId) {
-      return call<StripeSubscription>('DELETE', `/subscriptions/${encodeURIComponent(subscriptionId)}`)
+    async cancelSubscription(subscriptionId, why) {
+      return call<StripeSubscription>('DELETE', `/subscriptions/${encodeURIComponent(subscriptionId)}`, {
+        cancellation_details: { comment: `${DAYBOUND_CANCEL_COMMENT}${why}` },
+      })
     },
 
     async scheduleCancel(subscriptionId, at, mark) {
@@ -267,7 +296,7 @@ export function createStripeApi(opts: { secretKey: string; fetch?: typeof fetch 
       return call<StripeSubscription>(
         'POST',
         `/subscriptions/${encodeURIComponent(sub.id)}`,
-        sub.cancel_at_period_end ? { cancel_at_period_end: false } : { cancel_at: '' },
+        { ...(sub.cancel_at_period_end ? { cancel_at_period_end: false } : { cancel_at: '' }), metadata: { daybound_cancel: '' } },
       )
     },
 
@@ -311,8 +340,26 @@ export function createStripeApi(opts: { secretKey: string; fetch?: typeof fetch 
     },
 
     async listPaidInvoices(subscriptionId) {
-      const invoices = await call<{ data: PaidInvoice[] }>('GET', '/invoices', { subscription: subscriptionId, status: 'paid', limit: 100 })
-      return invoices.data.map((i) => ({ id: i.id, amount_paid: i.amount_paid, currency: i.currency, billing_reason: i.billing_reason ?? null, created: i.created }))
+      type Line = { period?: { start?: number; end?: number }; parent?: { type?: string } | null }
+      const invoices = await call<{ data: Array<Omit<PaidInvoice, 'period_start' | 'period_end'> & { lines?: { data?: Line[] } }> }>('GET', '/invoices', {
+        subscription: subscriptionId,
+        status: 'paid',
+        limit: 100,
+      })
+      return invoices.data.map((i) => {
+        // The subscription line carries the period paid for (a proration line ends there too).
+        const lines = (i.lines?.data ?? []).filter((l) => l.parent?.type === 'subscription_item_details' && l.period?.end)
+        const line = lines.sort((a, b) => (b.period!.end ?? 0) - (a.period!.end ?? 0))[0]
+        return {
+          id: i.id,
+          amount_paid: i.amount_paid,
+          currency: i.currency,
+          billing_reason: i.billing_reason ?? null,
+          created: i.created,
+          period_start: line?.period?.start ?? null,
+          period_end: line?.period?.end ?? null,
+        }
+      })
     },
 
     async createPortalSession(i) {

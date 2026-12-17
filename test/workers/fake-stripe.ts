@@ -102,22 +102,34 @@ export class FakeStripe implements StripeApi {
     s.items.data[0]!.quantity = quantity
     return structuredClone(s)
   }
-  async cancelSubscription(subscriptionId: string) {
+  async cancelSubscription(subscriptionId: string, why: string) {
     this.calls.push({ fn: 'cancelSubscription', args: subscriptionId })
     const s = this.subs.get(subscriptionId)!
     s.status = 'canceled'
+    s.canceled_at = s.ended_at = Math.floor(this.now() / 1000)
+    s.cancel_at = null
+    s.cancel_at_period_end = false
+    s.cancellation_details = { comment: `daybound:${why}`, reason: 'cancellation_requested' }
     return structuredClone(s)
   }
+  /** Original period ends a `cancel_at` shortened, restored on resume (as Stripe does; seen in test mode 17.12.2026). */
+  private shortened = new Map<string, number>()
   async scheduleCancel(subscriptionId: string, at: 'period_end' | number, mark?: string) {
     this.calls.push({ fn: 'scheduleCancel', args: { subscriptionId, at } })
     const s = this.subs.get(subscriptionId)!
     if (mark) s.metadata = { ...s.metadata, daybound_cancel: mark }
+    const item = s.items.data[0]!
     if (at === 'period_end') {
       s.cancel_at_period_end = true
-      s.cancel_at = s.items.data[0]!.current_period_end ?? null
+      s.cancel_at = item.current_period_end ?? null
     } else {
       s.cancel_at_period_end = false
       s.cancel_at = at
+      // Stripe: a cancel_at before the period end shortens the period.
+      if (item.current_period_end && at < item.current_period_end) {
+        if (!this.shortened.has(s.id)) this.shortened.set(s.id, item.current_period_end)
+        item.current_period_end = at
+      }
     }
     return structuredClone(s)
   }
@@ -126,6 +138,11 @@ export class FakeStripe implements StripeApi {
     const s = this.subs.get(sub.id)!
     s.cancel_at_period_end = false
     s.cancel_at = null
+    const { daybound_cancel: _mark, ...rest } = s.metadata
+    s.metadata = rest
+    const original = this.shortened.get(s.id)
+    if (original) s.items.data[0]!.current_period_end = original
+    this.shortened.delete(s.id)
     return structuredClone(s)
   }
   async refundSubscription(subscriptionId: string, idempotencyKey: string): Promise<RefundResult> {

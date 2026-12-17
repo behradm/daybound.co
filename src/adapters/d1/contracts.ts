@@ -24,6 +24,19 @@ export interface OrderRecord {
   confirmationSentAt: number | null
 }
 
+/** An email that must not be lost (migration 0028): stored first, sent after, retried by the cron. */
+export interface PendingEmail {
+  id: string
+  kind: string
+  to: string
+  toName: string | null
+  subject: string
+  text: string
+  html: string
+  createdAt: number
+  attempts: number
+}
+
 export type RequestStatus = 'pending' | 'no_plan' | 'confirmed' | 'kept'
 
 /** Step 1 of the public forms: an address asked to cancel or withdraw; a link went to its inbox. */
@@ -72,6 +85,23 @@ export interface ContractStore {
     patch: { outcome: DeclarationOutcome; matchedUserId: string | null; subscriptionId: string | null; endsAt: number | null; refundedMinor: number | null; processedAt: number },
   ): Promise<void>
   declaration(id: string): Promise<Declaration | null>
+  /** Confirmed declarations still 'received' (processing never finished), received between the two times. */
+  unfinishedDeclarations(from: number, to: number): Promise<Declaration[]>
+
+  /** Store an email to send; false when one with this id is already stored (sent or not). */
+  queueEmail(e: Omit<PendingEmail, 'attempts'>): Promise<boolean>
+  /**
+   * Take an unsent email to send it now: true for the one caller that may
+   * send it (counts an attempt). A claim older than `staleBefore` is taken over.
+   */
+  claimEmail(id: string, at: number, staleBefore: number): Promise<PendingEmail | null>
+  markEmailSent(id: string, at: number): Promise<void>
+  /** A send failed: free the claim for the next try, or give up (it stays as a record). */
+  releaseEmail(id: string, error: string, giveUpAt: number | null): Promise<void>
+  /** Unsent, not given up, not claimed since `staleBefore`: oldest first. */
+  dueEmails(staleBefore: number, limit: number): Promise<string[]>
+  /** Delete sent and given-up emails older than `before`. */
+  pruneEmails(before: number): Promise<void>
 }
 
 function mapOrder(r: Row | null | undefined): OrderRecord | null {
@@ -129,6 +159,21 @@ function mapDeclaration(r: Row | null | undefined): Declaration | null {
     outcome: String(r['outcome']) as DeclarationOutcome,
     endsAt: num('ends_at'),
     refundedMinor: num('refunded_minor'),
+  }
+}
+
+function mapEmail(r: Row | null | undefined): PendingEmail | null {
+  if (!r) return null
+  return {
+    id: String(r['id']),
+    kind: String(r['kind']),
+    to: String(r['to_address']),
+    toName: r['to_name'] == null ? null : String(r['to_name']),
+    subject: String(r['subject']),
+    text: String(r['text_body']),
+    html: String(r['html_body']),
+    createdAt: Number(r['created_at']),
+    attempts: Number(r['attempts']),
   }
 }
 
@@ -223,6 +268,50 @@ export function createD1ContractStore(db: D1Database): ContractStore {
     },
     async declaration(id) {
       return mapDeclaration(await q('SELECT * FROM contract_declarations WHERE id = ?', id).first<Row>())
+    },
+    async unfinishedDeclarations(from, to) {
+      const r = await q(
+        `SELECT * FROM contract_declarations WHERE outcome = 'received' AND received_at >= ? AND received_at < ? ORDER BY received_at LIMIT 50`,
+        from,
+        to,
+      ).all<Row>()
+      return (r.results ?? []).map((x) => mapDeclaration(x)!)
+    },
+
+    async queueEmail(e) {
+      const r = await q(
+        `INSERT OR IGNORE INTO pending_emails (id, kind, to_address, to_name, subject, text_body, html_body, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        e.id, e.kind, e.to, e.toName, e.subject, e.text, e.html, e.createdAt,
+      ).run()
+      return (r.meta?.changes ?? 0) === 1
+    },
+    async claimEmail(id, at, staleBefore) {
+      const r = await q(
+        `UPDATE pending_emails SET claimed_at = ?, attempts = attempts + 1
+          WHERE id = ? AND sent_at IS NULL AND gave_up_at IS NULL AND (claimed_at IS NULL OR claimed_at < ?)`,
+        at, id, staleBefore,
+      ).run()
+      if ((r.meta?.changes ?? 0) !== 1) return null
+      return mapEmail(await q('SELECT * FROM pending_emails WHERE id = ?', id).first<Row>())
+    },
+    async markEmailSent(id, at) {
+      await q('UPDATE pending_emails SET sent_at = ?, claimed_at = NULL, last_error = NULL WHERE id = ?', at, id).run()
+    },
+    async releaseEmail(id, error, giveUpAt) {
+      await q('UPDATE pending_emails SET claimed_at = NULL, last_error = ?, gave_up_at = ? WHERE id = ?', error.slice(0, 500), giveUpAt, id).run()
+    },
+    async dueEmails(staleBefore, limit) {
+      const r = await q(
+        `SELECT id FROM pending_emails
+          WHERE sent_at IS NULL AND gave_up_at IS NULL AND (claimed_at IS NULL OR claimed_at < ?)
+          ORDER BY created_at LIMIT ?`,
+        staleBefore, limit,
+      ).all<Row>()
+      return (r.results ?? []).map((x) => String(x['id']))
+    },
+    async pruneEmails(before) {
+      await q('DELETE FROM pending_emails WHERE (sent_at IS NOT NULL AND sent_at < ?) OR (gave_up_at IS NOT NULL AND gave_up_at < ?)', before, before).run()
     },
   }
 }

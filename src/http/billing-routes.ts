@@ -13,7 +13,10 @@
  *   POST /dashboard/billing/consent    records the ticked terms box
  *   GET  /dashboard/billing/done       back from the payment page
  *   POST /dashboard/billing/resume     "Keep my plan": undo a scheduled end
- *   POST /dashboard/billing/portal     → Stripe Customer Portal
+ *   POST /dashboard/billing/cancel     "Cancel plan" → the § 312k confirmation
+ *                                      page (the same as the public form's)
+ *   POST /dashboard/billing/portal     → Stripe Customer Portal (card and
+ *                                      invoices only; no cancelling there)
  *   GET  /dashboard/settings/billing   the billing section of Settings
  *
  * The dashboard gate and the past-due banner are one middleware
@@ -45,7 +48,7 @@ import { BILLING_TAB, billingSettingsPage, bookingsClosedPage, choosePlanPage, p
 import { errorPage, shellFoot, shellHead } from './pages/booking.js'
 import { TERMS_VERSION } from '../core/domain/contracts.js'
 import { sendOrderConfirmation } from './order-confirmation.js'
-import { handleOutsideCancellation } from '../adapters/contract-service.js'
+import { alertOutsideEnd, startOwnCancellation } from '../adapters/contract-service.js'
 import { PAYMENT_PAGE_POLICY_REPORT_ONLY } from './security-headers.js'
 
 type Env = Record<string, unknown>
@@ -118,12 +121,10 @@ export function buildBillingPublicRoutes(ports: EnginePorts): Hono<{ Bindings: E
     }
     try {
       await handleStripeEvent(ports, billing, event)
-      // One cancellation rule (pt9): a plan set to end in the customer
-      // portal or the Stripe Dashboard gets the same renewed-yearly handling
-      // as Daybound's own cancel form.
-      if (event.type === 'customer.subscription.updated' && typeof event.data?.object?.['id'] === 'string') {
-        await handleOutsideCancellation(ports, billing, event.data.object['id'] as string)
-      }
+      // pt9: customers cancel only through Daybound's own flow. A plan set to
+      // end or cancelled anywhere else (Stripe Dashboard, API, an old portal
+      // page) is left as it is; support gets an alert to check the refund.
+      await alertOutsideEnd(ports, billing, event)
       // § 312f BGB: the order confirmation, once per order (the return from
       // the payment page may have sent it already).
       const obj = event.data?.object ?? {}
@@ -400,8 +401,22 @@ export function mountBillingRoutes(dashboardApp: Hono<any>, deps: BillingRouteDe
     return c.redirect('/dashboard/settings/billing?started=1', 302)
   })
 
-  // "Keep my plan": undo a scheduled end, whether set in the portal or by the
-  // public cancellation form. Read from Stripe, never from the form.
+  // "Cancel plan": the account's own cancellation, through the same
+  // confirmation page and button as the public form (§ 312k BGB). The
+  // session stands in for the trip to the inbox.
+  app.post('/dashboard/billing/cancel', requireSession, async (c) => {
+    const billing = ports.billing
+    if (!billing?.settings.enabled) return disabled(c)
+    const form = await c.req.formData()
+    if (!(await csrfOk(c, form))) return csrfRejected(c)
+    const user = c.get('user') as User
+    const record = await billing.store.get(user.id)
+    if (!record?.subscriptionId || !isEntitledStatus(record.status)) return c.redirect('/dashboard/settings/billing', 303)
+    return c.redirect(await startOwnCancellation(ports, billing, user), 303)
+  })
+
+  // "Keep my plan": undo a scheduled end, whether set by Daybound's own
+  // cancellation or in Stripe. Read from Stripe, never from the form.
   app.post('/dashboard/billing/resume', requireSession, async (c) => {
     const billing = ports.billing
     if (!billing?.settings.enabled) return disabled(c)

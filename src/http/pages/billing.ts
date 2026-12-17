@@ -110,7 +110,8 @@ export function billingSettingsPage(d: BillingSettingsData): string {
     <p class="pu-muted" style="font-size:.8125rem">People = you plus everyone in the teams you manage. The number follows your teams automatically.</p>
     ${r.cancelAtPeriodEnd ? resumeButton(d.csrf) : ''}
     ${portalButton(d.csrf, 'Manage billing')}
-    <p class="pu-muted" style="font-size:.8125rem">Change your card, see invoices or cancel, on Stripe. You can also cancel without signing in at <a href="${CANCEL_PATH}">${CANCEL_PATH}</a>.</p>`
+    <p class="pu-muted" style="font-size:.8125rem">Change your card or see your invoices, on Stripe.</p>
+    ${r.cancelAtPeriodEnd ? '' : cancelButton(d.csrf)}`
   } else {
     const ended = d.record && d.record.status !== 'none'
     body = `<p>${ended ? `Status: ${escapeHtml(statusLabel(d.record!.status))}. ` : ''}You have no plan yet.</p>
@@ -129,7 +130,19 @@ ${d.notice ? `<p class="pu-notice" role="status">${escapeHtml(d.notice)}</p>` : 
   )
 }
 
-/** Undo a scheduled end (a cancellation through the portal or the public form). */
+/**
+ * Daybound's own cancellation (the only one: the Stripe portal has no cancel
+ * button): opens the same § 312k confirmation page as the public form.
+ */
+function cancelButton(csrf: string): string {
+  return `<form method="post" action="/dashboard/billing/cancel" style="margin-top:1.5rem" data-billing-cancel>
+    ${csrfField(csrf)}
+    <button class="pu-btn pu-btn-ghost" type="submit">Cancel plan</button>
+    <p class="pu-muted" style="font-size:.8125rem;margin:.35rem 0 0">Opens the cancellation page; nothing changes until you confirm there. You can also cancel without signing in at <a href="${CANCEL_PATH}">${CANCEL_PATH}</a>.</p>
+  </form>`
+}
+
+/** Undo a scheduled end (Daybound's own cancellation, or one set in Stripe). */
 function resumeButton(csrf: string): string {
   return `<form method="post" action="/dashboard/billing/resume" style="margin-top:1rem" data-billing-resume>
     ${csrfField(csrf)}

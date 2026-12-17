@@ -24,6 +24,7 @@ import type { EnginePorts, Repositories } from '../ports.js'
 import type { BillingStore } from './d1/billing.js'
 import type { ContractStore } from './d1/contracts.js'
 import type { StripeApi, StripeSubscription } from './stripe.js'
+import { deliverPending, sendDurably } from './outbox.js'
 
 export interface BillingPort {
   settings: BillingSettings
@@ -170,7 +171,7 @@ export async function syncSubscription(
 }
 
 /** What the duplicate guard needs to tell support. */
-export type AlertPorts = Pick<EnginePorts, 'email' | 'config' | 'repositories'>
+export type AlertPorts = Pick<EnginePorts, 'email' | 'config' | 'repositories' | 'clock'>
 
 /** Oldest first: `created`, then the id. */
 function byAge(a: StripeSubscription, b: StripeSubscription): number {
@@ -207,7 +208,7 @@ export async function keepOldest(
       refund = `THE AUTOMATIC REFUND FAILED — refund every paid invoice of ${loser.id} by hand`
     }
     try {
-      await billing.stripe.cancelSubscription(loser.id)
+      await billing.stripe.cancelSubscription(loser.id, 'duplicate')
     } catch (err) {
       // Cancelled meanwhile by a concurrent run is fine; anything else is retried by the caller.
       if (isEntitledStatus((await billing.stripe.getSubscription(loser.id)).status)) throw err
@@ -216,23 +217,24 @@ export async function keepOldest(
     lines.push(`Cancelled now: ${loser.id}; ${refund}.`)
   }
   if (ports && lines.length) {
-    try {
-      const user = await ports.repositories({ consistency: 'bookmark' }).users.byId(userId)
-      const text = [
-        `Account ${user?.email ?? userId} (${userId}) had ${lines.length + 1} working Daybound subscriptions at once (e.g. two payment pages confirmed).`,
-        `Kept: ${survivor.id} (the oldest).`,
-        ...lines,
-        'Nothing else to do unless a refund failed. If the customer asks, they keep one plan.',
-      ].join('\n')
-      await ports.email.send({
-        to: ports.config.supportEmail,
+    // Stored before it is sent, retried by the cron (outbox.ts); the id is the cancelled subscriptions.
+    const user = await ports.repositories({ consistency: 'bookmark' }).users.byId(userId).catch(() => null)
+    const text = [
+      `Account ${user?.email ?? userId} (${userId}) had ${lines.length + 1} working Daybound subscriptions at once (e.g. two payment pages confirmed).`,
+      `Kept: ${survivor.id} (the oldest).`,
+      ...lines,
+      'Nothing else to do unless a refund failed. If the customer asks, they keep one plan.',
+    ].join('\n')
+    await sendDurably(ports, billing, {
+      id: `duplicate:${sorted.slice(1).map((x) => x.id).join(',')}`,
+      kind: 'duplicate_subscription',
+      to: ports.config.supportEmail,
+      content: {
         subject: `Duplicate subscription cancelled: ${user?.email ?? userId}`,
         text,
         html: `<pre style="font-family:inherit;white-space:pre-wrap">${text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</pre>`,
-      })
-    } catch (err) {
-      console.error(`[daybound] duplicate subscriptions of ${userId}: support email failed`, err)
-    }
+      },
+    }).catch((err) => console.error(`[daybound] duplicate subscriptions of ${userId}: support email could not be stored`, err))
   }
   return survivor
 }
@@ -286,7 +288,8 @@ export async function alreadySubscribed(billing: BillingPort, userId: string, no
 export interface StripeEvent {
   id: string
   type: string
-  data: { object: Record<string, unknown> }
+  /** `previous_attributes`: on an `*.updated` event, the fields that changed, with their old values. */
+  data: { object: Record<string, unknown>; previous_attributes?: Record<string, unknown> }
 }
 
 export const HANDLED_EVENTS = new Set([
@@ -389,7 +392,7 @@ export async function reconcileBilling(ports: EnginePorts, billing: BillingPort,
   for (const { record, userExists } of await billing.store.listEntitled()) {
     try {
       if (!userExists) {
-        await billing.stripe.cancelSubscription(record.subscriptionId!)
+        await billing.stripe.cancelSubscription(record.subscriptionId!, 'account_deleted')
         await syncSubscription(billing, record.subscriptionId!, now, record.userId, ports)
         continue
       }
@@ -404,6 +407,8 @@ export async function reconcileBilling(ports: EnginePorts, billing: BillingPort,
   }
   await sweepDuplicates(ports, billing, now)
   await billing.store.pruneEvents(now - 30 * DAY)
+  // Cancellation, refund and alert emails that could not go out yet (outbox.ts).
+  await deliverPending(ports, billing, now)
 }
 
 async function setSeats(billing: BillingPort, record: BillingRecord, want: number, now: number): Promise<void> {

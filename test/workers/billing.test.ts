@@ -328,7 +328,7 @@ describe('webhook events: re-read from Stripe, processed once', () => {
     const before = stripe.count('getSubscription')
     expect(await (await webhook(on, e)).json()).toEqual({ received: true })
     const afterFirst = stripe.count('getSubscription')
-    expect(afterFirst).toBe(before + 2) // the sync, and the outside-cancellation check
+    expect(afterFirst).toBe(before + 1) // the sync (the outside-end alert decides from the event itself)
     expect(await (await webhook(on, e)).json()).toEqual({ received: true, duplicate: true })
     expect(stripe.count('getSubscription')).toBe(afterFirst)
   })
@@ -873,14 +873,26 @@ describe('one billable subscription per account, under concurrency and as a safe
     }
   })
 
-  it('the cron sweep finds duplicates Daybound never heard about (lost webhooks), keeps the oldest, refunds and cancels the rest, emails support once; a second run changes nothing', async () => {
+  it('the cron sweep finds duplicates Daybound never heard about (lost webhooks), keeps the oldest, refunds and cancels the rest, emails support once (kept and sent by the next run when sending fails); a second run changes nothing', async () => {
     await billingOn.contracts.createOrder({ checkoutSessionId: 'cs_sweep_1', userId: SWEPT.id, period: 'monthly', seats: 1, unitAmount: 400, currency: 'eur', trialDays: 14, createdAt: clock })
     stripe.sub('sub_sweep_1', { user: SWEPT.id, status: 'trialing', trialEnd: t(14 * 86400), created: t(-300), customer: 'cus_sweep_1' })
     stripe.sub('sub_sweep_2', { user: SWEPT.id, status: 'active', created: t(-200), customer: 'cus_sweep_2' })
     stripe.sub('sub_sweep_3', { user: SWEPT.id, status: 'active', created: t(-100), customer: 'cus_sweep_3' })
     stripe.paid.set('sub_sweep_2', 400)
     const from = emails.sent.length
-    await reconcileBilling(onPorts, billingOn, clock)
+    const send = emails.send
+    emails.send = async () => {
+      throw new Error('email provider down')
+    }
+    try {
+      await reconcileBilling(onPorts, billingOn, clock)
+    } finally {
+      emails.send = send
+    }
+    expect(emails.sent.length).toBe(from)
+    expect(await db.prepare(`SELECT kind, sent_at FROM pending_emails WHERE id = 'duplicate:sub_sweep_2,sub_sweep_3'`).first()).toEqual({ kind: 'duplicate_subscription', sent_at: null })
+    expect(stripe.subs.get('sub_sweep_2')!.cancellation_details?.comment).toBe('daybound:duplicate')
+    await reconcileBilling(onPorts, billingOn, clock) // the next run sends it
     expect(working(SWEPT.id).map((x) => x.id)).toEqual(['sub_sweep_1'])
     expect(stripe.calls.filter((c) => c.fn === 'refundSubscription' && String((c.args as { subscriptionId: string }).subscriptionId).startsWith('sub_sweep_')).map((c) => c.args)).toEqual([
       { subscriptionId: 'sub_sweep_2', idempotencyKey: 'daybound-duplicate:sub_sweep_2' },

@@ -222,7 +222,7 @@ export function trialEndingEmail(d: TrialReminderInput): { subject: string; text
 <p>${esc(greeting)}</p>
 <p>Your ${esc(d.brandName)} free trial ends on <strong>${esc(day)}</strong>.<br>
 After that we will charge your card <strong>${esc(amount)}</strong> ${every} automatically (${esc(people)}, VAT included).</p>
-<p><a href="${esc(d.manageUrl)}">Manage billing</a> to change your card, the number of people or to cancel.</p>
+<p>To change your card, the number of people or to cancel, go to <a href="${esc(d.manageUrl)}">Settings &rarr; Billing</a>.</p>
 <p>— ${esc(d.brandName)}</p>
 </body></html>`
   return { subject: `Your ${d.brandName} trial ends on ${day}`, text, html }

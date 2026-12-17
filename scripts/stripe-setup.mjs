@@ -14,7 +14,8 @@
  *      A price whose amount or terms differ is replaced by a new price that
  *      takes over the lookup key (Stripe prices cannot be edited).
  *   3. a Customer Portal configuration (metadata daybound=portal-v1): card
- *      changes, invoices, address/email, cancel at the end of the period.
+ *      changes, invoices, address/email. No cancel button: customers cancel
+ *      through Daybound's own flow only.
  *
  * Refuses a live key (sk_live_/rk_live_) unless --live is given.
  * Prints ids only — never the key.
@@ -139,7 +140,10 @@ async function ensurePortal() {
       payment_method_update: { enabled: true },
       invoice_history: { enabled: true },
       customer_update: { enabled: true, allowed_updates: ['email', 'address', 'name'] },
-      subscription_cancel: { enabled: true, mode: 'at_period_end', proration_behavior: 'none' },
+      // No cancelling here: customers cancel only through Daybound's own flow
+      // (/cancel-contract or Settings → Billing → Cancel plan), which applies
+      // the terms' rules (one-month notice on a renewed yearly plan, refunds).
+      subscription_cancel: { enabled: false },
       subscription_update: { enabled: false },
     },
     metadata: { daybound: PORTAL_TAG },

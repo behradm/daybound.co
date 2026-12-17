@@ -443,19 +443,111 @@ export function supportForwardEmail(d: Declaration, _s: Seller, why: string): Em
 }
 
 /** To SUPPORT_EMAIL: a renewed yearly plan was cancelled — refund the unused part by hand. */
+/** The calculation of a `PartRefund`, one plain line each (escaped where shown). */
+export function partRefundLines(r: PartRefund): string[] {
+  const money = (minor: number) => formatMoney(minor, r.currency)
+  return [
+    `Plan: ${r.seats} ${r.seats === 1 ? 'person' : 'people'} × ${money(r.unitMinor)} a year = ${money(r.yearlyMinor)} a year, so ${money(r.monthlyMinor)} a month (a twelfth).`,
+    `Plan ends: ${formatReceived(r.endsAt)}. Paid year would have ended: ${formatReceived(r.periodEnd)}.`,
+    `Unused: ${r.wholeMonths} whole ${r.wholeMonths === 1 ? 'month' : 'months'} + ${r.partialDays} of ${r.partialMonthDays} days of a month = ${r.months.toFixed(4)} months.`,
+    `Refund: ${money(r.yearlyMinor)} ÷ 12 × ${r.months.toFixed(4)} = ${money(r.refundMinor)}.`,
+    `Stripe invoice of this year: ${r.invoiceId}, paid ${money(r.invoicePaidMinor)}.`,
+  ]
+}
+
+const list = (lines: string[]) => `<ul>${lines.map((l) => `<li>${esc(l)}</li>`).join('\n')}</ul>`
+
 export function partRefundEmail(d: Declaration, r: PartRefund): Email {
   const money = (minor: number) => formatMoney(minor, r.currency)
   return email(`Refund by hand: ${money(r.refundMinor)} to ${d.email} (${d.id})`, [
     `<p>A renewed yearly plan was cancelled on ${esc(formatReceived(d.receivedAt))}. By our terms it ends with one month's notice, and the unused part of the paid year is refunded. <strong>Refund ${esc(money(r.refundMinor))} by hand in Stripe</strong> (a credit note on invoice ${esc(r.invoiceId)}).</p>`,
     `<p><strong>Calculation</strong></p>`,
-    `<ul>
-<li>Plan: ${r.seats} ${r.seats === 1 ? 'person' : 'people'} × ${esc(money(r.unitMinor))} a year = ${esc(money(r.yearlyMinor))} a year, so ${esc(money(r.monthlyMinor))} a month (a twelfth).</li>
-<li>Plan ends: ${esc(formatReceived(r.endsAt))}. Paid year would have ended: ${esc(formatReceived(r.periodEnd))}.</li>
-<li>Unused: ${r.wholeMonths} whole ${r.wholeMonths === 1 ? 'month' : 'months'} + ${r.partialDays} of ${r.partialMonthDays} days of a month = ${r.months.toFixed(4)} months.</li>
-<li>Refund: ${esc(money(r.yearlyMinor))} ÷ 12 × ${r.months.toFixed(4)} = <strong>${esc(money(r.refundMinor))}</strong>.</li>
-<li>Stripe invoice of this year: ${esc(r.invoiceId)}, paid ${esc(money(r.invoicePaidMinor))}${d.subscriptionId ? `; subscription ${esc(d.subscriptionId)}` : ''}.</li>
-</ul>`,
+    list([...partRefundLines(r), ...(d.subscriptionId ? [`Subscription: ${d.subscriptionId}.`] : [])]),
     `<p>Refund once the plan has ended on ${esc(formatLegalDay(r.endsAt))}. Before you do, check it really ended: if the customer chose &ldquo;Keep my plan&rdquo; in the meantime, nothing is refunded. The customer's confirmation email already says this amount will be refunded to their card after the plan ends.</p>`,
+    declarationRows(d),
+  ])
+}
+
+/** A paid period, from the Stripe invoice that paid for it. */
+export interface PaidPeriod {
+  invoiceId: string
+  amountPaidMinor: number
+  currency: string
+  periodStart: number
+  /** The original paid-through date (an end set later does not move it). */
+  periodEnd: number
+}
+
+/**
+ * The paid time a plan ending at `endsAt` leaves unused, as an amount and
+ * its calculation. A yearly plan: `partRefund` (whole months + days, a
+ * twelfth of the yearly price each), the rule the terms use. A monthly
+ * plan: the unused days' share of what the invoice paid. Zero when nothing
+ * paid runs past the end.
+ */
+export function unusedRefund(
+  paid: PaidPeriod | null,
+  endsAt: number,
+  plan: { interval: string | null; seats: number; unitMinor: number | null },
+): { refundMinor: number; currency: string; lines: string[] } | null {
+  if (!paid) return null
+  const money = (minor: number) => formatMoney(minor, paid.currency)
+  if (endsAt >= paid.periodEnd || paid.amountPaidMinor <= 0) {
+    return { refundMinor: 0, currency: paid.currency, lines: [`Paid up to ${formatReceived(paid.periodEnd)} (invoice ${paid.invoiceId}); the plan ends ${formatReceived(endsAt)}: nothing paid is left unused.`] }
+  }
+  if (plan.interval === 'year' && plan.unitMinor != null) {
+    const r = partRefund({ invoiceId: paid.invoiceId, invoicePaidMinor: paid.amountPaidMinor, currency: paid.currency, seats: plan.seats, unitMinor: plan.unitMinor, endsAt, periodEnd: paid.periodEnd })
+    return { refundMinor: r.refundMinor, currency: paid.currency, lines: partRefundLines(r) }
+  }
+  const DAY = 86_400_000
+  const total = Math.max(1, Math.round((paid.periodEnd - paid.periodStart) / DAY))
+  const unused = Math.min(total, Math.round((paid.periodEnd - endsAt) / DAY))
+  const refundMinor = Math.round((paid.amountPaidMinor * unused) / total)
+  return {
+    refundMinor,
+    currency: paid.currency,
+    lines: [
+      `Paid ${money(paid.amountPaidMinor)} on invoice ${paid.invoiceId} for ${formatReceived(paid.periodStart)} to ${formatReceived(paid.periodEnd)} (${total} days).`,
+      `Plan ends: ${formatReceived(endsAt)}, so ${unused} of ${total} days are unused.`,
+      `Refund: ${money(paid.amountPaidMinor)} × ${unused} / ${total} = ${money(refundMinor)}.`,
+    ],
+  }
+}
+
+/** A plan Daybound did not end itself was set to end, or ended, in Stripe (pt9). */
+export interface OutsideEnd {
+  subscriptionId: string
+  eventId: string
+  customer: { name: string; email: string } | null
+  /** 'set': an end date was set; 'now': it was cancelled at once. */
+  how: 'set' | 'now'
+  endsAt: number
+  observedAt: number
+  renewedYearly: boolean
+  paid: PaidPeriod | null
+  refund: { refundMinor: number; currency: string; lines: string[] } | null
+}
+
+/** To support: check the refund by hand. Daybound changed nothing. */
+export function outsideEndEmail(o: OutsideEnd): Email {
+  const who = o.customer ? o.customer.email : `subscription ${o.subscriptionId}`
+  const amount = o.refund ? formatMoney(o.refund.refundMinor, o.refund.currency) : 'unknown'
+  return email(`Plan ended outside Daybound — check refund: ${amount} (${who})`, [
+    `<p>The Daybound plan of ${esc(o.customer ? `${o.customer.name} <${o.customer.email}>` : 'an unknown account')} was ${o.how === 'now' ? 'cancelled at once' : 'set to end'} in Stripe, not through Daybound's cancel form (Stripe Dashboard, the API, or an old customer-portal page). Seen ${esc(formatReceived(o.observedAt))}; the plan ${o.how === 'now' ? 'ended' : 'ends'} ${esc(formatReceived(o.endsAt))}.</p>`,
+    `<p><strong>Daybound changed nothing.</strong> Check whether money must go back, and refund it by hand in Stripe (a credit note on the invoice below).</p>`,
+    `<p><strong>Unused paid time: ${esc(amount)}</strong></p>`,
+    o.refund ? list(o.refund.lines) : '<p>No paid invoice with a service period was found: work it out in Stripe.</p>',
+    o.renewedYearly
+      ? `<p>This is a yearly plan that has renewed. If the customer asked to cancel, our terms let it end one month after the cancellation, with the unused part of the year refunded.</p>`
+      : '',
+    list([`Subscription: ${o.subscriptionId}`, `Stripe event: ${o.eventId}`, ...(o.paid ? [`Invoice: ${o.paid.invoiceId}`] : [])]),
+  ])
+}
+
+/** To support: a confirmed declaration whose processing never finished (a crash between steps). */
+export function unfinishedDeclarationEmail(d: Declaration): Email {
+  return email(`Cancellation not finished automatically: ${d.email} (${d.id})`, [
+    `<p>This ${d.kind === 'withdraw' ? 'withdrawal' : 'cancellation'} was confirmed, but Daybound stopped before it finished. Check the plan in Stripe, finish it by hand, and write to the customer.</p>`,
     declarationRows(d),
   ])
 }

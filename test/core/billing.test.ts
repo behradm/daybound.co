@@ -193,13 +193,39 @@ describe('the Stripe adapter', () => {
     expect(Object.fromEntries(new URLSearchParams(String(calls[1]!.init.body)))).toEqual({ cancel_at: '1800000000', proration_behavior: 'none' })
   })
 
-  it('resumes by clearing whichever end was set (Stripe refuses both at once)', async () => {
+  it('resumes by clearing whichever end was set (Stripe refuses both at once), and clears Daybound\'s mark', async () => {
     const { calls, f } = recordingFetch({ id: 'sub_1' })
     const api = createStripeApi({ secretKey: 'sk_test_x', fetch: f })
     await api.resume({ id: 'sub_1', cancel_at_period_end: true, cancel_at: 1_800_000_000 })
-    expect(Object.fromEntries(new URLSearchParams(String(calls[0]!.init.body)))).toEqual({ cancel_at_period_end: 'false' })
+    expect(Object.fromEntries(new URLSearchParams(String(calls[0]!.init.body)))).toEqual({ cancel_at_period_end: 'false', 'metadata[daybound_cancel]': '' })
     await api.resume({ id: 'sub_1', cancel_at_period_end: false, cancel_at: 1_800_000_000 })
-    expect(Object.fromEntries(new URLSearchParams(String(calls[1]!.init.body)))).toEqual({ cancel_at: '' })
+    expect(Object.fromEntries(new URLSearchParams(String(calls[1]!.init.body)))).toEqual({ cancel_at: '', 'metadata[daybound_cancel]': '' })
+  })
+
+  it('cancels now with "daybound:<why>" in cancellation_details, so the webhook knows the end was Daybound\'s', async () => {
+    const { calls, f } = recordingFetch({ id: 'sub_1' })
+    const api = createStripeApi({ secretKey: 'sk_test_x', fetch: f })
+    await api.cancelSubscription('sub_1', 'withdrawal')
+    expect(calls[0]!.init.method).toBe('DELETE')
+    expect(Object.fromEntries(new URLSearchParams(String(calls[0]!.init.body)))).toEqual({ 'cancellation_details[comment]': 'daybound:withdrawal' })
+  })
+
+  it('reads the period an invoice paid for from its subscription line (not from the subscription, whose end a cancel date shortens)', async () => {
+    const line = (start: number, end: number, type = 'subscription_item_details') => ({ period: { start, end }, parent: { type } })
+    const f = (async () =>
+      new Response(
+        JSON.stringify({
+          data: [
+            { id: 'in_cycle', amount_paid: 3600, currency: 'eur', billing_reason: 'subscription_cycle', created: 100, lines: { data: [line(100, 3_153_700)] } },
+            { id: 'in_manual', amount_paid: 500, currency: 'eur', billing_reason: 'manual', created: 50, lines: { data: [line(50, 50, 'invoice_item_details')] } },
+          ],
+        }),
+      )) as unknown as typeof fetch
+    const api = createStripeApi({ secretKey: 'sk_test_x', fetch: f })
+    expect(await api.listPaidInvoices('sub_1')).toEqual([
+      { id: 'in_cycle', amount_paid: 3600, currency: 'eur', billing_reason: 'subscription_cycle', created: 100, period_start: 100, period_end: 3_153_700 },
+      { id: 'in_manual', amount_paid: 500, currency: 'eur', billing_reason: 'manual', created: 50, period_start: null, period_end: null },
+    ])
   })
 
   it('refunds every paid invoice through a credit note, with an idempotency key per invoice', async () => {

@@ -32,6 +32,9 @@ import { SESSION_ABSOLUTE_TTL_MS, SESSION_COOKIE_NAME, SESSION_TTL_MS } from '..
 import { createFakeEmailSender, createFakeRateLimiter, fakeConfig } from '../../src/testing/fakes.js'
 import type { BlobCache, CalendarProviders, EnginePorts, HostCoordinator, QueuePort } from '../../src/ports.js'
 import { FakeStripe } from './fake-stripe.js'
+import { deliverPending, MAX_ATTEMPTS } from '../../src/adapters/outbox.js'
+import { alertUnfinished } from '../../src/adapters/contract-service.js'
+import { runScheduledTasks } from '../../src/adapters/scheduled.js'
 
 const db = env.DB
 const BASE = 'https://punctual.test'
@@ -122,8 +125,8 @@ async function as(userId: string): Promise<{ cookie: string; csrf: string }> {
   return { cookie: `${SESSION_COOKIE_NAME}=${token}`, csrf: await crypto_.hash(`csrf|${idHash}`) }
 }
 let eventSeq = 0
-async function webhook(app: App, type: string, object: Record<string, unknown>): Promise<Response> {
-  const body = JSON.stringify({ id: `evt_cl_${++eventSeq}`, type, data: { object } })
+async function webhook(app: App, type: string, object: Record<string, unknown>, previous?: Record<string, unknown>, id = `evt_cl_${++eventSeq}`): Promise<Response> {
+  const body = JSON.stringify({ id, type, data: { object, ...(previous ? { previous_attributes: previous } : {}) } })
   const t = Math.floor(clock / 1000)
   const sig = `t=${t},v1=${await hmacSha256Hex(SECRET, `${t}.${body}`)}`
   return app.fetch(new Request(`${BASE}/webhooks/stripe`, { method: 'POST', body, headers: { 'content-type': 'application/json', 'stripe-signature': sig } }))
@@ -163,6 +166,24 @@ async function declare(path: ContractPath, email: string, fields: Record<string,
   expect(link, `link for ${email}`).toBeTruthy()
   return confirm(path, link!, fields)
 }
+/** The end of the period an invoice paid for (its line), in ms. */
+const paidThrough = (sub: string, invoice: string) => stripe.invoices.get(sub)!.find((i) => i.id === invoice)!.period_end! * 1000
+/** Make the email provider fail until the returned function is called. */
+function emailDown(): () => void {
+  const send = emails.send
+  emails.send = async () => {
+    throw new Error('email provider down')
+  }
+  return () => {
+    emails.send = send
+  }
+}
+const pendingEmail = (id: string) => db.prepare('SELECT * FROM pending_emails WHERE id = ?').bind(id).first<Record<string, unknown>>()
+/** The cron's email work (the whole cron runs in the last test of the outbox block). */
+const cron = async () => {
+  await alertUnfinished(onPorts, onPorts.billing!, clock)
+  await deliverPending(onPorts, onPorts.billing!, clock)
+}
 const count = async (table: string) => (await db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())!.n
 const stripeWrites = () => stripe.count('scheduleCancel') + stripe.count('cancelSubscription') + stripe.count('refundSubscription')
 
@@ -186,13 +207,16 @@ const SEATS_ONLY = { id: 'usr_cl_seat', email: 'cl-seat@example.test', name: 'Si
 const PORTAL = { id: 'usr_cl_portal', email: 'cl-portal@example.test', name: 'Pia Portal', slug: 'cl-portal' }
 const PORTAL_Y1 = { id: 'usr_cl_portal1', email: 'cl-portal1@example.test', name: 'Paz First', slug: 'cl-portal1' }
 const RESUMED = { id: 'usr_cl_resumed', email: 'cl-resumed@example.test', name: 'Rob Resumed', slug: 'cl-resumed' }
+const AGAIN = { id: 'usr_cl_again', email: 'cl-again@example.test', name: 'Ada Again', slug: 'cl-again' }
+const MONTHLY_OUT = { id: 'usr_cl_mout', email: 'cl-mout@example.test', name: 'Mo Monthly', slug: 'cl-mout' }
+const OWN_BUTTON = { id: 'usr_cl_own', email: 'cl-own@example.test', name: 'Oli Own', slug: 'cl-own' }
 const FREE = { id: 'usr_cl_free', email: 'cl-free@example.test', name: 'Free', slug: 'cl-free' }
 
 beforeAll(async () => {
   const user = 'INSERT INTO users (id,email,name,tz,slug,role,created_at) VALUES (?,?,?,?,?,?,?)'
   const et = `INSERT INTO event_types (id,owner_user_id,owner_team_id,scheduling_type,slug,title,duration_minutes,created_at) VALUES (?,?,?,?,?,?,?,?)`
   await db.batch([
-    ...[BUYER, BUYER2, RETURNING, TRIALER, WD_TRIAL, WD_PAID, WD_LATE, WD_EDGE, KEEPER, RENEWED, RENEWED_WISH, FIRST_YEAR, SEATS_ONLY, PORTAL, PORTAL_Y1, RESUMED, DATED, EXTRA, NOPLAN, FREE].map((u) =>
+    ...[BUYER, BUYER2, RETURNING, TRIALER, WD_TRIAL, WD_PAID, WD_LATE, WD_EDGE, KEEPER, RENEWED, RENEWED_WISH, FIRST_YEAR, SEATS_ONLY, PORTAL, PORTAL_Y1, RESUMED, AGAIN, MONTHLY_OUT, OWN_BUTTON, DATED, EXTRA, NOPLAN, FREE].map((u) =>
       db.prepare(user).bind(u.id, u.email, u.name, 'Europe/Berlin', u.slug, 'member', clock),
     ),
     db.prepare(et).bind('et_cl_free', FREE.id, null, 'personal', 'chat', 'Chat', 30, clock),
@@ -211,24 +235,33 @@ beforeAll(async () => {
   const sec = (days: number) => Math.floor((clock + days * DAY) / 1000)
   const yearly = (id: string, user: string, qty: number, created: number, start: number) =>
     stripe.sub(id, { user, status: 'active', interval: 'year', qty, created: sec(created), periodStart: sec(start), periodEnd: sec(start + 365) })
+  /** A paid invoice; its line's service period is [start, start + days). */
+  const inv = (id: string, amount: number, reason: string, start: number, days = 365, created = start) => ({
+    id, amount_paid: amount, currency: 'eur', billing_reason: reason, created: sec(created), period_start: sec(start), period_end: sec(start + days),
+  })
   await setRow(RENEWED.id, yearly('sub_cl_ren', RENEWED.id, 2, -400, -35))
   stripe.invoices.set('sub_cl_ren', [
-    { id: 'in_ren_seat', amount_paid: 600, currency: 'eur', billing_reason: 'subscription_update', created: sec(-10) },
-    { id: 'in_ren_cycle', amount_paid: 7200, currency: 'eur', billing_reason: 'subscription_cycle', created: sec(-35) },
-    { id: 'in_ren_first', amount_paid: 7200, currency: 'eur', billing_reason: 'subscription_create', created: sec(-400) },
+    inv('in_ren_seat', 600, 'subscription_update', -10, 355),
+    inv('in_ren_cycle', 7200, 'subscription_cycle', -35),
+    inv('in_ren_first', 7200, 'subscription_create', -400),
   ])
   await setRow(RENEWED_WISH.id, yearly('sub_cl_renw', RENEWED_WISH.id, 1, -400, -35))
-  stripe.invoices.set('sub_cl_renw', [{ id: 'in_renw_cycle', amount_paid: 3600, currency: 'eur', billing_reason: 'subscription_cycle', created: sec(-35) }])
+  stripe.invoices.set('sub_cl_renw', [inv('in_renw_cycle', 3600, 'subscription_cycle', -35)])
   await setRow(FIRST_YEAR.id, yearly('sub_cl_y1', FIRST_YEAR.id, 1, -35, -35))
-  stripe.invoices.set('sub_cl_y1', [{ id: 'in_y1_first', amount_paid: 3600, currency: 'eur', billing_reason: 'subscription_create', created: sec(-35) }])
+  stripe.invoices.set('sub_cl_y1', [inv('in_y1_first', 3600, 'subscription_create', -35)])
   await setRow(SEATS_ONLY.id, yearly('sub_cl_seat', SEATS_ONLY.id, 1, -100, -20))
-  stripe.invoices.set('sub_cl_seat', [{ id: 'in_seat_upd', amount_paid: 900, currency: 'eur', billing_reason: 'subscription_update', created: sec(-20) }])
+  stripe.invoices.set('sub_cl_seat', [inv('in_seat_upd', 900, 'subscription_update', -20)])
   await setRow(PORTAL.id, yearly('sub_cl_portal', PORTAL.id, 1, -400, -35))
-  stripe.invoices.set('sub_cl_portal', [{ id: 'in_portal_cycle', amount_paid: 3600, currency: 'eur', billing_reason: 'subscription_cycle', created: sec(-35) }])
+  stripe.invoices.set('sub_cl_portal', [inv('in_portal_cycle', 3600, 'subscription_cycle', -35)])
   await setRow(PORTAL_Y1.id, yearly('sub_cl_portal1', PORTAL_Y1.id, 1, -35, -35))
-  stripe.invoices.set('sub_cl_portal1', [{ id: 'in_portal1_first', amount_paid: 3600, currency: 'eur', billing_reason: 'subscription_create', created: sec(-35) }])
+  stripe.invoices.set('sub_cl_portal1', [inv('in_portal1_first', 3600, 'subscription_create', -35)])
   await setRow(RESUMED.id, yearly('sub_cl_resumed', RESUMED.id, 1, -400, -35))
-  stripe.invoices.set('sub_cl_resumed', [{ id: 'in_resumed_cycle', amount_paid: 3600, currency: 'eur', billing_reason: 'subscription_cycle', created: sec(-35) }])
+  stripe.invoices.set('sub_cl_resumed', [inv('in_resumed_cycle', 3600, 'subscription_cycle', -35)])
+  await setRow(AGAIN.id, yearly('sub_cl_again', AGAIN.id, 1, -400, -35))
+  stripe.invoices.set('sub_cl_again', [inv('in_again_cycle', 3600, 'subscription_cycle', -35)])
+  await setRow(MONTHLY_OUT.id, stripe.sub('sub_cl_mout', { user: MONTHLY_OUT.id, status: 'active', qty: 1, periodStart: sec(-10), periodEnd: sec(20) }))
+  stripe.invoices.set('sub_cl_mout', [inv('in_mout', 400, 'subscription_cycle', -10, 30)])
+  await setRow(OWN_BUTTON.id, stripe.sub('sub_cl_own', { user: OWN_BUTTON.id, status: 'active' }))
   await setRow(DATED.id, stripe.sub('sub_cl_dated', { user: DATED.id, status: 'active', periodEnd: trialEnd(5) }))
   await setRow(EXTRA.id, stripe.sub('sub_cl_extra', { user: EXTRA.id, status: 'active' }))
 })
@@ -746,7 +779,9 @@ describe('a yearly plan that has renewed: one month\'s notice, the unused part r
     expect(res.status).toBe(200)
     const at = Math.floor(addMonths(clock, 1) / 1000)
     expect(stripe.last('scheduleCancel')).toEqual({ subscriptionId: 'sub_cl_ren', at })
-    const periodEnd = stripe.subs.get('sub_cl_ren')!.items.data[0]!.current_period_end! * 1000
+    // The paid year's end from its invoice: Stripe shortens the subscription's own period end to the cancel date.
+    const periodEnd = paidThrough('sub_cl_ren', 'in_ren_cycle')
+    expect(stripe.subs.get('sub_cl_ren')!.items.data[0]!.current_period_end).toBe(at)
     const expected = partRefund({ invoiceId: 'in_ren_cycle', invoicePaidMinor: 7200, currency: 'eur', seats: 2, unitMinor: 3600, endsAt: at * 1000, periodEnd })
     expect(expected.refundMinor).toBeGreaterThan(0)
     const amount = formatMoney(expected.refundMinor, 'eur')
@@ -782,70 +817,244 @@ describe('a yearly plan that has renewed: one month\'s notice, the unused part r
   })
 })
 
-describe('one cancellation rule: the Stripe customer portal and the Dashboard get the renewed-yearly handling too', () => {
-  /** What the portal does: cancel at the end of the period, no Daybound mark. */
-  const portalCancel = (id: string) => {
-    const sub = stripe.subs.get(id)!
-    sub.cancel_at_period_end = true
-    sub.cancel_at = sub.items.data[0]!.current_period_end!
-  }
-  const declId = (id: string) => `decl_stripe_${id}_${stripe.subs.get(id)!.items.data[0]!.current_period_end}`
-
-  it('a renewed yearly plan cancelled in the portal ends one month later; support gets "Refund by hand", the customer is told; a repeated event changes nothing', async () => {
-    portalCancel('sub_cl_portal')
+describe('one way to cancel: Daybound\'s own flow, also from Settings → Billing', () => {
+  it('Settings → Billing has "Cancel plan"; it opens the same confirmation page, and only its button acts', async () => {
+    const who = await as(OWN_BUTTON.id)
+    const page = await (await get(on, '/dashboard/settings/billing', who.cookie)).text()
+    expect(page).toContain('action="/dashboard/billing/cancel"')
+    expect(page).toContain('Cancel plan')
+    expect(page).not.toMatch(/cancel,? on Stripe/i)
+    const writes = stripeWrites()
+    const res = await post(on, '/dashboard/billing/cancel', { csrf: who.csrf }, { cookie: who.cookie })
+    expect(res.status).toBe(303)
+    const to = res.headers.get('location')!
+    expect(to).toMatch(/^\/cancel-contract\/confirm\?t=req_/)
+    const confirmPage = await (await get(on, to)).text()
+    expect(confirmPage).toContain('Cancel now')
+    expect(confirmPage).toContain(OWN_BUTTON.email)
+    expect(stripeWrites()).toBe(writes) // opening changes nothing
     const from = emails.sent.length
-    expect((await webhook(on, 'customer.subscription.updated', { id: 'sub_cl_portal' })).status).toBe(200)
-    const at = Math.floor(addMonths(clock, 1) / 1000)
-    expect(stripe.last('scheduleCancel')).toEqual({ subscriptionId: 'sub_cl_portal', at })
-    expect(stripe.subs.get('sub_cl_portal')!.cancel_at).toBe(at)
-    const support = mailsTo(SUPPORT, from)
+    const done = await confirm('/cancel-contract', decodeURIComponent(to.split('t=')[1]!), { name: OWN_BUTTON.name, end: 'earliest' })
+    expect(done.status).toBe(200)
+    expect(stripe.last('scheduleCancel')).toEqual({ subscriptionId: 'sub_cl_own', at: 'period_end' })
+    expect(mailsTo(OWN_BUTTON.email, from).some((m) => m.subject.startsWith('We received'))).toBe(true)
+    // Ending now: the page offers "Keep my plan" instead.
+    const after = await (await get(on, '/dashboard/settings/billing', who.cookie)).text()
+    expect(after).toContain('Keep my plan')
+    expect(after).not.toContain('action="/dashboard/billing/cancel"')
+  })
+
+  it('"Cancel plan" needs the session\'s CSRF token, and an account without a plan of its own gets no link', async () => {
+    const who = await as(OWN_BUTTON.id)
+    expect((await post(on, '/dashboard/billing/cancel', { csrf: 'nope' }, { cookie: who.cookie })).status).toBe(403)
+    const free = await as(FREE.id)
+    const res = await post(on, '/dashboard/billing/cancel', { csrf: free.csrf }, { cookie: free.cookie })
+    expect(res.headers.get('location')).toBe('/dashboard/settings/billing')
+  })
+
+  it('cancel → keep → cancel: each cancellation gets fresh notice, a fresh calculation from the paid year, and fresh emails', async () => {
+    const periodEnd = paidThrough('sub_cl_again', 'in_again_cycle')
+    const who = await as(AGAIN.id)
+    const cancelOnce = async () => {
+      const res = await post(on, '/dashboard/billing/cancel', { csrf: who.csrf }, { cookie: who.cookie })
+      const link = decodeURIComponent(res.headers.get('location')!.split('t=')[1]!)
+      const from = emails.sent.length
+      expect((await confirm('/cancel-contract', link, { name: AGAIN.name, end: 'earliest' })).status).toBe(200)
+      return from
+    }
+    const first = await cancelOnce()
+    const at1 = Math.floor(addMonths(clock, 1) / 1000)
+    expect(stripe.last('scheduleCancel')).toEqual({ subscriptionId: 'sub_cl_again', at: at1 })
+    const refund1 = partRefund({ invoiceId: 'in_again_cycle', invoicePaidMinor: 3600, currency: 'eur', seats: 1, unitMinor: 3600, endsAt: at1 * 1000, periodEnd })
+    expect(mailsTo(SUPPORT, first).map((m) => m.subject)).toEqual([expect.stringMatching(new RegExp(`^Refund by hand: ${formatMoney(refund1.refundMinor, 'eur').replace('.', '\\.')} to `))])
+
+    // Keep my plan: Stripe's period end comes back, the mark is cleared.
+    expect((await post(on, '/dashboard/billing/resume', { csrf: who.csrf }, { cookie: who.cookie })).status).toBe(303)
+    expect(stripe.subs.get('sub_cl_again')!.cancel_at).toBeNull()
+    expect(stripe.subs.get('sub_cl_again')!.metadata['daybound_cancel']).toBeUndefined()
+
+    clock += 10 * DAY
+    const second = await cancelOnce()
+    const at2 = Math.floor(addMonths(clock, 1) / 1000)
+    expect(stripe.last('scheduleCancel')).toEqual({ subscriptionId: 'sub_cl_again', at: at2 })
+    const refund2 = partRefund({ invoiceId: 'in_again_cycle', invoicePaidMinor: 3600, currency: 'eur', seats: 1, unitMinor: 3600, endsAt: at2 * 1000, periodEnd })
+    expect(refund2.refundMinor).toBeLessThan(refund1.refundMinor)
+    const support = mailsTo(SUPPORT, second)
     expect(support).toHaveLength(1)
-    expect(support[0]!.subject).toMatch(new RegExp(`^Refund by hand: €[\\d.]+ to ${PORTAL.email} \\(${declId('sub_cl_portal')}\\)$`))
-    expect(support[0]!.text).toContain('in_portal_cycle')
-    const receipt = mailsTo(PORTAL.email, from)
-    expect(receipt).toHaveLength(1)
-    expect(receipt[0]!.text).toContain('We will refund the unused part')
-    const row = await db.prepare('SELECT outcome, ends_at, matched_user_id FROM contract_declarations WHERE id = ?').bind(declId('sub_cl_portal')).first()
-    expect(row).toEqual({ outcome: 'scheduled', ends_at: at * 1000, matched_user_id: PORTAL.id })
-    // The update our own change causes, and any repeat, do nothing more.
-    const calls = stripe.count('scheduleCancel')
-    await webhook(on, 'customer.subscription.updated', { id: 'sub_cl_portal' })
-    await webhook(on, 'customer.subscription.updated', { id: 'sub_cl_portal' })
-    expect(stripe.count('scheduleCancel')).toBe(calls)
-    expect(emails.sent.length).toBe(from + 2)
+    expect(support[0]!.subject).toContain(formatMoney(refund2.refundMinor, 'eur'))
+    expect(mailsTo(AGAIN.email, second).find((m) => m.subject.startsWith('We received'))!.text).toContain(`We will refund the unused part, ${formatMoney(refund2.refundMinor, 'eur')}`)
+    const rows = await db.prepare(`SELECT outcome, ends_at FROM contract_declarations WHERE email = ? ORDER BY received_at`).bind(AGAIN.email).all()
+    expect(rows.results).toEqual([
+      { outcome: 'scheduled', ends_at: at1 * 1000 },
+      { outcome: 'scheduled', ends_at: at2 * 1000 },
+    ])
+  })
+})
+
+describe('a plan ended outside Daybound: support is alerted, nothing is changed', () => {
+  /** What the Stripe Dashboard does to a subscription, and the event it sends. */
+  const setEnd = (id: string, at: number | null) => {
+    const sub = stripe.subs.get(id)!
+    const before = { cancel_at: sub.cancel_at }
+    sub.cancel_at = at
+    sub.cancel_at_period_end = false
+    if (at && at < sub.items.data[0]!.current_period_end!) sub.items.data[0]!.current_period_end = at // Stripe shortens the period
+    return { object: structuredClone(sub) as unknown as Record<string, unknown>, before }
+  }
+  const alerts = (from: number) => mailsTo(SUPPORT, from).filter((m) => m.subject.startsWith('Plan ended outside Daybound'))
+
+  it('a date set in the Dashboard: no Stripe change; support gets the refund worked out from the ORIGINAL paid-through date', async () => {
+    const periodEnd = paidThrough('sub_cl_portal', 'in_portal_cycle')
+    const at = Math.floor((clock + 20 * DAY) / 1000)
+    const { object, before } = setEnd('sub_cl_portal', at)
+    const writes = stripeWrites()
+    const from = emails.sent.length
+    expect((await webhook(on, 'customer.subscription.updated', object, before, 'evt_out_1')).status).toBe(200)
+    expect(stripeWrites()).toBe(writes)
+    expect(stripe.subs.get('sub_cl_portal')!.cancel_at).toBe(at)
+    const expected = partRefund({ invoiceId: 'in_portal_cycle', invoicePaidMinor: 3600, currency: 'eur', seats: 1, unitMinor: 3600, endsAt: at * 1000, periodEnd })
+    const amount = formatMoney(expected.refundMinor, 'eur')
+    const mail = alerts(from)
+    expect(mail).toHaveLength(1)
+    expect(mail[0]!.subject).toBe(`Plan ended outside Daybound — check refund: ${amount} (${PORTAL.email})`)
+    for (const line of ['Daybound changed nothing', 'in_portal_cycle', 'sub_cl_portal', 'evt_out_1', `= ${amount}`, 'one month after the cancellation']) expect(mail[0]!.text).toContain(line)
+    expect(mailsTo(PORTAL.email, from)).toHaveLength(0) // nothing goes to the customer from here
+    expect(await pendingEmail('outside:sub_cl_portal:evt_out_1')).toMatchObject({ kind: 'outside_end', attempts: 1 })
+    expect((await pendingEmail('outside:sub_cl_portal:evt_out_1'))!['sent_at']).not.toBeNull()
+    // The same event again, or a change that did not touch the end: nothing more.
+    await webhook(on, 'customer.subscription.updated', object, before, 'evt_out_1')
+    await webhook(on, 'customer.subscription.updated', object, { items: {} })
+    expect(alerts(from)).toHaveLength(1)
   })
 
-  it('Daybound\'s own cancel form is not handled a second time by the webhook', async () => {
-    stripe.subs.get('sub_cl_ren')!.cancel_at_period_end = false
+  it('cancelled at once in the Dashboard (a first-year plan): an alert with the unused part; a monthly plan too', async () => {
+    const from = emails.sent.length
+    const sub = stripe.subs.get('sub_cl_portal1')!
+    Object.assign(sub, { status: 'canceled', canceled_at: Math.floor(clock / 1000), ended_at: Math.floor(clock / 1000), cancellation_details: { comment: null, reason: 'cancellation_requested' } })
+    await webhook(on, 'customer.subscription.deleted', structuredClone(sub) as unknown as Record<string, unknown>)
+    const expected = partRefund({ invoiceId: 'in_portal1_first', invoicePaidMinor: 3600, currency: 'eur', seats: 1, unitMinor: 3600, endsAt: Math.floor(clock / 1000) * 1000, periodEnd: paidThrough('sub_cl_portal1', 'in_portal1_first') })
+    const mail = alerts(from)
+    expect(mail).toHaveLength(1)
+    expect(mail[0]!.subject).toBe(`Plan ended outside Daybound — check refund: ${formatMoney(expected.refundMinor, 'eur')} (${PORTAL_Y1.email})`)
+    expect(mail[0]!.text).toContain('cancelled at once')
+    expect(mail[0]!.text).not.toContain('one month after the cancellation') // not renewed
+
+    const m = stripe.subs.get('sub_cl_mout')!
+    Object.assign(m, { status: 'canceled', canceled_at: Math.floor(clock / 1000), ended_at: Math.floor(clock / 1000), cancellation_details: { comment: null, reason: 'cancellation_requested' } })
+    await webhook(on, 'customer.subscription.deleted', structuredClone(m) as unknown as Record<string, unknown>)
+    const monthly = alerts(from).find((x) => x.subject.includes(MONTHLY_OUT.email))!
+    const total = Math.round((paidThrough('sub_cl_mout', 'in_mout') - stripe.invoices.get('sub_cl_mout')![0]!.period_start! * 1000) / DAY)
+    const unused = Math.round((paidThrough('sub_cl_mout', 'in_mout') - Math.floor(clock / 1000) * 1000) / DAY)
+    expect(monthly.subject).toContain(formatMoney(Math.round((400 * unused) / total), 'eur'))
+    expect(monthly.text).toContain(`${unused} of ${total} days are unused`)
+  })
+
+  it('cancel → keep → cancel outside Daybound: a fresh alert each time it is set to end', async () => {
+    const from = emails.sent.length
+    const a = setEnd('sub_cl_resumed', Math.floor((clock + 40 * DAY) / 1000))
+    await webhook(on, 'customer.subscription.updated', a.object, a.before)
+    const b = setEnd('sub_cl_resumed', null)
+    stripe.subs.get('sub_cl_resumed')!.items.data[0]!.current_period_end = paidThrough('sub_cl_resumed', 'in_resumed_cycle') / 1000
+    await webhook(on, 'customer.subscription.updated', b.object, b.before)
+    expect(alerts(from)).toHaveLength(1)
+    const c = setEnd('sub_cl_resumed', Math.floor((clock + 60 * DAY) / 1000))
+    await webhook(on, 'customer.subscription.updated', c.object, c.before)
+    const mail = alerts(from)
+    expect(mail).toHaveLength(2)
+    expect(mail[0]!.subject).not.toBe(mail[1]!.subject) // a later end: less to refund
+  })
+
+  it('Daybound\'s own ends never alert: its cancel form (the mark), a withdrawal or duplicate (the comment), a date it set being reached, or non-payment', async () => {
+    const from = emails.sent.length
+    // The cancel form wrote cancel_at and the mark in one call; the event shows both.
+    stripe.subs.get('sub_cl_renw')!.cancel_at = null
+    await declare('/cancel-contract', RENEWED_WISH.email, { name: 'Will', end: 'earliest' })
+    const own = stripe.subs.get('sub_cl_renw')!
+    expect(own.metadata['daybound_cancel']).toBe(String(own.cancel_at))
+    await webhook(on, 'customer.subscription.updated', structuredClone(own) as unknown as Record<string, unknown>, { cancel_at: null })
+    const t = Math.floor(clock / 1000)
+    const ended = (o: Partial<StripeSubscription>) => webhook(on, 'customer.subscription.deleted', { ...structuredClone(own), status: 'canceled', ...o } as unknown as Record<string, unknown>)
+    await ended({ canceled_at: t, ended_at: t, cancellation_details: { comment: 'daybound:withdrawal', reason: 'cancellation_requested' } })
+    await ended({ canceled_at: t - 30 * 86_400, ended_at: t, cancellation_details: { comment: null, reason: 'cancellation_requested' } })
+    await ended({ canceled_at: t, ended_at: t, cancellation_details: { comment: null, reason: 'payment_failed' } })
+    expect(alerts(from)).toHaveLength(0)
+  })
+})
+
+describe('emails that must not be lost: stored first, sent by the cron when sending fails', () => {
+  it('an alert whose email fails stays pending and the 5-minute cron sends it once', async () => {
+    const restore = emailDown()
+    const at = Math.floor((clock + 50 * DAY) / 1000)
+    const sub = stripe.subs.get('sub_cl_portal')!
+    sub.cancel_at = at
+    try {
+      expect((await webhook(on, 'customer.subscription.updated', structuredClone(sub) as unknown as Record<string, unknown>, { cancel_at: null }, 'evt_out_down')).status).toBe(200)
+    } finally {
+      restore()
+    }
+    const row = await pendingEmail('outside:sub_cl_portal:evt_out_down')
+    expect(row).toMatchObject({ sent_at: null, gave_up_at: null, attempts: 1, last_error: 'email provider down', claimed_at: null })
+    const from = emails.sent.length
+    await cron()
+    expect(emails.sent.slice(from).filter((m) => m.subject.startsWith('Plan ended outside Daybound'))).toHaveLength(1)
+    expect((await pendingEmail('outside:sub_cl_portal:evt_out_down'))!['sent_at']).not.toBeNull()
+    await cron()
+    expect(emails.sent.slice(from).filter((m) => m.subject.startsWith('Plan ended outside Daybound'))).toHaveLength(1)
+  })
+
+  it('a cancellation whose emails fail: the receipt and the refund note are kept and sent by the cron', async () => {
     stripe.subs.get('sub_cl_ren')!.cancel_at = null
-    await declare('/cancel-contract', RENEWED.email, { name: 'Rita', end: 'earliest' })
-    const calls = stripe.count('scheduleCancel')
+    stripe.subs.get('sub_cl_ren')!.cancel_at_period_end = false
+    const { link } = await requestLink('/cancel-contract', RENEWED.email)
+    const restore = emailDown()
+    try {
+      expect((await confirm('/cancel-contract', link!, { name: 'Rita', end: 'earliest' })).status).toBe(200)
+    } finally {
+      restore()
+    }
+    const decl = (await db.prepare(`SELECT id, outcome FROM contract_declarations WHERE email = ? ORDER BY received_at DESC`).bind(RENEWED.email).first<{ id: string; outcome: string }>())!
+    expect(decl.outcome).toBe('scheduled')
+    for (const kind of ['receipt', 'refund']) expect((await pendingEmail(`${decl.id}:${kind}`))!['sent_at'], kind).toBeNull()
     const from = emails.sent.length
-    await webhook(on, 'customer.subscription.updated', { id: 'sub_cl_ren' })
-    expect(stripe.count('scheduleCancel')).toBe(calls)
-    expect(emails.sent.length).toBe(from)
+    await cron()
+    expect(mailsTo(RENEWED.email, from).filter((m) => m.subject.startsWith('We received'))).toHaveLength(1)
+    expect(mailsTo(SUPPORT, from).filter((m) => m.subject.startsWith('Refund by hand'))).toHaveLength(1)
   })
 
-  it('a plan in its first year cancelled in the portal keeps the portal\'s end (end of the paid period), no refund', async () => {
-    portalCancel('sub_cl_portal1')
-    const calls = stripe.count('scheduleCancel')
-    const from = emails.sent.length
-    await webhook(on, 'customer.subscription.updated', { id: 'sub_cl_portal1' })
-    expect(stripe.count('scheduleCancel')).toBe(calls)
-    expect(emails.sent.length).toBe(from)
-  })
-
-  it('a run interrupted after the claim is finished on Stripe\'s retry', async () => {
-    portalCancel('sub_cl_resumed')
+  it('gives up after a day of tries, with a log line, and keeps the row', async () => {
     await db
-      .prepare(`INSERT INTO contract_declarations (id, kind, received_at, name, email, contract, outcome) VALUES (?, 'cancel', ?, 'Rob', ?, 'Daybound plan', 'received')`)
-      .bind(declId('sub_cl_resumed'), clock, RESUMED.email)
+      .prepare(`INSERT INTO pending_emails (id, kind, to_address, subject, text_body, html_body, created_at, attempts) VALUES ('test:giveup', 'test', ?, 'S', 'T', 'H', ?, ?)`)
+      .bind(SUPPORT, clock, MAX_ATTEMPTS - 1)
+      .run()
+    const errors: string[] = []
+    const log = console.error
+    console.error = (...a: unknown[]) => void errors.push(String(a[0]))
+    const restore = emailDown()
+    try {
+      await cron()
+    } finally {
+      restore()
+      console.error = log
+    }
+    expect(await pendingEmail('test:giveup')).toMatchObject({ attempts: MAX_ATTEMPTS, sent_at: null })
+    expect((await pendingEmail('test:giveup'))!['gave_up_at']).not.toBeNull()
+    expect(errors.some((e) => e.includes('test:giveup') && e.includes('GAVE UP'))).toBe(true)
+    const from = emails.sent.length
+    await cron()
+    expect(emails.sent.slice(from).some((m) => m.subject === 'S')).toBe(false)
+  })
+
+  it('a cancellation stopped mid-way (still "received" 15 minutes on) is reported to support, once', async () => {
+    await db
+      .prepare(`INSERT INTO contract_declarations (id, kind, received_at, name, email, contract, outcome) VALUES ('decl_stuck', 'cancel', ?, 'Stu', 'stu@example.test', 'Daybound plan', 'received')`)
+      .bind(clock - 20 * 60_000)
       .run()
     const from = emails.sent.length
-    await webhook(on, 'customer.subscription.updated', { id: 'sub_cl_resumed' })
-    expect(stripe.last('scheduleCancel')).toMatchObject({ subscriptionId: 'sub_cl_resumed' })
-    expect(mailsTo(SUPPORT, from)).toHaveLength(1)
-    expect((await db.prepare('SELECT outcome FROM contract_declarations WHERE id = ?').bind(declId('sub_cl_resumed')).first())?.['outcome']).toBe('scheduled')
+    await runScheduledTasks(onPorts, clock)
+    await runScheduledTasks(onPorts, clock)
+    const mail = mailsTo(SUPPORT, from).filter((m) => m.subject.startsWith('Cancellation not finished automatically'))
+    expect(mail).toHaveLength(1)
+    expect(mail[0]!.subject).toContain('decl_stuck')
   })
 })
 
@@ -860,5 +1069,10 @@ describe('the terms describe what was built', () => {
     expect(html).toContain('open the link we send to that inbox (it works once, for 7 days)')
     expect(html).toContain('Nothing changes before you press that button.')
     expect(html).toContain('these terms in full and the withdrawal instructions')
+    // One way to cancel: Daybound's page (or Settings → Billing → Cancel plan), never Stripe's portal.
+    expect(html).toContain('&ldquo;Cancel plan&rdquo; under Settings &rarr; Billing opens the same page')
+    expect(html).toContain('is only for your card and your invoices; you cannot cancel there')
+    expect(html).not.toContain('including under Manage billing')
+    expect(html).toContain('one month&rsquo;s notice; we then refund the part of the year you have paid for but not used')
   })
 })
