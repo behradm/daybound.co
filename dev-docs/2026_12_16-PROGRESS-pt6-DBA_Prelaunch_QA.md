@@ -1,17 +1,18 @@
 ---
 date_created: 2026-12-16
-date_edited: 2026-12-17T12:00
+date_edited: 2026-12-17T14:00
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
 status: PROGRESS
 series: daybound-booking-app
 part: 6
 lineage: ["DBA"]
 progress:
-  start_line: 67
+  start_line: 68
   start_heading: "## Progress"
   updated_by: Claude
   summary: >
-    Walkthrough done and merged. Open: admin logo on every team page (fix assigned 17.12.2026).
+    Walkthrough done and merged. Admin logo leak fixed 17.12.2026: the instance company logo and brand
+    no longer head any team page, team list or team social card (committed on the pt6 branch, not merged).
 executive_summary: >
   Check every Daybound function end to end on the merged version before it goes live,
   then connect Google Calendar and Microsoft so calendars can be tested too.
@@ -65,6 +66,15 @@ pt3 (homepage) and pt5 (dashboard redesign) came from origin/feat/pt3-DBA_Homepa
 **Open:** Microsoft — Daybound connects Outlook / Microsoft 365 calendars, but has no "Microsoft Teams link" meeting location (only Google Meet, own link, phone, in person). Asked Behrad.
 
 ## Progress
+
+### 2026-12-17 — Claude (logo fix)
+
+- **State:** walkthrough finding 9 fixed and committed on feat/pt6-DBA_Prelaunch_QA (not pushed, not merged).
+- **Changed:** Root cause: the booking-page lookup (`bookingPageContext`, src/adapters/d1/repositories.ts) read the instance "Company logo" from instance_settings, and the team branch of the page head (`pageHead`, src/http/pages/booking.ts) showed it with the instance brand name beside it. The same logo also headed the team list page `/:team` (src/http/pages/profile.ts) and the team social card (src/http/og/route.ts); a team that hides its name was renamed to the brand ("Daybound") on the list page heading and in the booking page title. Now: a team page is headed by its event type's own logo only (no label beside it), otherwise no head row; the team's own look (logo, colours) still applies; a hidden-name team shows "Choose a meeting type" / the bare event title, never the brand. The company logo stays only on the operator's own surfaces: the instance home page (index mode) and the Admin page. Emails and personal pages never used it (checked: no logo in src/core/email-templates.ts or src/adapters/notify.ts). Embeds render the same pages, so they are fixed too.
+- **Proof:** 6 rewritten tests failed before the fix, pass after (test/core/booking-page.test.ts, test/core/profile-page.test.ts, test/workers/logos.test.ts ×3, test/workers/smoke.test.ts). typecheck 0; npm test 1427/1427 (core 907, workers 520); cli: npm ci, typecheck, 43/43 tests, build OK.
+- **Owner:** Claude (agent)
+- **Blocker:** none
+- **Next:** Behrad QA on /okafor-team/team-intro and /okafor-team with an admin logo uploaded; merge into local main.
 
 ### 2026-12-17 — Claude
 

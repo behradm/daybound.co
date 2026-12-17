@@ -16,7 +16,6 @@
  * an implementation that closes over tenant_id.
  */
 
-import { companyLogoFrom } from '../../core/domain/media.js'
 import type { HomeOwner } from '../../core/domain/home.js'
 import type { NotificationChannel } from '../../core/domain/chat-notify.js'
 import { createPollRepository } from './polls.js'
@@ -275,8 +274,6 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
            t.id AS t_id, t.name AS t_name, t.slug AS t_slug, t.logo_key AS t_logo_key, t.show_name AS t_show_name, t.created_at AS t_created_at,
            t.booking_accent AS t_booking_accent, t.booking_bg_color AS t_booking_bg_color, t.booking_bg_image_key AS t_booking_bg_image_key,
            t.booking_preset AS t_booking_preset, t.booking_font AS t_booking_font, t.booking_logo_key AS t_booking_logo_key, t.booking_video_key AS t_booking_video_key, t.booking_headline AS t_booking_headline, t.booking_note AS t_booking_note,
-           NULLIF((SELECT value FROM instance_settings WHERE key = 'company_logo_key'), '') AS company_logo_key,
-           (SELECT value FROM instance_settings WHERE key = 'company_logo_shape') AS company_logo_shape,
            et.*
          FROM event_types et
          LEFT JOIN users u ON u.id = et.owner_user_id
@@ -341,10 +338,9 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
               booking_headline: row['t_booking_headline'],
               booking_note: row['t_booking_note'],
             })
-      // The company logo rides along in the same round trip (two scalar
-      // subqueries) rather than costing the page a second D1 call.
-      const companyLogo = companyLogoFrom(row['company_logo_key'], row['company_logo_shape'])
-      return host && eventType ? { host, eventType, team, companyLogo } : null
+      // No instance company logo here: that is the operator's own mark, and
+      // this context feeds customers' pages (booking, confirm, social card).
+      return host && eventType ? { host, eventType, team } : null
     },
 
     async listForUser(userId) {

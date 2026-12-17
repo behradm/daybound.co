@@ -20,7 +20,6 @@ import type { BookingDayStats, InsightEvent, InsightsPeriod, InsightsViews } fro
 import type { ChannelOwnerKind, NotificationChannel } from './core/domain/chat-notify.js'
 import type { WebhookEvent,
   ApiKey,
-  CompanyLogo,
   Booking,
   CalendarConnection,
   EventType,
@@ -301,7 +300,7 @@ export interface EventTypeRepository {
   bookingPageContext(
     ownerSlug: string,
     eventSlug: string,
-  ): Promise<{ host: User; eventType: EventType; team: Team | null; companyLogo: CompanyLogo | null } | null>
+  ): Promise<{ host: User; eventType: EventType; team: Team | null } | null>
   listForUser(userId: string): Promise<EventType[]>
   listForTeam(teamId: string): Promise<EventType[]>
   /**

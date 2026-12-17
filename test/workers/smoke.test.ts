@@ -454,7 +454,7 @@ describe('a team-owned event type has a working public booking page', () => {
     expect(body).not.toContain('/team-member/team-intro')
   })
 
-  it('is headed by the company logo in its shape, read in the same round trip as the page context', async () => {
+  it("is never headed by the instance's company logo — the operator's logo is not a customer's brand", async () => {
     const key = `${'ab'.repeat(32)}-thumb.webp`
     const now = Date.now()
     await env.DB.batch([
@@ -465,16 +465,17 @@ describe('a team-owned event type has a working public booking page', () => {
     const res = await worker.fetch(new Request('https://punctual.sh/sales-team/team-intro'), env, createExecutionContext())
     expect(res.status).toBe(200)
     const body = await res.text()
-    expect(body).toContain(`/avatars/${'ab'.repeat(32)}-fit.webp`)
-    expect(body).not.toContain(`/avatars/${key}`)
+    expect(body).not.toContain(`/avatars/${'ab'.repeat(32)}`)
+    expect(body).not.toContain('class="pu-host"')
     // The team's name is a suffix after the hosts, not the header.
     expect(body).toContain('<span class="pu-hosts-team">(Sales)</span>')
     expect(body).toContain('<title>Team intro call · Sales</title>')
-
-    // A removed logo is an empty key, which the page treats as none.
+    const profileRes = await worker.fetch(new Request('https://punctual.sh/sales-team'), env, createExecutionContext())
+    expect(profileRes.status).toBe(200)
+    const profile = await profileRes.text()
+    expect(profile).toContain('Team intro call')
+    expect(profile).not.toContain(`/avatars/${'ab'.repeat(32)}`)
     await env.DB.prepare("UPDATE instance_settings SET value = '' WHERE key = 'company_logo_key'").run()
-    const again = await (await worker.fetch(new Request('https://punctual.sh/sales-team/team-intro'), env, createExecutionContext())).text()
-    expect(again).not.toContain('/avatars/')
   })
 })
 

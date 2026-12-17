@@ -16,12 +16,12 @@
  * teaser: the host, then the list.
  */
 
-import type { CompanyLogo, EventType, Team, User } from '../../core/domain/types.js'
+import type { EventType, Team, User } from '../../core/domain/types.js'
 import type { BookingLook } from '../../core/domain/booking-look.js'
 import type { EmbedOptions } from '../embed-options.js'
-import { avatarHtml, embedQuery, escapeHtml, locationLabel, logoHtml, shellFoot, shellHead } from './booking.js'
+import { avatarHtml, embedQuery, escapeHtml, locationLabel, shellFoot, shellHead } from './booking.js'
 
-export type ProfileOwner = { kind: 'user'; user: User } | { kind: 'team'; team: Team; companyLogo: CompanyLogo | null }
+export type ProfileOwner = { kind: 'user'; user: User } | { kind: 'team'; team: Team }
 
 /**
  * The meeting types a public `/:slug` page may list: the owner's own (a
@@ -51,31 +51,40 @@ export interface ProfilePageData {
   panel: boolean
 }
 
-/** The name the page is headed by. A team that hides its name shows the brand. */
-export function profileName(owner: ProfileOwner, brandName: string): string {
+/**
+ * The name the page is headed by — null for a team that hides its name.
+ * Never the instance's brand: that is the operator's, not the customer's.
+ */
+export function profileName(owner: ProfileOwner): string | null {
   if (owner.kind === 'user') return owner.user.name || owner.user.slug
-  return owner.team.showName === false ? brandName : owner.team.name
+  return owner.team.showName === false ? null : owner.team.name
 }
 
+const CHOOSE = 'Choose a meeting type'
+
 function header(d: ProfilePageData): string {
-  const name = profileName(d.owner, d.brandName)
-  let mark: string
+  const name = profileName(d.owner)
+  // A team that hides its name has no head row (the booking page's rule):
+  // the prompt is the heading. Its own look still applies.
+  if (name === null) {
+    return `<header class="pu-event-header">
+  <h1>${CHOOSE}</h1>
+</header>`
+  }
   let sub = ''
   if (d.owner.kind === 'user') {
     const u = d.owner.user
-    mark = avatarHtml({ key: u.avatarKey, name, size: 56 })
     const parts = [u.jobTitle, u.company].filter((s): s is string => Boolean(s)).map(escapeHtml)
     if (parts.length > 0) sub = `<p class="pu-host-org">${parts.join(', ')}</p>`
-  } else {
-    const logo = d.owner.companyLogo
-    mark = logo ? logoHtml({ key: logo.key, shape: logo.shape, name, size: 56 }) : avatarHtml({ key: null, name, size: 56 })
   }
+  // A team's mark is its initials — never the instance's company logo.
+  const mark = avatarHtml({ key: d.owner.kind === 'user' ? d.owner.user.avatarKey : null, name, size: 56 })
   return `<header class="pu-event-header">
   <div class="pu-host">
     ${mark}
     <div><h1 class="pu-host-name">${escapeHtml(name)}</h1>${sub}</div>
   </div>
-  <p class="pu-muted">Choose a meeting type.</p>
+  <p class="pu-muted">${CHOOSE}.</p>
 </header>`
 }
 
@@ -94,7 +103,7 @@ function item(d: ProfilePageData, et: EventType): string {
 
 export function profilePage(d: ProfilePageData): string {
   const base = d.baseUrl.replace(/\/$/, '')
-  const name = profileName(d.owner, d.brandName)
+  const name = profileName(d.owner) ?? CHOOSE
   const operator = d.owner.kind === 'user' ? d.owner.user.company : null
   return (
     shellHead({

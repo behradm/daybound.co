@@ -17,7 +17,7 @@
 
 import type { ResolvedHost } from '../../core/domain/hosts.js'
 import { fitKeyFor, type LogoShape } from '../../core/domain/media.js'
-import type { CompanyLogo,
+import type {
   Team, EventType, Slot, User } from '../../core/domain/types.js'
 import { effectiveQuestions } from '../../core/domain/booking-service.js'
 import { slotStateClassName } from '../../core/slot-state.js'
@@ -213,14 +213,11 @@ export function slotsSkeleton(): string {
 export interface BookingPageData {
   host: User
   /**
-   * The owning team, for a team-owned page. It no longer heads the page:
-   * the company logo does, and the team's name (if it chose to show it) is
-   * a modest suffix after the hosts' names in `hostsRow`.
+   * The owning team, for a team-owned page. Its name (if it chose to show
+   * it) is a modest suffix after the hosts' names in `hostsRow`, not a head.
    */
   team?: Team | null
-  /** The instance's company logo, heading team pages. Absent on a personal page's render, or when none is set. */
-  companyLogo?: CompanyLogo | null
-  /** The instance's brand name, shown beside a round company logo. */
+  /** The instance's brand name. Never heads a customer's page. */
   brandName?: string
   /**
    * The hosts the guest will meet — the resolved set (core/domain/hosts.ts),
@@ -420,12 +417,14 @@ export function hostsRow(d: Pick<BookingPageData, 'eventType' | 'hosts' | 'team'
 /**
  * The row above the title. A personal page is headed by the host — photo,
  * name, company and title — or by the event type's own logo in place of
- * the photo. A team page is headed by the COMPANY: the instance's logo
- * (the event type's own logo wins), with the brand name beside a round
- * one and nothing beside a wordmark, which already says the name. A team
- * is not a brand, so its name is not up here — it is a suffix after the
- * hosts' names in `hostsRow`, if the team shows it at all. A team page
- * with no logo of either kind has no head row: just the title.
+ * the photo. A team page is headed by the event type's own logo only,
+ * with nothing beside it; the team's name is a suffix after the hosts'
+ * names in `hostsRow`, if the team shows it at all. A team page without
+ * one has no head row: just the title.
+ *
+ * Never the instance's company logo or brand name: Daybound is hosted for
+ * many customers, and the operator's mark is not theirs (pt6 walkthrough).
+ * The team's own look (its logo, colours) still applies via `look`.
  */
 function pageHead(d: BookingPageData): string {
   if (!d.team) {
@@ -439,13 +438,10 @@ function pageHead(d: BookingPageData): string {
     </div>
   </div>`
   }
-  const key = d.eventType.logoKey ?? d.companyLogo?.key ?? null
+  const key = d.eventType.logoKey ?? null
   if (!key) return ''
-  const shape = d.eventType.logoKey ? (d.eventType.logoShape ?? 'circle') : (d.companyLogo?.shape ?? 'circle')
-  const name = d.brandName ?? ''
   return `<div class="pu-host">
-    ${logoHtml({ key, shape, name: name || d.eventType.title, size: 56 })}
-    ${shape === 'circle' && name ? `<div><p class="pu-host-name">${escapeHtml(name)}</p></div>` : ''}
+    ${logoHtml({ key, shape: d.eventType.logoShape ?? 'circle', name: d.eventType.title, size: 56 })}
   </div>`
 }
 

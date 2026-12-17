@@ -81,9 +81,10 @@ export interface Team {
   name: string
   slug: string
   /**
-   * No longer shown anywhere: a team is not a brand, so the company logo
-   * (an instance setting) heads team pages instead. The column is kept
-   * so a downgrade loses nothing; nothing reads it.
+   * No longer shown anywhere. A team's page is branded by its own look
+   * (`bookingLogoKey` and friends) and its event types' logos — never by
+   * the instance's company logo. The column is kept so a downgrade loses
+   * nothing; nothing reads it.
    */
   logoKey: string | null
   /**

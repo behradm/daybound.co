@@ -234,9 +234,11 @@ function toHex(bytes: Uint8Array): string {
 }
 
 /**
- * The instance's company logo — one per deployment, set by an admin. It
- * heads every team booking page and its social card, unless the event type
- * has a logo of its own. Stored in `instance_settings` under these keys
+ * The instance's company logo — one per deployment, set by an admin. It is
+ * the OPERATOR's mark: it heads only the operator's own surfaces (the
+ * instance home page in index mode, the admin page), never a customer's
+ * team, profile or booking page or its social card — Daybound is hosted
+ * for many customers (pt6 walkthrough). Stored in `instance_settings` under these keys
  * (an empty key means "removed": the settings table has no delete).
  */
 export const COMPANY_LOGO_KEY = 'company_logo_key'

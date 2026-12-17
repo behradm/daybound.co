@@ -914,7 +914,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const teams = await userTeams(c)
     const team = teams.find((t) => t.id === c.req.query('owner')) ?? null
     const types = team ? await repos.eventTypes.listForTeam(team.id) : await repos.eventTypes.listForUser(user.id)
-    const owner: ProfileOwner = team ? { kind: 'team', team, companyLogo: null } : { kind: 'user', user }
+    const owner: ProfileOwner = team ? { kind: 'team', team } : { kind: 'user', user }
     return {
       path: `/${encodeURIComponent(team ? team.slug : user.slug)}`,
       owner: team ? team.id : 'me',

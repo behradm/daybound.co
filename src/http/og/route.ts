@@ -52,7 +52,7 @@ export function buildOgRoutes(ports: EnginePorts): Hono<{ Bindings: Env }> {
     const repos = ports.repositories(publicScope)
     const ctx = await repos.eventTypes.bookingPageContext(userSlug, eventSlug)
     if (!ctx) return c.notFound()
-    const { host, eventType, team, companyLogo } = ctx
+    const { host, eventType, team } = ctx
 
     // Who the meeting is with — the resolved hosts (core/domain/hosts.ts),
     // so the card and the page agree. Collective names them; round robin
@@ -68,11 +68,11 @@ export function buildOgRoutes(ports: EnginePorts): Hono<{ Bindings: Env }> {
     // Hashed, not concatenated: KV rejects keys over 512 bytes, and six
     // hosts with photos would pass that — silently, since the cache calls
     // below swallow errors, leaving every crawler hit to re-render.
-    // The same precedence as the booking page header (pages/booking.ts,
-    // `pageHead`): the event type's own logo, else — on a team page — the
-    // company logo. A personal page's card shows the host's face.
-    const logoKey = eventType.logoKey ?? (team ? (companyLogo?.key ?? null) : null)
-    const logoShape = (eventType.logoKey ? eventType.logoShape : companyLogo?.shape) ?? 'circle'
+    // The same rule as the booking page header (pages/booking.ts,
+    // `pageHead`): the event type's own logo, else the hosts' faces. Never
+    // the instance's company logo — that is the operator's, not the customer's.
+    const logoKey = eventType.logoKey ?? null
+    const logoShape = (eventType.logoKey ? eventType.logoShape : null) ?? 'circle'
     const faceKeys =
       `${logoKey ?? '-'}:${logoShape}:${team?.showName === false ? 'anon' : 'named'}|` +
       hosts.map((h) => `${h.user.id}:${h.user.avatarKey ?? '-'}`).join(',')
@@ -131,8 +131,8 @@ const MAX_SUBJECT_LENGTH = 35
  * rather than to the static default card.
  */
 function cardSubject(names: string[], teamName: string | null, schedulingType: string): string {
-  // A team that hides its name from guests is "us": the card carries the
-  // company logo, and that is who the guest is booking with.
+  // A team that hides its name from guests is "us" — never the instance's
+  // brand, which is the operator's, not the team's.
   const team = teamName ? `the ${teamName} team` : 'us'
   if (schedulingType !== 'collective' || names.length === 0) return team
   const first = names.map((n) => n.split(/\s+/)[0] ?? n)

@@ -129,24 +129,27 @@ describe('eventHeader host identity', () => {
     expect(html).not.toContain('Acme Inc')
   })
 
-  it('a team page is headed by the company logo — the brand beside a round one, nothing beside a wordmark, no row without one', () => {
+  it("a team page is never headed by the instance's logo or brand — only the event type's own logo, no row without one", () => {
+    // Daybound is hosted for many customers: the operator's company logo
+    // and brand name (Admin → Upload logo, config.brandName) belong to the
+    // operator, not to a customer's team page.
     const team = { id: 'team_1', name: 'Support Crew', slug: 'support', logoKey: null, createdAt: 0 }
     const teamEvent = { ...eventType, ownerUserId: null, ownerTeamId: 'team_1', schedulingType: 'round_robin' as const }
-    const key = `${'ab'.repeat(32)}-thumb.webp`
-    const round = eventHeader(pageData({ eventType: teamEvent, team, companyLogo: { key, shape: 'circle' }, brandName: 'Acme' }))
-    expect(round).toContain(`/avatars/${key}`)
-    expect(hostBlockText(round, 'pu-host-name')).toBe('Acme')
-    expect(round).not.toContain('Support Crew')
-    const wordmark = eventHeader(pageData({ eventType: teamEvent, team, companyLogo: { key, shape: 'natural' }, brandName: 'Acme' }))
-    expect(wordmark).toContain(`/avatars/${'ab'.repeat(32)}-fit.webp`)
-    expect(wordmark).not.toContain('pu-host-name')
-    const bare = eventHeader(pageData({ eventType: teamEvent, team, companyLogo: null, brandName: 'Acme' }))
+    const instanceLogo = `${'ab'.repeat(32)}-thumb.webp`
+    const bare = eventHeader(pageData({ eventType: teamEvent, team, brandName: 'Acme', companyLogo: { key: instanceLogo, shape: 'circle' } } as Partial<BookingPageData>))
     expect(bare).not.toContain('class="pu-host"')
+    expect(bare).not.toContain('/avatars/')
+    expect(bare).not.toContain('Acme')
     expect(bare).toContain('<h1>Intro call</h1>')
-    // The event type's own logo wins over the company's.
-    const own = eventHeader(pageData({ eventType: { ...teamEvent, logoKey: `${'cd'.repeat(32)}-thumb.webp` }, team, companyLogo: { key, shape: 'circle' }, brandName: 'Acme' }))
-    expect(own).toContain(`/avatars/${'cd'.repeat(32)}-thumb.webp`)
-    expect(own).not.toContain(`/avatars/${key}`)
+    // The event type's own logo heads it — round or in its own proportions — with no brand beside it.
+    const ownKey = `${'cd'.repeat(32)}-thumb.webp`
+    const round = eventHeader(pageData({ eventType: { ...teamEvent, logoKey: ownKey }, team, brandName: 'Acme' }))
+    expect(round).toContain(`/avatars/${ownKey}`)
+    expect(round).not.toContain('Acme')
+    expect(round).not.toContain('pu-host-name')
+    const wordmark = eventHeader(pageData({ eventType: { ...teamEvent, logoKey: ownKey, logoShape: 'natural' }, team, brandName: 'Acme' }))
+    expect(wordmark).toContain(`/avatars/${'cd'.repeat(32)}-fit.webp`)
+    expect(wordmark).not.toContain('Acme')
   })
 })
 

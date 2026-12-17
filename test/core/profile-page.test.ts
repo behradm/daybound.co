@@ -31,7 +31,7 @@ describe('which meeting types a public page lists', () => {
     expect(publicMeetingTypes({ kind: 'user', user: host }, types).map((t) => t.id)).toEqual(['a'])
   })
   it("a team's: the team's own active ones only", () => {
-    expect(publicMeetingTypes({ kind: 'team', team, companyLogo: null }, types).map((t) => t.id)).toEqual(['teams'])
+    expect(publicMeetingTypes({ kind: 'team', team }, types).map((t) => t.id)).toEqual(['teams'])
   })
 })
 
@@ -61,9 +61,16 @@ describe('the page', () => {
     expect(profilePage(data({ embed: true, embedOptions, panel: true }))).toContain(`s:'teaser'`)
   })
 
-  it('a team that hides its name is headed by the brand', () => {
-    const html = profilePage(data({ owner: { kind: 'team', team: { ...team, showName: false }, companyLogo: null }, ownerSlug: 'sales' }))
-    expect(html).toContain('<h1 class="pu-host-name">Daybound</h1>')
-    expect(html).not.toContain('Sales')
+  it("a team page is never headed by the instance's logo or brand", () => {
+    const instanceLogo = `${'ab'.repeat(32)}-thumb.webp`
+    const owner = { kind: 'team', team, companyLogo: { key: instanceLogo, shape: 'circle' } } as unknown as ProfilePageData['owner']
+    const shown = profilePage(data({ owner, ownerSlug: 'sales' }))
+    expect(shown).toContain('<h1 class="pu-host-name">Sales</h1>')
+    expect(shown).not.toContain(`/avatars/${instanceLogo}`)
+    // A team that hides its name is not renamed to the instance's brand.
+    const hidden = profilePage(data({ owner: { kind: 'team', team: { ...team, showName: false } }, ownerSlug: 'sales' }))
+    expect(hidden).not.toContain('<h1 class="pu-host-name">Daybound</h1>')
+    expect(hidden).not.toContain('Sales')
+    expect(hidden).toContain('<h1>Choose a meeting type</h1>')
   })
 })

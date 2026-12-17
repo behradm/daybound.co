@@ -222,7 +222,7 @@ describe('event type logo', () => {
 describe('company logo', () => {
   const setting = (key: string) => db.prepare('SELECT value FROM instance_settings WHERE key = ?').bind(key).first<{ value: string }>()
 
-  it('an instance admin uploads it; team pages and their cards are headed by it, personal pages are not; a member cannot', async () => {
+  it("an instance admin uploads it; it heads no customer page — team, team profile or personal; a member cannot", async () => {
     const cookie = await seedSession(L_ALICE)
     const csrf = await csrfFor(cookie)
     const res = await multipart('/dashboard/admin/logo', cookie, csrf, 'logo', pngBytes())
@@ -231,12 +231,17 @@ describe('company logo', () => {
     const key = (await setting('company_logo_key'))?.value
     expect(key).toMatch(/-thumb\.webp$/)
 
+    // Daybound is hosted for many customers: the operator's logo and brand
+    // never head a customer's team page (pt6 walkthrough, product question 9).
     const teamPage = await (await app.fetch(new Request(`${BASE}/logo-crew/crew-call`))).text()
-    expect(teamPage).toContain(`/avatars/${key}`)
-    // Beside a round logo: the brand, not the team. The team is a suffix after the hosts.
-    expect(teamPage).toMatch(/<p class="pu-host-name">[^<]+<\/p>/)
-    expect(teamPage).not.toContain('<p class="pu-host-name">Logo Crew</p>')
+    expect(teamPage).not.toContain(`/avatars/${key}`)
+    expect(teamPage).not.toContain('class="pu-host"')
     expect(teamPage).toContain('<span class="pu-hosts-team">(Logo Crew)</span>')
+    const teamProfileRes = await app.fetch(new Request(`${BASE}/logo-crew`))
+    expect(teamProfileRes.status).toBe(200)
+    const teamProfile = await teamProfileRes.text()
+    expect(teamProfile).toContain('Logo Crew')
+    expect(teamProfile).not.toContain(`/avatars/${key}`)
     const personal = await (await app.fetch(new Request(`${BASE}/logo-alice/intro`))).text()
     expect(personal).not.toContain(`/avatars/${key}`)
     const card = await app.fetch(new Request(`${BASE}/og/logo-crew/crew-call.png`))
@@ -247,7 +252,7 @@ describe('company logo', () => {
     expect((await multipart('/dashboard/admin/logo', bob, await csrfFor(bob), 'logo', pngBytes())).status).not.toBe(200)
   })
 
-  it('has the circle / own-proportions setting; natural heads the page with the fit image', async () => {
+  it('has the circle / own-proportions setting; a team page shows neither form', async () => {
     const cookie = await seedSession(L_ALICE)
     const csrf = await csrfFor(cookie)
     const res = await postForm('/dashboard/admin/logo-shape', cookie, { csrf, shape: 'natural' })
@@ -256,13 +261,12 @@ describe('company logo', () => {
     expect((await setting('company_logo_shape'))?.value).toBe('natural')
     const key = (await setting('company_logo_key'))!.value
     const page = await (await app.fetch(new Request(`${BASE}/logo-crew/crew-call`))).text()
-    expect(page).toContain(`/avatars/${fitKeyFor(key)}`)
-    // A wordmark says the name itself: nothing beside it.
+    expect(page).not.toContain(`/avatars/${fitKeyFor(key)}`)
     expect(page).not.toMatch(/<p class="pu-host-name">/)
     expect((await postForm('/dashboard/admin/logo-shape', cookie, { csrf, shape: 'square' })).status).toBe(400)
   })
 
-  it('remove leaves an empty key, and the team page has no head row at all', async () => {
+  it('remove leaves an empty key; the team page still has no head row', async () => {
     const cookie = await seedSession(L_ALICE)
     const csrf = await csrfFor(cookie)
     const res = await postForm('/dashboard/admin/logo/delete', cookie, { csrf })
@@ -299,7 +303,8 @@ describe('team editing', () => {
     const hidden = await (await app.fetch(new Request(`${BASE}/logo-crew/crew-call`))).text()
     expect(hidden).not.toContain('<span class="pu-hosts-team">')
     expect(hidden).not.toContain('Logo Crew')
-    expect(hidden).toContain('<title>Crew call · ')
+    // Hidden means hidden: the instance's brand does not stand in for it.
+    expect(hidden).toContain('<title>Crew call</title>')
 
     // Back on.
     expect((await postForm(`/dashboard/teams/${L_TEAM}`, cookie, { csrf, name: 'Logo Crew', slug: 'logo-crew', show_name: '1' })).status).toBe(200)

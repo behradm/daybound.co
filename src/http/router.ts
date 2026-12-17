@@ -374,7 +374,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     // One round trip, not two awaits — see EventTypeRepository.bookingPageContext.
     const ctx = await repos.eventTypes.bookingPageContext(userSlug, eventSlug)
     if (!ctx) return notFound(c, ports)
-    const { host, eventType, team, companyLogo } = ctx
+    const { host, eventType, team } = ctx
     const embed = c.req.query('embed') === '1'
     const embedOptions = embed ? embedOptionsFromQuery(new URL(c.req.url).searchParams) : null
     // The team's look on a team page, the host's on a personal one — with
@@ -446,7 +446,6 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     const headerData: BookingPageData = {
       host,
       team,
-      companyLogo,
       brandName: ports.config.brandName,
       ownerSlug: userSlug,
       eventType,
@@ -459,7 +458,9 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
       embedOptions,
     }
 
-    const pageTitle = `${eventType.title} · ${team ? (team.showName === false ? ports.config.brandName : team.name) : host.name || host.slug}`
+    // A team that hides its name is not renamed to the instance's brand: the
+    // brand is the operator's, not the customer's (pt6 walkthrough).
+    const pageTitle = team?.showName === false ? eventType.title : `${eventType.title} · ${team ? team.name : host.name || host.slug}`
 
     // The corner launcher's panel opens on a teaser in the host's look, then
     // goes to the times (embed.ts, pages/embed-panel.ts). Embedded copy only.
@@ -564,7 +565,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     const { userSlug, eventSlug } = c.req.param()
     const ctx = await repos.eventTypes.bookingPageContext(userSlug, eventSlug)
     if (!ctx) return notFound(c, ports)
-    const { host, eventType, team, companyLogo } = ctx
+    const { host, eventType, team } = ctx
     const embed = c.req.query('embed') === '1'
     const embedOptions = embed ? embedOptionsFromQuery(new URL(c.req.url).searchParams) : null
     const look = lookForRequest(embedLook(bookingLookFor({ eventType, host, team }), embedOptions), c.req.raw.headers)
@@ -577,7 +578,6 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     const data: BookingPageData = {
       host,
       team,
-      companyLogo,
       brandName: ports.config.brandName,
       hosts: await resolveEventTypeHosts(repos, eventType, host),
       ownerSlug: userSlug,
@@ -632,7 +632,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     const repos = ports.repositories({ consistency: 'bookmark' })
     const ctx = await repos.eventTypes.bookingPageContext(userSlug, eventSlug)
     if (!ctx) return notFound(c, ports)
-    const { host, eventType, team, companyLogo } = ctx
+    const { host, eventType, team } = ctx
 
     const form = await c.req.formData()
     const start = Number(form.get('start'))
@@ -661,7 +661,6 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     const data: BookingPageData = {
       host,
       team,
-      companyLogo,
       brandName: ports.config.brandName,
       hosts: await resolveEventTypeHosts(repos, eventType, host),
       ownerSlug: userSlug,
@@ -810,8 +809,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     } else {
       const team = existingTeam === undefined ? await repos.teams.bySlug(slug) : existingTeam
       if (team) {
-        const values = await repos.settings.getMany([COMPANY_LOGO_KEY, COMPANY_LOGO_SHAPE])
-        owner = { kind: 'team', team, companyLogo: companyLogoFrom(values[COMPANY_LOGO_KEY], values[COMPANY_LOGO_SHAPE]) }
+        owner = { kind: 'team', team }
         types = await repos.eventTypes.listForTeam(team.id)
       }
     }
