@@ -1,6 +1,9 @@
 # Lessons Learned — Daybound
 > Entries dated ≤ 2026-12-16 are compressed one-liners; full narratives in dev-docs/lessons-archive.md.
 
+### 2026-12-17 — Push to GitHub before every Cloudflare deploy; never deploy unpushed code
+`wrangler deploy` sends local files straight to Cloudflare, so daybound.co ran merged pt9–pt12 code while origin/main was still 84d07ee, 89 commits behind, and the only copy of the live code was on one laptop. Order is local commit → `git push origin` → check HEAD equals origin → migrate → deploy (CLAUDE.md "Deploy").
+
 ### 2026-12-17 — Stripe stores a period-end cancel as cancel_at too; undo only the one that was set
 Probed in test mode (pt9): `cancel_at_period_end=true` also fills `cancel_at`, and one update with both `cancel_at_period_end` and `cancel_at` is refused ("pass in only one"). So "Keep my plan" sends `cancel_at_period_end=false` when that flag is set, else `cancel_at=` (empty). Probe a Stripe write against a throwaway test subscription before relying on a combination of fields.
 

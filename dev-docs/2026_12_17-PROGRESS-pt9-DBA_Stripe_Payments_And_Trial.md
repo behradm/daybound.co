@@ -1,13 +1,13 @@
 ---
 date_created: 2026-12-17
-date_edited: 2026-12-17T18:00
+date_edited: 2026-12-17T22:30
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
 status: PROGRESS
 series: daybound-booking-app
 part: 9
 lineage: ["DBA"]
 progress:
-  start_line: 91
+  start_line: 119
   start_heading: "## Progress"
   updated_by: Claude
   summary: >
@@ -81,6 +81,8 @@ See frontmatter `evidence`.
 
 ### Decisions
 
+- 17.12.2026, Behrad: every Cloudflare deploy goes local → GitHub → Cloudflare; never again deploy code that is not on GitHub. Answer: "whenever we push to Cloudflare, first GitHub needs to be updated. Never ever again bypassing GitHub." Written into CLAUDE.md ("Deploy") and dev-docs/lessons.md.
+
 - 17.12.2026, Behrad approved the build agent's 3 choices from the Codex review rounds. Answer: "agree". (1) Saved emails (receipts, refund-by-hand and support notes, outside-end alerts) are retried every 5 minutes for 1 day, then dropped with an error log line. (2) Emailing support@daybound.co stays in the terms as a way to cancel, next to the "Cancel contracts here" link and the "Cancel plan" button (§ 309 No. 13 BGB: a consumer's cancellation in text form cannot be refused anyway). (3) The "Plan ended outside Daybound — check refund" alert is sent even when the refund is €0.00.
 
 - 17.12.2026, Behrad: price changes announced by email at least 30 days ahead ("30 day fine"); yearly consumer plans cancelled after auto-renewal (§ 309 No. 9 BGB, 1 month's notice) are refunded by hand in Stripe, no automation ("hand"). Closes the 2 open assumptions from the paid-service terms.
@@ -115,6 +117,15 @@ See frontmatter `evidence`.
 All open questions closed 17.12.2026.
 
 ## Progress
+
+### 2026-12-17 — Claude (deploy order rule; live site ahead of GitHub)
+
+- **State:** proposed rule recorded; GitHub not yet updated.
+- **Changed:** Today's 2 production deploys (5c81bf52 with pt9–pt11, then 2662cede with pt12 polls merge 2b19cf3) and the staging deploy went straight from this computer to Cloudflare, while origin/main stayed at 84d07ee. Behrad ruled: local → GitHub → Cloudflare, every time. Rule added to CLAUDE.md and lessons.md.
+- **Proof:** origin/main 84d07ee; production worker version 2662cede-c84c-48b6-93ac-366868bc683d runs local main 2b19cf3.
+- **Owner:** Behrad
+- **Blocker:** none
+- **Next:** push main (and feat/pt9-DBA_Stripe_Payments_And_Trial, which staging runs) to GitHub so GitHub matches what is live.
 
 ### 2026-12-17 — Claude (main deployed to daybound.co, billing off)
 
