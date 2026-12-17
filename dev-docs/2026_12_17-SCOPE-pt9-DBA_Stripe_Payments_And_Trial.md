@@ -12,7 +12,7 @@ progress:
   updated_by: Claude
   summary: >
     Scope opened from Behrad's decisions on 17.12.2026. Nothing built. Next: Behrad answers the open
-    questions one at a time (first: yearly only, or monthly too).
+    questions one at a time (billing period decided: monthly €4/€8, yearly €36/€72; next: Team plan 7th person).
 executive_summary: >
   Daybound takes payment through Behrad's Stripe account. A new customer gives card details at sign-up,
   gets 14 days free, is emailed 3 days before the trial ends, and is then charged automatically.
@@ -79,10 +79,11 @@ See frontmatter `evidence`.
 ### Decisions
 - 17.12.2026, Behrad: payments go through Stripe ("Probably I have a Stripe account, so we can put up the Stripe").
 - 17.12.2026, Behrad: card details at sign-up, 14-day trial on Stripe, reminder 3 days before the trial ends, then automatic charge ("we get their payment information. It's 14 days trial on Stripe… 3 days before that your trial ends, you go automatically to paid").
+- 17.12.2026, Behrad: monthly billing too, at €4 (Solo) and €8 (Team) a month; yearly stays €36 and €72 (yearly saves 25%). Answer to "€3.50/€7 or €4/€8": "4 and 8."
 - 17.12.2026, Behrad: soft launch, no advertising; for now pricing buttons go to a small "we are working on it" page instead of a sign-up.
 
 ### Open questions (Behrad's calls, one at a time)
-1. Billing period: yearly only (as the homepage shows: €36 and €72 billed yearly), or monthly too?
+1. ~~Billing period~~ — decided 17.12.2026: monthly €4 / €8 and yearly €36 / €72.
 2. Team plan: one subscription for the team owner covering up to 6 people — what happens at a 7th?
 3. Failed payment after the trial: what happens to the booking page?
 4. Existing accounts (Behrad, Jarek): exempt from payment?
@@ -97,7 +98,7 @@ See frontmatter `evidence`.
 - **Proof:** see Evidence.
 - **Owner:** Behrad
 - **Blocker:** open questions above.
-- **Next:** Behrad answers open question 1.
+- **Next:** Behrad answers open question 2 (Team plan, 7th person).
 
 ## Lessons
 None yet.
