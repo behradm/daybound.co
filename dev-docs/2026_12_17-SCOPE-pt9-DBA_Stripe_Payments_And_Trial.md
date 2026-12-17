@@ -62,9 +62,9 @@ tags: [dev-docs, daybound, payments, stripe, trial, pricing]
 2. Stripe connection: Checkout (subscription mode, 14-day trial, card collected at sign-up), webhook endpoint, Customer Portal for card changes and cancelling.
 3. Homepage pricing section updated to per-person prices.
 4. Each account stores its number of paid people and Stripe status (trialing, active, past due, cancelled).
-4. Daybound's own reminder email 3 days before the trial ends, sent from the `customer.subscription.trial_will_end` webhook after checking the subscription status.
-5. Automatic charge when the trial ends (Stripe does this).
-6. Terms: a paid-service section before payments go live.
+5. Daybound's own reminder email 3 days before the trial ends, sent from the `customer.subscription.trial_will_end` webhook after checking the subscription status.
+6. Automatic charge when the trial ends (Stripe does this).
+7. Terms: a paid-service section before payments go live.
 
 **Not in scope (until decided)**
 - Coupons, discounts, invoices with custom fields, tax handling beyond Stripe's defaults.
