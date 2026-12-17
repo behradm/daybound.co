@@ -67,6 +67,16 @@ pt3 (homepage) and pt5 (dashboard redesign) came from origin/feat/pt3-DBA_Homepa
 
 ## Progress
 
+### 2026-12-17 — Claude (legal pages)
+
+- **State:** deployed (worker version 1abbdf68-6389-49ff-8a1e-6bbcea67f8d3), live pages checked
+- **Changed:** operator = Bonanza Design GmbH (Behrad, 17.12.2026; details copied from bonanza-studios.com/imprint). New /imprint and /dpa (GDPR Art. 28, host = controller); privacy rewritten (controller, passkeys, uploads, connected apps, page views deleted after 3 months, legal bases, Cloudflare/Google US transfers, right to object, complaint to the Berlin authority); terms: German-law liability clause, DPA bound in, consumer home-law sentence, accepted at account creation; sign-in page "By continuing you agree" notice; booking pages always link Privacy · Imprint and show a privacy notice above Confirm booking. Optional LEGAL_* settings, production values in [env.production.vars]. Commits 283d7ae, d697100 (branch feat/pt6-DBA_Prelaunch_QA, fast-forwarded into main). 1485 tests pass.
+- **Proof:** legal-advisor review (agent) → "publish after fixes", all 7 fixes applied; cookie item 8 checked live: no Set-Cookie on booking page or home. Live: /imprint, /privacy, /terms, /dpa, /login, /behrad/30-min all 200; imprint shows HRB 240659 B; booking page links /imprint.
+- **Assumed by Claude, not decided by Behrad:** phone on imprint; Berlin courts for business customers; not for under 16; no consumer arbitration; 30-day subprocessor notice and 48-hour breach notice promised in the DPA.
+- **Owner:** Behrad
+- **Blocker:** none. A German IT lawyer should check the texts before Google verification.
+- **Next:** Behrad reads the live pages.
+
 ### 2026-12-17 — Claude (Microsoft app)
 
 - **State:** verified — Behrad connected a Microsoft calendar on daybound.co and booked a test: "works" (17.12.2026)
