@@ -183,13 +183,16 @@ const RENEWED = { id: 'usr_cl_ren', email: 'cl-ren@example.test', name: 'Rita Re
 const RENEWED_WISH = { id: 'usr_cl_renw', email: 'cl-renw@example.test', name: 'Will Wish', slug: 'cl-renw' }
 const FIRST_YEAR = { id: 'usr_cl_y1', email: 'cl-y1@example.test', name: 'Yara Year', slug: 'cl-y1' }
 const SEATS_ONLY = { id: 'usr_cl_seat', email: 'cl-seat@example.test', name: 'Sid Seats', slug: 'cl-seat' }
+const PORTAL = { id: 'usr_cl_portal', email: 'cl-portal@example.test', name: 'Pia Portal', slug: 'cl-portal' }
+const PORTAL_Y1 = { id: 'usr_cl_portal1', email: 'cl-portal1@example.test', name: 'Paz First', slug: 'cl-portal1' }
+const RESUMED = { id: 'usr_cl_resumed', email: 'cl-resumed@example.test', name: 'Rob Resumed', slug: 'cl-resumed' }
 const FREE = { id: 'usr_cl_free', email: 'cl-free@example.test', name: 'Free', slug: 'cl-free' }
 
 beforeAll(async () => {
   const user = 'INSERT INTO users (id,email,name,tz,slug,role,created_at) VALUES (?,?,?,?,?,?,?)'
   const et = `INSERT INTO event_types (id,owner_user_id,owner_team_id,scheduling_type,slug,title,duration_minutes,created_at) VALUES (?,?,?,?,?,?,?,?)`
   await db.batch([
-    ...[BUYER, BUYER2, RETURNING, TRIALER, WD_TRIAL, WD_PAID, WD_LATE, WD_EDGE, KEEPER, RENEWED, RENEWED_WISH, FIRST_YEAR, SEATS_ONLY, DATED, EXTRA, NOPLAN, FREE].map((u) =>
+    ...[BUYER, BUYER2, RETURNING, TRIALER, WD_TRIAL, WD_PAID, WD_LATE, WD_EDGE, KEEPER, RENEWED, RENEWED_WISH, FIRST_YEAR, SEATS_ONLY, PORTAL, PORTAL_Y1, RESUMED, DATED, EXTRA, NOPLAN, FREE].map((u) =>
       db.prepare(user).bind(u.id, u.email, u.name, 'Europe/Berlin', u.slug, 'member', clock),
     ),
     db.prepare(et).bind('et_cl_free', FREE.id, null, 'personal', 'chat', 'Chat', 30, clock),
@@ -220,6 +223,12 @@ beforeAll(async () => {
   stripe.invoices.set('sub_cl_y1', [{ id: 'in_y1_first', amount_paid: 3600, currency: 'eur', billing_reason: 'subscription_create', created: sec(-35) }])
   await setRow(SEATS_ONLY.id, yearly('sub_cl_seat', SEATS_ONLY.id, 1, -100, -20))
   stripe.invoices.set('sub_cl_seat', [{ id: 'in_seat_upd', amount_paid: 900, currency: 'eur', billing_reason: 'subscription_update', created: sec(-20) }])
+  await setRow(PORTAL.id, yearly('sub_cl_portal', PORTAL.id, 1, -400, -35))
+  stripe.invoices.set('sub_cl_portal', [{ id: 'in_portal_cycle', amount_paid: 3600, currency: 'eur', billing_reason: 'subscription_cycle', created: sec(-35) }])
+  await setRow(PORTAL_Y1.id, yearly('sub_cl_portal1', PORTAL_Y1.id, 1, -35, -35))
+  stripe.invoices.set('sub_cl_portal1', [{ id: 'in_portal1_first', amount_paid: 3600, currency: 'eur', billing_reason: 'subscription_create', created: sec(-35) }])
+  await setRow(RESUMED.id, yearly('sub_cl_resumed', RESUMED.id, 1, -400, -35))
+  stripe.invoices.set('sub_cl_resumed', [{ id: 'in_resumed_cycle', amount_paid: 3600, currency: 'eur', billing_reason: 'subscription_cycle', created: sec(-35) }])
   await setRow(DATED.id, stripe.sub('sub_cl_dated', { user: DATED.id, status: 'active', periodEnd: trialEnd(5) }))
   await setRow(EXTRA.id, stripe.sub('sub_cl_extra', { user: EXTRA.id, status: 'active' }))
 })
@@ -770,6 +779,73 @@ describe('a yearly plan that has renewed: one month\'s notice, the unused part r
       expect(mailsTo(SUPPORT, from), who.email).toHaveLength(0)
       expect(mailsTo(who.email, from).find((m) => m.subject.startsWith('We received'))!.text).not.toContain('refund the unused part')
     }
+  })
+})
+
+describe('one cancellation rule: the Stripe customer portal and the Dashboard get the renewed-yearly handling too', () => {
+  /** What the portal does: cancel at the end of the period, no Daybound mark. */
+  const portalCancel = (id: string) => {
+    const sub = stripe.subs.get(id)!
+    sub.cancel_at_period_end = true
+    sub.cancel_at = sub.items.data[0]!.current_period_end!
+  }
+  const declId = (id: string) => `decl_stripe_${id}_${stripe.subs.get(id)!.items.data[0]!.current_period_end}`
+
+  it('a renewed yearly plan cancelled in the portal ends one month later; support gets "Refund by hand", the customer is told; a repeated event changes nothing', async () => {
+    portalCancel('sub_cl_portal')
+    const from = emails.sent.length
+    expect((await webhook(on, 'customer.subscription.updated', { id: 'sub_cl_portal' })).status).toBe(200)
+    const at = Math.floor(addMonths(clock, 1) / 1000)
+    expect(stripe.last('scheduleCancel')).toEqual({ subscriptionId: 'sub_cl_portal', at })
+    expect(stripe.subs.get('sub_cl_portal')!.cancel_at).toBe(at)
+    const support = mailsTo(SUPPORT, from)
+    expect(support).toHaveLength(1)
+    expect(support[0]!.subject).toMatch(new RegExp(`^Refund by hand: €[\\d.]+ to ${PORTAL.email} \\(${declId('sub_cl_portal')}\\)$`))
+    expect(support[0]!.text).toContain('in_portal_cycle')
+    const receipt = mailsTo(PORTAL.email, from)
+    expect(receipt).toHaveLength(1)
+    expect(receipt[0]!.text).toContain('We will refund the unused part')
+    const row = await db.prepare('SELECT outcome, ends_at, matched_user_id FROM contract_declarations WHERE id = ?').bind(declId('sub_cl_portal')).first()
+    expect(row).toEqual({ outcome: 'scheduled', ends_at: at * 1000, matched_user_id: PORTAL.id })
+    // The update our own change causes, and any repeat, do nothing more.
+    const calls = stripe.count('scheduleCancel')
+    await webhook(on, 'customer.subscription.updated', { id: 'sub_cl_portal' })
+    await webhook(on, 'customer.subscription.updated', { id: 'sub_cl_portal' })
+    expect(stripe.count('scheduleCancel')).toBe(calls)
+    expect(emails.sent.length).toBe(from + 2)
+  })
+
+  it('Daybound\'s own cancel form is not handled a second time by the webhook', async () => {
+    stripe.subs.get('sub_cl_ren')!.cancel_at_period_end = false
+    stripe.subs.get('sub_cl_ren')!.cancel_at = null
+    await declare('/cancel-contract', RENEWED.email, { name: 'Rita', end: 'earliest' })
+    const calls = stripe.count('scheduleCancel')
+    const from = emails.sent.length
+    await webhook(on, 'customer.subscription.updated', { id: 'sub_cl_ren' })
+    expect(stripe.count('scheduleCancel')).toBe(calls)
+    expect(emails.sent.length).toBe(from)
+  })
+
+  it('a plan in its first year cancelled in the portal keeps the portal\'s end (end of the paid period), no refund', async () => {
+    portalCancel('sub_cl_portal1')
+    const calls = stripe.count('scheduleCancel')
+    const from = emails.sent.length
+    await webhook(on, 'customer.subscription.updated', { id: 'sub_cl_portal1' })
+    expect(stripe.count('scheduleCancel')).toBe(calls)
+    expect(emails.sent.length).toBe(from)
+  })
+
+  it('a run interrupted after the claim is finished on Stripe\'s retry', async () => {
+    portalCancel('sub_cl_resumed')
+    await db
+      .prepare(`INSERT INTO contract_declarations (id, kind, received_at, name, email, contract, outcome) VALUES (?, 'cancel', ?, 'Rob', ?, 'Daybound plan', 'received')`)
+      .bind(declId('sub_cl_resumed'), clock, RESUMED.email)
+      .run()
+    const from = emails.sent.length
+    await webhook(on, 'customer.subscription.updated', { id: 'sub_cl_resumed' })
+    expect(stripe.last('scheduleCancel')).toMatchObject({ subscriptionId: 'sub_cl_resumed' })
+    expect(mailsTo(SUPPORT, from)).toHaveLength(1)
+    expect((await db.prepare('SELECT outcome FROM contract_declarations WHERE id = ?').bind(declId('sub_cl_resumed')).first())?.['outcome']).toBe('scheduled')
   })
 })
 

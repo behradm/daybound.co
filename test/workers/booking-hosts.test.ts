@@ -7,6 +7,11 @@ import type { Availability, EventType, User, WeeklySchedule } from '../../src/co
 import type { HostAvailabilityInput } from '../../src/core/slots/engine.js'
 import type { EnginePorts, QueueMessage, RequestScope } from '../../src/ports.js'
 import { createFakeEmailSender, fakeConfig } from '../../src/testing/fakes.js'
+import { createCoordinator } from '../../src/adapters/coordinator.js'
+import { createWebCrypto } from '../../src/adapters/crypto/webcrypto.js'
+import { createD1BillingStore } from '../../src/adapters/d1/billing.js'
+import { createD1ContractStore } from '../../src/adapters/d1/contracts.js'
+import { parseEmailList } from '../../src/core/domain/billing.js'
 
 /**
  * Changing a booking's hosts, against the real repository and a real D1.
@@ -383,5 +388,73 @@ describe('replaceHosts is a compare-and-swap on the host list', () => {
     // removing Carol through the repository with the stale expectation.
     const stale = await repos().bookings.replaceHosts(BOOKING, read.hostUserIds, [alice.id], alice.id, [], [])
     expect(stale).toBeNull()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// pt9: only people who may be booked can be put on a booking — exempt,
+// paying, or covered by a PAYING manager. Exempt covers only that person.
+// ---------------------------------------------------------------------------
+
+describe('with billing on: nobody without a plan is added or handed a booking', () => {
+  const billingPorts = (): EnginePorts =>
+    ({
+      ...ports,
+      billing: {
+        settings: { enabled: true, exemptEmails: parseEmailList(alice.email), webhookSecret: 'x', prices: { monthly: 'm', yearly: 'y' } },
+        store: createD1BillingStore(env.DB),
+        contracts: createD1ContractStore(env.DB),
+        stripe: throwing('stripe'),
+      },
+    }) as unknown as EnginePorts
+  const pay = (userId: string) =>
+    env.DB.prepare(
+      `INSERT OR REPLACE INTO billing_accounts (user_id, stripe_customer_id, stripe_subscription_id, status, period, seats, updated_at)
+       VALUES (?, ?, ?, 'active', 'monthly', 1, 0)`,
+    ).bind(userId, `cus_${userId}`, `sub_${userId}`).run()
+  beforeEach(async () => {
+    await env.DB.prepare('DELETE FROM billing_accounts').run()
+  })
+
+  it('an exempt host cannot hand the booking to an unpaid teammate (add + remove refused as one)', async () => {
+    const r = await changeBookingHosts(billingPorts(), alice, { bookingId: BOOKING, add: [carol.id], remove: [alice.id] })
+    expect(r).toEqual({ ok: false, reason: 'not_bookable' })
+    expect((await repos().bookings.byId(BOOKING))!.hostUserIds).toEqual([alice.id, bob.id])
+    expect((await locks()).some((l) => l.host_user_id === carol.id)).toBe(false)
+  })
+
+  it('a manager without a plan cannot add an unpaid teammate; once the manager pays, the teammate is covered and can be added', async () => {
+    expect(await changeBookingHosts(billingPorts(), manager, { bookingId: BOOKING, add: [carol.id] })).toEqual({ ok: false, reason: 'not_bookable' })
+    await pay(manager.id)
+    expect(await changeBookingHosts(billingPorts(), manager, { bookingId: BOOKING, add: [carol.id] })).toMatchObject({ ok: true })
+  })
+
+  it('removing a host needs no plan check (leaving is always allowed)', async () => {
+    expect(await changeBookingHosts(billingPorts(), bob, { bookingId: BOOKING, remove: [bob.id] })).toMatchObject({ ok: true })
+  })
+
+  it('the booking commit refuses a required host without a plan, whichever path asked', async () => {
+    const p = billingPorts()
+    ;(p as { crypto: unknown }).crypto = createWebCrypto({
+      keys: { 1: 'dGVzdC1lbmNyeXB0aW9uLWtleS0zMi1ieXRlcy0hISE=' },
+      currentVersion: 1,
+      signingKey: 'dGVzdC1zaWduaW5nLWtleS0zMi1ieXRlcy1sb25nLi4=',
+    })
+    const coordinator = createCoordinator({ ports: p, hostCalendarNamespace: env.HOST_CALENDAR, repositories: repos })
+    const request = (hostUserIds: string[], eventTypeId = JOINT.id) => ({
+      eventTypeId,
+      hostUserIds,
+      start: START + DAY,
+      end: START + DAY + 30 * MINUTE,
+      guestName: 'G',
+      guestEmail: 'g@example.com',
+      guestTimezone: 'UTC',
+      answers: {},
+    })
+    expect(await coordinator.book(alice.id, request([alice.id, carol.id]))).toMatchObject({ ok: false, reason: 'policy', detail: expect.stringContaining('no active Daybound plan') })
+    const rr = eventType({ id: 'et_rr', slug: 'rr', schedulingType: 'round_robin' })
+    await insertEventType(rr)
+    expect(await coordinator.book(carol.id, request([carol.id, member.id], rr.id))).toMatchObject({ ok: false, reason: 'policy', detail: expect.stringContaining('nobody on this meeting') })
+    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM bookings WHERE start_utc = ?').bind(START + DAY).first<{ n: number }>()).toEqual({ n: 0 })
   })
 })

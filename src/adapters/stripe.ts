@@ -124,7 +124,12 @@ export interface StripeApi {
    * both `cancel_at_period_end` and `cancel_at` in one call, so it is one or
    * the other.
    */
-  scheduleCancel(subscriptionId: string, at: 'period_end' | number): Promise<StripeSubscription>
+  /**
+   * `mark`: written in the same call to `metadata.daybound_cancel` — the
+   * `cancel_at` (unix seconds) Daybound's own cancellation set, so the
+   * webhook can tell it apart from one made in the portal or the Dashboard.
+   */
+  scheduleCancel(subscriptionId: string, at: 'period_end' | number, mark?: string): Promise<StripeSubscription>
   /** Undo a scheduled end (`cancel_at_period_end` and a `cancel_at` are each cleared on their own). */
   resume(subscription: Pick<StripeSubscription, 'id' | 'cancel_at_period_end' | 'cancel_at'>): Promise<StripeSubscription>
   /**
@@ -133,6 +138,12 @@ export interface StripeApi {
    * money). `idempotencyKey` makes a retry refund nothing twice.
    */
   refundSubscription(subscriptionId: string, idempotencyKey: string, memo?: string): Promise<RefundResult>
+  /**
+   * Every subscription Daybound made for one account, any customer, any
+   * status (Stripe Search on `metadata['daybound_user_id']`; results can be
+   * up to a minute behind, so callers re-read before acting).
+   */
+  subscriptionsOfAccount(userId: string): Promise<StripeSubscription[]>
   /** The subscription's paid invoices, newest first (up to 100). */
   listPaidInvoices(subscriptionId: string): Promise<PaidInvoice[]>
   createPortalSession(input: { customerId: string; returnUrl: string; configuration?: string; flow?: 'payment_method_update' }): Promise<{ url: string }>
@@ -245,12 +256,11 @@ export function createStripeApi(opts: { secretKey: string; fetch?: typeof fetch 
       return call<StripeSubscription>('DELETE', `/subscriptions/${encodeURIComponent(subscriptionId)}`)
     },
 
-    async scheduleCancel(subscriptionId, at) {
-      return call<StripeSubscription>(
-        'POST',
-        `/subscriptions/${encodeURIComponent(subscriptionId)}`,
-        at === 'period_end' ? { cancel_at_period_end: true } : { cancel_at: at, proration_behavior: 'none' },
-      )
+    async scheduleCancel(subscriptionId, at, mark) {
+      return call<StripeSubscription>('POST', `/subscriptions/${encodeURIComponent(subscriptionId)}`, {
+        ...(at === 'period_end' ? { cancel_at_period_end: true } : { cancel_at: at, proration_behavior: 'none' }),
+        ...(mark ? { metadata: { daybound_cancel: mark } } : {}),
+      })
     },
 
     async resume(sub) {
@@ -279,6 +289,23 @@ export function createStripeApi(opts: { secretKey: string; fetch?: typeof fetch 
         out.refundedMinor += inv.amount_paid
         out.currency = inv.currency
         out.creditNotes.push(note.id)
+      }
+      return out
+    },
+
+    async subscriptionsOfAccount(userId) {
+      if (!/^[A-Za-z0-9_-]+$/.test(userId)) throw new Error('unexpected account id for a Stripe search')
+      const out: StripeSubscription[] = []
+      let page: string | undefined
+      for (let i = 0; i < 10; i++) {
+        const r = await call<{ data: StripeSubscription[]; has_more: boolean; next_page: string | null }>('GET', '/subscriptions/search', {
+          query: `metadata['daybound_user_id']:'${userId}'`,
+          limit: 100,
+          ...(page ? { page } : {}),
+        })
+        out.push(...r.data)
+        if (!r.has_more || !r.next_page) break
+        page = r.next_page
       }
       return out
     },

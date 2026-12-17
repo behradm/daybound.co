@@ -327,8 +327,10 @@ describe('webhook events: re-read from Stripe, processed once', () => {
     const e = event('customer.subscription.updated', { id: 'sub_payer' })
     const before = stripe.count('getSubscription')
     expect(await (await webhook(on, e)).json()).toEqual({ received: true })
+    const afterFirst = stripe.count('getSubscription')
+    expect(afterFirst).toBe(before + 2) // the sync, and the outside-cancellation check
     expect(await (await webhook(on, e)).json()).toEqual({ received: true, duplicate: true })
-    expect(stripe.count('getSubscription')).toBe(before + 1)
+    expect(stripe.count('getSubscription')).toBe(afterFirst)
   })
 
   it('a failure answers 500 and releases the event, so Stripe\'s retry is processed', async () => {
@@ -840,5 +842,68 @@ describe('two payment tabs never leave an account paying twice', () => {
     expect(stripe.subs.get('sub_dup_drop')!.status).toBe('canceled')
     const mail = emails.sent.slice(from).find((m) => m.to === SUPPORT)!
     expect(mail.text).toContain('THE AUTOMATIC REFUND FAILED')
+  })
+})
+
+describe('one billable subscription per account, under concurrency and as a safety net', () => {
+  const RACE = Array.from({ length: 5 }, (_, i) => ({ id: `usr_race_${i}`, email: `race-${i}@example.test`, name: `Race ${i}`, slug: `race-${i}` }))
+  const SWEPT = { id: 'usr_sweep', email: 'sweep@example.test', name: 'Swept', slug: 'sweep' }
+  const SUPPORT = 'help@punctual.test'
+  beforeAll(async () => {
+    const user = 'INSERT INTO users (id,email,name,tz,slug,role,created_at) VALUES (?,?,?,?,?,?,?)'
+    await db.batch([...RACE, SWEPT].map((u) => db.prepare(user).bind(u.id, u.email, u.name, 'Europe/Berlin', u.slug, 'member', clock)))
+  })
+  const t = (offsetSeconds: number) => Math.floor(clock / 1000) + offsetSeconds
+  const working = (userId: string) => [...stripe.subs.values()].filter((x) => x.metadata['daybound_user_id'] === userId && ['active', 'trialing', 'past_due'].includes(x.status))
+
+  it('concurrency probe: two payment completions processed at the same moment leave exactly one working subscription (5 accounts at once)', async () => {
+    for (const [i, u] of RACE.entries()) {
+      // Two tabs: two Stripe customers, two subscriptions, Daybound has recorded neither.
+      stripe.sub(`sub_race_${i}_a`, { user: u.id, status: 'active', created: t(-5), customer: `cus_race_${i}_a` })
+      stripe.sub(`sub_race_${i}_b`, { user: u.id, status: 'active', created: t(0), customer: `cus_race_${i}_b` })
+    }
+    const done = (i: number, x: 'a' | 'b') =>
+      webhook(on, event('checkout.session.completed', { id: `cs_race_${i}_${x}`, mode: 'subscription', subscription: `sub_race_${i}_${x}`, client_reference_id: RACE[i]!.id }))
+    const results = await Promise.all(RACE.flatMap((_, i) => [done(i, 'b'), done(i, 'a')]))
+    expect(results.map((r) => r.status)).toEqual(Array(10).fill(200))
+    for (const [i, u] of RACE.entries()) {
+      expect(working(u.id).map((x) => x.id), u.id).toEqual([`sub_race_${i}_a`])
+      expect(stripe.subs.get(`sub_race_${i}_b`)!.status).toBe('canceled')
+      expect(await row(u.id), u.id).toMatchObject({ stripe_subscription_id: `sub_race_${i}_a`, status: 'active' })
+    }
+  })
+
+  it('the cron sweep finds duplicates Daybound never heard about (lost webhooks), keeps the oldest, refunds and cancels the rest, emails support once; a second run changes nothing', async () => {
+    await billingOn.contracts.createOrder({ checkoutSessionId: 'cs_sweep_1', userId: SWEPT.id, period: 'monthly', seats: 1, unitAmount: 400, currency: 'eur', trialDays: 14, createdAt: clock })
+    stripe.sub('sub_sweep_1', { user: SWEPT.id, status: 'trialing', trialEnd: t(14 * 86400), created: t(-300), customer: 'cus_sweep_1' })
+    stripe.sub('sub_sweep_2', { user: SWEPT.id, status: 'active', created: t(-200), customer: 'cus_sweep_2' })
+    stripe.sub('sub_sweep_3', { user: SWEPT.id, status: 'active', created: t(-100), customer: 'cus_sweep_3' })
+    stripe.paid.set('sub_sweep_2', 400)
+    const from = emails.sent.length
+    await reconcileBilling(onPorts, billingOn, clock)
+    expect(working(SWEPT.id).map((x) => x.id)).toEqual(['sub_sweep_1'])
+    expect(stripe.calls.filter((c) => c.fn === 'refundSubscription' && String((c.args as { subscriptionId: string }).subscriptionId).startsWith('sub_sweep_')).map((c) => c.args)).toEqual([
+      { subscriptionId: 'sub_sweep_2', idempotencyKey: 'daybound-duplicate:sub_sweep_2' },
+      { subscriptionId: 'sub_sweep_3', idempotencyKey: 'daybound-duplicate:sub_sweep_3' },
+    ])
+    expect(await row(SWEPT.id)).toMatchObject({ stripe_subscription_id: 'sub_sweep_1', status: 'trialing' })
+    const mail = emails.sent.slice(from).filter((m) => m.to === SUPPORT)
+    expect(mail).toHaveLength(1)
+    expect(mail[0]!.text).toContain('Kept: sub_sweep_1 (the oldest)')
+    expect(mail[0]!.text).toContain('Cancelled now: sub_sweep_2; refunded €4.00')
+    expect(mail[0]!.text).toContain('Cancelled now: sub_sweep_3')
+    const cancels = stripe.count('cancelSubscription')
+    await reconcileBilling(onPorts, billingOn, clock)
+    expect(stripe.count('cancelSubscription')).toBe(cancels)
+    expect(emails.sent.slice(from).filter((m) => m.to === SUPPORT)).toHaveLength(1)
+  })
+
+  it('the stored record is never overwritten blindly: a write expecting another subscription is refused', async () => {
+    const store = billingOn.store
+    const current = (await store.get(SWEPT.id))!
+    const stale = { ...current, subscriptionId: 'sub_sweep_3', status: 'active' }
+    expect(await store.upsertIf(stale, null)).toBe(false)
+    expect(await store.upsertIf(stale, 'sub_not_stored')).toBe(false)
+    expect((await store.get(SWEPT.id))!.subscriptionId).toBe('sub_sweep_1')
   })
 })

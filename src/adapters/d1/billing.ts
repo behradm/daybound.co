@@ -15,7 +15,14 @@ export interface BillingStore {
   get(userId: string): Promise<BillingRecord | null>
   bySubscription(subscriptionId: string): Promise<BillingRecord | null>
   byCustomer(customerId: string): Promise<BillingRecord | null>
-  upsert(record: BillingRecord): Promise<void>
+  /**
+   * Write the record only if the account's stored subscription is still
+   * `expectedSubscriptionId` (null = no row, or a row without one). False
+   * when another writer got there first: the caller reads again and
+   * decides again. This is what keeps two concurrent payment completions
+   * from silently overwriting each other (pt9).
+   */
+  upsertIf(record: BillingRecord, expectedSubscriptionId: string | null): Promise<boolean>
   /** Only the seat count (after Daybound changed the quantity in Stripe). */
   setSeats(userId: string, seats: number, now: number): Promise<void>
   /**
@@ -68,8 +75,8 @@ export function createD1BillingStore(db: D1Database): BillingStore {
         await q('SELECT * FROM billing_accounts WHERE stripe_customer_id = ? ORDER BY updated_at DESC LIMIT 1', customerId).first<Row>(),
       )
     },
-    async upsert(r) {
-      await q(
+    async upsertIf(r, expected) {
+      const res = await q(
         `INSERT INTO billing_accounts
            (user_id, stripe_customer_id, stripe_subscription_id, status, period, seats, trial_end, cancel_at_period_end, current_period_end, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -82,7 +89,8 @@ export function createD1BillingStore(db: D1Database): BillingStore {
            trial_end = excluded.trial_end,
            cancel_at_period_end = excluded.cancel_at_period_end,
            current_period_end = excluded.current_period_end,
-           updated_at = excluded.updated_at`,
+           updated_at = excluded.updated_at
+         WHERE billing_accounts.stripe_subscription_id IS ?`,
         r.userId,
         r.customerId,
         r.subscriptionId,
@@ -93,7 +101,9 @@ export function createD1BillingStore(db: D1Database): BillingStore {
         r.cancelAtPeriodEnd ? 1 : 0,
         r.currentPeriodEnd,
         r.updatedAt,
+        expected,
       ).run()
+      return (res.meta?.changes ?? 0) === 1
     },
     async setSeats(userId, seats, now) {
       await q('UPDATE billing_accounts SET seats = ?, updated_at = ? WHERE user_id = ?', seats, now, userId).run()

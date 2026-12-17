@@ -409,7 +409,7 @@ full card number.</p>
   <li>If you change your mind before your plan ends, you can keep it: sign in and choose &ldquo;Keep my plan&rdquo; under Settings &rarr; Billing.</li>
   <li>Cancelling takes effect at the end of the period you have paid for. Until then everything keeps working.</li>
   <li>We do not refund the current period, unless the law requires it (for example, if you withdraw as a consumer, see below).</li>
-  <li>If you are a consumer and your yearly plan has already renewed at least once, you may also end it at any time with one month&rsquo;s notice; we then refund the part of the year you have paid for but not used.</li>
+  <li>If you are a consumer and your yearly plan has already renewed at least once, you may also end it at any time with one month&rsquo;s notice; we then refund the part of the year you have paid for but not used. This applies however you cancel, including under Manage billing: your plan then ends one month after you cancel, and we confirm the date and the amount we refund by email.</li>
   <li>Your right to end the contract for good cause stays unaffected.</li>
 </ul>
 

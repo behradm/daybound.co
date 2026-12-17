@@ -43,6 +43,8 @@ export interface ContractRequest {
 export interface ContractStore {
   /** The Checkout Sessions this account opened since `since`, newest first: other payment tabs (pt9 duplicate guard). */
   recentOrders(userId: string, since: number): Promise<string[]>
+  /** Accounts that opened a Checkout Session since `since`: the only way a subscription is made, so the only accounts the duplicate sweep needs. */
+  accountsWithOrdersSince(since: number): Promise<string[]>
   createRequest(r: ContractRequest): Promise<void>
   request(id: string): Promise<ContractRequest | null>
   /**
@@ -63,7 +65,8 @@ export interface ContractStore {
   /** Give the claim back when sending failed, so the next try sends it. */
   releaseConfirmation(checkoutSessionId: string): Promise<void>
 
-  saveDeclaration(d: Declaration): Promise<void>
+  /** Store a declaration; false when one with this id already exists (a deterministic id makes it a claim). */
+  saveDeclaration(d: Declaration): Promise<boolean>
   updateDeclaration(
     id: string,
     patch: { outcome: DeclarationOutcome; matchedUserId: string | null; subscriptionId: string | null; endsAt: number | null; refundedMinor: number | null; processedAt: number },
@@ -132,6 +135,10 @@ function mapDeclaration(r: Row | null | undefined): Declaration | null {
 export function createD1ContractStore(db: D1Database): ContractStore {
   const q = (sql: string, ...binds: unknown[]) => db.prepare(sql).bind(...binds)
   return {
+    async accountsWithOrdersSince(since) {
+      const r = await q('SELECT DISTINCT user_id FROM billing_orders WHERE created_at >= ?', since).all<Row>()
+      return (r.results ?? []).map((x) => String(x['user_id']))
+    },
     async recentOrders(userId, since) {
       const r = await q(
         'SELECT checkout_session_id FROM billing_orders WHERE user_id = ? AND created_at >= ? ORDER BY created_at DESC LIMIT 10',
@@ -196,14 +203,15 @@ export function createD1ContractStore(db: D1Database): ContractStore {
     },
 
     async saveDeclaration(d) {
-      await q(
-        `INSERT INTO contract_declarations
+      const r = await q(
+        `INSERT OR IGNORE INTO contract_declarations
            (id, request_id, kind, received_at, name, email, contract, cancel_type, reason, wished_end,
             matched_user_id, subscription_id, outcome, ends_at, refunded_minor)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         d.id, d.requestId, d.kind, d.receivedAt, d.name, d.email, d.contract, d.cancelType, d.reason, d.wishedEnd,
         d.matchedUserId, d.subscriptionId, d.outcome, d.endsAt, d.refundedMinor,
       ).run()
+      return (r.meta?.changes ?? 0) === 1
     },
     async updateDeclaration(id, p) {
       await q(

@@ -84,7 +84,9 @@ async function scheduleEnd(
   if (existing != null && covered) {
     return { endsAt: existing, changed: false }
   }
-  const updated = await billing.stripe.scheduleCancel(sub.id, target)
+  // The mark tells the webhook this end is Daybound's own (`handleOutsideCancellation`).
+  const mark = target === 'period_end' ? (pe ? String(Math.floor(pe / 1000)) : undefined) : String(target)
+  const updated = await billing.stripe.scheduleCancel(sub.id, target, mark)
   return { endsAt: updated.cancel_at ? updated.cancel_at * 1000 : target === 'period_end' ? pe : target * 1000, changed: true }
 }
 
@@ -291,4 +293,102 @@ export async function processDeclaration(
   if (part) await send(seller.supportEmail, partRefundEmail(d, part))
   if (forward.length) await send(seller.supportEmail, supportForwardEmail(d, seller, forward.join('; ')))
   return { declaration: d, emailsSent }
+}
+
+// ---------------------------------------------------------------------------
+// One cancellation rule for every way a plan can be set to end
+// ---------------------------------------------------------------------------
+
+/**
+ * A cancellation Daybound did not make — the Stripe customer portal ("Manage
+ * billing"), or someone in the Stripe Dashboard — seen in a
+ * `customer.subscription.updated` webhook. For a yearly plan that has
+ * already renewed, the same rule as the cancel form applies: the plan ends
+ * one month after the cancellation (an earlier end someone set is kept),
+ * support gets "Refund by hand: €X" with the calculation, and the customer
+ * gets the confirmation saying so. Recorded as a declaration (proof), once
+ * per subscription year: the declaration id is the claim, and an
+ * unfinished one is finished on Stripe's retry. Daybound's own
+ * cancellations carry `metadata.daybound_cancel` = their `cancel_at` and
+ * are left alone. Re-reads Stripe; throws on failure so the webhook retries.
+ * Returns whether it acted.
+ */
+export async function handleOutsideCancellation(ports: EnginePorts, billing: BillingPort, subscriptionId: string): Promise<boolean> {
+  const sub = await billing.stripe.getSubscription(subscriptionId)
+  if (!isEntitledStatus(sub.status) || sub.cancel_at == null) return false
+  const pe = periodEnd(sub)
+  if (!pe || sub.cancel_at * 1000 > pe + 86_400_000) return false // ends after this year: not an end of the contract now
+  const id = `decl_stripe_${sub.id}_${Math.floor(pe / 1000)}`
+  const prior = await billing.contracts.declaration(id)
+  if (prior && prior.outcome !== 'received') return false
+  if (!prior && sub.metadata?.['daybound_cancel'] === String(sub.cancel_at)) return false
+  const renewal = await renewedYearly(billing, sub)
+  if (!renewal) return false
+  const userId = sub.metadata?.['daybound_user_id'] || (await billing.store.bySubscription(sub.id))?.userId
+  const user = userId ? await ports.repositories({ consistency: 'bookmark' }).users.byId(userId) : null
+  if (!user) return false
+
+  const now = ports.clock.now()
+  const d: Declaration = prior ?? {
+    id,
+    requestId: null,
+    kind: 'cancel',
+    receivedAt: now,
+    name: user.name || user.email,
+    email: user.email,
+    contract: 'Daybound plan (cancelled in Stripe: customer portal or Dashboard)',
+    cancelType: 'ordinary',
+    reason: null,
+    wishedEnd: 'earliest',
+    matchedUserId: user.id,
+    subscriptionId: sub.id,
+    outcome: 'received',
+    endsAt: null,
+    refundedMinor: null,
+  }
+  if (!prior && !(await billing.contracts.saveDeclaration(d))) return false // another delivery has it
+  d.matchedUserId = user.id
+  d.subscriptionId = sub.id
+
+  const noticeEnd = addMonths(d.receivedAt, 1)
+  let endsAt = sub.cancel_at * 1000
+  if (endsAt > noticeEnd && noticeEnd < pe) {
+    const at = Math.floor(noticeEnd / 1000)
+    const updated = await billing.stripe.scheduleCancel(sub.id, at, String(at))
+    endsAt = updated.cancel_at ? updated.cancel_at * 1000 : at * 1000
+  }
+  d.endsAt = endsAt
+  d.outcome = 'scheduled'
+  const item = sub.items?.data?.[0]
+  const part =
+    endsAt < renewal.periodEnd && item?.price?.unit_amount != null
+      ? computePartRefund({
+          invoiceId: renewal.invoice.id,
+          invoicePaidMinor: renewal.invoice.amount_paid,
+          currency: item.price.currency,
+          seats: item.quantity ?? 1,
+          unitMinor: item.price.unit_amount,
+          endsAt,
+          periodEnd: renewal.periodEnd,
+        })
+      : null
+  await syncSubscription(billing, sub.id, ports.clock.now(), user.id, ports).catch((err) =>
+    console.error(`[daybound] outside cancellation ${id}: could not re-read the subscription`, err),
+  )
+  await billing.contracts.updateDeclaration(d.id, {
+    outcome: d.outcome,
+    matchedUserId: d.matchedUserId,
+    subscriptionId: d.subscriptionId,
+    endsAt: d.endsAt,
+    refundedMinor: null,
+    processedAt: ports.clock.now(),
+  })
+  const seller = sellerFrom(ports.config)
+  const send = async (to: string, content: { subject: string; text: string; html: string }, toName?: string) =>
+    ports.email
+      .send({ to, ...(toName ? { toName } : {}), ...content })
+      .catch((err) => console.error(`[daybound] outside cancellation ${id}: email failed`, err))
+  await send(d.email, receiptEmail(d, seller, { trial: false, partRefund: part }), d.name)
+  if (part) await send(seller.supportEmail, partRefundEmail(d, part))
+  return true
 }

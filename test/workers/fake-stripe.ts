@@ -108,9 +108,10 @@ export class FakeStripe implements StripeApi {
     s.status = 'canceled'
     return structuredClone(s)
   }
-  async scheduleCancel(subscriptionId: string, at: 'period_end' | number) {
+  async scheduleCancel(subscriptionId: string, at: 'period_end' | number, mark?: string) {
     this.calls.push({ fn: 'scheduleCancel', args: { subscriptionId, at } })
     const s = this.subs.get(subscriptionId)!
+    if (mark) s.metadata = { ...s.metadata, daybound_cancel: mark }
     if (at === 'period_end') {
       s.cancel_at_period_end = true
       s.cancel_at = s.items.data[0]!.current_period_end ?? null
@@ -132,6 +133,10 @@ export class FakeStripe implements StripeApi {
     if (this.failRefund) throw new Error('refund failed')
     const amount = this.paid.get(subscriptionId) ?? 0
     return { refundedMinor: amount, currency: amount ? 'eur' : null, creditNotes: amount ? ['cn_1'] : [] }
+  }
+  async subscriptionsOfAccount(userId: string): Promise<StripeSubscription[]> {
+    this.calls.push({ fn: 'subscriptionsOfAccount', args: userId })
+    return [...this.subs.values()].filter((s) => s.metadata?.['daybound_user_id'] === userId).map((s) => structuredClone(s))
   }
   async listPaidInvoices(subscriptionId: string): Promise<PaidInvoice[]> {
     this.calls.push({ fn: 'listPaidInvoices', args: subscriptionId })

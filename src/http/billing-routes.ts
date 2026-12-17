@@ -45,6 +45,7 @@ import { BILLING_TAB, billingSettingsPage, bookingsClosedPage, choosePlanPage, p
 import { errorPage, shellFoot, shellHead } from './pages/booking.js'
 import { TERMS_VERSION } from '../core/domain/contracts.js'
 import { sendOrderConfirmation } from './order-confirmation.js'
+import { handleOutsideCancellation } from '../adapters/contract-service.js'
 import { PAYMENT_PAGE_POLICY_REPORT_ONLY } from './security-headers.js'
 
 type Env = Record<string, unknown>
@@ -117,6 +118,12 @@ export function buildBillingPublicRoutes(ports: EnginePorts): Hono<{ Bindings: E
     }
     try {
       await handleStripeEvent(ports, billing, event)
+      // One cancellation rule (pt9): a plan set to end in the customer
+      // portal or the Stripe Dashboard gets the same renewed-yearly handling
+      // as Daybound's own cancel form.
+      if (event.type === 'customer.subscription.updated' && typeof event.data?.object?.['id'] === 'string') {
+        await handleOutsideCancellation(ports, billing, event.data.object['id'] as string)
+      }
       // § 312f BGB: the order confirmation, once per order (the return from
       // the payment page may have sent it already).
       const obj = event.data?.object ?? {}

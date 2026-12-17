@@ -12,14 +12,13 @@
 import {
   formatMoney,
   isEntitledStatus,
-  isExempt,
   seatCount,
   trialEndingEmail,
   type BillingRecord,
   type BillingSettings,
-  type BillingStanding,
 } from '../core/domain/billing.js'
-import { resolveHosts, type HostGate } from '../core/domain/hosts.js'
+import { hostGate, standingFor } from '../core/domain/bookable.js'
+import { resolveHosts } from '../core/domain/hosts.js'
 import type { EventType, User } from '../core/domain/types.js'
 import type { EnginePorts, Repositories } from '../ports.js'
 import type { BillingStore } from './d1/billing.js'
@@ -38,36 +37,9 @@ const DAY = 86_400_000
 
 type Person = { id: string; email: string }
 
-/** Where this person stands — see `BillingStanding` in core/domain/billing.ts. */
-export async function standingFor(billing: BillingPort | undefined, person: Person): Promise<BillingStanding> {
-  if (!billing?.settings.enabled) return { kind: 'off' }
-  if (isExempt(billing.settings, person.email)) return { kind: 'exempt' }
-  const record = await billing.store.get(person.id)
-  if (record && isEntitledStatus(record.status)) return { kind: 'paying', record }
-  const payer = await billing.store.coveringPayer(person.id)
-  if (payer) return { kind: 'covered', by: { name: payer.name, email: payer.email, teamName: payer.teamName } }
-  return { kind: 'none', record }
-}
-
-/**
- * Who may be booked (pt9, Behrad's rule): a person who is exempt, pays, or
- * is covered by a PAYING manager of one of their teams. Being exempt covers
- * only that person, never their teammates. `undefined` with billing off:
- * everyone may be booked. Answers are kept for the life of the gate (one
- * request), so a page asking about the same person twice reads D1 once.
- */
-export function hostGate(billing: BillingPort | undefined): HostGate | undefined {
-  if (!billing?.settings.enabled) return undefined
-  const seen = new Map<string, Promise<boolean>>()
-  return (user) => {
-    let answer = seen.get(user.id)
-    if (!answer) {
-      answer = standingFor(billing, { id: user.id, email: user.email }).then((s) => s.kind !== 'none')
-      seen.set(user.id, answer)
-    }
-    return answer
-  }
-}
+// `standingFor` and `hostGate` live in core/domain/bookable.ts, so the core
+// (host changes on a booking) applies the same rule; re-exported here.
+export { hostGate, standingFor } from '../core/domain/bookable.js'
 
 /**
  * Whether an event type's public page takes bookings: at least one of its
@@ -149,12 +121,16 @@ export interface SyncResult {
  * else the Checkout Session's reference (`hintUserId`). A late event about
  * an old, finished subscription never overwrites a newer working one.
  *
- * One account never pays twice (pt9): when a second subscription of the
- * same account is working while the stored one still is too — two payment
- * tabs, both confirmed — the NEWER one is refunded and cancelled in Stripe at
- * once, support is emailed, and the record keeps pointing at the older one.
- * Both are re-read from Stripe first; a retry finds the newer one cancelled
- * and changes nothing.
+ * One account never pays twice (pt9):
+ *   - when a second subscription of the account is working while the stored
+ *     one still is too (both re-read from Stripe), all but the OLDEST are
+ *     refunded and cancelled at once and support is emailed (`keepOldest`);
+ *   - the write is a compare-and-set on the stored subscription id
+ *     (`upsertIf`): two syncs running at the same moment cannot both "see
+ *     nothing" and overwrite each other — the loser reads again and finds
+ *     the other subscription;
+ *   - and the cron sweep (`sweepDuplicates`) re-checks every account that
+ *     ordered recently, straight from Stripe, whatever race happened.
  */
 export async function syncSubscription(
   billing: BillingPort,
@@ -175,69 +151,78 @@ export async function syncSubscription(
     console.warn(`[daybound] Stripe subscription ${sub.id} has no Daybound account; ignored`)
     return null
   }
-  const existing = await billing.store.get(userId)
-  const other = existing?.subscriptionId && existing.subscriptionId !== sub.id && isEntitledStatus(existing.status) ? existing : null
-  if (other && !isEntitledStatus(sub.status)) return { userId, subscription: sub, record: other, written: false }
-  if (other) {
-    const otherSub = await billing.stripe.getSubscription(other.subscriptionId!)
-    if (isEntitledStatus(otherSub.status)) {
-      const survivor = await resolveDuplicate(billing, userId, sub, otherSub, ports)
-      const record = recordFromSubscription(survivor, userId, now)
-      await billing.store.upsert(record)
-      return { userId, subscription: survivor, record, written: survivor.id === sub.id }
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const existing = await billing.store.get(userId)
+    const other = existing?.subscriptionId && existing.subscriptionId !== sub.id && isEntitledStatus(existing.status) ? existing : null
+    if (other && !isEntitledStatus(sub.status)) return { userId, subscription: sub, record: other, written: false }
+    let target = sub
+    if (other) {
+      const otherSub = await billing.stripe.getSubscription(other.subscriptionId!)
+      if (isEntitledStatus(otherSub.status)) target = await keepOldest(billing, userId, [sub, otherSub], ports)
     }
+    const record = recordFromSubscription(target, userId, now)
+    if (await billing.store.upsertIf(record, existing?.subscriptionId ?? null)) {
+      return { userId, subscription: target, record, written: target.id === sub.id }
+    }
+    // Another writer changed the account between our read and write: read again.
   }
-  const record = recordFromSubscription(sub, userId, now)
-  await billing.store.upsert(record)
-  return { userId, subscription: sub, record, written: true }
+  throw new Error(`[daybound] could not record subscription ${sub.id} for ${userId}: the account kept changing`)
 }
 
 /** What the duplicate guard needs to tell support. */
 export type AlertPorts = Pick<EnginePorts, 'email' | 'config' | 'repositories'>
 
-/** The newer of two working subscriptions of one account: later `created`, then the larger id. */
-function newerOf(a: StripeSubscription, b: StripeSubscription): StripeSubscription {
-  const ca = a.created ?? 0
-  const cb = b.created ?? 0
-  if (ca !== cb) return ca > cb ? a : b
-  return a.id > b.id ? a : b
+/** Oldest first: `created`, then the id. */
+function byAge(a: StripeSubscription, b: StripeSubscription): number {
+  return (a.created ?? 0) - (b.created ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 }
 
 /**
- * Two working subscriptions for one account: refund and cancel the newer one
- * now, keep the older. Refund before cancel, with a fixed idempotency key: a
- * cancel that fails throws, Stripe retries the event, and the repeated refund
- * returns the same credit notes instead of paying out twice. A refund that
- * fails is left to a person (support is told); the cancel still happens.
- * Returns the survivor.
+ * Several working subscriptions for one account: keep the OLDEST, refund
+ * and cancel every other one now. Each is re-read first; refund before
+ * cancel, with a fixed idempotency key per subscription — a cancel that
+ * fails throws, the caller (webhook or cron) tries again, and the repeated
+ * refund returns the same credit notes instead of paying out twice. A
+ * refund that fails is left to a person (support is told); the cancel
+ * still happens. Returns the survivor.
  */
-async function resolveDuplicate(
+export async function keepOldest(
   billing: BillingPort,
   userId: string,
-  a: StripeSubscription,
-  b: StripeSubscription,
+  subs: StripeSubscription[],
   ports: AlertPorts | undefined,
 ): Promise<StripeSubscription> {
-  const loser = newerOf(a, b)
-  const survivor = loser.id === a.id ? b : a
-  let refund: string
-  try {
-    const r = await billing.stripe.refundSubscription(loser.id, `daybound-duplicate:${loser.id}`, 'Duplicate subscription: only one plan per account')
-    refund = r.refundedMinor > 0 ? `refunded ${formatMoney(r.refundedMinor, r.currency ?? 'eur')} (credit notes ${r.creditNotes.join(', ')})` : 'nothing had been charged, nothing to refund'
-  } catch (err) {
-    console.error(`[daybound] duplicate subscription ${loser.id}: refund failed`, err)
-    refund = `THE AUTOMATIC REFUND FAILED — refund every paid invoice of ${loser.id} by hand`
+  const sorted = [...new Map(subs.map((x) => [x.id, x])).values()].sort(byAge)
+  const survivor = sorted[0]!
+  const lines: string[] = []
+  for (const candidate of sorted.slice(1)) {
+    const loser = await billing.stripe.getSubscription(candidate.id)
+    if (!isEntitledStatus(loser.status)) continue
+    let refund: string
+    try {
+      const r = await billing.stripe.refundSubscription(loser.id, `daybound-duplicate:${loser.id}`, 'Duplicate subscription: only one plan per account')
+      refund = r.refundedMinor > 0 ? `refunded ${formatMoney(r.refundedMinor, r.currency ?? 'eur')} (credit notes ${r.creditNotes.join(', ')})` : 'nothing had been charged, nothing to refund'
+    } catch (err) {
+      console.error(`[daybound] duplicate subscription ${loser.id}: refund failed`, err)
+      refund = `THE AUTOMATIC REFUND FAILED — refund every paid invoice of ${loser.id} by hand`
+    }
+    try {
+      await billing.stripe.cancelSubscription(loser.id)
+    } catch (err) {
+      // Cancelled meanwhile by a concurrent run is fine; anything else is retried by the caller.
+      if (isEntitledStatus((await billing.stripe.getSubscription(loser.id)).status)) throw err
+    }
+    console.warn(`[daybound] account ${userId}: kept ${survivor.id}, cancelled duplicate ${loser.id}; ${refund}`)
+    lines.push(`Cancelled now: ${loser.id}; ${refund}.`)
   }
-  await billing.stripe.cancelSubscription(loser.id)
-  console.warn(`[daybound] account ${userId} had two working subscriptions: kept ${survivor.id}, cancelled ${loser.id}; ${refund}`)
-  if (ports) {
+  if (ports && lines.length) {
     try {
       const user = await ports.repositories({ consistency: 'bookmark' }).users.byId(userId)
       const text = [
-        `Account ${user?.email ?? userId} (${userId}) had two working Daybound subscriptions at once (two payment pages confirmed).`,
-        `Kept: ${survivor.id} (the older one).`,
-        `Cancelled now: ${loser.id}; ${refund}.`,
-        'Nothing else to do unless the refund failed. If the customer asks, they keep one plan.',
+        `Account ${user?.email ?? userId} (${userId}) had ${lines.length + 1} working Daybound subscriptions at once (e.g. two payment pages confirmed).`,
+        `Kept: ${survivor.id} (the oldest).`,
+        ...lines,
+        'Nothing else to do unless a refund failed. If the customer asks, they keep one plan.',
       ].join('\n')
       await ports.email.send({
         to: ports.config.supportEmail,
@@ -246,10 +231,31 @@ async function resolveDuplicate(
         html: `<pre style="font-family:inherit;white-space:pre-wrap">${text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</pre>`,
       })
     } catch (err) {
-      console.error(`[daybound] duplicate subscription ${loser.id}: support email failed`, err)
+      console.error(`[daybound] duplicate subscriptions of ${userId}: support email failed`, err)
     }
   }
   return survivor
+}
+
+/**
+ * The safety net (every cron tick): for each account that opened a
+ * Checkout Session in the last 7 days — Checkout is the only way Daybound
+ * makes a subscription — list ALL its subscriptions in Stripe, across
+ * customers (two tabs make two customers), and keep only the oldest
+ * working one. Independent of webhooks and of D1: whatever race or lost
+ * event happened, the account ends up paying for one plan. Idempotent.
+ */
+export async function sweepDuplicates(ports: EnginePorts, billing: BillingPort, now: number): Promise<void> {
+  for (const userId of await billing.contracts.accountsWithOrdersSince(now - 7 * DAY)) {
+    try {
+      const working = (await billing.stripe.subscriptionsOfAccount(userId)).filter((x) => isEntitledStatus(x.status))
+      if (working.length < 2) continue
+      const survivor = await keepOldest(billing, userId, working, ports)
+      await syncSubscription(billing, survivor.id, now, userId, ports)
+    } catch (err) {
+      console.error(`[daybound] duplicate sweep failed for ${userId}`, err)
+    }
+  }
 }
 
 /**
@@ -396,6 +402,7 @@ export async function reconcileBilling(ports: EnginePorts, billing: BillingPort,
       console.error(`[daybound] billing reconcile failed for ${record.userId}`, err)
     }
   }
+  await sweepDuplicates(ports, billing, now)
   await billing.store.pruneEvents(now - 30 * DAY)
 }
 

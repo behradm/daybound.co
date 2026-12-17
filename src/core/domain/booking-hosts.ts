@@ -17,6 +17,7 @@
 import type { EnginePorts, Repositories, BucketClaim } from '../../ports.js'
 import type { Booking, User } from './types.js'
 import { canManageTeam } from './teams.js'
+import { hostGate } from './bookable.js'
 import { bookingFootprint } from '../slots/engine.js'
 import { intervalToBuckets } from '../slots/intervals.js'
 import { hostAddedToBookingEmail, hostRemovedFromBookingEmail } from '../email-templates.js'
@@ -26,6 +27,8 @@ export type HostChangeFailure =
   | 'not_allowed'
   | 'not_a_team_booking'
   | 'not_a_member'
+  /** pt9: the person has no plan of their own and no paying manager covers them. */
+  | 'not_bookable'
   | 'already_host'
   | 'not_host'
   | 'last_host'
@@ -43,8 +46,9 @@ export type HostChangeResult =
  *
  * Who may: any current host of the booking, or anyone who manages the
  * owning team (`canManageTeam`). Who may be added: a current member of that
- * team — membership is what makes a person bookable through the team, and
- * it is the only availability check made here. An admin putting someone on
+ * team who may be booked (pt9, `hostGate`: exempt, paying, or covered by a
+ * PAYING manager — checked here, so no caller can skip it). Membership and
+ * plan are the only availability checks made here. An admin putting someone on
  * a meeting outside their working hours is a decision, not a mistake; a
  * meeting that overlaps one the person already has is a mistake, and the
  * slot_locks primary key refuses it (`slot_taken`).
@@ -85,9 +89,11 @@ export async function changeBookingHosts(
 
   const members = new Set((await repos.teams.members(eventType.ownerTeamId)).map((m) => m.userId))
   const added: User[] = []
+  const gate = hostGate(ports.billing)
   for (const id of add) {
     const user = members.has(id) ? await repos.users.byId(id) : null
     if (!user) return { ok: false, reason: 'not_a_member' }
+    if (gate && !(await gate(user))) return { ok: false, reason: 'not_bookable' }
     added.push(user)
   }
   // A removed host whose account is gone is still removed — the point is

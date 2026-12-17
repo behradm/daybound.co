@@ -3521,6 +3521,8 @@ export function hostChangeFailureMessage(reason: HostChangeFailure): string {
       return 'Only a team booking can have co-hosts.'
     case 'not_a_member':
       return 'That person is not a member of the team.'
+    case 'not_bookable':
+      return 'That person has no active Daybound plan, so they cannot host bookings. A paying team manager covers their team.'
     case 'already_host':
       return 'That person is already attending.'
     case 'not_host':
