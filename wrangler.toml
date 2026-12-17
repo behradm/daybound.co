@@ -132,6 +132,11 @@ SUPPORT_EMAIL = "you@your-domain.example"
 #ADMIN_EMAIL = "you@your-domain.example"
 # Off unless explicitly enabled (ADR-0006 §5).
 TELEMETRY_ENABLED = "0"
+# Optional Stripe payments (Daybound pt9). Off unless "1"; also needs the
+# STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET secrets, and the (public)
+# STRIPE_PUBLISHABLE_KEY var for the payment page. See /docs/self-hosting.
+#BILLING_ENABLED = "1"
+#STRIPE_PUBLISHABLE_KEY = "pk_live_…"
 
 # Secrets — set with `wrangler secret put`, never in this file:
 #   ENCRYPTION_KEY_V1   base64 32 bytes, AES-GCM for refresh tokens at rest
@@ -140,12 +145,15 @@ TELEMETRY_ENABLED = "0"
 #   MICROSOFT_CLIENT_ID / MICROSOFT_CLIENT_SECRET
 #   RESEND_API_KEY / BREVO_API_KEY   (either; Resend wins if both are set —
 #                                      leave both unset to log emails to console)
+#   STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET / BILLING_EXEMPT_EMAILS   (pt9 payments)
 
 # ─── Daybound production (daybound.co) ───────────────────────────────────────
 # Deploy: npx wrangler deploy --env production
 # Bindings and vars are not inherited by an environment, so each is repeated.
 # Secrets (never here, the repo is public): ENCRYPTION_KEY_V1, SIGNING_KEY,
-# ADMIN_EMAIL, SIGNUPS, GOOGLE_*, MICROSOFT_* — `wrangler secret put X --env production`.
+# ADMIN_EMAIL, SIGNUPS, GOOGLE_*, MICROSOFT_*, and for payments (pt9)
+# STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, BILLING_EXEMPT_EMAILS —
+# `wrangler secret put X --env production`.
 [env.production]
 name = "daybound"
 routes = [{ pattern = "daybound.co", custom_domain = true }]
@@ -200,7 +208,87 @@ BRAND_NAME = "Daybound"
 FROM_NAME = "Daybound"
 INSIGHTS_DATASET = "daybound_insights"
 TELEMETRY_ENABLED = "0"
+# Stripe payments (pt9). "0" = off: trial buttons go to /coming-soon and
+# nobody is asked to pay. Turn on only after the go-live checklist in the
+# pt9 dev-doc (live key, webhook secret, exempt list, open sign-ups).
+BILLING_ENABLED = "0"
 # Operator details shown on /imprint, /privacy and /terms (public information).
+LEGAL_OPERATOR = "Bonanza Design GmbH"
+LEGAL_ADDRESS = "c/o The Delta Campus\nDonaustraße 44\n12043 Berlin\nGermany"
+LEGAL_REPRESENTATIVE = "Abbas Mirafshar (Managing Director)"
+LEGAL_REGISTER = "District Court of Berlin (Charlottenburg), HRB 240659 B"
+LEGAL_VAT_ID = "DE352551404"
+LEGAL_PHONE = "+49 15731457731"
+LEGAL_SUPERVISORY_AUTHORITY = "the Berlin Commissioner for Data Protection and Freedom of Information (Berliner Beauftragte für Datenschutz und Informationsfreiheit)"
+LEGAL_GOVERNING_LAW = "These terms are governed by German law. If you use the service as a business, the courts of Berlin have exclusive jurisdiction."
+
+# ---------------------------------------------------------------------------
+# Test copy (pt9): staging.daybound.co, its own empty database and storage,
+# Stripe TEST mode with payments switched on. No real money; daybound.co is
+# untouched. Secrets (wrangler secret … --env staging): ENCRYPTION_KEY_V1,
+# SIGNING_KEY, SIGNUPS, ADMIN_EMAIL, STRIPE_SECRET_KEY (sk_test_ only),
+# STRIPE_WEBHOOK_SECRET, BILLING_EXEMPT_EMAILS.
+# ---------------------------------------------------------------------------
+[env.staging]
+name = "daybound-staging"
+routes = [{ pattern = "staging.daybound.co", custom_domain = true }]
+workers_dev = false
+
+[[env.staging.d1_databases]]
+binding = "DB"
+database_name = "daybound-staging"
+database_id = "c995f04a-493c-49bc-91e5-524394da9216"
+migrations_dir = "migrations"
+
+[[env.staging.kv_namespaces]]
+binding = "CACHE"
+id = "895ae7436735476184ffb17e296ddde1"
+
+[[env.staging.r2_buckets]]
+binding = "AVATARS"
+bucket_name = "daybound-staging-avatars"
+
+[[env.staging.durable_objects.bindings]]
+name = "HOST_CALENDAR"
+class_name = "HostCalendar"
+
+[[env.staging.durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "RateLimiter"
+
+[[env.staging.analytics_engine_datasets]]
+binding = "INSIGHTS"
+dataset = "daybound_staging_insights"
+
+[[env.staging.queues.producers]]
+binding = "TASKS"
+queue = "daybound-staging-tasks"
+
+[[env.staging.queues.consumers]]
+queue = "daybound-staging-tasks"
+max_batch_size = 10
+max_batch_timeout = 5
+max_retries = 5
+dead_letter_queue = "daybound-staging-tasks-dlq"
+
+[[env.staging.send_email]]
+name = "EMAIL"
+
+[env.staging.vars]
+BASE_URL = "https://staging.daybound.co"
+EMAIL_PROVIDER = "cloudflare"
+FROM_EMAIL = "scheduling@daybound.co"
+SUPPORT_EMAIL = "support@daybound.co"
+BRAND_NAME = "Daybound (test)"
+FROM_NAME = "Daybound (test)"
+INSIGHTS_DATASET = "daybound_staging_insights"
+TELEMETRY_ENABLED = "0"
+BILLING_ENABLED = "1"
+STRIPE_PORTAL_CONFIGURATION = "bpc_1UngaDL5qpY9wco0BVMV6OuZ"
+# The payment page (pt9, § 312j BGB) needs the TEST publishable key (pk_test_…,
+# Stripe dashboard → Developers → API keys). Not a secret. Until it is set,
+# the plan page answers "Payments are not set up yet".
+STRIPE_PUBLISHABLE_KEY = "pk_test_51K8jmCL5qpY9wco0lZB4nKuAvkymb0KVN06nSfHciPRVOdIxnZbY4jISXlfGFmT5teonFZ6orHSPWV5hd1wmD52K00G2r5llSz"
 LEGAL_OPERATOR = "Bonanza Design GmbH"
 LEGAL_ADDRESS = "c/o The Delta Campus\nDonaustraße 44\n12043 Berlin\nGermany"
 LEGAL_REPRESENTATIVE = "Abbas Mirafshar (Managing Director)"

@@ -23,8 +23,11 @@ import { buildDashboardRoutes } from './dashboard-routes.js'
 import { buildPollRoutes } from './poll-routes.js'
 import { buildOgRoutes } from './og/route.js'
 import { buildAvatarRoutes } from './avatars/route.js'
-import { dpaPage, imprintPage, privacyPage, termsPage } from './pages/legal.js'
+import { dpaPage, imprintPage, legalOptionsFrom, privacyPage, termsPage } from './pages/legal.js'
 import { comingSoonPage } from './pages/coming-soon.js'
+import { buildBillingPublicRoutes, closedBookingPage } from './billing-routes.js'
+import { hostGate } from '../adapters/billing-service.js'
+import { buildContractRoutes, consumerLinks } from './contract-routes.js'
 import { calendlyAlternativePage, featuresPage, landingPage } from './pages/landing.js'
 import { parseSignupPolicy } from '../core/domain/auth-flows.js'
 import { instanceHomePage } from './pages/home.js'
@@ -114,6 +117,9 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
   // (security-headers.ts): nosniff, referrer policy, HSTS on https, and no
   // framing except the embeddable booking pages, which call allowFraming.
   app.use('*', securityHeaders(ports.config.baseUrl))
+  // pt9: "Cancel contracts here" / "Withdraw from contract here" in every
+  // footer, with billing on only (contract-routes.ts).
+  app.use('*', consumerLinks(ports))
 
   // `ok` stays a pure liveness signal — a deployment deliberately running
   // without an email provider (local dev, a first boot) is UP, and flipping
@@ -188,6 +194,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
         ...(ports.config.demoBookingPath ? { demoPath: ports.config.demoBookingPath } : {}),
         ...(ports.config.legalOperator ? { operator: ports.config.legalOperator } : {}),
         ...(ports.config.analyticsId ? { analyticsId: ports.config.analyticsId } : {}),
+        ...(ports.billing?.settings.enabled ? { trialPath: '/signup' } : {}),
       }),
     )
   })
@@ -256,6 +263,10 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
   // `/:userSlug/:eventSlug` below swallows ANY two-segment path, so
   // `/dashboard/event-types` would resolve as a booking page for a host called
   // "dashboard" if this came after it.
+  // Payments (pt9): /signup and POST /webhooks/stripe. Inert unless configured.
+  app.route('/', buildBillingPublicRoutes(ports))
+  // § 312k / § 356a BGB: /cancel-contract and /withdraw-contract, no sign-in. Inert unless billing is on.
+  app.route('/', buildContractRoutes(ports))
   app.route('/', buildDashboardRoutes(ports, slots))
   // /p/:id, the page a poll's guests vote on. No host can claim the slug: they are two characters or more.
   app.route('/', buildPollRoutes(ports))
@@ -263,19 +274,13 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
   // Google's OAuth verification checks that both URLs resolve and describe the
   // handling of the scopes actually requested; a missing or generic page is a
   // common rejection. Registered before the /:userSlug/:eventSlug catch-all.
-  const legal = () => ({
-    brandName: ports.config.brandName,
-    supportEmail: ports.config.supportEmail,
-    baseUrl: ports.config.baseUrl,
-    // The actual data controller — Google's OAuth verification checks this
-    // against the real legal entity behind the app, and "Punctual" (the
-    // brand name) alone is not one. Deployment-configured (LEGAL_OPERATOR),
-    // not hardcoded: this file ships to every self-hoster, and hardcoding
-    // one company's name here would put it on every deployment's own
-    // privacy policy regardless of who actually operates it.
-    ...(ports.config.legalOperator ? { operator: ports.config.legalOperator } : {}),
-    ...ports.config.legalDetails,
-  })
+  // The actual data controller — Google's OAuth verification checks this
+  // against the real legal entity behind the app, and "Punctual" (the
+  // brand name) alone is not one. Deployment-configured (LEGAL_OPERATOR),
+  // not hardcoded: this file ships to every self-hoster, and hardcoding
+  // one company's name here would put it on every deployment's own
+  // privacy policy regardless of who actually operates it.
+  const legal = () => legalOptionsFrom(ports.config)
   app.get('/privacy', (c) =>
     c.html(
       shellHead({
@@ -410,6 +415,9 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     const ctx = await repos.eventTypes.bookingPageContext(userSlug, eventSlug)
     if (!ctx) return notFound(c, ports)
     const { host, eventType, team } = ctx
+    // pt9: no host who may be booked → no bookings (billing on only).
+    const closed = await closedBookingPage(c, ports, repos, eventType, host, team)
+    if (closed) return closed
     const embed = c.req.query('embed') === '1'
     const embedOptions = embed ? embedOptionsFromQuery(new URL(c.req.url).searchParams) : null
     // The team's look on a team page, the host's on a personal one — with
@@ -501,7 +509,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     // The corner launcher's panel opens on a teaser in the host's look, then
     // goes to the times (embed.ts, pages/embed-panel.ts). Embedded copy only.
     if (embed && c.req.query('view') === 'panel') {
-      const hosts = await resolveEventTypeHosts(repos, eventType, host)
+      const hosts = await resolveEventTypeHosts(repos, eventType, host, hostGate(ports.billing))
       const timesHref =
         `/${encodeURIComponent(userSlug)}/${encodeURIComponent(eventSlug)}` +
         `?tz=${encodeURIComponent(guestTimezone)}${embedQuery(headerData)}`
@@ -551,7 +559,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
       }) + eventHeader(headerData)
 
     return streamPage(head, async () => {
-      const resolved = await resolveEventTypeHosts(repos, eventType, host)
+      const resolved = await resolveEventTypeHosts(repos, eventType, host, hostGate(ports.billing))
       const hostUsers = hostUsers_(resolved)
 
       // Month view drives the calendar; a selected day narrows the slot list.
@@ -608,6 +616,9 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     const ctx = await repos.eventTypes.bookingPageContext(userSlug, eventSlug)
     if (!ctx) return notFound(c, ports)
     const { host, eventType, team } = ctx
+    // pt9: no host who may be booked → no bookings (billing on only).
+    const closed = await closedBookingPage(c, ports, repos, eventType, host, team)
+    if (closed) return closed
     const embed = c.req.query('embed') === '1'
     const embedOptions = embed ? embedOptionsFromQuery(new URL(c.req.url).searchParams) : null
     const look = lookForRequest(embedLook(bookingLookFor({ eventType, host, team }), embedOptions), c.req.raw.headers)
@@ -621,7 +632,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
       host,
       team,
       brandName: ports.config.brandName,
-      hosts: await resolveEventTypeHosts(repos, eventType, host),
+      hosts: await resolveEventTypeHosts(repos, eventType, host, hostGate(ports.billing)),
       ownerSlug: userSlug,
       eventType,
       month: localDateString(start, host.tz).slice(0, 7),
@@ -675,6 +686,9 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     const ctx = await repos.eventTypes.bookingPageContext(userSlug, eventSlug)
     if (!ctx) return notFound(c, ports)
     const { host, eventType, team } = ctx
+    // pt9: no host who may be booked → no bookings (billing on only).
+    const closed = await closedBookingPage(c, ports, repos, eventType, host, team)
+    if (closed) return closed
 
     const form = await c.req.formData()
     const start = Number(form.get('start'))
@@ -704,7 +718,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
       host,
       team,
       brandName: ports.config.brandName,
-      hosts: await resolveEventTypeHosts(repos, eventType, host),
+      hosts: await resolveEventTypeHosts(repos, eventType, host, hostGate(ports.billing)),
       ownerSlug: userSlug,
       eventType,
       month: localDateString(start, host.tz).slice(0, 7),

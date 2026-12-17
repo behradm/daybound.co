@@ -1337,6 +1337,8 @@ export interface EnginePorts {
   insights?: InsightsPort
   /** The zone's edge traffic for the Admin page (adapters/insights/zone-analytics.ts); absent when not configured. */
   zoneAnalytics?: { configured: boolean; traffic(): Promise<import('./adapters/insights/zone-analytics.js').ZoneTraffic | null> }
+  /** Stripe payments (pt9, adapters/billing-service.ts); absent when no Stripe key is configured. `billing.settings.enabled` is the BILLING_ENABLED switch. */
+  billing?: import('./adapters/billing-service.js').BillingPort
   config: EngineConfig
 }
 

@@ -30,6 +30,7 @@ import { runScheduledTasks } from './adapters/scheduled.js'
 import { parseSignupPolicy } from './core/domain/auth-flows.js'
 import type { EnginePorts, RequestScope } from './ports.js'
 import { legalDetailsFromEnv } from './http/pages/legal.js'
+import { billingFromEnv } from './adapters/billing-env.js'
 
 export { HostCalendar } from './do/host-calendar.js'
 export { RateLimiter } from './do/rate-limiter.js'
@@ -90,6 +91,15 @@ export interface Env {
   GOOGLE_CLIENT_SECRET?: string
   MICROSOFT_CLIENT_ID?: string
   MICROSOFT_CLIENT_SECRET?: string
+  /** Stripe payments (pt9) — see buildBillingPort in adapters/billing-env.ts and the /docs/self-hosting table. */
+  BILLING_ENABLED?: string
+  BILLING_EXEMPT_EMAILS?: string
+  STRIPE_SECRET_KEY?: string
+  STRIPE_WEBHOOK_SECRET?: string
+  STRIPE_PRICE_MONTHLY?: string
+  STRIPE_PRICE_YEARLY?: string
+  STRIPE_PORTAL_CONFIGURATION?: string
+  STRIPE_PUBLISHABLE_KEY?: string
 }
 
 export function buildPorts(env: Env): EnginePorts {
@@ -224,6 +234,7 @@ export function buildPorts(env: Env): EnginePorts {
       ...(env.CLOUDFLARE_ACCOUNT_ID ? { accountId: env.CLOUDFLARE_ACCOUNT_ID } : {}),
       ...(env.INSIGHTS_API_TOKEN ? { apiToken: env.INSIGHTS_API_TOKEN } : {}),
     }),
+    ...billingFromEnv(env, env.DB),
     config: {
       baseUrl,
       brandName: env.BRAND_NAME ?? 'Daybound',

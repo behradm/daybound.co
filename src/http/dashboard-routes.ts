@@ -94,7 +94,8 @@ import {
   inviteToTeam,
   isInvitee,
 } from '../core/domain/team-invites.js'
-import { hostUsers, hostsForReschedule, resolveHosts as resolveEventTypeHosts } from '../core/domain/hosts.js'
+import { hostUsers, hostsForReschedule, resolveHosts as resolveEventTypeHosts, type HostGate } from '../core/domain/hosts.js'
+import { hostGate } from '../adapters/billing-service.js'
 import { changeBookingHosts } from '../core/domain/booking-hosts.js'
 import { saveCalendarConnection } from './calendar-connect.js'
 import { insightsPage } from './pages/insights.js'
@@ -174,6 +175,7 @@ import {
 import { embedBuilderPage, embedPreviewPage } from './pages/embed-builder.js'
 import { publicMeetingTypes, type ProfileOwner } from './pages/profile.js'
 import { embedSnippet, parseSnippetOptions, type SnippetOptions } from './embed-snippets.js'
+import { mountBillingRoutes } from './billing-routes.js'
 
 type Env = Record<string, unknown>
 
@@ -391,6 +393,10 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     await next()
     return undefined
   })
+
+  // Payments (pt9): the plan gate, the past-due banner and the billing
+  // pages. Before every dashboard route; inert unless BILLING_ENABLED.
+  mountBillingRoutes(app, { ports, requireSession, csrfOk, csrfRejected, optionalSession })
 
   /**
    * The sign-in page. With `?again=<target>` it is the "confirm it's you"
@@ -3738,9 +3744,11 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const user = c.get('user')
     const now = ports.clock.now()
     const primary = (await repos.users.byId(access.booking.hostUserId)) ?? user
+    const pickable = await resolveHosts(repos, access.eventType, primary, hostGate(ports.billing))
+    if (pickable.length === 0) return [] // pt9: nobody who may be booked — no times to offer
     const offered = await slots.forEventType({
       eventType: access.eventType,
-      hostUsers: await resolveHosts(repos, access.eventType, primary),
+      hostUsers: pickable,
       range: { start: now, end: now + RESCHEDULE_HORIZON_MS },
       scope: { consistency: 'unconstrained' },
     })
@@ -3804,7 +3812,10 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     // the guest's route, not the signed-in user (who may be a team admin
     // who is not on the booking at all).
     const primary = (await repos.users.byId(access.booking.hostUserId)) ?? user
-    const hosts = await hostsForReschedule(repos, eventType, access.booking, primary)
+    const hosts = await hostsForReschedule(repos, eventType, access.booking, primary, hostGate(ports.billing))
+    if (hosts.length === 0) {
+      return c.html(hostReschedulePage({ ...base, blocked: NOT_BOOKABLE_MOVE }), 400)
+    }
     const moved = await rescheduleBooking(repos, access.booking, eventType, primary, hosts, start)
     if (!moved.ok) {
       return c.html(
@@ -4108,9 +4119,10 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       // guest's actual selected day.
       const DAY_MS = 24 * 60 * 60 * 1000
       const hostDayRange = dayRange(selectedDate, host.tz)
-      const daySlots = await slots.forEventType({
+      const movable = await hostsForReschedule(repos, eventType, booking, host, hostGate(ports.billing))
+      const daySlots = movable.length === 0 ? [] : await slots.forEventType({
         eventType,
-        hostUsers: await hostsForReschedule(repos, eventType, booking, host),
+        hostUsers: movable,
         range: { start: hostDayRange.start - DAY_MS, end: hostDayRange.end + DAY_MS },
         scope: { consistency: 'unconstrained' },
       })
@@ -4194,7 +4206,8 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const host = await repos.users.byId(old.hostUserId)
     if (!eventType || !host) return manageError(c, 'This booking can no longer be moved.')
 
-    const hosts = await hostsForReschedule(repos, eventType, old, host)
+    const hosts = await hostsForReschedule(repos, eventType, old, host, hostGate(ports.billing))
+    if (hosts.length === 0) return manageError(c, NOT_BOOKABLE_MOVE)
     const moved = await rescheduleBooking(repos, old, eventType, host, hosts, start)
     if (!moved.ok) {
       return c.html(
@@ -4715,6 +4728,9 @@ export async function validateEventType(
 
 /** Every host who takes part. Mirrors the public router's resolution. */
 /** Hosts for an event type — the shared resolver, as users (core/domain/hosts.ts). */
-async function resolveHosts(repos: Repositories, eventType: EventType, owner: User): Promise<User[]> {
-  return hostUsers(await resolveEventTypeHosts(repos, eventType, owner))
+/** pt9: a meeting whose hosts may no longer be booked (no active plan) is not moved; cancelling still works. */
+const NOT_BOOKABLE_MOVE = 'This meeting cannot be moved right now because its host has no active Daybound plan. You can still cancel it.'
+
+async function resolveHosts(repos: Repositories, eventType: EventType, owner: User, gate?: HostGate): Promise<User[]> {
+  return hostUsers(await resolveEventTypeHosts(repos, eventType, owner, gate))
 }

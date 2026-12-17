@@ -21,6 +21,7 @@ import { issueManageToken } from '../core/domain/auth-flows.js'
 import { localDateString } from '../core/time/zone.js'
 import { dayRange, resolveSchedule } from '../engine.js'
 import { hostSettings } from '../core/domain/hosts.js'
+import { hostGate } from '../core/domain/bookable.js'
 import { needsReconnect } from './oauth.js'
 import { dispatchConfirmation } from './queue/consumer.js'
 import type { HostAvailabilityInput } from '../core/slots/engine.js'
@@ -106,6 +107,25 @@ export function createCoordinator(deps: CoordinatorDeps): HostCoordinator {
       try {
         const eventType = await repos.eventTypes.byId(request.eventTypeId)
         if (!eventType) return { ok: false, reason: 'policy', detail: 'unknown event type' }
+
+        // pt9: only people who may be booked end up on a booking, whichever
+        // path asked (page, API, MCP, poll, reschedule) — the last check,
+        // at the commit. Same rule as `gateHosts`: a round robin or an
+        // optional co-host who may not be booked is left out; a required
+        // one (or the only host) refuses the booking.
+        const gate = hostGate(ports.billing)
+        if (gate) {
+          const gateSettings = await hostSettings(repos, eventType)
+          const users = await Promise.all(request.hostUserIds.map((id) => repos.users.byId(id)))
+          const ok = await Promise.all(users.map((u) => (u ? gate(u) : Promise.resolve(false))))
+          const mustHave = (id: string) => eventType.schedulingType !== 'round_robin' && gateSettings.get(id)?.required !== false
+          if (request.hostUserIds.some((id, i) => !ok[i] && mustHave(id))) {
+            return { ok: false, reason: 'policy', detail: 'a host of this meeting has no active Daybound plan' }
+          }
+          const kept = request.hostUserIds.filter((_, i) => ok[i])
+          if (kept.length === 0) return { ok: false, reason: 'policy', detail: 'nobody on this meeting has an active Daybound plan' }
+          if (kept.length !== request.hostUserIds.length) request = { ...request, hostUserIds: kept }
+        }
 
         // ---- Leases for collective (ADR-0002 §3) ----------------------------
         // Ascending host id order makes deadlock impossible: every caller

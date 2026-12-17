@@ -36,6 +36,8 @@ import {
   type PollTier,
 } from '../core/domain/polls.js'
 import { errorPage, shellFoot, shellHead } from './pages/booking.js'
+import { hasPlan } from '../adapters/billing-service.js'
+import { bookingsClosedPage } from './pages/billing.js'
 import { hostPollPage, newPollPage, pollCodePage, pollPage, pollsPage, type NewPollData, type PollPageData } from './pages/polls.js'
 
 type Env = Record<string, unknown>
@@ -55,6 +57,17 @@ export function buildPollRoutes(ports: EnginePorts): Hono<{ Bindings: Env }> {
 
   const message = (c: C, title: string, text: string, status: 404 | 429) =>
     c.html(shellHead({ title, brandName: ports.config.brandName }) + errorPage(title, text) + shellFoot(), status)
+
+  /**
+   * pt9 (Behrad 17.12.2026): polls are behind the paywall too. A poll books
+   * its host alone, so it is open while that host may be booked — exempt,
+   * paying, or covered by a PAYING manager (`hostGate`); the same calm "not
+   * taking bookings" page as a booking page otherwise. Billing off: open.
+   */
+  async function closedPoll(c: C, d: PollPageData): Promise<Response | null> {
+    if (await hasPlan(ports.billing, d.host)) return null
+    return c.html(bookingsClosedPage(ports.config.brandName, d.host.name || d.host.slug), 200)
+  }
 
   async function load(c: C, tzParam: string | undefined): Promise<PollPageData | null> {
     const repos = ports.repositories({ consistency: 'bookmark' })
@@ -92,6 +105,8 @@ export function buildPollRoutes(ports: EnginePorts): Hono<{ Bindings: Env }> {
     if (!(await ports.rateLimiter.check('booking_page:ip', ip, 120, 60)).allowed) return message(c, 'Too many requests', 'Please wait a little and try again.', 429)
     const d = await load(c, c.req.query('tz'))
     if (!d) return message(c, 'Not found', 'That poll does not exist.', 404)
+    const closed = await closedPoll(c, d)
+    if (closed) return closed
     c.header('cache-control', 'private, no-store')
     // The address of this page is its key.
     c.header('referrer-policy', 'no-referrer')
@@ -117,6 +132,8 @@ export function buildPollRoutes(ports: EnginePorts): Hono<{ Bindings: Env }> {
     const form = await c.req.formData()
     const d = await load(c, String(form.get('tz') ?? ''))
     if (!d) return message(c, 'Not found', 'That poll does not exist.', 404)
+    const closedNow = await closedPoll(c, d)
+    if (closedNow) return closedNow
     const { poll } = d
     if (poll.status !== 'open') return c.html(pollPage(d), 409)
 

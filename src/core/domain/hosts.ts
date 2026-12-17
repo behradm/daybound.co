@@ -15,6 +15,13 @@
 import type { Repositories } from '../../ports.js'
 import type { Booking, EventType, EventTypeHost, User } from './types.js'
 
+/**
+ * Whether a person may be booked right now (pt9: their own plan — see
+ * `hostGate` in adapters/billing-service.ts). Absent = everyone may, which
+ * is what billing off means.
+ */
+export type HostGate = (user: User) => Promise<boolean>
+
 export interface ResolvedHost {
   user: User
   /** See `EventTypeHost.required`. Always true for personal and implicit sets. */
@@ -30,12 +37,33 @@ export interface ResolvedHost {
  * caller already has in hand (the page's owner, the key's user); it is the
  * answer for a personal event type and the answer of last resort for a
  * team with nobody in it, so a booking page never renders with zero hosts.
+ *
+ * With a `gate`, only people who may be booked are kept (`gateHosts`), and
+ * the answer may be EMPTY: the event type takes no bookings.
  */
 export async function resolveHosts(
   repos: Repositories,
   eventType: EventType,
   fallback: User,
+  gate?: HostGate,
 ): Promise<ResolvedHost[]> {
+  const all = await resolveAllHosts(repos, eventType, fallback)
+  return gate ? gateHosts(eventType, all, gate) : all
+}
+
+/**
+ * Keep only the hosts who may be booked (pt9). A collective event needs
+ * every REQUIRED host in the meeting, so one required host who may not be
+ * booked closes it (empty answer); optional hosts who may not be booked are
+ * simply left out. Round robin and personal: whoever may be booked.
+ */
+export async function gateHosts(eventType: EventType, hosts: ResolvedHost[], gate: HostGate): Promise<ResolvedHost[]> {
+  const ok = await Promise.all(hosts.map((h) => gate(h.user)))
+  if (eventType.schedulingType === 'collective' && hosts.some((h, i) => h.required && !ok[i])) return []
+  return hosts.filter((_, i) => ok[i])
+}
+
+async function resolveAllHosts(repos: Repositories, eventType: EventType, fallback: User): Promise<ResolvedHost[]> {
   if (!eventType.ownerTeamId) {
     let owner: User | null = fallback
     if (eventType.ownerUserId && eventType.ownerUserId !== fallback.id) {
@@ -108,15 +136,22 @@ export async function hostSettings(
  *   that was asked for.
  *
  * `fallback` stands in for a personal event type's owner, as in `resolveHosts`.
+ *
+ * With a `gate` (pt9), the same rule as a new booking: nobody who may not be
+ * booked is carried over, and an EMPTY answer means the meeting cannot be
+ * moved (a collective one whose required host may not be booked, or nobody
+ * left who may be).
  */
 export async function hostsForReschedule(
   repos: Repositories,
   eventType: EventType,
   booking: Booking,
   fallback: User,
+  gate?: HostGate,
 ): Promise<User[]> {
-  const resolved = await resolveHosts(repos, eventType, fallback)
+  const resolved = await resolveHosts(repos, eventType, fallback, gate)
   const pool = hostUsers(resolved)
+  if (gate && pool.length === 0) return []
   if (eventType.schedulingType === 'personal') return pool
   const own = booking.hostUserIds.length > 0 ? booking.hostUserIds : [booking.hostUserId]
   if (eventType.schedulingType === 'round_robin' && own.length === 1 && pool.some((u) => u.id === own[0])) return pool
@@ -125,7 +160,7 @@ export async function hostsForReschedule(
   const users: User[] = []
   for (const id of own) {
     const u = pool.find((p) => p.id === id) ?? (await repos.users.byId(id))
-    if (u) users.push(u)
+    if (u && (!gate || pool.some((p) => p.id === u.id) || (await gate(u)))) users.push(u)
   }
   return users.length > 0 ? users : pool
 }

@@ -24,6 +24,8 @@ export const RESERVED_SLUGS = new Set([
   // first segment the router or the asset folder answers must be here too
   // (test/workers/embeds.test.ts checks the router's own route list).
   'calendly-alternative', 'features', 'dev', 'fonts', 'brand',
+  // pt9: the consumer-law cancel and withdraw forms (contract-routes.ts).
+  'cancel-contract', 'withdraw-contract',
   // Near-misses and likely future routes
   'admin', 'settings', 'account', 'billing', 'pricing', 'signup', 'signin',
   'register', 'app', 'www', 'static', 'assets', 'public', 'docs', 'help',
