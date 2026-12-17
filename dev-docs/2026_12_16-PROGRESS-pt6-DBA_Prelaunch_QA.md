@@ -67,6 +67,15 @@ pt3 (homepage) and pt5 (dashboard redesign) came from origin/feat/pt3-DBA_Homepa
 
 ## Progress
 
+### 2026-12-17 — Claude (Google Calendar app)
+
+- **State:** deployed (secrets live), not yet tested
+- **Changed:** Behrad created Google Cloud project `Daybound` under behrad@bonanza.design: Google Calendar API enabled; Google Auth Platform branding (app name Daybound, home https://daybound.co, privacy /privacy, terms /terms, authorized domain daybound.co), audience External, test users behrad@ and jarek@bonanza.design; scopes calendar.freebusy, calendar.events, calendar.calendarlist.readonly; Web client `Daybound` with redirect URIs `https://daybound.co/auth/google/callback?purpose=calendar` and `http://localhost:8787/auth/google/callback?purpose=calendar`. Behrad typed the client ID and secret into `~/.daybound-production-secrets.env` himself; `wrangler secret bulk --env production` uploaded them (values never printed).
+- **Proof:** `wrangler secret list --env production` shows GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET; /login still shows passkey only.
+- **Owner:** Behrad
+- **Blocker:** none. App is unverified (warning screen, 100 test users max) until Google verification.
+- **Next:** Behrad connects his Google Calendar at Dashboard → Calendars; then Microsoft Entra app; then Google verification (needs daybound.co domain proof in Search Console and a demo video).
+
 ### 2026-12-17 — Claude (sign-up list)
 
 - **State:** deployed
