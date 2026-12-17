@@ -10,7 +10,12 @@ export const prices = {
 /** Where every trial button points until Stripe payments go live (pt9). */
 export const TRIAL_PATH = '/coming-soon'
 
-function priceCard(kind: 'monthly' | 'yearly') {
+/** A card's trial link: the coming-soon page as is, or the sign-up with the period chosen (pt9). */
+function trialHref(trialPath: string, kind: 'monthly' | 'yearly'): string {
+  return trialPath === TRIAL_PATH ? TRIAL_PATH : `${trialPath}?plan=${kind}`
+}
+
+function priceCard(kind: 'monthly' | 'yearly', trialPath: string) {
   const monthly = kind === 'monthly'
   return `<article class="db-plan">
     <h3>${monthly ? 'Monthly' : 'Yearly'}</h3>
@@ -18,7 +23,7 @@ function priceCard(kind: 'monthly' | 'yearly') {
     <img alt="" src="${print(monthly ? 'ribbon' : 'tide')}" loading="lazy" width="180" height="180">
     <p class="db-amount"><strong>€${monthly ? prices.monthly : prices.yearlyPerMonth}</strong> / month</p>
     <p>${monthly ? 'Billed monthly' : `€${prices.yearly} billed yearly`}, VAT included</p>
-    <a class="button" href="${TRIAL_PATH}">Start 14-day trial${icon('arrow', 18)}</a>
+    <a class="button" href="${trialHref(trialPath, kind)}">Start 14-day trial${icon('arrow', 18)}</a>
   </article>`
 }
 
@@ -63,13 +68,13 @@ export function comparison(): string {
   </section>`
 }
 
-export function pricing(_signupsOpen: boolean): string {
+export function pricing(_signupsOpen: boolean, trialPath: string = TRIAL_PATH): string {
   return `<section class="db-story db-pricing" id="pricing" aria-labelledby="pricing-title">
     <h2 id="pricing-title">Simple pricing</h2>
     <p>One price per person, every feature included. Try it free for 14 days.</p>
     <div class="db-plans">
-      ${priceCard('monthly')}
-      ${priceCard('yearly')}
+      ${priceCard('monthly', trialPath)}
+      ${priceCard('yearly', trialPath)}
     </div>
   </section>
   ${comparison()}`

@@ -25,6 +25,7 @@ import { buildOgRoutes } from './og/route.js'
 import { buildAvatarRoutes } from './avatars/route.js'
 import { dpaPage, imprintPage, privacyPage, termsPage } from './pages/legal.js'
 import { comingSoonPage } from './pages/coming-soon.js'
+import { buildBillingPublicRoutes, closedBookingPage } from './billing-routes.js'
 import { calendlyAlternativePage, featuresPage, landingPage } from './pages/landing.js'
 import { parseSignupPolicy } from '../core/domain/auth-flows.js'
 import { instanceHomePage } from './pages/home.js'
@@ -188,6 +189,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
         ...(ports.config.demoBookingPath ? { demoPath: ports.config.demoBookingPath } : {}),
         ...(ports.config.legalOperator ? { operator: ports.config.legalOperator } : {}),
         ...(ports.config.analyticsId ? { analyticsId: ports.config.analyticsId } : {}),
+        ...(ports.billing?.settings.enabled ? { trialPath: '/signup' } : {}),
       }),
     )
   })
@@ -256,6 +258,8 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
   // `/:userSlug/:eventSlug` below swallows ANY two-segment path, so
   // `/dashboard/event-types` would resolve as a booking page for a host called
   // "dashboard" if this came after it.
+  // Payments (pt9): /signup and POST /webhooks/stripe. Inert unless configured.
+  app.route('/', buildBillingPublicRoutes(ports))
   app.route('/', buildDashboardRoutes(ports, slots))
   // /p/:id, the page a poll's guests vote on. No host can claim the slug: they are two characters or more.
   app.route('/', buildPollRoutes(ports))
@@ -410,6 +414,9 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     const ctx = await repos.eventTypes.bookingPageContext(userSlug, eventSlug)
     if (!ctx) return notFound(c, ports)
     const { host, eventType, team } = ctx
+    // pt9: an owner with no working plan takes no bookings (billing on only).
+    const closed = await closedBookingPage(c, ports, host, team)
+    if (closed) return closed
     const embed = c.req.query('embed') === '1'
     const embedOptions = embed ? embedOptionsFromQuery(new URL(c.req.url).searchParams) : null
     // The team's look on a team page, the host's on a personal one — with
@@ -601,6 +608,9 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     const ctx = await repos.eventTypes.bookingPageContext(userSlug, eventSlug)
     if (!ctx) return notFound(c, ports)
     const { host, eventType, team } = ctx
+    // pt9: an owner with no working plan takes no bookings (billing on only).
+    const closed = await closedBookingPage(c, ports, host, team)
+    if (closed) return closed
     const embed = c.req.query('embed') === '1'
     const embedOptions = embed ? embedOptionsFromQuery(new URL(c.req.url).searchParams) : null
     const look = lookForRequest(embedLook(bookingLookFor({ eventType, host, team }), embedOptions), c.req.raw.headers)
@@ -668,6 +678,9 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     const ctx = await repos.eventTypes.bookingPageContext(userSlug, eventSlug)
     if (!ctx) return notFound(c, ports)
     const { host, eventType, team } = ctx
+    // pt9: an owner with no working plan takes no bookings (billing on only).
+    const closed = await closedBookingPage(c, ports, host, team)
+    if (closed) return closed
 
     const form = await c.req.formData()
     const start = Number(form.get('start'))

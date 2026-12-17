@@ -132,6 +132,9 @@ SUPPORT_EMAIL = "you@your-domain.example"
 #ADMIN_EMAIL = "you@your-domain.example"
 # Off unless explicitly enabled (ADR-0006 §5).
 TELEMETRY_ENABLED = "0"
+# Optional Stripe payments (Daybound pt9). Off unless "1"; also needs the
+# STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET secrets. See /docs/self-hosting.
+#BILLING_ENABLED = "1"
 
 # Secrets — set with `wrangler secret put`, never in this file:
 #   ENCRYPTION_KEY_V1   base64 32 bytes, AES-GCM for refresh tokens at rest
@@ -140,12 +143,15 @@ TELEMETRY_ENABLED = "0"
 #   MICROSOFT_CLIENT_ID / MICROSOFT_CLIENT_SECRET
 #   RESEND_API_KEY / BREVO_API_KEY   (either; Resend wins if both are set —
 #                                      leave both unset to log emails to console)
+#   STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET / BILLING_EXEMPT_EMAILS   (pt9 payments)
 
 # ─── Daybound production (daybound.co) ───────────────────────────────────────
 # Deploy: npx wrangler deploy --env production
 # Bindings and vars are not inherited by an environment, so each is repeated.
 # Secrets (never here, the repo is public): ENCRYPTION_KEY_V1, SIGNING_KEY,
-# ADMIN_EMAIL, SIGNUPS, GOOGLE_*, MICROSOFT_* — `wrangler secret put X --env production`.
+# ADMIN_EMAIL, SIGNUPS, GOOGLE_*, MICROSOFT_*, and for payments (pt9)
+# STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, BILLING_EXEMPT_EMAILS —
+# `wrangler secret put X --env production`.
 [env.production]
 name = "daybound"
 routes = [{ pattern = "daybound.co", custom_domain = true }]
@@ -200,6 +206,10 @@ BRAND_NAME = "Daybound"
 FROM_NAME = "Daybound"
 INSIGHTS_DATASET = "daybound_insights"
 TELEMETRY_ENABLED = "0"
+# Stripe payments (pt9). "0" = off: trial buttons go to /coming-soon and
+# nobody is asked to pay. Turn on only after the go-live checklist in the
+# pt9 dev-doc (live key, webhook secret, exempt list, open sign-ups).
+BILLING_ENABLED = "0"
 # Operator details shown on /imprint, /privacy and /terms (public information).
 LEGAL_OPERATOR = "Bonanza Design GmbH"
 LEGAL_ADDRESS = "c/o The Delta Campus\nDonaustraße 44\n12043 Berlin\nGermany"

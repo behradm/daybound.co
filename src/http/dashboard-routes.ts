@@ -166,6 +166,7 @@ import {
 import { embedBuilderPage, embedPreviewPage } from './pages/embed-builder.js'
 import { publicMeetingTypes, type ProfileOwner } from './pages/profile.js'
 import { embedSnippet, parseSnippetOptions, type SnippetOptions } from './embed-snippets.js'
+import { mountBillingRoutes } from './billing-routes.js'
 
 type Env = Record<string, unknown>
 
@@ -376,6 +377,10 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     await next()
     return undefined
   })
+
+  // Payments (pt9): the plan gate, the past-due banner and the billing
+  // pages. Before every dashboard route; inert unless BILLING_ENABLED.
+  mountBillingRoutes(app, { ports, requireSession, csrfOk, csrfRejected, optionalSession })
 
   app.get('/login', async (c) => c.html(loginPage(await loginChrome())))
 

@@ -1,0 +1,234 @@
+/**
+ * Billing rules and the Stripe adapter in plain Node (pt9): the signature
+ * check, the free-forever list, the seat count, the reminder text, and the
+ * exact parameters Daybound sends to Stripe.
+ */
+
+import { describe, expect, it } from 'vitest'
+import {
+  formatMoney,
+  hmacSha256Hex,
+  isExempt,
+  parseEmailList,
+  parseSwitch,
+  seatCount,
+  trialEndingEmail,
+  verifyStripeSignature,
+} from '../../src/core/domain/billing.js'
+import { createStripeApi, formEncode, STRIPE_API_VERSION } from '../../src/adapters/stripe.js'
+import { invoiceSubscriptionId, recordFromSubscription } from '../../src/adapters/billing-service.js'
+import { landingPage } from '../../src/http/pages/landing.js'
+
+const SECRET = 'whsec_unit'
+const NOW = 1_800_000_000_000
+
+async function header(body: string, opts: { at?: number; secret?: string } = {}) {
+  const t = Math.floor((opts.at ?? NOW) / 1000)
+  return { t, sig: await hmacSha256Hex(opts.secret ?? SECRET, `${t}.${body}`) }
+}
+
+describe('verifyStripeSignature', () => {
+  const body = '{"id":"evt_1","type":"invoice.paid"}'
+
+  it('accepts a valid v1 signature, ignoring v0 and other entries', async () => {
+    const { t, sig } = await header(body)
+    expect(await verifyStripeSignature(body, `t=${t},v0=abc,v1=${sig},secret=whsec_***`, SECRET, NOW)).toEqual({ ok: true })
+  })
+
+  it('accepts when any one of several v1 signatures matches (secret being rolled)', async () => {
+    const { t, sig } = await header(body)
+    const other = await hmacSha256Hex('whsec_old', `${t}.${body}`)
+    expect(await verifyStripeSignature(body, `t=${t},v1=${other},v1=${sig}`, SECRET, NOW)).toEqual({ ok: true })
+  })
+
+  it('rejects a forged signature (other secret)', async () => {
+    const { t, sig } = await header(body, { secret: 'whsec_attacker' })
+    expect(await verifyStripeSignature(body, `t=${t},v1=${sig}`, SECRET, NOW)).toEqual({ ok: false, reason: 'mismatch' })
+  })
+
+  it('rejects a changed body', async () => {
+    const { t, sig } = await header(body)
+    expect(await verifyStripeSignature(body.replace('paid', 'payment_failed'), `t=${t},v1=${sig}`, SECRET, NOW)).toMatchObject({ ok: false })
+  })
+
+  it('rejects a stale timestamp (> 5 minutes), in the past or the future', async () => {
+    for (const at of [NOW - 301_000, NOW + 301_000]) {
+      const { t, sig } = await header(body, { at })
+      expect(await verifyStripeSignature(body, `t=${t},v1=${sig}`, SECRET, NOW)).toEqual({ ok: false, reason: 'stale' })
+    }
+    const { t, sig } = await header(body, { at: NOW - 299_000 })
+    expect(await verifyStripeSignature(body, `t=${t},v1=${sig}`, SECRET, NOW)).toEqual({ ok: true })
+  })
+
+  it('rejects a missing or malformed header, and a v0-only header (downgrade)', async () => {
+    const { t, sig } = await header(body)
+    expect(await verifyStripeSignature(body, null, SECRET, NOW)).toEqual({ ok: false, reason: 'missing' })
+    expect(await verifyStripeSignature(body, 'garbage', SECRET, NOW)).toEqual({ ok: false, reason: 'malformed' })
+    expect(await verifyStripeSignature(body, `t=${t},v0=${sig}`, SECRET, NOW)).toEqual({ ok: false, reason: 'malformed' })
+    expect(await verifyStripeSignature(body, `v1=${sig}`, SECRET, NOW)).toEqual({ ok: false, reason: 'malformed' })
+  })
+})
+
+describe('settings', () => {
+  it('BILLING_ENABLED is off unless clearly on', () => {
+    for (const v of ['1', 'true', 'ON', ' yes ']) expect(parseSwitch(v)).toBe(true)
+    for (const v of [undefined, '', '0', 'false', 'off', 'nope']) expect(parseSwitch(v)).toBe(false)
+  })
+
+  it('the free-forever list is a comma list, case and spaces ignored', () => {
+    const exemptEmails = parseEmailList(' Behrad@Example.test,jarek@example.test ;; not-an-email')
+    expect([...exemptEmails]).toEqual(['behrad@example.test', 'jarek@example.test'])
+    expect(isExempt({ exemptEmails }, 'BEHRAD@example.test ')).toBe(true)
+    expect(isExempt({ exemptEmails }, 'someone@example.test')).toBe(false)
+  })
+})
+
+describe('seatCount', () => {
+  const exemptEmails = parseEmailList('free@example.test')
+  it('is the subscriber plus everyone else in their managed teams, each once, minus exempt people', () => {
+    const people = [
+      { userId: 'a', email: 'a@example.test' },
+      { userId: 'b', email: 'b@example.test' },
+      { userId: 'b', email: 'b@example.test' },
+      { userId: 'f', email: 'free@example.test' },
+    ]
+    expect(seatCount({ userId: 'a' }, people, { exemptEmails })).toBe(2)
+  })
+  it('is at least one', () => {
+    expect(seatCount({ userId: 'a' }, [], { exemptEmails })).toBe(1)
+  })
+})
+
+describe('the trial-ending email', () => {
+  it('says when, how much including VAT, and where to manage', () => {
+    const m = trialEndingEmail({
+      brandName: 'Daybound',
+      name: 'Ada <b>',
+      trialEnd: Date.UTC(2026, 11, 31, 12),
+      timeZone: 'Europe/Berlin',
+      amountMinor: 3600 * 2,
+      currency: 'eur',
+      period: 'yearly',
+      seats: 2,
+      manageUrl: 'https://daybound.test/dashboard/settings/billing',
+    })
+    expect(m.subject).toBe('Your Daybound trial ends on 31 December 2026')
+    expect(m.text).toContain('€72.00 a year automatically (2 people, VAT included)')
+    expect(m.text).toContain('https://daybound.test/dashboard/settings/billing')
+    expect(m.html).toContain('Ada &lt;b&gt;')
+    expect(m.html).not.toContain('<b>,')
+  })
+  it('formats euros', () => {
+    expect(formatMoney(400, 'eur')).toBe('€4.00')
+  })
+})
+
+describe('the Stripe adapter', () => {
+  function recordingFetch(response: unknown = { id: 'cs_1', url: 'https://checkout.stripe.com/x' }) {
+    const calls: Array<{ url: string; init: RequestInit }> = []
+    const f = (async (url: string, init: RequestInit) => {
+      calls.push({ url, init })
+      return new Response(JSON.stringify(response), { status: 200 })
+    }) as unknown as typeof fetch
+    return { calls, f }
+  }
+
+  it('encodes nested params the way Stripe expects', () => {
+    expect(decodeURIComponent(formEncode({ a: { b: [{ c: 1 }] }, d: undefined, e: true }))).toBe('a[b][0][c]=1&e=true')
+  })
+
+  it('a new customer: subscription Checkout with the trial, card always, adjustable people, automatic tax, billing address, email and account id', async () => {
+    const { calls, f } = recordingFetch()
+    const api = createStripeApi({ secretKey: 'sk_test_x', fetch: f })
+    await api.createCheckoutSession({ priceId: 'price_m', quantity: 2, userId: 'usr_1', email: 'a@example.test', successUrl: 'https://d/s?session_id={CHECKOUT_SESSION_ID}', cancelUrl: 'https://d/c', trialDays: 14 })
+    const { url, init } = calls[0]!
+    expect(url).toBe('https://api.stripe.com/v1/checkout/sessions')
+    expect((init.headers as Record<string, string>)['stripe-version']).toBe(STRIPE_API_VERSION)
+    expect((init.headers as Record<string, string>)['authorization']).toBe('Bearer sk_test_x')
+    const p = new URLSearchParams(String(init.body))
+    expect(Object.fromEntries(p)).toMatchObject({
+      mode: 'subscription',
+      'line_items[0][price]': 'price_m',
+      'line_items[0][quantity]': '2',
+      'line_items[0][adjustable_quantity][enabled]': 'true',
+      'line_items[0][adjustable_quantity][minimum]': '1',
+      payment_method_collection: 'always',
+      'automatic_tax[enabled]': 'true',
+      billing_address_collection: 'required',
+      client_reference_id: 'usr_1',
+      customer_email: 'a@example.test',
+      'subscription_data[trial_period_days]': '14',
+      'subscription_data[trial_settings][end_behavior][missing_payment_method]': 'cancel',
+      'subscription_data[metadata][daybound_user_id]': 'usr_1',
+      success_url: 'https://d/s?session_id={CHECKOUT_SESSION_ID}',
+    })
+  })
+
+  it('a returning customer: their Stripe customer (address kept for tax), no trial', async () => {
+    const { calls, f } = recordingFetch()
+    const api = createStripeApi({ secretKey: 'sk_test_x', fetch: f })
+    await api.createCheckoutSession({ priceId: 'price_y', quantity: 1, userId: 'usr_1', email: 'a@example.test', customerId: 'cus_1', successUrl: 's', cancelUrl: 'c', trialDays: 0 })
+    const p = Object.fromEntries(new URLSearchParams(String(calls[0]!.init.body)))
+    expect(p).toMatchObject({ customer: 'cus_1', 'customer_update[address]': 'auto' })
+    expect(p).not.toHaveProperty('customer_email')
+    expect(p).not.toHaveProperty('subscription_data[trial_period_days]')
+  })
+
+  it('finds a price by lookup key, and passes a price id through', async () => {
+    const { calls, f } = recordingFetch({ data: [{ id: 'price_found', active: true }] })
+    const api = createStripeApi({ secretKey: 'sk_test_x', fetch: f })
+    expect(await api.resolvePrice('daybound_person_monthly')).toBe('price_found')
+    expect(decodeURIComponent(calls[0]!.url)).toContain('lookup_keys[0]=daybound_person_monthly')
+    expect(await api.resolvePrice('price_direct')).toBe('price_direct')
+    expect(calls).toHaveLength(1)
+  })
+
+  it('throws on a Stripe error, without the key in the message', async () => {
+    const f = (async () => new Response(JSON.stringify({ error: { message: 'No such subscription' } }), { status: 404 })) as unknown as typeof fetch
+    const api = createStripeApi({ secretKey: 'sk_test_secret', fetch: f })
+    await expect(api.getSubscription('sub_x')).rejects.toThrow(/No such subscription/)
+    await expect(api.getSubscription('sub_x')).rejects.not.toThrow(/sk_test/)
+  })
+})
+
+describe('reading Stripe objects', () => {
+  it('an invoice names its subscription in the current or the older shape', () => {
+    expect(invoiceSubscriptionId({ parent: { subscription_details: { subscription: 'sub_a' } } })).toBe('sub_a')
+    expect(invoiceSubscriptionId({ subscription: 'sub_b' })).toBe('sub_b')
+    expect(invoiceSubscriptionId({ subscription: { id: 'sub_c' } })).toBe('sub_c')
+    expect(invoiceSubscriptionId({})).toBeNull()
+  })
+
+  it('a subscription becomes a record: period, people, trial end in ms, cancelling', () => {
+    const r = recordFromSubscription(
+      {
+        id: 'sub_1',
+        status: 'trialing',
+        customer: 'cus_1',
+        cancel_at_period_end: false,
+        cancel_at: 1_900_000_000,
+        trial_end: 1_800_000_000,
+        metadata: {},
+        items: { data: [{ id: 'si_1', quantity: 4, current_period_end: 1_800_000_000, price: { id: 'p', unit_amount: 3600, currency: 'eur', recurring: { interval: 'year' } } }] },
+      },
+      'usr_1',
+      5,
+    )
+    expect(r).toMatchObject({ userId: 'usr_1', customerId: 'cus_1', status: 'trialing', period: 'yearly', seats: 4, trialEnd: 1_800_000_000_000, cancelAtPeriodEnd: true })
+  })
+})
+
+describe('the homepage trial buttons', () => {
+  const opts = { brandName: 'Daybound', baseUrl: 'https://daybound.test', signupsOpen: true }
+  it('go to /coming-soon by default (billing off)', () => {
+    const html = landingPage(opts)
+    expect(html).not.toContain('/signup')
+    expect(html).toContain('href="/coming-soon"')
+  })
+  it('go to sign-up with the chosen period when billing is on', () => {
+    const html = landingPage({ ...opts, trialPath: '/signup' })
+    expect(html).toContain('href="/signup?plan=monthly"')
+    expect(html).toContain('href="/signup?plan=yearly"')
+    expect(html).not.toContain('href="/coming-soon"')
+  })
+})

@@ -17,9 +17,9 @@ function liveDemo(path?: string): string {
   </section>`
 }
 
-/** "Start 14-day trial" — goes to the coming-soon page until payments are live. */
-function trialCta() {
-  return `<a class="button" href="${TRIAL_PATH}">Start 14-day trial${icon('arrow', 19)}</a>`
+/** "Start 14-day trial" — goes to the coming-soon page until payments are live (pt9: `trialPath`). */
+function trialCta(opts: LandingPageOptions) {
+  return `<a class="button" href="${escapeHtml(opts.trialPath ?? TRIAL_PATH)}">Start 14-day trial${icon('arrow', 19)}</a>`
 }
 
 function cta(opts: LandingPageOptions, text: string) {
@@ -66,7 +66,7 @@ export function homepageContent(opts: LandingPageOptions) {
           <h1 id="headline">Scheduling,<br>as personal<br>as you are.${sun}</h1>
           <p>Design your booking page with photos, video and your own branding. Share a link or let clients book on your site.</p>
           <div class="calls">
-            ${trialCta()}
+            ${trialCta(opts)}
             <a class="learn" href="#pricing">From €${prices.yearlyPerMonth}/month ${icon('down', 17)}</a>
           </div>
           <div class="sync">Works with <span>${google}Google Calendar</span><span>${outlook}Outlook</span></div>
@@ -75,8 +75,8 @@ export function homepageContent(opts: LandingPageOptions) {
       </section>
       ${embedding()}
       ${liveDemo(opts.demoPath)}
-      ${story(brand, opts.signupsOpen !== false, escapeHtml(opts.featuresPath ?? '/features'))}
-      <section class="end"><h2>Make it yours.</h2>${trialCta()}</section>
+      ${story(brand, opts.signupsOpen !== false, escapeHtml(opts.featuresPath ?? '/features'), opts.trialPath)}
+      <section class="end"><h2>Make it yours.</h2>${trialCta(opts)}</section>
     </main>
     ${marketingFooter(opts)}
   </div>

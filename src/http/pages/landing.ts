@@ -25,6 +25,8 @@ export interface LandingPageOptions {
   operator?: string
   /** GA4 measurement id (EngineConfig.analyticsId) — see `analyticsTag`. */
   analyticsId?: string
+  /** Where "Start 14-day trial" leads: /coming-soon (the default) until BILLING_ENABLED, then /signup (pt9). */
+  trialPath?: string
 }
 
 export interface CalendlyAlternativePageOptions {

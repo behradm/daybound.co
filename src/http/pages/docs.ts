@@ -387,6 +387,12 @@ ${pre(`git pull\nnpm run migrate\nnpm run deploy`)}
 <tr><td class="pu-time">EMAIL_PROVIDER</td><td>[vars]</td><td>Optional: cloudflare, resend, brevo or console. Names the sender; a missing key or binding for it is reported on /health and the dashboard</td></tr>
 <tr><td class="pu-time">RESEND_API_KEY</td><td>secret</td><td>Omit to log emails instead of sending</td></tr>
 <tr><td class="pu-time">BREVO_API_KEY</td><td>secret</td><td>Alternative to Resend; Resend wins if both are set</td></tr>
+<tr><td class="pu-time">BILLING_ENABLED</td><td>[vars]</td><td>Off by default. 1 turns on Stripe payments: trial buttons lead to sign-up and Stripe Checkout, accounts without a plan are asked to choose one. Needs STRIPE_SECRET_KEY</td></tr>
+<tr><td class="pu-time">BILLING_EXEMPT_EMAILS</td><td>secret or [vars]</td><td>Comma list of addresses that never pay and are never asked to</td></tr>
+<tr><td class="pu-time">STRIPE_SECRET_KEY</td><td>secret</td><td>Your Stripe secret key (sk_live_… or sk_test_…). Without it billing stays off</td></tr>
+<tr><td class="pu-time">STRIPE_WEBHOOK_SECRET</td><td>secret</td><td>The signing secret (whsec_…) of the Stripe webhook endpoint pointing at /webhooks/stripe</td></tr>
+<tr><td class="pu-time">STRIPE_PRICE_MONTHLY / _YEARLY</td><td>[vars]</td><td>Optional: a price id or lookup key per period. Default: the lookup keys daybound_person_monthly and daybound_person_yearly, which scripts/stripe-setup.mjs creates</td></tr>
+<tr><td class="pu-time">STRIPE_PORTAL_CONFIGURATION</td><td>[vars]</td><td>Optional: the Customer Portal configuration id (bpc_…) the setup script prints. Unset, Stripe's default portal settings apply</td></tr>
 </tbody>
 </table></div>
 

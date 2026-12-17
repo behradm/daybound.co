@@ -33,7 +33,7 @@ function stepPreview(): string {
 }
 
 /** The caller passes the HTML-escaped brand name. */
-export function story(brand: string, signupsOpen: boolean, featuresPath: string): string {
+export function story(brand: string, signupsOpen: boolean, featuresPath: string, trialPath?: string): string {
   return `<section class="db-story db-how" id="how" aria-labelledby="how-title">
     ${stepPreview()}
     <h2 id="how-title">How it works</h2>
@@ -53,7 +53,7 @@ export function story(brand: string, signupsOpen: boolean, featuresPath: string)
     </div>
   </section>
 
-  ${pricing(signupsOpen)}
+  ${pricing(signupsOpen, trialPath)}
 
   ${highlights(featuresPath)}
 

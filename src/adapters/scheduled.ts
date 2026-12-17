@@ -8,6 +8,7 @@
 
 import { guestsOf, meetingFor, seenBy } from '../core/domain/group-meeting.js'
 import type { EnginePorts } from '../ports.js'
+import { reconcileBilling } from './billing-service.js'
 import type { Booking, EventType, User } from '../core/domain/types.js'
 
 const MINUTE = 60_000
@@ -22,6 +23,8 @@ export async function runScheduledTasks(ports: EnginePorts, now: number): Promis
     ['digests', sendDigests(ports, now)],
   ]
   if (ports.config.telemetryEnabled) tasks.push(['telemetry', sendTelemetry(ports, now)])
+  // pt9: seat counts follow the teams; a deleted account's subscription is cancelled.
+  if (ports.billing) tasks.push(['billing', reconcileBilling(ports, ports.billing, now)])
 
   for (const [name, task] of tasks) {
     try {
