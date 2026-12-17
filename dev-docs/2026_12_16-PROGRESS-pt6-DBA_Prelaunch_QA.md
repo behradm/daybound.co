@@ -67,6 +67,15 @@ pt3 (homepage) and pt5 (dashboard redesign) came from origin/feat/pt3-DBA_Homepa
 
 ## Progress
 
+### 2026-12-17 — Claude (first publish)
+
+- **State:** deployed
+- **Changed:** Behrad said "do it champ"; `wrangler deploy --env production --secrets-file ~/.daybound-production-secrets.env` published worker `daybound`, version 48a079af-119d-48a2-9c94-7e62073be996, custom domain daybound.co, cron every 5 minutes, queue producer and consumer; 57 asset files uploaded.
+- **Proof:** https://daybound.co `/`, `/login`, `/features`, `/privacy` return 200; `/login` shows "Sign in with passkey" and no Google or Microsoft button; `wrangler secret list --env production` shows ADMIN_EMAIL, ENCRYPTION_KEY_V1, SIGNING_KEY, SIGNUPS. `/pricing` is 404 on both live and localhost (pricing is the homepage `#pricing` section).
+- **Owner:** Behrad
+- **Blocker:** none
+- **Next:** Behrad's live test: email sign-in, add a passkey, create a meeting type, book it, check the emails.
+
 ### 2026-12-17 — Claude (publish prep)
 
 - **State:** tested (rehearsal only, nothing published)
