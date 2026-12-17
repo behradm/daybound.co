@@ -54,14 +54,19 @@ import type { WebhookEvent, CompanyLogo,
   User,
 } from '../core/domain/types.js'
 import {
+  REAUTH_RETURN_COOKIE,
+  REAUTH_TARGETS,
   constantTimeEqual,
   csrfTokenFor,
+  hasRecentSignIn,
   parseManageToken,
+  reauthTarget,
   serializeSessionCookie,
   sessionCookieNamesToRead,
   sessionCookieOptions,
   verifyCsrf,
   type ManageTokenPurpose,
+  type ReauthTarget,
 } from '../core/domain/auth-service.js'
 import {
   consumeMagicLink,
@@ -95,6 +100,7 @@ import { insightsPage } from './pages/insights.js'
 import { mountPollDashboard } from './poll-routes.js'
 import { mountAccountRoutes } from './account-routes.js'
 import { mountPasskeyRoutes } from './passkey-routes.js'
+import { accessWords, sendAccountChangeAlert } from './security-alerts.js'
 import { sessionIsFresh, defaultPasskeyName } from '../core/domain/passkeys.js'
 import { OAUTH_RETURN_COOKIE, oauthReturnPath } from '../core/domain/oauth.js'
 import { DELETE_ERROR_KEY } from './pages/account.js'
@@ -162,6 +168,7 @@ import {
   type EventTypeFormData,
   type UpcomingBooking,
   type WeeklyDayDraft,
+  SIGNED_IN_AGAIN_NOTICE,
 } from './pages/dashboard.js'
 import { embedBuilderPage, embedPreviewPage } from './pages/embed-builder.js'
 import { publicMeetingTypes, type ProfileOwner } from './pages/profile.js'
@@ -199,6 +206,12 @@ const OAUTH_STATE_TTL_MS = 10 * 60 * 1000
 /** How long the "Sign in as …?" page stays good for. The link's own 15-minute expiry still applies. */
 const SIGNIN_CONFIRM_TTL_S = 15 * 60
 
+/** How long a "sign in again, then come back" detour remembers where to come back to. */
+const REAUTH_RETURN_TTL_S = 30 * 60
+
+/** `/login?again=…`: a sensitive action sent the person to sign in again. `app` is an app's consent screen (its own return cookie). */
+type AgainReason = ReauthTarget | 'app'
+
 /**
  * A short-lived cookie's name: `__Host-` on https, for the same reason as the
  * session cookie (see `SESSION_COOKIE_NAME`), plain on http localhost.
@@ -224,6 +237,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   const oauthStateCookie = flowCookieName('daybound_oauth', secureCookies)
   const signinCookie = flowCookieName('daybound_signin', secureCookies)
   const oauthReturnCookie = flowCookieName(OAUTH_RETURN_COOKIE, secureCookies)
+  const reauthReturnCookie = flowCookieName(REAUTH_RETURN_COOKIE, secureCookies)
 
   /** This request's session cookie, under whichever name this deployment reads (`sessionCookieNamesToRead`). */
   function readSessionCookie(c: Ctx): string | null {
@@ -377,7 +391,28 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     return undefined
   })
 
-  app.get('/login', async (c) => c.html(loginPage(await loginChrome())))
+  /**
+   * The sign-in page. With `?again=<target>` it is the "confirm it's you"
+   * step of a sensitive action whose session sign-in is too old
+   * (`requireRecentSignIn`): it remembers the target — a name from a fixed
+   * list, never a URL — so the sign-in that follows, by email link or
+   * passkey, comes back to the page where the action is confirmed again.
+   * A plain visit forgets any earlier detour.
+   */
+  app.get('/login', async (c) => {
+    const raw = c.req.query('again')
+    const again: AgainReason | null = raw === 'app' ? 'app' : reauthTarget(raw)
+    const target = again === 'app' ? null : again
+    c.header(
+      'set-cookie',
+      flowCookie(reauthReturnCookie, target ?? '', target ? REAUTH_RETURN_TTL_S : 0, secureCookies),
+    )
+    if (!again) return c.html(loginPage(await loginChrome()))
+    // Pre-fill the address of the account that is signed in here, so the
+    // link goes to the owner and not to whatever was typed last.
+    const auth = await currentSession(c)
+    return c.html(loginPage({ ...(await loginChrome()), again: true, ...(auth ? { email: auth.user.email } : {}) }))
+  })
 
   /**
    * Request a magic link.
@@ -544,14 +579,30 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
 
   function startSession(c: Ctx, sessionToken: string): Response {
     c.header('set-cookie', serializeSessionCookie(sessionToken, sessionCookieOptions(secureCookies)), { append: true })
+    const cookies = c.req.header('cookie')
     // Sign-in started by an app's "Connect" (/oauth/authorize): back to its
     // consent screen. Only that path on this site — see oauthReturnPath.
-    const back = oauthReturnPath(readCookie(c.req.header('cookie'), oauthReturnCookie))
-    if (back) {
-      c.header('set-cookie', flowCookie(oauthReturnCookie, '', 0, secureCookies), { append: true })
-      return c.redirect(back, 302)
-    }
+    const back = oauthReturnPath(readCookie(cookies, oauthReturnCookie))
+    // Sign-in started by a sensitive action that needed a recent sign-in:
+    // back to the page where it is confirmed again (REAUTH_TARGETS).
+    const target = reauthTarget(readCookie(cookies, reauthReturnCookie))
+    if (back) c.header('set-cookie', flowCookie(oauthReturnCookie, '', 0, secureCookies), { append: true })
+    if (target) c.header('set-cookie', flowCookie(reauthReturnCookie, '', 0, secureCookies), { append: true })
+    if (back) return c.redirect(back, 302)
+    if (target) return c.redirect(REAUTH_TARGETS[target], 302)
     return c.redirect('/dashboard', 302)
+  }
+
+  /**
+   * The 15-minute rule (`hasRecentSignIn`) for a sensitive action: null when
+   * this session's sign-in is recent enough, else the redirect to sign in
+   * again, which then returns to `target`. 303 so a refused POST becomes a
+   * GET of the sign-in page; nothing of the refused request is kept, so the
+   * person confirms the action again once they are back.
+   */
+  function requireRecentSignIn(c: Ctx, target: ReauthTarget): Response | null {
+    if (hasRecentSignIn(c.get('session'), ports.clock.now())) return null
+    return c.redirect(`/login?again=${target}`, 303)
   }
 
   // ===========================================================================
@@ -2523,12 +2574,15 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   // Dashboard — API keys
   // ===========================================================================
 
+  /** Whether this session may create a key right now (the 15-minute rule), for the page to say so up front. */
+  const recentSignIn = (c: Ctx): boolean => hasRecentSignIn(c.get('session'), ports.clock.now())
+
   app.get('/dashboard/api-keys', requireSession, async (c) => {
     const user = c.get('user')
     const keys = await c.get('repos').apiKeys.listForUser(user.id)
     const apps = await c.get('repos').oauth.listForUser(user.id)
     return c.html(apiKeysPage({ brandName, user, csrf: c.get('csrf'),
- emailDelivery, ...(emailProblem ? { emailProblem } : {}), keys, apps }))
+ emailDelivery, ...(emailProblem ? { emailProblem } : {}), keys, apps, recentSignIn: recentSignIn(c) }))
   })
 
   /**
@@ -2541,6 +2595,9 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   app.post('/dashboard/api-keys', requireSession, async (c) => {
     const form = await c.req.formData()
     if (!(await csrfOk(c, form))) return csrfRejected(c)
+    // A key is lasting access that outlives this session: it needs a recent sign-in.
+    const stale = requireRecentSignIn(c, 'api-keys')
+    if (stale) return stale
 
     const user = c.get('user')
     const repos = c.get('repos')
@@ -2568,6 +2625,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
           nameValue: name,
           scopesValue: scopes,
           errors,
+          recentSignIn: true,
         }),
         400,
       )
@@ -2578,11 +2636,16 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       { userId: user.id, name, scopes, now: ports.clock.now() },
     )
     await advanceBookmark(c)
+    await sendAccountChangeAlert(ports, user, 'api_key_created', {
+      name,
+      access: accessWords(scopes),
+      userAgent: c.req.header('user-agent'),
+    })
 
     const keys = await repos.apiKeys.listForUser(user.id)
     const apps = await repos.oauth.listForUser(user.id)
     return c.html(apiKeysPage({ brandName, user, csrf: c.get('csrf'),
- emailDelivery, ...(emailProblem ? { emailProblem } : {}), keys, apps, newKey: created.raw }))
+ emailDelivery, ...(emailProblem ? { emailProblem } : {}), keys, apps, newKey: created.raw, recentSignIn: true }))
   })
 
   /**
@@ -2634,9 +2697,33 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   // Dashboard — settings (the host's own slug)
   // ===========================================================================
 
-  app.get('/dashboard/settings', requireSession, async (c) =>
-    c.html(settingsPage({ ...(await passkeyPanel(c)),  brandName, baseUrl: ports.config.baseUrl, user: c.get('user'), csrf: c.get('csrf'), emailDelivery, ...(emailProblem ? { emailProblem } : {}), channels: await c.get('repos').channels.listForOwner('user', c.get('user').id) })),
-  )
+  app.get('/dashboard/settings', requireSession, async (c) => {
+    // Back from "sign in again" (REAUTH_TARGETS.account): open Account and
+    // say what the fresh sign-in is good for. The action itself is not
+    // repeated for them — they confirm it again on this page.
+    if (c.req.query('again') === '1' && hasRecentSignIn(c.get('session'), ports.clock.now())) {
+      return renderSettings(c, c.get('user'), { section: 'account', notice: SIGNED_IN_AGAIN_NOTICE })
+    }
+    return c.html(settingsPage({ ...(await passkeyPanel(c)),  brandName, baseUrl: ports.config.baseUrl, user: c.get('user'), csrf: c.get('csrf'), emailDelivery, ...(emailProblem ? { emailProblem } : {}), channels: await c.get('repos').channels.listForOwner('user', c.get('user').id) }))
+  })
+
+  /**
+   * Emergency: end every way into the account except signing in again —
+   * every browser session (this one too), every API key and every connected
+   * app — in one D1 batch. Behind the 15-minute rule like the other
+   * sensitive actions, so an unattended browser cannot use it to cut the
+   * owner's own tools off. Passkeys and the email link stay: they are how
+   * the owner gets back in.
+   */
+  app.post('/dashboard/settings/end-all-access', requireSession, async (c) => {
+    const form = await c.req.formData()
+    if (!(await csrfOk(c, form))) return csrfRejected(c)
+    const stale = requireRecentSignIn(c, 'account')
+    if (stale) return stale
+    await c.get('repos').account.revokeAllAccess(c.get('user').id)
+    c.header('set-cookie', serializeSessionCookie('', sessionCookieOptions(secureCookies), 0))
+    return c.redirect('/login', 302)
+  })
 
   app.post('/dashboard/settings', requireSession, async (c) => {
     const form = await c.req.formData()
@@ -2950,6 +3037,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   // Your data: export and account deletion (account-routes.ts).
   mountAccountRoutes(app, {
     ports, requireSession, csrfOk, csrfRejected, cancelBooking, secureCookies,
+    requireRecentSignIn: (c) => requireRecentSignIn(c, 'account'),
     settingsWithError: (c, message, status) => renderSettings(c, c.get('user'), { errors: { [DELETE_ERROR_KEY]: message } }, status),
   })
 

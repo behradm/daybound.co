@@ -11,12 +11,12 @@ export const CONFIRM_EMAIL_FIELD = 'confirm_email'
 /** `errors[...]` key the delete form's message is shown under. */
 export const DELETE_ERROR_KEY = 'delete_account'
 
-export function accountDataSection(d: { csrf: string; email: string; errors: Record<string, string> }): string {
+export function accountDataSection(d: { csrf: string; email: string; errors: Record<string, string>; recentSignIn?: boolean }): string {
   const err = d.errors[DELETE_ERROR_KEY]
   return `<section class="pu-card" aria-label="Your data" style="margin-top:1.25rem" id="your-data">
   <h2>Your data</h2>
   <p class="pu-muted">Download a JSON file with your profile, bookings, guest details and settings. It excludes passwords, tokens and secret keys.</p>
-  <p><a class="pu-btn pu-btn-ghost" href="/dashboard/settings/export" download>Download my data</a></p>
+  <p><a class="pu-btn pu-btn-ghost" href="/dashboard/settings/export"${d.recentSignIn === false ? '' : ' download'}>Download my data</a></p>
 
   <details class="db-delete"${err ? ' open' : ''}>
     <summary>Delete my account</summary>

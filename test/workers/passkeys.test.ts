@@ -24,7 +24,7 @@ import { MAX_PASSKEYS_PER_USER, PASSKEY_FRESH_SESSION_MS } from '../../src/core/
 import { PASSKEY_SIGNIN_EXPIRED, PASSKEY_SIGNIN_FAILED } from '../../src/http/passkey-routes.js'
 import { createFakeBlobStorage, createFakeEmailSender, createFakeRateLimiter, fakeConfig } from '../../src/testing/fakes.js'
 import type { SlotService } from '../../src/engine.js'
-import type { EngineConfig, EnginePorts, HostCoordinator } from '../../src/ports.js'
+import type { EngineConfig, EnginePorts, HostCoordinator, QueueMessage } from '../../src/ports.js'
 import { softPasskey, type SoftPasskey } from './webauthn-authenticator.js'
 import type { PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/server'
 
@@ -59,12 +59,22 @@ function portsFor(baseUrl: string, config: Partial<EngineConfig> = {}): EnginePo
     blobCache: { async get() { return null }, async put() {} },
     blobStorage: createFakeBlobStorage(),
     clock: { now: () => Date.now() },
-    queue: { async send() {}, async sendBatch() {} },
+    queue: {
+      async send(m) {
+        queued.push(m)
+      },
+      async sendBatch(ms) {
+        queued.push(...ms)
+      },
+    },
     coordinator: unused as HostCoordinator,
     rateLimiter: createFakeRateLimiter(),
     config: fakeConfig({ baseUrl, ...config }),
   }
 }
+
+/** Every queue message the app sent — the owner's "was this you?" emails among them. */
+const queued: QueueMessage[] = []
 
 const slots: SlotService = { async forEventType() { return [] } }
 let app = buildDashboardRoutes(portsFor(BASE), slots)
@@ -364,7 +374,7 @@ describe('verification', () => {
     expect(startedSession(res)).toBe(false)
   })
 
-  it('an unknown passkey and a bad signature read the same: nothing to enumerate', async () => {
+  it('an unknown passkey and an answer made for another origin read the same: nothing to enumerate', async () => {
     const { key } = await enrolled()
     const stranger = await softPasskey(BASE)
     const unknown = await signInWith(stranger)
@@ -373,6 +383,50 @@ describe('verification', () => {
     expect(await unknown.res.text()).toContain(PASSKEY_SIGNIN_FAILED)
     expect(await wrongOrigin.res.text()).toContain(PASSKEY_SIGNIN_FAILED)
   })
+
+  it('refuses an invalid signature: every other field right, signed by another key', async () => {
+    const { user, key } = await enrolled()
+    const { res } = await signInWith(key, { wrongKey: true })
+    expect(res.status).toBe(400)
+    expect(await res.text()).toContain(PASSKEY_SIGNIN_FAILED)
+    expect(startedSession(res)).toBe(false)
+    // Nothing about the passkey was recorded as a use.
+    const [row] = await passkeyRows(user.id)
+    expect(row?.['counter']).toBe(0)
+    expect(row?.['last_used_at']).toBeNull()
+    // The same passkey, signing properly, still works: the failure was the signature.
+    expect((await signInWith(key)).res.status).toBe(302)
+  })
+
+  it('a synced passkey whose counter always stays 0 signs in every time', async () => {
+    // Synced passkeys (iCloud Keychain, Google Password Manager) report 0 on
+    // every use; "the counter must move forward" applies only once it has.
+    const { user, key } = await enrolled()
+    for (let i = 0; i < 3; i++) {
+      const { res } = await signInWith(key, { counter: 0 })
+      expect(res.status).toBe(302)
+      expect(startedSession(res)).toBe(true)
+    }
+    const [row] = await passkeyRows(user.id)
+    expect(row).toMatchObject({ counter: 0, backed_up: 1 })
+    expect(row?.['last_used_at']).not.toBeNull()
+  })
+
+  // With a counter of 0 (a synced passkey) the counter check cannot tell the
+  // two apart, so only the single-use challenge stops the second one.
+  for (const counter of [undefined, 0]) {
+    it(`two simultaneous answers to the same challenge: exactly one signs in (counter ${counter ?? 'moving'})`, async () => {
+      const { key } = await enrolled()
+      const { options, cookie } = await signInOptions()
+      const answer = JSON.stringify(await key.authenticate(options, counter === undefined ? {} : { counter }))
+      const results = await Promise.all([
+        post('/auth/passkey', form({ response: answer }), cookie),
+        post('/auth/passkey', form({ response: answer }), cookie),
+      ])
+      expect(results.filter((r) => startedSession(r))).toHaveLength(1)
+      expect(results.map((r) => r.status).sort()).toEqual([302, 400])
+    })
+  }
 
   it('a garbage or oversized answer fails cleanly', async () => {
     for (const response of ['not json', '{}', JSON.stringify({ id: 'x'.repeat(20_000) })]) {
@@ -467,6 +521,34 @@ describe('managing passkeys', () => {
     const rename = await post(`/dashboard/settings/passkeys/${id}/rename`, form({ csrf: stale.csrf, name: 'Old phone' }), stale.cookie())
     expect(rename.status).toBe(200)
     expect((await passkeyRows(user.id))[0]?.['name']).toBe('Old phone')
+  })
+
+  it('adding and removing a passkey each email the account owner, naming it', async () => {
+    const user = await seedUser()
+    const b = await signedIn(user.id)
+    queued.length = 0
+    expect((await addPasskey(b, await softPasskey(BASE), 'Work laptop')).status).toBe(200)
+    const id = String((await passkeyRows(user.id))[0]?.['id'])
+    expect((await post(`/dashboard/settings/passkeys/${id}/delete`, form({ csrf: b.csrf }), b.cookie())).status).toBe(200)
+    const mails = queued.flatMap((m) => (m.kind === 'email' && m.message.to === user.email ? [m.message] : []))
+    expect(mails.map((m) => m.subject)).toEqual([
+      'A passkey was added to your account · Punctual',
+      'A passkey was removed from your account · Punctual',
+    ])
+    for (const m of mails) {
+      expect(m.text).toContain('Work laptop')
+      expect(m.text).toContain('End all access')
+    }
+  })
+
+  it('a refused add or remove (old sign-in) emails nobody', async () => {
+    const user = await seedUser()
+    await addPasskey(await signedIn(user.id), await softPasskey(BASE))
+    const id = String((await passkeyRows(user.id))[0]?.['id'])
+    const stale = await signedIn(user.id, PASSKEY_FRESH_SESSION_MS + 60_000)
+    queued.length = 0
+    expect((await post(`/dashboard/settings/passkeys/${id}/delete`, form({ csrf: stale.csrf }), stale.cookie())).status).toBe(403)
+    expect(queued).toHaveLength(0)
   })
 
   it('removing a passkey stops it signing in', async () => {

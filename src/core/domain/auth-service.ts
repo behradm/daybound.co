@@ -128,6 +128,48 @@ export function shouldSlideSession(session: Session, now: number): boolean {
 }
 
 // ---------------------------------------------------------------------------
+// Recent sign-in (for sensitive actions)
+// ---------------------------------------------------------------------------
+
+/**
+ * How recent a sign-in must be for an action that could lock the owner out
+ * or hand someone lasting access: adding or removing a passkey, downloading
+ * the account's data, deleting the account, creating an API key, letting a
+ * new app connect, and the emergency "end all access". A session can stay
+ * open for weeks, so an unattended signed-in browser must not be enough for
+ * these — whoever is at it signs in again first (email link or passkey).
+ *
+ * Measured from the session's `createdAt`, which only a sign-in sets: the
+ * sliding expiry moves `expiresAt`, never `createdAt`.
+ */
+export const RECENT_SIGN_IN_MS = 15 * 60 * 1000
+
+/** True when this session's sign-in is recent enough for a sensitive action. */
+export function hasRecentSignIn(session: Pick<Session, 'createdAt'>, now: number): boolean {
+  return now - session.createdAt <= RECENT_SIGN_IN_MS && session.createdAt <= now
+}
+
+/**
+ * Where a "sign in again" detour returns to, by name. A fixed list rather
+ * than a path from the request, so the return trip can never be aimed at
+ * another site or at a URL that acts on arrival: each target is a page on
+ * which the person confirms the action again themselves.
+ */
+export const REAUTH_TARGETS = {
+  account: '/dashboard/settings?again=1#account',
+  'api-keys': '/dashboard/api-keys',
+} as const
+
+export type ReauthTarget = keyof typeof REAUTH_TARGETS
+
+/** The cookie carrying a `ReauthTarget` through the sign-in. */
+export const REAUTH_RETURN_COOKIE = 'daybound_reauth_return'
+
+export function reauthTarget(raw: string | null | undefined): ReauthTarget | null {
+  return typeof raw === 'string' && Object.prototype.hasOwnProperty.call(REAUTH_TARGETS, raw) ? (raw as ReauthTarget) : null
+}
+
+// ---------------------------------------------------------------------------
 // Magic links
 // ---------------------------------------------------------------------------
 

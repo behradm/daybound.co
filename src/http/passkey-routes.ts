@@ -23,7 +23,8 @@
  *    back as a compare-and-swap (`recordUse`).
  *  - Adding and removing need a session, its CSRF token, and a sign-in from
  *    the last `PASSKEY_FRESH_SESSION_MS`; a registration challenge is tied to
- *    the user AND the session that asked for it.
+ *    the user AND the session that asked for it. Both email the account
+ *    owner (security-alerts.ts).
  *  - Sign-in takes no email address, so it reveals nothing about which
  *    accounts exist; every failure after the challenge reads the same.
  *  - Both sign-in requests are rate limited per network.
@@ -59,6 +60,7 @@ import {
   webauthnUserId,
 } from '../core/domain/passkeys.js'
 import { rateLimitIp } from './abuse-limits.js'
+import { sendAccountChangeAlert } from './security-alerts.js'
 
 type Env = Record<string, unknown>
 type Ctx = Context<{ Bindings: Env; Variables: Vars }>
@@ -72,7 +74,7 @@ export const PASSKEY_ERROR_KEY = 'passkey'
 export const PASSKEY_SIGNIN_FAILED = 'That passkey did not sign you in. Try again, or use the email link.'
 export const PASSKEY_SIGNIN_EXPIRED = 'The passkey prompt timed out. Try again.'
 export const PASSKEY_NEEDS_FRESH_SIGNIN =
-  'For your safety, adding or removing a passkey needs a recent sign-in. Sign out, sign in again, and come back here.'
+  'For your safety, adding or removing a passkey needs a recent sign-in. Choose "Sign in again" on this page, then come back and try again.'
 
 export interface PasskeyRouteDeps {
   ports: EnginePorts
@@ -286,6 +288,7 @@ export function mountPasskeyRoutes(app: App, deps: PasskeyRouteDeps): void {
 
     const info = verified.registrationInfo
     const now = ports.clock.now()
+    const name = passkeyName(String(form.get('name') ?? ''), c.req.header('user-agent'))
     const outcome = await c.get('repos').passkeys.create(
       {
         id: `pkey_${ports.crypto.randomToken(12)}`,
@@ -296,7 +299,7 @@ export function mountPasskeyRoutes(app: App, deps: PasskeyRouteDeps): void {
         transports: info.credential.transports ?? [],
         deviceType: info.credentialDeviceType,
         backedUp: info.credentialBackedUp,
-        name: passkeyName(String(form.get('name') ?? ''), c.req.header('user-agent')),
+        name,
         createdAt: now,
         lastUsedAt: null,
       },
@@ -305,6 +308,7 @@ export function mountPasskeyRoutes(app: App, deps: PasskeyRouteDeps): void {
     if (outcome === 'duplicate') return fail('That passkey is already added.', 409)
     if (outcome === 'limit') return fail(`You already have ${MAX_PASSKEYS_PER_USER} passkeys. Remove one first.`, 409)
     await deps.advanceBookmark(c)
+    await sendAccountChangeAlert(ports, user, 'passkey_added', { name, userAgent: c.req.header('user-agent') })
     return deps.renderSettings(c, { section: 'account', notice: 'Passkey added. You can use it next time you sign in.' })
   })
 
@@ -327,9 +331,13 @@ export function mountPasskeyRoutes(app: App, deps: PasskeyRouteDeps): void {
     if (!sessionIsFresh(c.get('session'), ports.clock.now())) {
       return deps.renderSettings(c, { section: 'account', errors: { [PASSKEY_ERROR_KEY]: PASSKEY_NEEDS_FRESH_SIGNIN } }, 403)
     }
-    const removed = await c.get('repos').passkeys.delete(c.req.param('id'), c.get('user').id)
-    if (!removed) return deps.renderSettings(c, { section: 'account', errors: { [PASSKEY_ERROR_KEY]: 'That passkey no longer exists.' } }, 404)
+    const user = c.get('user')
+    const id = c.req.param('id')
+    const target = (await c.get('repos').passkeys.listForUser(user.id)).find((p) => p.id === id)
+    const removed = target ? await c.get('repos').passkeys.delete(id, user.id) : false
+    if (!target || !removed) return deps.renderSettings(c, { section: 'account', errors: { [PASSKEY_ERROR_KEY]: 'That passkey no longer exists.' } }, 404)
     await deps.advanceBookmark(c)
+    await sendAccountChangeAlert(ports, user, 'passkey_removed', { name: target.name, userAgent: c.req.header('user-agent') })
     return deps.renderSettings(c, { section: 'account', notice: 'Passkey removed. It can no longer sign in to this account.' })
   })
 }

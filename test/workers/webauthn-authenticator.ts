@@ -94,6 +94,11 @@ export interface Bend {
   counter?: number
   userHandle?: string
   challenge?: string
+  /**
+   * Sign the right bytes with a DIFFERENT private key, so the answer is
+   * well-formed in every field but its signature does not verify.
+   */
+  wrongKey?: boolean
 }
 
 export interface SoftPasskey {
@@ -166,7 +171,10 @@ export async function softPasskey(origin: string): Promise<SoftPasskey> {
       const flags = UP | BE | BS | (bend.userVerified === false ? 0 : UV)
       const authData = concat(await sha256(bend.rpId ?? options.rpId ?? ''), new Uint8Array([flags]), u32(counter))
       const signed = concat(authData, await sha256(clientDataJSON))
-      const raw = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, keys.privateKey, signed))
+      const signer = bend.wrongKey
+        ? ((await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify'])) as CryptoKeyPair).privateKey
+        : keys.privateKey
+      const raw = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, signer, signed))
       return {
         id: credentialId,
         rawId: credentialId,
