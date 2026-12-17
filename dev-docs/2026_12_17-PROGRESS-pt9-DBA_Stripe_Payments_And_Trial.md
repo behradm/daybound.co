@@ -108,6 +108,17 @@ All open questions closed 17.12.2026.
 
 ## Progress
 
+### 2026-12-17 — Claude (end-to-end test on the test copy)
+
+- **State:** tested (Stripe test mode, staging.daybound.co)
+- **Changed:** new `[env.staging]` in wrangler.toml: Worker daybound-staging at staging.daybound.co, own D1 daybound-staging (migrations 0001–0024 applied), KV daybound-staging-cache, R2 daybound-staging-avatars, queues daybound-staging-tasks(+dlq), BILLING_ENABLED=1, test portal config. Secrets from ~/.daybound-staging-secrets.env (test key only; exempt list = Jarek only so Behrad goes through payment). Stripe test webhook we_1UngxEL5qpY9wco0u2V3etam → /webhooks/stripe, 7 events. (An empty KV namespace "production-CACHE" was created by mistake and deleted at once.)
+- **Proof:** (1) Behrad signed up and paid with 4242 → Stripe: trialing, trial end 31.12.2026, qty 1, €4 inclusive, automatic tax on, card on file, missing card → cancel; Daybound stored trialing. (2) Booking page open during trial. (3) trial_will_end: Stripe does not send it when the trial is shortened; a correctly signed trial_will_end for the real subscription returned 200 → reminder email path ran (Behrad to confirm inbox). (4) trial_end=now → invoice 5C14B552-0003 paid €4.00, Daybound active. (5) Stripe's always-failing test card + immediate charge → past_due in Stripe and Daybound, booking page stays open. (8) Seat job: quantity corrected 2→1 within 5 min; adding a team member → 1→2 within 5 min. (7) Portal session opens; card update, cancel at period end, invoice history on. (6) Subscription cancelled → Daybound canceled → booking page and poll page show "Not taking bookings right now". (10) Unsigned webhook → 400; replayed event → "duplicate".
+- **Findings:** VAT on the test invoice is €0 with taxability_reason "not_collecting": Stripe test mode has no tax registration. Live mode needs registrations (Germany, EU OSS) or VAT is not collected. The other "pending" webhook on checkout.session.completed is an old WooCommerce endpoint (v2.bonanza.design), not Daybound.
+- **Not tested live:** API/MCP 402 and Jarek exemption (automated tests only); past-due banner seen only in automated tests.
+- **Owner:** Behrad
+- **Blocker:** none
+- **Next:** Behrad confirms the trial reminder email arrived; then terms paid-service section, Stripe dashboard settings, go-live.
+
 ### 2026-12-17 — Claude (step 1 live)
 
 - **State:** deployed
