@@ -13,6 +13,7 @@
 
 import { escapeHtml } from './booking.js'
 import type { EngineConfig } from '../../ports.js'
+import { TRIAL_DAYS } from '../../core/domain/billing.js'
 
 type EngineConfigLegal = EngineConfig['legalDetails']
 
@@ -87,6 +88,7 @@ ${operatorBlock(o)}
   <li><strong>Your booking page content</strong> — meeting types, descriptions, questions, and any logo, photo or video you upload. These are stored with our hosting provider and shown publicly on your booking page.</li>
   <li><strong>Calendar connection tokens</strong> — encrypted at rest with AES-GCM, used only to read your busy times and write bookings you receive.</li>
   <li><strong>Apps you connect</strong> — if you create an API key or connect an AI assistant, that app can read and change your bookings and settings within the access you approve. API keys are stored only as hashes, and you can revoke access at any time under API keys.</li>
+  <li><strong>Your plan, if you pay for one</strong> — you enter your card and billing address on a payment page run by Stripe, not on ${b}. We never see or store your card number. ${b} itself stores only your Stripe customer and subscription ids, your plan's status (for example trial, active or cancelled), monthly or yearly billing, the number of people on the plan, and when the trial or the current period ends. To open the payment page we send Stripe your email address and your ${b} account id.</li>
 </ul>
 
 <h3>If you are a guest (you booked a meeting)</h3>
@@ -134,22 +136,23 @@ purposes, or where required by law.</p>
 
 <h2>Why we are allowed to use it</h2>
 <ul>
-  <li><strong>To provide the service you asked for</strong> (GDPR Article 6(1)(b)) — your account, your booking page, the bookings you make or receive, calendar connections and the related emails.</li>
+  <li><strong>To provide the service you asked for</strong> (GDPR Article 6(1)(b)) — your account, your booking page, the bookings you make or receive, calendar connections and the related emails, and, if you pay for a plan, taking payment, the trial reminder email and the plan's status.</li>
   <li><strong>Our legitimate interest</strong> (GDPR Article 6(1)(f)) — keeping the service secure, preventing abuse, counting booking page views for hosts, and answering support requests.</li>
-  <li><strong>Legal obligations</strong> (GDPR Article 6(1)(c)) — for example keeping business records for as long as the law requires.</li>
+  <li><strong>Legal obligations</strong> (GDPR Article 6(1)(c)) — for example issuing invoices and keeping invoices, payment and other business records for as long as German commercial and tax law requires.</li>
 </ul>
 <p>Your name and email address are required to book a meeting or hold an
-account; without them we cannot provide the service. Everything else is
-optional. We make no automated decisions about you within the meaning of GDPR
+account; without them we cannot provide the service. To start a paid plan, a
+card and billing address are also required. Everything else is optional. We make no automated decisions about you within the meaning of GDPR
 Article 22.</p>
 
 <h2>Who we share with</h2>
 
-<p>We do not sell personal data. We share only with processors required to run
-the service:</p>
+<p>We do not sell personal data. We share only with the service providers
+required to run the service:</p>
 <ul>
   <li><strong>Cloudflare, Inc.</strong> — hosting, database, file storage, and sending and receiving email.</li>
   <li><strong>Google LLC</strong> — the mailbox where emails to our support address are answered.</li>
+  <li><strong>Stripe Payments Europe, Ltd.</strong> (Ireland) — payments, for account holders who pay for a plan: your name, email address, billing address, card details and payment history, and the device and network data Stripe uses to prevent fraud. Stripe also sends the invoices. Stripe processes this data for us, and for its own legal duties (such as fraud prevention and financial regulation) as a controller in its own right, under <a href="https://stripe.com/privacy">Stripe's privacy policy</a>. Stripe receives no data about your guests.</li>
 </ul>
 <p>Booking details are shared with the other party to the meeting — which is the
 point of a booking — and written to the calendar a host has connected.</p>
@@ -158,7 +161,9 @@ point of a booking — and written to the calendar a host has connected.</p>
 <p>Cloudflare and Google are based in the United States, and Cloudflare serves
 pages from data centres around the world. Both are certified under the
 EU-U.S. Data Privacy Framework, and transfers are additionally covered by the
-European Commission's Standard Contractual Clauses.</p>
+European Commission's Standard Contractual Clauses. Stripe may transfer
+payment data to the United States and other countries; those transfers are
+covered by the safeguards described in Stripe's privacy policy.</p>
 
 <h2>How long we keep it</h2>
 
@@ -176,6 +181,8 @@ European Commission's Standard Contractual Clauses.</p>
     your Google calendar. Microsoft offers no way for us to revoke a single grant, so remove
     ${b} from your Microsoft account's app permissions yourself if you
     connected Outlook.</li>
+  <li>Deleting your account also ends a paid plan straight away. Your Stripe ids and your plan's status stay with us after you delete your account, because we need them to stop the plan and to match it to invoices.</li>
+  <li>Invoices and payment records are kept for as long as German commercial and tax law requires (Section 147 of the Fiscal Code and Section 257 of the Commercial Code: currently 8 years for invoices and up to 10 years for accounting records).</li>
   <li>Support emails are kept as long as needed to answer them, and longer only where the law requires.</li>
 </ul>
 
@@ -255,6 +262,8 @@ proceedings before a consumer arbitration board.</p>
 export function termsPage(o: LegalPageOptions): string {
   const updated = o.lastUpdated ?? LAST_UPDATED
   const operator = o.operator ?? o.brandName
+  const b = escapeHtml(o.brandName)
+  const op = escapeHtml(operator)
   return shell(
     `<h1>Terms of service</h1>
 <p class="pu-muted">Last updated ${escapeHtml(updated)}</p>
@@ -275,15 +284,130 @@ busy and to record the meetings you accept.</p>
   <li>Do not use the service to send unsolicited messages, to impersonate someone, or for anything unlawful.</li>
 </ul>
 
+<h2>Plans and prices</h2>
+<p>Using ${b} needs a paid plan. A plan is a contract between you and
+${op}. The price is per person:</p>
+<ul>
+  <li><strong>Monthly:</strong> €4 per person a month, billed every month.</li>
+  <li><strong>Yearly:</strong> €36 per person a year, billed every year (€3 a month).</li>
+</ul>
+<p>All prices include VAT, whether you are a consumer or a business.</p>
+<p>You pay for yourself and for every person in the teams you manage (as owner
+or admin). Those people are covered by your plan and need no plan of their own.
+The number of people on your plan follows your teams automatically. If you add
+a person part-way through a billing period, you pay for that person, pro rata,
+for the rest of the period; the amount is added to your next invoice. If you
+remove a person, the unused part is credited against your next invoice.</p>
+
+<h2>Free trial</h2>
+<ul>
+  <li>Your first plan starts with a ${TRIAL_DAYS}-day free trial. Each account gets one free trial; if you had a plan before, you pay from the start.</li>
+  <li>We ask for a card when you start the trial.</li>
+  <li>We email you 3 days before the trial ends.</li>
+  <li>When the trial ends, your card is charged automatically for the plan you chose, unless you cancel before the trial ends. If you cancel during the trial, you pay nothing.</li>
+</ul>
+
+<h2>How you order</h2>
+<ol>
+  <li>In ${b}, choose monthly or yearly billing under Settings &rarr; Billing.</li>
+  <li>You are taken to a payment page run by our payment provider, Stripe. There you see the price, can change the number of people, and enter your card and billing address.</li>
+  <li>Until you press the final button on that page you can correct your entries, or go back without ordering.</li>
+  <li>The contract is made when you press the final button and Stripe accepts your order.</li>
+</ol>
+<p>The contract language is English. We do not keep a separate copy of the
+contract text for you; the current terms are always at
+${escapeHtml(o.baseUrl)}/terms, where you can save or print them.</p>
+
+<h2>Payment and invoices</h2>
+<p>Payments are handled by Stripe. You pay by card, in advance for each billing
+period. Stripe sends your invoices by email, and you can see past invoices
+under Settings &rarr; Billing &rarr; Manage billing. We never see or store your
+full card number.</p>
+
+<h2>Renewal and cancelling</h2>
+<ul>
+  <li>Your plan renews automatically at the end of each billing period, for another month or year, until you cancel.</li>
+  <li>You can cancel at any time under Settings &rarr; Billing &rarr; Manage billing, or by emailing ${mailto(o.supportEmail)}.</li>
+  <li>Cancelling takes effect at the end of the period you have paid for. Until then everything keeps working.</li>
+  <li>We do not refund the current period, unless the law requires it (for example, if you withdraw as a consumer, see below).</li>
+  <li>If you are a consumer and your yearly plan has already renewed at least once, you may also end it at any time with one month&rsquo;s notice; we then refund the part of the year you have paid for but not used.</li>
+  <li>Your right to end the contract for good cause stays unaffected.</li>
+</ul>
+
+<h2>If a payment fails</h2>
+<p>If a payment does not go through, everything keeps working while Stripe
+tries again, and we ask you to update your card. If the payment still fails in
+the end, your plan ends. Your booking pages and polls then stop taking
+bookings, and the API and connected AI assistants (MCP) stop working, for you
+and for the people your plan covers, until you start a plan again. This does
+not delete your data: you can still sign in, start a new plan, download your
+data or delete your account.</p>
+
+<h2>Price changes</h2>
+<p>We may change our prices. We will email you at least 30 days before a new
+price applies to you. A new price never applies to a period you have already
+paid for; it starts with your next billing period after the notice period. If
+you do not want to pay the new price, you can cancel before it applies, and you
+will not pay it.</p>
+
+<h2>Right of withdrawal for consumers</h2>
+<p>If you are a consumer &mdash; you order mainly for purposes outside your
+trade, business or profession &mdash; you have the following right of
+withdrawal. Businesses have no right of withdrawal.</p>
+
+<h3>Withdrawal instructions</h3>
+<p><strong>Right of withdrawal.</strong> You have the right to withdraw from
+this contract within 14 days without giving any reason. The withdrawal period
+will expire after 14 days from the day of the conclusion of the contract.</p>
+<p>To exercise the right of withdrawal, you must inform us:</p>
+${operatorBlock(o)}
+<p>of your decision to withdraw from this contract by an unequivocal statement
+(for example, an email). You may use the model withdrawal form below, but it is
+not obligatory. To meet the withdrawal deadline, it is sufficient for you to
+send your communication concerning your exercise of the right of withdrawal
+before the withdrawal period has expired.</p>
+<p><strong>Effects of withdrawal.</strong> If you withdraw from this contract,
+we shall reimburse to you all payments received from you without undue delay
+and in any event not later than 14 days from the day on which we are informed
+about your decision to withdraw from this contract. We will carry out such
+reimbursement using the same means of payment as you used for the initial
+transaction, unless you have expressly agreed otherwise; in any event, you will
+not incur any fees as a result of such reimbursement.</p>
+<p>If you requested to begin the performance of services during the withdrawal
+period, you shall pay us an amount which is in proportion to what has been
+provided until you have communicated us your withdrawal from this contract, in
+comparison with the full coverage of the contract.</p>
+<p class="pu-muted">End of withdrawal instructions.</p>
+
+<p><strong>In plain words:</strong> if your plan starts with the free trial,
+the 14 days to withdraw run alongside the 14-day trial. You have paid nothing
+during the trial, so withdrawing then costs nothing &mdash; and cancelling
+during the trial also means you are never charged.</p>
+
+<h3>Model withdrawal form</h3>
+<p class="pu-muted">(Complete and return this form only if you wish to withdraw from the contract.)</p>
+<ul style="list-style:none;padding-left:0">
+  <li>&mdash; To ${op}${o.address?.length ? `, ${o.address.map(escapeHtml).join(', ')}` : ''}, email: ${escapeHtml(o.supportEmail)}:</li>
+  <li>&mdash; I/We (*) hereby give notice that I/We (*) withdraw from my/our (*) contract of sale of the following goods (*)/for the provision of the following service (*),</li>
+  <li>&mdash; Ordered on (*)/received on (*),</li>
+  <li>&mdash; Name of consumer(s),</li>
+  <li>&mdash; Address of consumer(s),</li>
+  <li>&mdash; Signature of consumer(s) (only if this form is notified on paper),</li>
+  <li>&mdash; Date</li>
+</ul>
+<p class="pu-muted">(*) Delete as appropriate.</p>
+
 <h2>Availability</h2>
 <p>We aim to keep the service running and will not pretend otherwise when it
 breaks, but we do not promise uninterrupted availability.</p>
 
 <h2>Liability</h2>
-<p>We are liable without limit for intent and gross negligence, for injury to
-life, body or health, under the German Product Liability Act, and under any
-guarantee we give. While the service is provided free of charge, we are not
-liable beyond that.</p>
+<ul>
+  <li>We are liable without limit for intent and gross negligence, for injury to life, body or health, under the German Product Liability Act, and under any guarantee we give.</li>
+  <li>For slight negligence we are liable only if we breach an essential obligation &mdash; one that must be met for the contract to be carried out at all, and that you may regularly rely on. Our liability is then limited to the damage that is typical for this kind of contract and could be foreseen when it was made.</li>
+  <li>Otherwise we are not liable for slight negligence.</li>
+  <li>These limits also apply to the personal liability of our staff, representatives and agents.</li>
+</ul>
 
 <h2>Your content</h2>
 <p>Your bookings, availability and event descriptions remain yours. You grant us
@@ -296,8 +420,10 @@ the controller of that data and our
 <a href="/dpa">data processing agreement</a> (GDPR Article 28) forms part of
 these terms.</p>
 
-<h2>Cancellation</h2>
-<p>You can stop using the service and delete your account at any time. We may
+<h2>Deleting your account</h2>
+<p>You can stop using the service and delete your account at any time.
+Deleting your account also ends your plan straight away; we do not refund the
+rest of the period you have paid for, unless the law requires it. We may
 suspend an account that abuses the service or puts other users at risk, and
 will say why when we do.</p>
 

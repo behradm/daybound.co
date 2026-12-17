@@ -71,6 +71,63 @@ describe('legal pages', () => {
   })
 })
 
+describe('paid-service terms (pt9)', () => {
+  const html = termsPage(full)
+  it('states the per-person prices, VAT and Stripe invoices', () => {
+    for (const s of ['€4 per person a month', '€36 per person a year', '€3 a month', 'include VAT', 'Stripe sends your invoices'])
+      expect(html).toContain(s)
+  })
+  it('states the trial: 14 days, card up front, reminder 3 days before, automatic charge, one per account', () => {
+    for (const s of ['14-day free trial', 'ask for a card', '3 days before the trial ends', 'charged automatically', 'one free trial'])
+      expect(html).toContain(s)
+  })
+  it('charges for everyone in managed teams, automatically and pro rata', () => {
+    for (const s of ['every person in the teams you manage', 'follows your teams automatically', 'pro rata']) expect(html).toContain(s)
+  })
+  it('renews automatically; cancel any time, effective at period end, no refund unless the law requires', () => {
+    for (const s of ['renews automatically', 'Manage billing', 'end of the period you have paid for', 'unless the law requires'])
+      expect(html).toContain(s)
+  })
+  it('gives renewed yearly consumers one month’s notice (BGB § 309 no. 9)', () => {
+    expect(html).toContain('one month&rsquo;s notice')
+  })
+  it('says what a final failed payment stops, and that data is kept', () => {
+    for (const s of ['keeps working while Stripe', 'booking pages and polls', 'API and connected AI assistants (MCP)', 'does\nnot delete your data'])
+      expect(html).toContain(s)
+  })
+  it('announces price changes by email in advance with a right to cancel', () => {
+    for (const s of ['at least 30 days before a new', 'cancel before it applies']) expect(html).toContain(s)
+  })
+  it('includes the consumer withdrawal instructions, the operator address and the model form', () => {
+    for (const s of ['Right of withdrawal for consumers', 'within 14 days without giving any reason', 'in proportion to what has been', 'Model withdrawal form', 'Delete as appropriate', 'Example Street 1'])
+      expect(html).toContain(s)
+  })
+  it('limits liability for slight negligence to essential obligations and typical damage', () => {
+    for (const s of ['Product Liability Act', 'essential obligation', 'typical for this kind of contract']) expect(html).toContain(s)
+    expect(html).not.toContain('free of charge')
+  })
+  it('lists the ordering steps with Stripe and well-formed lists', () => {
+    expect(html).toContain('How you order')
+    expect(html.match(/<ol>/g)?.length).toBe(html.match(/<\/ol>/g)?.length)
+    expect(html.match(/<ul[ >]/g)?.length).toBe(html.match(/<\/ul>/g)?.length)
+  })
+})
+
+describe('privacy policy payments (pt9)', () => {
+  const html = privacyPage(full)
+  it('names Stripe Payments Europe and what Daybound itself stores', () => {
+    for (const s of ['Stripe Payments Europe, Ltd.', 'Ireland', 'never see or store your card number', 'customer and subscription ids', 'number of people'])
+      expect(html).toContain(s)
+  })
+  it('gives the legal bases and the invoice retention', () => {
+    for (const s of ['taking payment', 'issuing invoices', 'Section 147', '8 years']) expect(html).toContain(s)
+  })
+  it('keeps Stripe out of the DPA subprocessors: Stripe receives no guest data', () => {
+    expect(html).toContain('Stripe receives no data about your guests')
+    expect(dpaPage(full)).not.toContain('Stripe')
+  })
+})
+
 describe('booking page footer', () => {
   it('links privacy and imprint even with branding off', () => {
     const html = shellFoot(false)
