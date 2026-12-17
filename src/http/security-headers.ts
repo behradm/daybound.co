@@ -51,6 +51,25 @@ export const SAME_ORIGIN_FRAME_HEADERS = {
 export const SCRIPT_POLICY_REPORT_ONLY =
   "script-src 'self' https://www.googletagmanager.com; object-src 'none'; base-uri 'self'"
 
+/**
+ * The report-only policy for Daybound's own payment page
+ * (/dashboard/billing/pay, pt9) and nowhere else: the site's policy plus
+ * exactly the Stripe.js hosts Stripe's CSP guide lists for Elements
+ * (docs.stripe.com/security/guide): its script, its card and address frames
+ * (and 3-D Secure on hooks.stripe.com), and its API. Not the Google Maps
+ * hosts: those are only for an Address Element with one's own Maps key.
+ *
+ * The ENFORCED policy needs no change for Stripe: it holds only
+ * `frame-ancestors`, which governs who may frame Daybound's page, not the
+ * Stripe frames inside it; the payment page stays `frame-ancestors 'none'`.
+ * The route sets this header itself; `securityHeaders` keeps a route's own
+ * report-only header.
+ */
+export const PAYMENT_PAGE_POLICY_REPORT_ONLY =
+  "script-src 'self' https://www.googletagmanager.com https://js.stripe.com https://*.js.stripe.com; " +
+  'frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com; ' +
+  "connect-src 'self' https://api.stripe.com; object-src 'none'; base-uri 'self'"
+
 /** Paths served cross-origin to customers' pages, outside the booking routes. */
 const FRAMEABLE_PATHS = new Set(['/embed.js'])
 

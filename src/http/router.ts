@@ -23,9 +23,10 @@ import { buildDashboardRoutes } from './dashboard-routes.js'
 import { buildPollRoutes } from './poll-routes.js'
 import { buildOgRoutes } from './og/route.js'
 import { buildAvatarRoutes } from './avatars/route.js'
-import { dpaPage, imprintPage, privacyPage, termsPage } from './pages/legal.js'
+import { dpaPage, imprintPage, legalOptionsFrom, privacyPage, termsPage } from './pages/legal.js'
 import { comingSoonPage } from './pages/coming-soon.js'
 import { buildBillingPublicRoutes, closedBookingPage } from './billing-routes.js'
+import { buildContractRoutes, consumerLinks } from './contract-routes.js'
 import { calendlyAlternativePage, featuresPage, landingPage } from './pages/landing.js'
 import { parseSignupPolicy } from '../core/domain/auth-flows.js'
 import { instanceHomePage } from './pages/home.js'
@@ -115,6 +116,9 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
   // (security-headers.ts): nosniff, referrer policy, HSTS on https, and no
   // framing except the embeddable booking pages, which call allowFraming.
   app.use('*', securityHeaders(ports.config.baseUrl))
+  // pt9: "Cancel contracts here" / "Withdraw from contract here" in every
+  // footer, with billing on only (contract-routes.ts).
+  app.use('*', consumerLinks(ports))
 
   // `ok` stays a pure liveness signal — a deployment deliberately running
   // without an email provider (local dev, a first boot) is UP, and flipping
@@ -260,6 +264,8 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
   // "dashboard" if this came after it.
   // Payments (pt9): /signup and POST /webhooks/stripe. Inert unless configured.
   app.route('/', buildBillingPublicRoutes(ports))
+  // § 312k / § 356a BGB: /cancel-contract and /withdraw-contract, no sign-in. Inert unless billing is on.
+  app.route('/', buildContractRoutes(ports))
   app.route('/', buildDashboardRoutes(ports, slots))
   // /p/:id, the page a poll's guests vote on. No host can claim the slug: they are two characters or more.
   app.route('/', buildPollRoutes(ports))
@@ -267,19 +273,13 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
   // Google's OAuth verification checks that both URLs resolve and describe the
   // handling of the scopes actually requested; a missing or generic page is a
   // common rejection. Registered before the /:userSlug/:eventSlug catch-all.
-  const legal = () => ({
-    brandName: ports.config.brandName,
-    supportEmail: ports.config.supportEmail,
-    baseUrl: ports.config.baseUrl,
-    // The actual data controller — Google's OAuth verification checks this
-    // against the real legal entity behind the app, and "Punctual" (the
-    // brand name) alone is not one. Deployment-configured (LEGAL_OPERATOR),
-    // not hardcoded: this file ships to every self-hoster, and hardcoding
-    // one company's name here would put it on every deployment's own
-    // privacy policy regardless of who actually operates it.
-    ...(ports.config.legalOperator ? { operator: ports.config.legalOperator } : {}),
-    ...ports.config.legalDetails,
-  })
+  // The actual data controller — Google's OAuth verification checks this
+  // against the real legal entity behind the app, and "Punctual" (the
+  // brand name) alone is not one. Deployment-configured (LEGAL_OPERATOR),
+  // not hardcoded: this file ships to every self-hoster, and hardcoding
+  // one company's name here would put it on every deployment's own
+  // privacy policy regardless of who actually operates it.
+  const legal = () => legalOptionsFrom(ports.config)
   app.get('/privacy', (c) =>
     c.html(
       shellHead({

@@ -1,6 +1,9 @@
 # Lessons Learned — Daybound
 > Entries dated ≤ 2026-12-16 are compressed one-liners; full narratives in dev-docs/lessons-archive.md.
 
+### 2026-12-17 — Stripe stores a period-end cancel as cancel_at too; undo only the one that was set
+Probed in test mode (pt9): `cancel_at_period_end=true` also fills `cancel_at`, and one update with both `cancel_at_period_end` and `cancel_at` is refused ("pass in only one"). So "Keep my plan" sends `cancel_at_period_end=false` when that flag is set, else `cancel_at=` (empty). Probe a Stripe write against a throwaway test subscription before relying on a combination of fields.
+
 ### 2026-12-17 — A production-env preview reads .dev.vars.production, not .dev.vars
 `npx wrangler dev --env production` loaded only `.dev.vars.production` (pt9 Stripe preview). Put local overrides there, including `BASE_URL=http://localhost:<port>` (or the public-dev-key guard refuses to boot) and `EMAIL_PROVIDER=console`; the sign-in link is then in the dev terminal log, not at /dev/inbox.
 

@@ -46,6 +46,8 @@ export interface BillingSettings {
   prices: Record<BillingPeriod, string>
   /** A portal configuration id (bpc_…); unset = the account's default portal settings. */
   portalConfiguration?: string
+  /** STRIPE_PUBLISHABLE_KEY (pk_…), for Stripe.js on Daybound's own payment page. Without it the page says payments are not set up. */
+  publishableKey?: string
 }
 
 /** "1", "true", "on", "yes" (any case) switch it on; anything else, or unset, is off. */

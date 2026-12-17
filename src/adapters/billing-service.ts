@@ -20,11 +20,14 @@ import {
 } from '../core/domain/billing.js'
 import type { EnginePorts } from '../ports.js'
 import type { BillingStore } from './d1/billing.js'
+import type { ContractStore } from './d1/contracts.js'
 import type { StripeApi, StripeSubscription } from './stripe.js'
 
 export interface BillingPort {
   settings: BillingSettings
   store: BillingStore
+  /** Orders, terms consent, and cancellation/withdrawal declarations (migration 0025). */
+  contracts: ContractStore
   stripe: StripeApi
 }
 

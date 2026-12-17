@@ -29,6 +29,8 @@ export interface StripeSubscription {
   id: string
   status: string
   customer: string
+  /** When the subscription was created: the moment the contract was made (unix seconds). */
+  created?: number
   cancel_at_period_end: boolean
   cancel_at: number | null
   trial_end: number | null
@@ -52,6 +54,12 @@ export interface StripeSubscription {
 export interface StripeCheckoutSession {
   id: string
   url: string | null
+  /** For `ui_mode: 'elements'`: handed to Stripe.js on Daybound's own payment page. */
+  client_secret?: string | null
+  ui_mode?: string
+  amount_total?: number | null
+  currency?: string | null
+  expires_at?: number
   client_reference_id: string | null
   customer: string | null
   subscription: string | null
@@ -66,21 +74,52 @@ export interface CheckoutInput {
   email: string
   /** Re-use the Stripe customer from an earlier subscription, so invoices stay in one place. */
   customerId?: string | null
-  successUrl: string
-  cancelUrl: string
+  /** Where Stripe.js sends the customer after the order (`{CHECKOUT_SESSION_ID}` is filled in by Stripe). */
+  returnUrl: string
   trialDays: number
 }
 
+/** The parts of a Stripe Price Daybound shows on its payment page. */
+export interface StripePrice {
+  id: string
+  unit_amount: number | null
+  currency: string
+  recurring: { interval: string; interval_count?: number } | null
+  tax_behavior?: string | null
+}
+
+/** What a withdrawal refunded: the total, and the credit notes that carry it (one per paid invoice). */
+export interface RefundResult {
+  refundedMinor: number
+  currency: string | null
+  creditNotes: string[]
+}
+
 export interface StripeApi {
-  /** A price id for a lookup key (or the id itself when given a `price_…`); null when there is none. */
-  resolvePrice(idOrLookupKey: string): Promise<string | null>
+  /** The active price for a lookup key, or for a `price_…` id; null when there is none. */
+  getPrice(idOrLookupKey: string): Promise<StripePrice | null>
   createCheckoutSession(input: CheckoutInput): Promise<StripeCheckoutSession>
   getCheckoutSession(id: string): Promise<StripeCheckoutSession>
   getSubscription(id: string): Promise<StripeSubscription>
   /** Set the quantity of the subscription's (only) item. */
   setQuantity(subscriptionId: string, itemId: string, quantity: number): Promise<StripeSubscription>
-  /** Cancel now (used when the account itself was deleted). */
+  /** Cancel now (the account was deleted, or a consumer withdrew). */
   cancelSubscription(subscriptionId: string): Promise<StripeSubscription>
+  /**
+   * End the subscription later: at the end of the paid period, or at a
+   * given moment (unix seconds) after it, without prorating. Stripe refuses
+   * both `cancel_at_period_end` and `cancel_at` in one call, so it is one or
+   * the other.
+   */
+  scheduleCancel(subscriptionId: string, at: 'period_end' | number): Promise<StripeSubscription>
+  /** Undo a scheduled end (`cancel_at_period_end` and a `cancel_at` are each cleared on their own). */
+  resume(subscription: Pick<StripeSubscription, 'id' | 'cancel_at_period_end' | 'cancel_at'>): Promise<StripeSubscription>
+  /**
+   * Refund every paid invoice of a subscription in full, each through a
+   * credit note (so the VAT on the invoice is corrected too, not only the
+   * money). `idempotencyKey` makes a retry refund nothing twice.
+   */
+  refundSubscription(subscriptionId: string, idempotencyKey: string): Promise<RefundResult>
   createPortalSession(input: { customerId: string; returnUrl: string; configuration?: string; flow?: 'payment_method_update' }): Promise<{ url: string }>
 }
 
@@ -107,7 +146,7 @@ export function formEncode(params: Record<string, unknown>): string {
 export function createStripeApi(opts: { secretKey: string; fetch?: typeof fetch }): StripeApi {
   const doFetch = opts.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init))
 
-  async function call<T>(method: 'GET' | 'POST' | 'DELETE', path: string, params?: Record<string, unknown>): Promise<T> {
+  async function call<T>(method: 'GET' | 'POST' | 'DELETE', path: string, params?: Record<string, unknown>, idempotencyKey?: string): Promise<T> {
     const body = params && method !== 'GET' ? formEncode(params) : undefined
     const query = params && method === 'GET' ? `?${formEncode(params)}` : ''
     const res = await doFetch(`${API}${path}${query}`, {
@@ -116,6 +155,7 @@ export function createStripeApi(opts: { secretKey: string; fetch?: typeof fetch 
         authorization: `Bearer ${opts.secretKey}`,
         'stripe-version': STRIPE_API_VERSION,
         ...(body !== undefined ? { 'content-type': 'application/x-www-form-urlencoded' } : {}),
+        ...(idempotencyKey ? { 'idempotency-key': idempotencyKey } : {}),
       },
       ...(body !== undefined ? { body } : {}),
     })
@@ -128,25 +168,24 @@ export function createStripeApi(opts: { secretKey: string; fetch?: typeof fetch 
   }
 
   return {
-    async resolvePrice(idOrLookupKey) {
-      if (idOrLookupKey.startsWith('price_')) return idOrLookupKey
-      const list = await call<{ data: Array<{ id: string; active: boolean }> }>('GET', '/prices', {
+    async getPrice(idOrLookupKey) {
+      if (idOrLookupKey.startsWith('price_')) return call<StripePrice>('GET', `/prices/${encodeURIComponent(idOrLookupKey)}`)
+      const list = await call<{ data: StripePrice[] }>('GET', '/prices', {
         lookup_keys: [idOrLookupKey],
         active: true,
       })
-      return list.data[0]?.id ?? null
+      return list.data[0] ?? null
     },
 
     async createCheckoutSession(i) {
       return call<StripeCheckoutSession>('POST', '/checkout/sessions', {
         mode: 'subscription',
-        line_items: [
-          {
-            price: i.priceId,
-            quantity: i.quantity,
-            adjustable_quantity: { enabled: true, minimum: 1, maximum: 999 },
-          },
-        ],
+        // Daybound's own payment page with Stripe.js (§ 312j BGB): Stripe's
+        // hosted page cannot carry the "order with obligation to pay"
+        // button. The number of people is chosen on Daybound's plan page and
+        // shown above the button, so it is fixed here.
+        ui_mode: 'elements',
+        line_items: [{ price: i.priceId, quantity: i.quantity }],
         // Card always: the trial ends in an automatic charge (owner's decision).
         payment_method_collection: 'always',
         automatic_tax: { enabled: true },
@@ -169,8 +208,7 @@ export function createStripeApi(opts: { secretKey: string; fetch?: typeof fetch 
           metadata: { daybound_user_id: i.userId },
         },
         metadata: { daybound_user_id: i.userId },
-        success_url: i.successUrl,
-        cancel_url: i.cancelUrl,
+        return_url: i.returnUrl,
       })
     },
 
@@ -190,6 +228,44 @@ export function createStripeApi(opts: { secretKey: string; fetch?: typeof fetch 
 
     async cancelSubscription(subscriptionId) {
       return call<StripeSubscription>('DELETE', `/subscriptions/${encodeURIComponent(subscriptionId)}`)
+    },
+
+    async scheduleCancel(subscriptionId, at) {
+      return call<StripeSubscription>(
+        'POST',
+        `/subscriptions/${encodeURIComponent(subscriptionId)}`,
+        at === 'period_end' ? { cancel_at_period_end: true } : { cancel_at: at, proration_behavior: 'none' },
+      )
+    },
+
+    async resume(sub) {
+      return call<StripeSubscription>(
+        'POST',
+        `/subscriptions/${encodeURIComponent(sub.id)}`,
+        sub.cancel_at_period_end ? { cancel_at_period_end: false } : { cancel_at: '' },
+      )
+    },
+
+    async refundSubscription(subscriptionId, idempotencyKey) {
+      const out: RefundResult = { refundedMinor: 0, currency: null, creditNotes: [] }
+      const invoices = await call<{ data: Array<{ id: string; amount_paid: number; currency: string }> }>('GET', '/invoices', {
+        subscription: subscriptionId,
+        status: 'paid',
+        limit: 100,
+      })
+      for (const inv of invoices.data) {
+        if (!(inv.amount_paid > 0)) continue
+        const note = await call<{ id: string; total: number }>(
+          'POST',
+          '/credit_notes',
+          { invoice: inv.id, amount: inv.amount_paid, refund_amount: inv.amount_paid, reason: 'order_change', memo: 'Withdrawal from the contract' },
+          `${idempotencyKey}:${inv.id}`,
+        )
+        out.refundedMinor += inv.amount_paid
+        out.currency = inv.currency
+        out.creditNotes.push(note.id)
+      }
+      return out
     },
 
     async createPortalSession(i) {

@@ -12,11 +12,15 @@
  *   STRIPE_PRICE_MONTHLY / _YEARLY   a price id or lookup key; default to the
  *                            lookup keys scripts/stripe-setup.mjs creates.
  *   STRIPE_PORTAL_CONFIGURATION      optional bpc_… id from the setup script.
+ *   STRIPE_PUBLISHABLE_KEY   pk_… (not a secret): Stripe.js on Daybound's own
+ *                            payment page (§ 312j BGB). Without it the page
+ *                            says payments are not set up yet.
  */
 
 import { DEFAULT_PRICE_LOOKUP_KEYS, parseEmailList, parseSwitch } from '../core/domain/billing.js'
 import type { BillingPort } from './billing-service.js'
 import { createD1BillingStore } from './d1/billing.js'
+import { createD1ContractStore } from './d1/contracts.js'
 import { createStripeApi } from './stripe.js'
 
 export interface BillingEnv {
@@ -27,6 +31,7 @@ export interface BillingEnv {
   STRIPE_PRICE_MONTHLY?: string
   STRIPE_PRICE_YEARLY?: string
   STRIPE_PORTAL_CONFIGURATION?: string
+  STRIPE_PUBLISHABLE_KEY?: string
 }
 
 export function billingFromEnv(env: BillingEnv, db: D1Database): { billing?: BillingPort } {
@@ -38,6 +43,7 @@ export function billingFromEnv(env: BillingEnv, db: D1Database): { billing?: Bil
   }
   const webhookSecret = env.STRIPE_WEBHOOK_SECRET?.trim()
   const portal = env.STRIPE_PORTAL_CONFIGURATION?.trim()
+  const publishable = env.STRIPE_PUBLISHABLE_KEY?.trim()
   return {
     billing: {
       settings: {
@@ -49,8 +55,10 @@ export function billingFromEnv(env: BillingEnv, db: D1Database): { billing?: Bil
           yearly: env.STRIPE_PRICE_YEARLY?.trim() || DEFAULT_PRICE_LOOKUP_KEYS.yearly,
         },
         ...(portal ? { portalConfiguration: portal } : {}),
+        ...(publishable ? { publishableKey: publishable } : {}),
       },
       store: createD1BillingStore(db),
+      contracts: createD1ContractStore(db),
       stripe: createStripeApi({ secretKey: key }),
     },
   }

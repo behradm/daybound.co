@@ -1,6 +1,6 @@
 ---
 date_created: 2026-12-17
-date_edited: 2026-12-17T16:00
+date_edited: 2026-12-17T18:00
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
 status: PROGRESS
 series: daybound-booking-app
@@ -109,6 +109,15 @@ See frontmatter `evidence`.
 All open questions closed 17.12.2026.
 
 ## Progress
+
+### 2026-12-17 — Claude (consumer-law build: order button, order email, cancel and withdraw buttons)
+
+- **State:** implemented + tested locally (not merged, not deployed; all inert while BILLING_ENABLED is off)
+- **Changed:** (1) § 312j: Daybound's own payment page `/dashboard/billing/pay` (Stripe Checkout `ui_mode: elements`, Stripe.js `endive`, `assets/daybound/checkout.js`); summary right above the button (plan, people, price incl. VAT per period, trial + first-charge date, renewal, how to cancel), required terms box (links /terms, /privacy; consent stored with terms version in `billing_orders`), button "Order with obligation to pay (Zahlungspflichtig bestellen)". People are chosen on the plan page (no longer adjustable on Stripe's side). Report-only CSP adds the Stripe hosts on that page only. (2) § 312f: order confirmation email, once (webhook or return, whichever first), with order, withdrawal instructions + model form and the full terms in the email. (3) § 312k: `/cancel-contract`, no sign-in, footer link everywhere (not in embedded booking pages); ordinary/extraordinary + reason, wished end; Stripe re-read, end set at period end (or later wished day, no proration); receipt + owner notice with "Keep my plan" (new button on Settings → Billing); unmatched → support. (4) § 356a: `/withdraw-contract`; within 14 days (end of 14th day after the order, Berlin) → cancel now + full refund via credit note; later → ordinary cancellation. (5) Terms: order steps, button wording, cancel/withdraw pages, Keep my plan, confirmation email. Migration `0025_consumer_contracts.sql` (billing_orders, contract_declarations). New var `STRIPE_PUBLISHABLE_KEY`.
+- **Proof:** `npx tsc --noEmit -p .` clean; `npm test` → Tests 1632 passed (1632). Local preview (`wrangler dev --env production --port 8792`, test key): sign-in → plan → payment page 200 with the summary, button and Stripe.js; Stripe read-back of the session: `ui_mode elements`, open, qty 2, €0 due, automatic tax on, billing address required, card always, email prefilled; session expired afterwards, no payment made. `/cancel-contract` signed out → receipt page + 2 emails logged. Test-mode probes: cancel_at / cancel_at_period_end / resume combinations, credit-note refund of a paid invoice (test objects deleted).
+- **Owner:** Behrad (open items + lawyer review), Claude (merge)
+- **Blocker:** STRIPE_PUBLISHABLE_KEY must be set before the payment page works (staging too); lawyer review before go-live.
+- **Next:** Behrad's answers to the open items; lawyer review of the button wording, emails and terms.
 
 ### 2026-12-17 — Claude (paid-service terms, legal agent)
 

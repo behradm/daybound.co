@@ -99,6 +99,7 @@ export interface Env {
   STRIPE_PRICE_MONTHLY?: string
   STRIPE_PRICE_YEARLY?: string
   STRIPE_PORTAL_CONFIGURATION?: string
+  STRIPE_PUBLISHABLE_KEY?: string
 }
 
 export function buildPorts(env: Env): EnginePorts {

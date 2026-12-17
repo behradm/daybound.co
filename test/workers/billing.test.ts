@@ -19,7 +19,9 @@ import { createWebCrypto } from '../../src/adapters/crypto/webcrypto.js'
 import { createApiKey } from '../../src/core/domain/auth-flows.js'
 import { createSlotService } from '../../src/engine.js'
 import { reconcileBilling, type BillingPort } from '../../src/adapters/billing-service.js'
-import type { CheckoutInput, StripeApi, StripeCheckoutSession, StripeSubscription } from '../../src/adapters/stripe.js'
+import type { StripeSubscription } from '../../src/adapters/stripe.js'
+import { createD1ContractStore } from '../../src/adapters/d1/contracts.js'
+import { FakeStripe } from './fake-stripe.js'
 import { hmacSha256Hex, parseEmailList, type BillingSettings } from '../../src/core/domain/billing.js'
 import { SESSION_ABSOLUTE_TTL_MS, SESSION_COOKIE_NAME, SESSION_TTL_MS } from '../../src/core/domain/auth-service.js'
 import { createFakeEmailSender, createFakeRateLimiter, fakeConfig } from '../../src/testing/fakes.js'
@@ -38,98 +40,11 @@ const crypto_ = createWebCrypto({
 })
 
 // ---------------------------------------------------------------------------
-// A fake Stripe: subscriptions in memory, every call recorded
-// ---------------------------------------------------------------------------
-
-class FakeStripe implements StripeApi {
-  subs = new Map<string, StripeSubscription>()
-  sessions = new Map<string, StripeCheckoutSession>()
-  calls: Array<{ fn: string; args: unknown }> = []
-  failNextGet = false
-
-  sub(id: string, o: { user?: string; status: string; qty?: number; interval?: 'month' | 'year'; trialEnd?: number | null; cancelAtPeriodEnd?: boolean; customer?: string }): StripeSubscription {
-    const s: StripeSubscription = {
-      id,
-      status: o.status,
-      customer: o.customer ?? `cus_${id}`,
-      cancel_at_period_end: o.cancelAtPeriodEnd ?? false,
-      cancel_at: null,
-      trial_end: o.trialEnd === undefined ? null : o.trialEnd,
-      metadata: o.user ? { daybound_user_id: o.user } : {},
-      items: {
-        data: [
-          {
-            id: `si_${id}`,
-            quantity: o.qty ?? 1,
-            current_period_end: Math.floor((clock + 30 * DAY) / 1000),
-            price: {
-              id: o.interval === 'year' ? 'price_yearly' : 'price_monthly',
-              unit_amount: o.interval === 'year' ? 3600 : 400,
-              currency: 'eur',
-              recurring: { interval: o.interval ?? 'month' },
-            },
-          },
-        ],
-      },
-    }
-    this.subs.set(id, s)
-    return s
-  }
-
-  async resolvePrice(key: string) {
-    this.calls.push({ fn: 'resolvePrice', args: key })
-    return key === 'daybound_person_monthly' ? 'price_monthly' : key === 'daybound_person_yearly' ? 'price_yearly' : null
-  }
-  async createCheckoutSession(input: CheckoutInput) {
-    this.calls.push({ fn: 'createCheckoutSession', args: input })
-    return { id: 'cs_test_1', url: 'https://checkout.stripe.test/c/pay/cs_test_1', client_reference_id: input.userId, customer: null, subscription: null, status: 'open', mode: 'subscription' }
-  }
-  async getCheckoutSession(id: string) {
-    this.calls.push({ fn: 'getCheckoutSession', args: id })
-    const s = this.sessions.get(id)
-    if (!s) throw new Error('no such session')
-    return s
-  }
-  async getSubscription(id: string) {
-    this.calls.push({ fn: 'getSubscription', args: id })
-    if (this.failNextGet) {
-      this.failNextGet = false
-      throw new Error('Stripe is down')
-    }
-    const s = this.subs.get(id)
-    if (!s) throw new Error(`no such subscription ${id}`)
-    return structuredClone(s)
-  }
-  async setQuantity(subscriptionId: string, itemId: string, quantity: number) {
-    this.calls.push({ fn: 'setQuantity', args: { subscriptionId, itemId, quantity } })
-    const s = this.subs.get(subscriptionId)!
-    s.items.data[0]!.quantity = quantity
-    return structuredClone(s)
-  }
-  async cancelSubscription(subscriptionId: string) {
-    this.calls.push({ fn: 'cancelSubscription', args: subscriptionId })
-    const s = this.subs.get(subscriptionId)!
-    s.status = 'canceled'
-    return structuredClone(s)
-  }
-  async createPortalSession(input: { customerId: string; returnUrl: string; configuration?: string; flow?: string }) {
-    this.calls.push({ fn: 'createPortalSession', args: input })
-    return { url: `https://billing.stripe.test/p/session/${input.customerId}` }
-  }
-  count(fn: string) {
-    return this.calls.filter((c) => c.fn === fn).length
-  }
-  last(fn: string) {
-    return [...this.calls].reverse().find((c) => c.fn === fn)?.args as Record<string, unknown> | undefined
-  }
-}
-
-// ---------------------------------------------------------------------------
 // Three deployments of the same code: billing on, billing configured but
 // switched off, and no Stripe at all (today's production).
 // ---------------------------------------------------------------------------
 
-const stripe = new FakeStripe()
+const stripe = new FakeStripe(() => clock)
 const emails = createFakeEmailSender()
 const settings = (enabled: boolean): BillingSettings => ({
   enabled,
@@ -137,9 +52,10 @@ const settings = (enabled: boolean): BillingSettings => ({
   webhookSecret: SECRET,
   prices: { monthly: 'daybound_person_monthly', yearly: 'daybound_person_yearly' },
   portalConfiguration: 'bpc_test_portal',
+  publishableKey: 'pk_test_daybound',
 })
-const billingOn: BillingPort = { settings: settings(true), store: createD1BillingStore(db), stripe }
-const billingSwitchedOff: BillingPort = { settings: settings(false), store: createD1BillingStore(db), stripe }
+const billingOn: BillingPort = { settings: settings(true), store: createD1BillingStore(db), contracts: createD1ContractStore(db), stripe }
+const billingSwitchedOff: BillingPort = { settings: settings(false), store: createD1BillingStore(db), contracts: createD1ContractStore(db), stripe }
 
 function portsWith(billing: BillingPort | undefined): EnginePorts {
   const calendars: CalendarProviders = { get() { throw new Error('test: no calendar provider') }, available: () => [] }
@@ -474,13 +390,13 @@ describe('the plan gate', () => {
     expect(plan).toMatch(/aria-labelledby="plan-yearly" data-preferred|data-preferred aria-labelledby="plan-yearly"/)
   })
 
-  it('Checkout needs the CSRF token, then opens Stripe with the trial, people, card and tax', async () => {
+  it('Checkout needs the CSRF token, then starts the order with the trial and people and opens Daybound\'s own payment page', async () => {
     const who = await as('usr_bill_gated')
     expect((await post(on, '/dashboard/billing/checkout', { period: 'monthly', people: '3' }, who.cookie)).status).toBe(403)
     const res = await post(on, '/dashboard/billing/checkout', { csrf: who.csrf, period: 'yearly', people: '3' }, who.cookie)
     expect(res.status).toBe(303)
-    expect(res.headers.get('location')).toBe('https://checkout.stripe.test/c/pay/cs_test_1')
-    expect(stripe.last('resolvePrice')).toBe('daybound_person_yearly')
+    expect(res.headers.get('location')).toMatch(/^\/dashboard\/billing\/pay\?session=cs_test_\d+$/)
+    expect(stripe.last('getPrice')).toBe('daybound_person_yearly')
     expect(stripe.last('createCheckoutSession')).toMatchObject({
       priceId: 'price_yearly',
       quantity: 3,
@@ -488,7 +404,7 @@ describe('the plan gate', () => {
       email: 'gated@example.test',
       customerId: null,
       trialDays: 14,
-      successUrl: `${BASE}/dashboard/billing/done?session_id={CHECKOUT_SESSION_ID}`,
+      returnUrl: `${BASE}/dashboard/billing/done?session_id={CHECKOUT_SESSION_ID}`,
     })
   })
 

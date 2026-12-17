@@ -7,8 +7,12 @@
  *                                      dashboard's plan page (sign-in first)
  *   POST /webhooks/stripe              Stripe's events, signature-checked
  *   GET  /dashboard/billing/plan       choose a plan
- *   POST /dashboard/billing/checkout   → Stripe Checkout
- *   GET  /dashboard/billing/done       back from Checkout
+ *   POST /dashboard/billing/checkout   starts the order (a Checkout Session in
+ *                                      Stripe's `elements` mode) → the pay page
+ *   GET  /dashboard/billing/pay        Daybound's own payment page (§ 312j BGB)
+ *   POST /dashboard/billing/consent    records the ticked terms box
+ *   GET  /dashboard/billing/done       back from the payment page
+ *   POST /dashboard/billing/resume     "Keep my plan": undo a scheduled end
  *   POST /dashboard/billing/portal     → Stripe Customer Portal
  *   GET  /dashboard/settings/billing   the billing section of Settings
  *
@@ -36,8 +40,11 @@ import {
 } from '../adapters/billing-service.js'
 import type { EnginePorts, Repositories } from '../ports.js'
 import type { Team, User } from '../core/domain/types.js'
-import { BILLING_TAB, billingSettingsPage, bookingsClosedPage, choosePlanPage, pastDueBanner } from './pages/billing.js'
+import { BILLING_TAB, billingSettingsPage, bookingsClosedPage, choosePlanPage, pastDueBanner, paymentPage } from './pages/billing.js'
 import { errorPage, shellFoot, shellHead } from './pages/booking.js'
+import { TERMS_VERSION } from '../core/domain/contracts.js'
+import { sendOrderConfirmation } from './order-confirmation.js'
+import { PAYMENT_PAGE_POLICY_REPORT_ONLY } from './security-headers.js'
 
 type Env = Record<string, unknown>
 // The dashboard app's types, loosely: this file must not import
@@ -109,6 +116,13 @@ export function buildBillingPublicRoutes(ports: EnginePorts): Hono<{ Bindings: E
     }
     try {
       await handleStripeEvent(ports, billing, event)
+      // § 312f BGB: the order confirmation, once per order (the return from
+      // the payment page may have sent it already).
+      const obj = event.data?.object ?? {}
+      if (event.type === 'checkout.session.completed' && obj['mode'] === 'subscription' && typeof obj['id'] === 'string') {
+        const subId = typeof obj['subscription'] === 'string' ? obj['subscription'] : null
+        if (subId) await sendOrderConfirmation(ports, billing, obj['id'], subId)
+      }
     } catch (err) {
       await billing.store.releaseEvent(event.id).catch(() => undefined)
       console.error(`[daybound] Stripe event ${event.type} ${event.id} failed`, err)
@@ -241,28 +255,96 @@ export function mountBillingRoutes(dashboardApp: Hono<any>, deps: BillingRouteDe
     const people = Number.isInteger(asked) && asked >= 1 && asked <= 999 ? asked : await desiredSeats(billing, user)
 
     try {
-      const priceId = await billing.stripe.resolvePrice(billing.settings.prices[period])
-      if (!priceId) {
-        console.error(`[daybound] no Stripe price for ${period} (${billing.settings.prices[period]}); run scripts/stripe-setup.mjs`)
+      const price = await billing.stripe.getPrice(billing.settings.prices[period])
+      if (!price || price.unit_amount == null || !billing.settings.publishableKey) {
+        console.error(
+          `[daybound] payments not set up: ${!price ? `no Stripe price for ${period} (${billing.settings.prices[period]}); run scripts/stripe-setup.mjs` : !billing.settings.publishableKey ? 'STRIPE_PUBLISHABLE_KEY is not set' : 'the price has no amount'}`,
+        )
         return c.html(await planPage(c, standing, 'Payments are not set up yet. Please try again later.', period), 503)
       }
       const record = standing.record
+      const trialDays = record?.subscriptionId ? 0 : TRIAL_DAYS
       const session = await billing.stripe.createCheckoutSession({
-        priceId,
+        priceId: price.id,
         quantity: people,
         userId: user.id,
         email: user.email,
         customerId: record?.customerId ?? null,
-        successUrl: `${base(ports)}/dashboard/billing/done?session_id={CHECKOUT_SESSION_ID}`,
-        cancelUrl: `${base(ports)}/dashboard/billing/plan?plan=${period}`,
-        trialDays: record?.subscriptionId ? 0 : TRIAL_DAYS,
+        returnUrl: `${base(ports)}/dashboard/billing/done?session_id={CHECKOUT_SESSION_ID}`,
+        trialDays,
       })
-      if (!session.url) throw new Error('Stripe returned a Checkout Session without a URL')
-      return c.redirect(session.url, 303)
+      if (!session.client_secret) throw new Error('Stripe returned a Checkout Session without a client secret')
+      await billing.contracts.createOrder({
+        checkoutSessionId: session.id,
+        userId: user.id,
+        period,
+        seats: people,
+        unitAmount: price.unit_amount,
+        currency: price.currency,
+        trialDays,
+        createdAt: ports.clock.now(),
+      })
+      return c.redirect(`/dashboard/billing/pay?session=${encodeURIComponent(session.id)}`, 303)
     } catch (err) {
       console.error('[daybound] Stripe Checkout could not start', err)
       return c.html(await planPage(c, standing, 'We could not reach our payment provider. Please try again in a minute.', period), 502)
     }
+  })
+
+  // Daybound's own payment page (§ 312j BGB): the order summary and the
+  // "order with obligation to pay" button are Daybound's; the card and
+  // address fields are Stripe's, inside it.
+  app.get('/dashboard/billing/pay', requireSession, async (c) => {
+    const billing = ports.billing
+    if (!billing?.settings.enabled) return disabled(c)
+    const user = c.get('user') as User
+    const standing = await standingFor(billing, user)
+    if (standing.kind !== 'none') return c.redirect('/dashboard/settings/billing', 302)
+    const id = c.req.query('session') ?? ''
+    const order = /^cs_[A-Za-z0-9_]+$/.test(id) ? await billing.contracts.order(id) : null
+    if (!order || order.userId !== user.id || !billing.settings.publishableKey) return c.redirect('/dashboard/billing/plan', 302)
+    let session
+    try {
+      session = await billing.stripe.getCheckoutSession(id)
+    } catch (err) {
+      console.error('[daybound] could not read the Checkout Session for the payment page', err)
+      return c.html(await planPage(c, standing, 'We could not reach our payment provider. Please try again in a minute.', order.period), 502)
+    }
+    if (session.status === 'complete') return c.redirect(`/dashboard/billing/done?session_id=${encodeURIComponent(id)}`, 302)
+    if (session.status !== 'open' || !session.client_secret || session.client_reference_id !== user.id) {
+      return c.html(await planPage(c, standing, 'That payment page has expired. Please start again.', order.period), 200)
+    }
+    const now = ports.clock.now()
+    c.header('cache-control', 'no-store')
+    c.header('content-security-policy-report-only', PAYMENT_PAGE_POLICY_REPORT_ONLY)
+    return c.html(
+      paymentPage({
+        ...chrome(c),
+        period: order.period,
+        seats: order.seats,
+        unitAmount: order.unitAmount,
+        currency: order.currency,
+        firstCharge: order.trialDays > 0 ? now + order.trialDays * 86_400_000 : null,
+        publishableKey: billing.settings.publishableKey,
+        clientSecret: session.client_secret,
+        sessionId: id,
+        baseUrl: ports.config.baseUrl,
+      }),
+    )
+  })
+
+  // The ticked terms box, recorded before Stripe confirms the order.
+  app.post('/dashboard/billing/consent', requireSession, async (c) => {
+    const billing = ports.billing
+    if (!billing?.settings.enabled) return c.json({ error: 'not_found' }, 404)
+    const form = await c.req.formData()
+    if (!(await csrfOk(c, form))) return c.json({ error: 'csrf' }, 403)
+    if (form.get('terms') !== 'accepted') return c.json({ error: 'terms_not_accepted' }, 400)
+    const user = c.get('user') as User
+    const id = String(form.get('session') ?? '')
+    if (!/^cs_[A-Za-z0-9_]+$/.test(id)) return c.json({ error: 'invalid_session' }, 400)
+    const ok = await billing.contracts.acceptTerms(id, user.id, TERMS_VERSION, ports.clock.now())
+    return ok ? c.json({ ok: true }) : c.json({ error: 'unknown_order' }, 404)
   })
 
   // Back from Checkout. The webhook records the subscription too; reading
@@ -279,6 +361,10 @@ export function mountBillingRoutes(dashboardApp: Hono<any>, deps: BillingRouteDe
         const subId = typeof session.subscription === 'string' ? session.subscription : null
         if (session.client_reference_id === user.id && subId) {
           await syncSubscription(billing, subId, ports.clock.now(), user.id)
+          // § 312f BGB, once: the webhook may have sent it already.
+          await sendOrderConfirmation(ports, billing, id, subId).catch((err) =>
+            console.error('[daybound] order confirmation not sent on return; the webhook retries it', err),
+          )
         }
       } catch (err) {
         console.error('[daybound] could not read the finished Checkout Session; the webhook will record it', err)
@@ -286,6 +372,29 @@ export function mountBillingRoutes(dashboardApp: Hono<any>, deps: BillingRouteDe
     }
     c.header('set-cookie', `${PLAN_COOKIE}=; Path=/; Max-Age=0`)
     return c.redirect('/dashboard/settings/billing?started=1', 302)
+  })
+
+  // "Keep my plan": undo a scheduled end, whether set in the portal or by the
+  // public cancellation form. Read from Stripe, never from the form.
+  app.post('/dashboard/billing/resume', requireSession, async (c) => {
+    const billing = ports.billing
+    if (!billing?.settings.enabled) return disabled(c)
+    const form = await c.req.formData()
+    if (!(await csrfOk(c, form))) return csrfRejected(c)
+    const user = c.get('user') as User
+    const record = await billing.store.get(user.id)
+    if (!record?.subscriptionId) return c.redirect('/dashboard/settings/billing', 303)
+    try {
+      const sub = await billing.stripe.getSubscription(record.subscriptionId)
+      if (isEntitledStatus(sub.status) && (sub.cancel_at_period_end || sub.cancel_at != null)) {
+        await billing.stripe.resume(sub)
+      }
+      await syncSubscription(billing, sub.id, ports.clock.now(), user.id)
+    } catch (err) {
+      console.error('[daybound] could not resume the plan', err)
+      return c.redirect('/dashboard/settings/billing?resume=failed', 303)
+    }
+    return c.redirect('/dashboard/settings/billing?resumed=1', 303)
   })
 
   app.post('/dashboard/billing/portal', requireSession, async (c) => {
@@ -327,7 +436,13 @@ export function mountBillingRoutes(dashboardApp: Hono<any>, deps: BillingRouteDe
         ...chrome(c),
         standing,
         record,
-        ...(c.req.query('started') === '1' && standing.kind === 'paying' ? { notice: 'Thank you — your plan is set up.' } : {}),
+        ...(c.req.query('started') === '1' && standing.kind === 'paying'
+          ? { notice: 'Thank you — your plan is set up. We have emailed you the order confirmation with the terms.' }
+          : c.req.query('resumed') === '1' && standing.kind === 'paying' && !standing.record.cancelAtPeriodEnd
+            ? { notice: 'Your plan carries on. Nothing else changes.' }
+            : c.req.query('resume') === 'failed'
+              ? { notice: 'We could not reach our payment provider. Please try again in a minute.' }
+              : {}),
       }),
     )
   })

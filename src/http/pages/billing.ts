@@ -12,6 +12,7 @@ import {
   type BillingRecord,
   type BillingStanding,
 } from '../../core/domain/billing.js'
+import { BUTTONS, CANCEL_PATH, orderLines } from '../../core/domain/contracts.js'
 import { escapeHtml, errorPage, shellFoot, shellHead } from './booking.js'
 import { csrfField, dashboardShell, type DashboardChrome } from './dashboard.js'
 import { prices } from './homepage/pricing.js'
@@ -41,7 +42,7 @@ function planCard(d: ChoosePlanData, period: BillingPeriod): string {
       <input type="hidden" name="period" value="${period}">
       <label for="people-${period}">People</label>
       <input id="people-${period}" name="people" type="number" min="1" max="999" step="1" value="${d.people}" inputmode="numeric" style="max-width:7rem">
-      <p class="pu-muted" style="font-size:.8125rem">You can change the number on the next page too.</p>
+      <p class="pu-muted" style="font-size:.8125rem">You see everything again, with the price, before you order on the next page.</p>
       <button class="pu-btn" type="submit">${d.trial ? `Start ${TRIAL_DAYS}-day free trial` : 'Continue to payment'}</button>
     </form>
   </section>`
@@ -107,8 +108,9 @@ export function billingSettingsPage(d: BillingSettingsData): string {
       ${r.cancelAtPeriodEnd && r.currentPeriodEnd ? row('Ends on', escapeHtml(formatDay(r.currentPeriodEnd, d.user.tz))) : ''}
     </table>
     <p class="pu-muted" style="font-size:.8125rem">People = you plus everyone in the teams you manage. The number follows your teams automatically.</p>
+    ${r.cancelAtPeriodEnd ? resumeButton(d.csrf) : ''}
     ${portalButton(d.csrf, 'Manage billing')}
-    <p class="pu-muted" style="font-size:.8125rem">Change your card, see invoices or cancel, on Stripe.</p>`
+    <p class="pu-muted" style="font-size:.8125rem">Change your card, see invoices or cancel, on Stripe. You can also cancel without signing in at <a href="${CANCEL_PATH}">${CANCEL_PATH}</a>.</p>`
   } else {
     const ended = d.record && d.record.status !== 'none'
     body = `<p>${ended ? `Status: ${escapeHtml(statusLabel(d.record!.status))}. ` : ''}You have no plan yet.</p>
@@ -123,6 +125,83 @@ ${d.notice ? `<p class="pu-notice" role="status">${escapeHtml(d.notice)}</p>` : 
 <section class="pu-card" aria-label="Your plan">
   ${body}
 </section>` +
+    dashboardShell.bottom(d.brandName)
+  )
+}
+
+/** Undo a scheduled end (a cancellation through the portal or the public form). */
+function resumeButton(csrf: string): string {
+  return `<form method="post" action="/dashboard/billing/resume" style="margin-top:1rem" data-billing-resume>
+    ${csrfField(csrf)}
+    <button class="pu-btn" type="submit">Keep my plan</button>
+    <p class="pu-muted" style="font-size:.8125rem;margin:.35rem 0 0">Your plan is set to end. Keep it, and it simply carries on.</p>
+  </form>`
+}
+
+export interface PaymentPageData extends DashboardChrome {
+  period: BillingPeriod
+  seats: number
+  /** Per person and period, VAT included, in minor units (from Stripe's price). */
+  unitAmount: number
+  currency: string
+  /** When the first charge happens: the trial's end, or null for no trial (charged now). */
+  firstCharge: number | null
+  publishableKey: string
+  clientSecret: string
+  sessionId: string
+  baseUrl: string
+}
+
+/**
+ * Daybound's own payment page (§ 312j BGB). Stripe's address and card fields
+ * are mounted into it by /daybound/checkout.js; everything the law wants
+ * right above the button is server-rendered here, so it is on the page
+ * before any script runs. The button stays disabled until Stripe's fields
+ * have loaded.
+ */
+export function paymentPage(d: PaymentPageData): string {
+  const lines = orderLines({
+    period: d.period,
+    seats: d.seats,
+    unitAmount: d.unitAmount,
+    currency: d.currency,
+    firstCharge: d.firstCharge,
+    cancelUrl: `${d.baseUrl.replace(/\/$/, '')}${CANCEL_PATH}`,
+  })
+  return (
+    dashboardShell.top(d, 'Payment', null) +
+    `<h1>Payment</h1>
+<p class="pu-muted">Invoices and receipts go to <strong>${escapeHtml(d.user.email)}</strong>.</p>
+<form id="db-pay" class="pu-card" novalidate
+  data-publishable-key="${escapeHtml(d.publishableKey)}"
+  data-client-secret="${escapeHtml(d.clientSecret)}"
+  data-session="${escapeHtml(d.sessionId)}"
+  data-csrf="${escapeHtml(d.csrf)}"
+  data-consent-url="/dashboard/billing/consent">
+  <h2 style="font-size:1rem">Billing address</h2>
+  <div id="db-pay-address"></div>
+  <h2 style="font-size:1rem;margin-top:1.25rem">Card</h2>
+  <div id="db-pay-element"></div>
+  <noscript><p class="pu-err">This payment page needs JavaScript for the secure card fields from our payment provider, Stripe.</p></noscript>
+
+  <section aria-label="Your order" data-order-summary style="margin-top:1.5rem;padding:1rem;border:1px solid var(--pu-border-subtle);border-radius:var(--pu-radius)">
+    <h2 style="font-size:1rem;margin-top:0">Your order</h2>
+    <ul style="margin:0;padding-left:1.1rem">
+      ${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}
+    </ul>
+    <p style="margin:.75rem 0 0"><strong>Due today: <span data-stripe-total>${d.firstCharge ? escapeHtml(new Intl.NumberFormat('en-IE', { style: 'currency', currency: d.currency.toUpperCase() }).format(0)) : '&hellip;'}</span></strong></p>
+    <p style="margin:.35rem 0 0;font-size:.8125rem" class="pu-muted"><a href="/dashboard/billing/plan?plan=${d.period}">Change plan or people</a></p>
+  </section>
+
+  <label class="pu-check" style="margin-top:1rem">
+    <input type="checkbox" id="db-pay-terms" name="terms" value="accepted" required aria-required="true">
+    <span>I accept the <a href="/terms" target="_blank" rel="noopener">terms of service</a> and have read the <a href="/privacy" target="_blank" rel="noopener">privacy policy</a>.</span>
+  </label>
+  <p class="pu-err" id="db-pay-error" role="alert" hidden></p>
+  <button class="pu-btn" type="submit" id="db-pay-submit" disabled data-order-button>${escapeHtml(BUTTONS.order.en)} <span lang="de">(${escapeHtml(BUTTONS.order.de)})</span></button>
+</form>
+<script src="https://js.stripe.com/endive/stripe.js"></script>
+<script type="module" src="/daybound/checkout.js"></script>` +
     dashboardShell.bottom(d.brandName)
   )
 }

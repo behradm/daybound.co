@@ -1,0 +1,571 @@
+/**
+ * German/EU consumer-law features of paid plans (pt9), under the real
+ * Workers runtime and migrations (0025 included), with Stripe faked:
+ *
+ *   1. § 312j BGB  Daybound's own payment page: the order button's words,
+ *                  the summary right above it, the required terms box
+ *   2. § 312f BGB  the order confirmation email, once, with terms + withdrawal form
+ *   3. § 312k BGB  "Cancel contracts here": no sign-in, limits, no account
+ *                  enumeration, matched → Stripe + both emails, unmatched → support
+ *   4. § 356a BGB  "Withdraw from contract here": within / after 14 days
+ *   5. billing off → no links, no pages
+ */
+
+import { env } from 'cloudflare:test'
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
+
+import { buildRouter } from '../../src/http/router.js'
+import { createD1Repositories } from '../../src/adapters/d1/repositories.js'
+import { createD1BillingStore } from '../../src/adapters/d1/billing.js'
+import { createD1ContractStore } from '../../src/adapters/d1/contracts.js'
+import { createR2BlobStorage } from '../../src/adapters/storage/r2-blob.js'
+import { createWebCrypto } from '../../src/adapters/crypto/webcrypto.js'
+import { createSlotService } from '../../src/engine.js'
+import type { BillingPort } from '../../src/adapters/billing-service.js'
+import type { StripeSubscription } from '../../src/adapters/stripe.js'
+import { hmacSha256Hex, parseEmailList, type BillingSettings } from '../../src/core/domain/billing.js'
+import { withdrawalDeadline } from '../../src/core/domain/contracts.js'
+import { SESSION_ABSOLUTE_TTL_MS, SESSION_COOKIE_NAME, SESSION_TTL_MS } from '../../src/core/domain/auth-service.js'
+import { createFakeEmailSender, createFakeRateLimiter, fakeConfig } from '../../src/testing/fakes.js'
+import type { BlobCache, CalendarProviders, EnginePorts, HostCoordinator, QueuePort } from '../../src/ports.js'
+import { FakeStripe } from './fake-stripe.js'
+
+const db = env.DB
+const BASE = 'https://punctual.test'
+const SUPPORT = 'help@punctual.test'
+const SECRET = 'whsec_test_consumer_law'
+const DAY = 86_400_000
+let clock = Date.now()
+
+const crypto_ = createWebCrypto({
+  keys: { 1: 'dGVzdC1lbmNyeXB0aW9uLWtleS0zMi1ieXRlcy0hISE=' },
+  currentVersion: 1,
+  signingKey: 'dGVzdC1zaWduaW5nLWtleS0zMi1ieXRlcy1sb25nLi4=',
+})
+
+const stripe = new FakeStripe(() => clock)
+const emails = createFakeEmailSender()
+const settings = (enabled: boolean): BillingSettings => ({
+  enabled,
+  exemptEmails: parseEmailList('cl-free@example.test'),
+  webhookSecret: SECRET,
+  prices: { monthly: 'daybound_person_monthly', yearly: 'daybound_person_yearly' },
+  publishableKey: 'pk_test_daybound',
+})
+const port = (enabled: boolean): BillingPort => ({ settings: settings(enabled), store: createD1BillingStore(db), contracts: createD1ContractStore(db), stripe })
+
+function portsWith(billing: BillingPort | undefined): EnginePorts {
+  const calendars: CalendarProviders = { get() { throw new Error('test: no calendar provider') }, available: () => [] }
+  const blobCache: BlobCache = { async get() { return null }, async put() {} }
+  const queue: QueuePort = { async send() {}, async sendBatch() {} }
+  const coordinator = new Proxy({} as HostCoordinator, {
+    get(_t, prop) {
+      return () => {
+        throw new Error(`test: coordinator.${String(prop)} is not stubbed`)
+      }
+    },
+  })
+  return {
+    repositories: (scope) => createD1Repositories(db, scope),
+    calendars,
+    oauth: { forProvider: () => null, redirectUri: (name, purpose) => `${BASE}/auth/${name}/callback?purpose=${purpose}` },
+    email: emails,
+    crypto: crypto_,
+    cache: { async get() { return null }, async put() {}, async delete() {} },
+    blobCache,
+    blobStorage: createR2BlobStorage(env.AVATARS),
+    clock: { now: () => clock },
+    queue,
+    coordinator,
+    rateLimiter: createFakeRateLimiter(),
+    ...(billing ? { billing } : {}),
+    config: fakeConfig({ baseUrl: BASE, brandName: 'Daybound', legalOperator: 'Bonanza Design GmbH' }),
+  }
+}
+
+const onPorts = portsWith(port(true))
+const on = buildRouter(onPorts, createSlotService(onPorts))
+const offPorts = portsWith(undefined)
+const off = buildRouter(offPorts, createSlotService(offPorts))
+const switchedOffPorts = portsWith(port(false))
+const switchedOff = buildRouter(switchedOffPorts, createSlotService(switchedOffPorts))
+type App = typeof on
+
+let ipSeq = 0
+/** A fresh network per request unless one is given: the per-network limit has its own test. */
+const nextIp = () => `198.51.100.${++ipSeq % 250}`
+
+async function get(app: App, path: string, cookie?: string): Promise<Response> {
+  return app.fetch(new Request(`${BASE}${path}`, { headers: { 'cf-connecting-ip': nextIp(), ...(cookie ? { cookie } : {}) } }))
+}
+async function post(app: App, path: string, body: Record<string, string>, opts: { cookie?: string; ip?: string } = {}): Promise<Response> {
+  const form = new FormData()
+  for (const [k, v] of Object.entries(body)) form.append(k, v)
+  return app.fetch(
+    new Request(`${BASE}${path}`, {
+      method: 'POST',
+      body: form,
+      headers: { 'cf-connecting-ip': opts.ip ?? nextIp(), ...(opts.cookie ? { cookie: opts.cookie } : {}) },
+    }),
+  )
+}
+async function as(userId: string): Promise<{ cookie: string; csrf: string }> {
+  const token = crypto_.randomToken(32)
+  const idHash = await crypto_.hash(token)
+  await db
+    .prepare('INSERT INTO sessions (id_hash,user_id,expires_at,absolute_expires_at,bookmark,created_at) VALUES (?,?,?,?,?,?)')
+    .bind(idHash, userId, clock + SESSION_TTL_MS, clock + SESSION_ABSOLUTE_TTL_MS, null, clock)
+    .run()
+  return { cookie: `${SESSION_COOKIE_NAME}=${token}`, csrf: await crypto_.hash(`csrf|${idHash}`) }
+}
+let eventSeq = 0
+async function webhook(app: App, type: string, object: Record<string, unknown>): Promise<Response> {
+  const body = JSON.stringify({ id: `evt_cl_${++eventSeq}`, type, data: { object } })
+  const t = Math.floor(clock / 1000)
+  const sig = `t=${t},v1=${await hmacSha256Hex(SECRET, `${t}.${body}`)}`
+  return app.fetch(new Request(`${BASE}/webhooks/stripe`, { method: 'POST', body, headers: { 'content-type': 'application/json', 'stripe-signature': sig } }))
+}
+async function setRow(userId: string, sub: StripeSubscription) {
+  const item = sub.items.data[0]!
+  await db
+    .prepare(
+      `INSERT OR REPLACE INTO billing_accounts (user_id, stripe_customer_id, stripe_subscription_id, status, period, seats, trial_end, cancel_at_period_end, current_period_end, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?)`,
+    )
+    .bind(userId, sub.customer, sub.id, sub.status, item.price.recurring?.interval === 'year' ? 'yearly' : 'monthly', item.quantity, sub.trial_end ? sub.trial_end * 1000 : null, sub.cancel_at_period_end ? 1 : 0, (item.current_period_end ?? 0) * 1000, clock)
+    .run()
+}
+/** The hidden form token from a freshly loaded form. */
+async function tokenFor(app: App, path: string): Promise<string> {
+  const html = await (await get(app, path)).text()
+  return /name="token" value="([^"]+)"/.exec(html)?.[1] ?? ''
+}
+async function declare(path: '/cancel-contract' | '/withdraw-contract', fields: Record<string, string>, ip?: string): Promise<Response> {
+  return post(on, path, { token: await tokenFor(on, path), contract: 'Daybound plan', ...fields }, ip ? { ip } : {})
+}
+const mailsTo = (addr: string, from: number) => emails.sent.slice(from).filter((m) => m.to === addr)
+
+// People
+const BUYER = { id: 'usr_cl_buyer', email: 'cl-buyer@example.test', name: 'Bea Buyer', slug: 'cl-buyer' }
+const BUYER2 = { id: 'usr_cl_buyer2', email: 'cl-buyer2@example.test', name: 'Ben Buyer', slug: 'cl-buyer2' }
+const RETURNING = { id: 'usr_cl_back', email: 'cl-back@example.test', name: 'Rex Returning', slug: 'cl-back' }
+const TRIALER = { id: 'usr_cl_trial', email: 'cl-trial@example.test', name: 'Tom Trial', slug: 'cl-trial' }
+const WD_TRIAL = { id: 'usr_cl_wdt', email: 'cl-wdt@example.test', name: 'Wanda Withdraw', slug: 'cl-wdt' }
+const WD_PAID = { id: 'usr_cl_wdp', email: 'cl-wdp@example.test', name: 'Paul Paid', slug: 'cl-wdp' }
+const WD_LATE = { id: 'usr_cl_wdl', email: 'cl-wdl@example.test', name: 'Lia Late', slug: 'cl-wdl' }
+const DATED = { id: 'usr_cl_dated', email: 'cl-dated@example.test', name: 'Dora Dated', slug: 'cl-dated' }
+const EXTRA = { id: 'usr_cl_extra', email: 'cl-extra@example.test', name: 'Ed Extra', slug: 'cl-extra' }
+const NOPLAN = { id: 'usr_cl_noplan', email: 'cl-noplan@example.test', name: 'Nils Noplan', slug: 'cl-noplan' }
+const FREE = { id: 'usr_cl_free', email: 'cl-free@example.test', name: 'Free', slug: 'cl-free' }
+
+beforeAll(async () => {
+  const user = 'INSERT INTO users (id,email,name,tz,slug,role,created_at) VALUES (?,?,?,?,?,?,?)'
+  const et = `INSERT INTO event_types (id,owner_user_id,owner_team_id,scheduling_type,slug,title,duration_minutes,created_at) VALUES (?,?,?,?,?,?,?,?)`
+  await db.batch([
+    ...[BUYER, BUYER2, RETURNING, TRIALER, WD_TRIAL, WD_PAID, WD_LATE, DATED, EXTRA, NOPLAN, FREE].map((u) =>
+      db.prepare(user).bind(u.id, u.email, u.name, 'Europe/Berlin', u.slug, 'member', clock),
+    ),
+    db.prepare(et).bind('et_cl_free', FREE.id, null, 'personal', 'chat', 'Chat', 30, clock),
+  ])
+  const trialEnd = (days: number) => Math.floor((clock + days * DAY) / 1000)
+  await setRow(RETURNING.id, stripe.sub('sub_cl_back', { user: RETURNING.id, status: 'canceled', customer: 'cus_cl_back' }))
+  await setRow(TRIALER.id, stripe.sub('sub_cl_trial', { user: TRIALER.id, status: 'trialing', trialEnd: trialEnd(10), periodEnd: trialEnd(10), created: Math.floor((clock - 4 * DAY) / 1000) }))
+  await setRow(WD_TRIAL.id, stripe.sub('sub_cl_wdt', { user: WD_TRIAL.id, status: 'trialing', trialEnd: trialEnd(12), periodEnd: trialEnd(12), created: Math.floor((clock - 2 * DAY) / 1000) }))
+  await setRow(WD_PAID.id, stripe.sub('sub_cl_wdp', { user: WD_PAID.id, status: 'active', qty: 2, created: Math.floor((clock - 3 * DAY) / 1000) }))
+  stripe.paid.set('sub_cl_wdp', 800)
+  await setRow(WD_LATE.id, stripe.sub('sub_cl_wdl', { user: WD_LATE.id, status: 'active', created: Math.floor((clock - 20 * DAY) / 1000) }))
+  await setRow(DATED.id, stripe.sub('sub_cl_dated', { user: DATED.id, status: 'active', periodEnd: trialEnd(5) }))
+  await setRow(EXTRA.id, stripe.sub('sub_cl_extra', { user: EXTRA.id, status: 'active' }))
+})
+
+beforeEach(() => {
+  clock = Date.now()
+})
+
+// ===========================================================================
+
+describe('billing off: no links, no pages (the site as before)', () => {
+  for (const [label, app] of [['no Stripe', off], ['BILLING_ENABLED off', switchedOff]] as const) {
+    it(`${label}: no footer links; /cancel-contract and /withdraw-contract do not exist`, async () => {
+      for (const path of ['/', '/terms', '/docs', '/cl-free/chat']) {
+        const html = await (await get(app, path)).text()
+        expect(html, path).toContain('href="/imprint"')
+        expect(html, path).not.toContain('data-consumer-link')
+      }
+      const who = await as(FREE.id)
+      expect(await (await get(app, '/dashboard', who.cookie)).text()).not.toContain('Cancel contracts here')
+      for (const path of ['/cancel-contract', '/withdraw-contract']) {
+        expect((await get(app, path)).status, path).toBe(404)
+        expect((await post(app, path, { name: 'X', email: BUYER.email, contract: 'x' })).status, path).toBe(404)
+      }
+      const n = await db.prepare('SELECT COUNT(*) AS n FROM contract_declarations').first<{ n: number }>()
+      expect(n?.n).toBe(0)
+    })
+  }
+})
+
+describe('the footer links, with billing on', () => {
+  it('"Cancel contracts here" and "Withdraw from contract here" are in the footer of every public and dashboard page', async () => {
+    const who = await as(FREE.id)
+    for (const [path, cookie] of [['/', undefined], ['/features', undefined], ['/docs', undefined], ['/calendly-alternative', undefined], ['/terms', undefined], ['/privacy', undefined], ['/coming-soon', undefined], ['/cl-free/chat', undefined], ['/dashboard', who.cookie], ['/dashboard/settings', who.cookie]] as const) {
+      const html = await (await get(on, path, cookie)).text()
+      expect(html, path).toMatch(/<a href="\/cancel-contract"[^>]*data-consumer-link>Cancel contracts here <span lang="de">\(Verträge hier kündigen\)<\/span><\/a>/)
+      expect(html, path).toMatch(/<a href="\/withdraw-contract"[^>]*data-consumer-link>Withdraw from contract here <span lang="de">\(Vertrag hier widerrufen\)<\/span><\/a>/)
+      expect(html.match(/data-consumer-link/g)?.length, path).toBe(2)
+    }
+  })
+
+  it('not on a booking page embedded in a customer\'s own website', async () => {
+    expect(await (await get(on, '/cl-free/chat?embed=1')).text()).not.toContain('data-consumer-link')
+  })
+})
+
+// ===========================================================================
+// 1. § 312j BGB — the payment page
+// ===========================================================================
+
+describe('§ 312j: Daybound\'s own payment page', () => {
+  let payPath = ''
+
+  it('the plan page starts the order and opens the payment page', async () => {
+    const who = await as(BUYER.id)
+    const res = await post(on, '/dashboard/billing/checkout', { csrf: who.csrf, period: 'yearly', people: '3' }, { cookie: who.cookie })
+    expect(res.status).toBe(303)
+    payPath = res.headers.get('location') ?? ''
+    expect(payPath).toMatch(/^\/dashboard\/billing\/pay\?session=cs_test_\d+$/)
+    const row = await db.prepare('SELECT * FROM billing_orders WHERE user_id = ?').bind(BUYER.id).first<Record<string, unknown>>()
+    expect(row).toMatchObject({ period: 'yearly', seats: 3, unit_amount: 3600, currency: 'eur', trial_days: 14, terms_accepted_at: null })
+  })
+
+  it('the button says the order costs money, and the summary, the renewal, how to cancel and the terms box sit right above it', async () => {
+    const who = await as(BUYER.id)
+    const res = await get(on, payPath, who.cookie)
+    expect(res.status).toBe(200)
+    const html = await res.text()
+    const button = /<button[^>]*data-order-button>([\s\S]*?)<\/button>/.exec(html)
+    expect(button?.[1]).toBe('Order with obligation to pay <span lang="de">(Zahlungspflichtig bestellen)</span>')
+    expect(button?.[0]).toContain('type="submit"')
+    const firstCharge = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Berlin' }).format(clock + 14 * DAY)
+    for (const line of [
+      'Plan: Yearly',
+      'People: 3 people',
+      'Price: €108.00 a year (€36.00 per person a year), VAT included',
+      `14-day free trial, first charge of €108.00 on ${firstCharge}`,
+      'Renews automatically every year until you cancel',
+      `${BASE}/cancel-contract`,
+    ]) {
+      expect(html).toContain(line)
+    }
+    // Order on the page: Stripe's fields, then the summary, then the terms box, then the button.
+    const at = (s: string) => html.indexOf(s)
+    expect(at('id="db-pay-element"')).toBeLessThan(at('data-order-summary'))
+    expect(at('data-order-summary')).toBeLessThan(at('id="db-pay-terms"'))
+    expect(at('id="db-pay-terms"')).toBeLessThan(at('data-order-button'))
+    const box = /<label class="pu-check"[^>]*>([\s\S]*?)<\/label>/.exec(html.slice(at('data-order-summary')))?.[1] ?? ''
+    expect(box).toMatch(/<input type="checkbox" id="db-pay-terms"[^>]*required/)
+    expect(box).toContain('href="/terms"')
+    expect(box).toContain('href="/privacy"')
+    // Stripe.js and the client secret for this session; no-store; Stripe allowed by the page's own report-only policy.
+    expect(html).toContain('<script src="https://js.stripe.com/endive/stripe.js"></script>')
+    expect(html).toContain('data-publishable-key="pk_test_daybound"')
+    expect(html).toMatch(/data-client-secret="cs_test_\d+_secret_abc"/)
+    expect(res.headers.get('cache-control')).toBe('no-store')
+    expect(res.headers.get('content-security-policy-report-only')).toContain('https://js.stripe.com')
+    expect(res.headers.get('content-security-policy-report-only')).toContain('frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com')
+    expect(res.headers.get('content-security-policy')).toBe("frame-ancestors 'none'")
+    // Every other page keeps the site's policy, without Stripe.
+    expect((await get(on, '/dashboard/settings', who.cookie)).headers.get('content-security-policy-report-only')).not.toContain('stripe')
+  })
+
+  it('another account cannot open someone else\'s payment page', async () => {
+    const other = await as(NOPLAN.id)
+    expect((await get(on, payPath, other.cookie)).headers.get('location')).toBe('/dashboard/billing/plan')
+  })
+
+  it('the terms box is required: no tick, no consent; the tick is recorded with the terms version', async () => {
+    const who = await as(BUYER.id)
+    const session = payPath.split('=')[1]!
+    expect((await post(on, '/dashboard/billing/consent', { session, terms: 'accepted' }, { cookie: who.cookie })).status).toBe(403)
+    expect((await post(on, '/dashboard/billing/consent', { csrf: who.csrf, session }, { cookie: who.cookie })).status).toBe(400)
+    const other = await as(NOPLAN.id)
+    expect((await post(on, '/dashboard/billing/consent', { csrf: other.csrf, session, terms: 'accepted' }, { cookie: other.cookie })).status).toBe(404)
+    let row = await db.prepare('SELECT terms_accepted_at FROM billing_orders WHERE checkout_session_id = ?').bind(session).first<Record<string, unknown>>()
+    expect(row?.['terms_accepted_at']).toBeNull()
+    const ok = await post(on, '/dashboard/billing/consent', { csrf: who.csrf, session, terms: 'accepted' }, { cookie: who.cookie })
+    expect(ok.status).toBe(200)
+    row = await db.prepare('SELECT terms_accepted_at, terms_version FROM billing_orders WHERE checkout_session_id = ?').bind(session).first<Record<string, unknown>>()
+    expect(row).toMatchObject({ terms_accepted_at: clock, terms_version: '2026-12-17' })
+  })
+
+  it('a returning customer sees no trial: the first charge is today', async () => {
+    const who = await as(RETURNING.id)
+    const res = await post(on, '/dashboard/billing/checkout', { csrf: who.csrf, period: 'monthly', people: '1' }, { cookie: who.cookie })
+    const html = await (await get(on, res.headers.get('location')!, who.cookie)).text()
+    expect(html).toContain('No free trial: the first €4.00 is charged today')
+    expect(html).not.toContain('free trial, first charge')
+  })
+
+  it('without the publishable key the plan page says payments are not set up, and nothing is ordered', async () => {
+    const p = portsWith({ ...port(true), settings: { ...settings(true), publishableKey: undefined } as BillingSettings })
+    const app = buildRouter(p, createSlotService(p))
+    const who = await as(NOPLAN.id)
+    const before = stripe.count('createCheckoutSession')
+    const res = await post(app, '/dashboard/billing/checkout', { csrf: who.csrf, period: 'monthly', people: '1' }, { cookie: who.cookie })
+    expect(res.status).toBe(503)
+    expect(stripe.count('createCheckoutSession')).toBe(before)
+  })
+})
+
+// ===========================================================================
+// 2. § 312f BGB — the order confirmation
+// ===========================================================================
+
+describe('§ 312f: the order confirmation email', () => {
+  async function finishedOrder(user: typeof BUYER, subId: string): Promise<string> {
+    const who = await as(user.id)
+    const res = await post(on, '/dashboard/billing/checkout', { csrf: who.csrf, period: 'monthly', people: '2' }, { cookie: who.cookie })
+    const session = res.headers.get('location')!.split('=')[1]!
+    await post(on, '/dashboard/billing/consent', { csrf: who.csrf, session, terms: 'accepted' }, { cookie: who.cookie })
+    stripe.sub(subId, { user: user.id, status: 'trialing', qty: 2, trialEnd: Math.floor((clock + 14 * DAY) / 1000) })
+    const s = stripe.sessions.get(session)!
+    s.status = 'complete'
+    s.subscription = subId
+    return session
+  }
+
+  it('webhook first: sent once, with the order, the full terms and the withdrawal instructions and model form in the email itself', async () => {
+    const session = await finishedOrder(BUYER, 'sub_cl_buyer')
+    const from = emails.sent.length
+    expect((await webhook(on, 'checkout.session.completed', { id: session, mode: 'subscription', subscription: 'sub_cl_buyer', client_reference_id: BUYER.id })).status).toBe(200)
+    // The customer comes back from the payment page afterwards: no second email.
+    const who = await as(BUYER.id)
+    expect((await get(on, `/dashboard/billing/done?session_id=${session}`, who.cookie)).headers.get('location')).toBe('/dashboard/settings/billing?started=1')
+    // And a replayed webhook with a new event id: still no second email.
+    await webhook(on, 'checkout.session.completed', { id: session, mode: 'subscription', subscription: 'sub_cl_buyer', client_reference_id: BUYER.id })
+    const mails = mailsTo(BUYER.email, from)
+    expect(mails).toHaveLength(1)
+    const m = mails[0]!
+    expect(m.subject).toBe('Your Daybound order — confirmation and terms')
+    for (const part of [m.text, m.html]) {
+      expect(part).toContain('Plan: Monthly')
+      expect(part).toContain('People: 2 people')
+      expect(part).toContain('€8.00 a month')
+      expect(part).toContain('14-day free trial, first charge of €8.00 on')
+      expect(part).toContain('Reference: sub_cl_buyer')
+      expect(part).toContain('Bonanza Design GmbH')
+      expect(part).toContain('Withdrawal instructions')
+      expect(part).toContain('You have the right to withdraw from')
+      expect(part).toContain('Model withdrawal form')
+      expect(part).toContain('I/We (*) hereby give notice that I/We (*) withdraw')
+      expect(part).toContain('Terms of service')
+      expect(part).toContain('Plans and prices')
+      expect(part).toContain('Liability')
+      expect(part).toContain(`${BASE}/withdraw-contract`)
+    }
+    expect(m.text).not.toMatch(/<[a-z]+[ >]/)
+  })
+
+  it('return first: the return from the payment page sends it, the later webhook does not', async () => {
+    const session = await finishedOrder(BUYER2, 'sub_cl_buyer2')
+    const from = emails.sent.length
+    const who = await as(BUYER2.id)
+    await get(on, `/dashboard/billing/done?session_id=${session}`, who.cookie)
+    expect(mailsTo(BUYER2.email, from)).toHaveLength(1)
+    await webhook(on, 'checkout.session.completed', { id: session, mode: 'subscription', subscription: 'sub_cl_buyer2', client_reference_id: BUYER2.id })
+    expect(mailsTo(BUYER2.email, from)).toHaveLength(1)
+  })
+})
+
+// ===========================================================================
+// 3. § 312k BGB — cancel contracts here
+// ===========================================================================
+
+describe('§ 312k: cancel contracts here', () => {
+  it('the form is reachable signed out, with the fields the law names and the "Cancel now" button', async () => {
+    const res = await get(on, '/cancel-contract')
+    expect(res.status).toBe(200)
+    const html = await res.text()
+    for (const f of ['name="name"', 'name="email"', 'name="contract"', 'name="cancel_type" value="ordinary"', 'name="cancel_type" value="extraordinary"', 'name="reason"', 'name="end" value="earliest"', 'name="end_date"']) {
+      expect(html).toContain(f)
+    }
+    expect(html).toContain('Cancel now <span lang="de">(Jetzt kündigen)</span></button>')
+    expect(html).not.toContain('action="/login"')
+  })
+
+  it('matched: the plan is set to end in Stripe (read back first), the receipt and the owner\'s notice go out, the declaration is stored', async () => {
+    const from = emails.sent.length
+    const res = await declare('/cancel-contract', { name: 'Tom Trial', email: 'CL-Trial@Example.test', cancel_type: 'ordinary', end: 'earliest' })
+    expect(res.status).toBe(200)
+    const page = await res.text()
+    expect(page).toContain('Your cancellation has been received')
+    expect(page).toContain('cl-trial@example.test')
+    expect(stripe.last('scheduleCancel')).toEqual({ subscriptionId: 'sub_cl_trial', at: 'period_end' })
+    const row = await db.prepare("SELECT * FROM contract_declarations WHERE email = 'cl-trial@example.test'").first<Record<string, unknown>>()
+    expect(row).toMatchObject({ kind: 'cancel', outcome: 'scheduled', matched_user_id: TRIALER.id, subscription_id: 'sub_cl_trial', cancel_type: 'ordinary', wished_end: 'earliest' })
+    expect(row?.['received_at']).toBe(clock)
+    const mails = mailsTo(TRIALER.email, from)
+    expect(mails).toHaveLength(2)
+    const receipt = mails.find((m) => m.subject.startsWith('We received your cancellation'))!
+    expect(receipt.text).toContain('We received your cancellation on')
+    expect(receipt.text).toMatch(/Your contract ends on \d+ \w+ \d{4}/)
+    expect(receipt.text).toContain('You will not be charged')
+    const notice = mails.find((m) => m.subject.startsWith('Your Daybound plan ends on'))!
+    expect(notice.text).toContain('Keep my plan')
+    expect(notice.text).toContain(`${BASE}/dashboard/settings/billing`)
+    expect(mailsTo(SUPPORT, from)).toHaveLength(0)
+    // Daybound's copy follows Stripe.
+    expect((await db.prepare('SELECT cancel_at_period_end FROM billing_accounts WHERE user_id = ?').bind(TRIALER.id).first<Record<string, unknown>>())?.['cancel_at_period_end']).toBe(1)
+  })
+
+  it('the owner can undo it: "Keep my plan" on the billing page resumes the plan in Stripe', async () => {
+    const who = await as(TRIALER.id)
+    const page = await (await get(on, '/dashboard/settings/billing', who.cookie)).text()
+    expect(page).toContain('Keep my plan')
+    expect((await post(on, '/dashboard/billing/resume', {}, { cookie: who.cookie })).status).toBe(403)
+    const res = await post(on, '/dashboard/billing/resume', { csrf: who.csrf }, { cookie: who.cookie })
+    expect(res.headers.get('location')).toBe('/dashboard/settings/billing?resumed=1')
+    expect(stripe.last('resume')).toBe('sub_cl_trial')
+    const after = await (await get(on, '/dashboard/settings/billing?resumed=1', who.cookie)).text()
+    expect(after).toContain('Your plan carries on')
+    expect(after).not.toContain('Keep my plan')
+  })
+
+  it('unmatched: the same page, a receipt to the address given, the request forwarded to support, nothing changed in Stripe', async () => {
+    const writes = () => stripe.count('scheduleCancel') + stripe.count('cancelSubscription')
+    const before = writes()
+    const from = emails.sent.length
+    const matched = await (await declare('/cancel-contract', { name: 'Same Name', email: EXTRA.email, end: 'earliest' })).text()
+    const unknown = await (await declare('/cancel-contract', { name: 'Same Name', email: 'nobody-here@example.test', end: 'earliest' })).text()
+    const noplan = await (await declare('/cancel-contract', { name: 'Same Name', email: NOPLAN.email, end: 'earliest' })).text()
+    // No account enumeration: apart from the address itself and the reference, the pages are identical.
+    const normal = (html: string, email: string) => html.replaceAll(email, 'EMAIL').replace(/decl_[A-Za-z0-9_-]+/g, 'REF')
+    expect(normal(unknown, 'nobody-here@example.test')).toBe(normal(matched, EXTRA.email))
+    expect(normal(noplan, NOPLAN.email)).toBe(normal(matched, EXTRA.email))
+    expect(writes()).toBe(before + 1) // only EXTRA's plan
+    const receipt = mailsTo('nobody-here@example.test', from)
+    expect(receipt).toHaveLength(1)
+    expect(receipt[0]!.text).toContain('We received your cancellation on')
+    expect(receipt[0]!.text).toContain('within 2 working days')
+    const forwarded = mailsTo(SUPPORT, from)
+    expect(forwarded.map((m) => m.subject)).toEqual([
+      expect.stringContaining('nobody-here@example.test'),
+      expect.stringContaining(NOPLAN.email),
+    ])
+    expect(forwarded[0]!.text).toContain('no account has this email address')
+    expect(forwarded[1]!.text).toContain('no running plan')
+    const row = await db.prepare("SELECT outcome, matched_user_id FROM contract_declarations WHERE email = 'nobody-here@example.test'").first<Record<string, unknown>>()
+    expect(row).toEqual({ outcome: 'manual', matched_user_id: null })
+  })
+
+  it('an extraordinary cancellation needs a reason; with one, the plan is set to end as a safeguard and support checks the reason', async () => {
+    const bad = await declare('/cancel-contract', { name: 'Ed', email: 'cl-extra-2@example.test', cancel_type: 'extraordinary', end: 'earliest' })
+    expect(bad.status).toBe(400)
+    expect(await bad.text()).toContain('Please give the reason')
+    const from = emails.sent.length
+    stripe.subs.get('sub_cl_extra')!.cancel_at_period_end = false
+    stripe.subs.get('sub_cl_extra')!.cancel_at = null
+    const res = await declare('/cancel-contract', { name: 'Ed', email: EXTRA.email, cancel_type: 'extraordinary', reason: 'The service was down for a week.', end: 'earliest' })
+    expect(res.status).toBe(200)
+    expect(mailsTo(EXTRA.email, from).find((m) => m.subject.startsWith('We received'))!.text).toContain('extraordinary cancellation')
+    const fwd = mailsTo(SUPPORT, from)
+    expect(fwd).toHaveLength(1)
+    expect(fwd[0]!.text).toContain('The service was down for a week.')
+  })
+
+  it('a wished end after the paid period ends the plan on that day, without prorating', async () => {
+    const day = new Date(clock + 40 * DAY).toISOString().slice(0, 10)
+    await declare('/cancel-contract', { name: 'Dora', email: DATED.email, end: 'date', end_date: day })
+    const at = stripe.last('scheduleCancel') as { subscriptionId: string; at: number }
+    expect(at.subscriptionId).toBe('sub_cl_dated')
+    expect(typeof at.at).toBe('number')
+    expect(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(at.at * 1000 - 1000)).toBe(day)
+  })
+
+  it('a form that was not loaded from this site is refused, and nothing is stored', async () => {
+    const before = (await db.prepare('SELECT COUNT(*) AS n FROM contract_declarations').first<{ n: number }>())!.n
+    const forged = await post(on, '/cancel-contract', { token: `${clock}.forged`, name: 'X', email: EXTRA.email, contract: 'x', end: 'earliest' })
+    expect(forged.status).toBe(400)
+    const stale = await post(on, '/cancel-contract', { name: 'X', email: EXTRA.email, contract: 'x', end: 'earliest' })
+    expect(stale.status).toBe(400)
+    expect((await db.prepare('SELECT COUNT(*) AS n FROM contract_declarations').first<{ n: number }>())!.n).toBe(before)
+  })
+
+  it('rate-limited by network (10 an hour) and by the address named (3 an hour), without a sign-in', async () => {
+    const ip = '203.0.113.77'
+    const statuses: number[] = []
+    for (let i = 0; i < 11; i++) statuses.push((await declare('/cancel-contract', { name: 'Spam', email: `flood-${i}@example.test`, end: 'earliest' }, ip)).status)
+    expect(statuses.slice(0, 10).every((s) => s === 200)).toBe(true)
+    expect(statuses[10]).toBe(429)
+    const per: number[] = []
+    for (let i = 0; i < 4; i++) per.push((await declare('/cancel-contract', { name: 'Spam', email: 'target@example.test', end: 'earliest' })).status)
+    expect(per).toEqual([200, 200, 200, 429])
+  })
+})
+
+// ===========================================================================
+// 4. § 356a BGB — withdraw from contract here
+// ===========================================================================
+
+describe('§ 356a: withdraw from contract here', () => {
+  it('the form is reachable signed out with the "Confirm withdrawal" button', async () => {
+    const html = await (await get(on, '/withdraw-contract')).text()
+    expect(html).toContain('Confirm withdrawal <span lang="de">(Widerruf bestätigen)</span></button>')
+    expect(html).not.toContain('name="cancel_type"')
+  })
+
+  it('within 14 days, during the trial: the plan ends now, nothing to refund (€0), both emails', async () => {
+    const from = emails.sent.length
+    const res = await declare('/withdraw-contract', { name: 'Wanda', email: WD_TRIAL.email })
+    expect(await res.text()).toContain('Your withdrawal has been received')
+    expect(stripe.last('cancelSubscription')).toBe('sub_cl_wdt')
+    expect(stripe.last('refundSubscription')).toMatchObject({ subscriptionId: 'sub_cl_wdt' })
+    const row = await db.prepare('SELECT * FROM contract_declarations WHERE email = ?').bind(WD_TRIAL.email).first<Record<string, unknown>>()
+    expect(row).toMatchObject({ kind: 'withdraw', outcome: 'withdrawn', refunded_minor: 0, ends_at: clock })
+    const mails = mailsTo(WD_TRIAL.email, from)
+    expect(mails).toHaveLength(2)
+    const receipt = mails.find((m) => m.subject.startsWith('We received your withdrawal'))!
+    expect(receipt.text).toContain('Your contract has ended today')
+    expect(receipt.text).toContain('nothing to refund')
+    expect(mails.find((m) => m.subject === 'Your Daybound plan has ended')).toBeTruthy()
+    expect((await db.prepare('SELECT status FROM billing_accounts WHERE user_id = ?').bind(WD_TRIAL.id).first<Record<string, unknown>>())?.['status']).toBe('canceled')
+  })
+
+  it('within 14 days, after a payment: ended now and the payment refunded', async () => {
+    const from = emails.sent.length
+    await declare('/withdraw-contract', { name: 'Paul', email: WD_PAID.email })
+    expect(stripe.last('refundSubscription')).toEqual({ subscriptionId: 'sub_cl_wdp', idempotencyKey: expect.stringMatching(/^daybound-withdrawal:decl_/) })
+    const receipt = mailsTo(WD_PAID.email, from).find((m) => m.subject.startsWith('We received'))!
+    expect(receipt.text).toContain('We have refunded €8.00')
+    expect((await db.prepare('SELECT refunded_minor FROM contract_declarations WHERE email = ?').bind(WD_PAID.email).first<Record<string, unknown>>())?.['refunded_minor']).toBe(800)
+  })
+
+  it('after 14 days: receipt confirmed, the period has passed, treated as an ordinary cancellation', async () => {
+    const cancels = stripe.count('cancelSubscription')
+    const from = emails.sent.length
+    await declare('/withdraw-contract', { name: 'Lia', email: WD_LATE.email })
+    expect(stripe.count('cancelSubscription')).toBe(cancels)
+    expect(stripe.last('scheduleCancel')).toEqual({ subscriptionId: 'sub_cl_wdl', at: 'period_end' })
+    const row = await db.prepare('SELECT outcome FROM contract_declarations WHERE email = ?').bind(WD_LATE.email).first<Record<string, unknown>>()
+    expect(row?.['outcome']).toBe('late_withdrawal')
+    const receipt = mailsTo(WD_LATE.email, from).find((m) => m.subject.startsWith('We received your withdrawal'))!
+    expect(receipt.text).toContain('withdrawal period for this contract ended on')
+    expect(receipt.text).toContain('ordinary cancellation')
+    expect(receipt.text).toMatch(/your contract ends on \d+ \w+ \d{4}/)
+  })
+
+  it('the 14 days end at the end of the 14th day after the order, Berlin time', () => {
+    const made = Date.UTC(2026, 11, 17, 10, 0) // 17 Dec 2026, 11:00 in Berlin
+    expect(new Date(withdrawalDeadline(made)).toISOString()).toBe('2026-12-31T23:00:00.000Z') // 1 Jan 2027 00:00 CET
+  })
+})
+
+describe('the terms describe what was built', () => {
+  it('order steps, button wording, the cancel and withdraw pages, Keep my plan', async () => {
+    const html = await (await get(on, '/terms')).text()
+    expect(html).toContain('&ldquo;Order with obligation to pay&rdquo; (&ldquo;Zahlungspflichtig bestellen&rdquo;)')
+    expect(html).toContain(`${BASE}/cancel-contract`)
+    expect(html).toContain(`${BASE}/withdraw-contract`)
+    expect(html).toContain('Keep my plan')
+    expect(html).toContain('these terms in full and the withdrawal instructions')
+  })
+})

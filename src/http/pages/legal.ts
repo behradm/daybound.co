@@ -14,6 +14,7 @@
 import { escapeHtml } from './booking.js'
 import type { EngineConfig } from '../../ports.js'
 import { TRIAL_DAYS } from '../../core/domain/billing.js'
+import { BUTTONS, CANCEL_PATH, WITHDRAW_PATH } from '../../core/domain/contracts.js'
 
 type EngineConfigLegal = EngineConfig['legalDetails']
 
@@ -39,6 +40,19 @@ export interface LegalPageOptions {
 }
 
 const LAST_UPDATED = '2026-12-17'
+
+/** The legal page options from the deployment's config: /terms, /privacy and the order confirmation email use the same. */
+export function legalOptionsFrom(
+  config: Pick<EngineConfig, 'brandName' | 'supportEmail' | 'baseUrl' | 'legalOperator' | 'legalDetails'>,
+): LegalPageOptions {
+  return {
+    brandName: config.brandName,
+    supportEmail: config.supportEmail,
+    baseUrl: config.baseUrl,
+    ...(config.legalOperator ? { operator: config.legalOperator } : {}),
+    ...config.legalDetails,
+  }
+}
 
 function shell(body: string): string {
   return `<article class="pu-card" style="max-width:44rem;margin:0 auto">
@@ -259,6 +273,67 @@ proceedings before a consumer arbitration board.</p>
   )
 }
 
+/**
+ * The consumer withdrawal part of the terms: who may withdraw, the
+ * statutory instructions, the plain-words note and the model form. One
+ * function, because the order confirmation email (§ 312f BGB) must carry
+ * exactly this text, not a link to it.
+ */
+export function withdrawalSection(o: LegalPageOptions): string {
+  const op = escapeHtml(o.operator ?? o.brandName)
+  const base = o.baseUrl.replace(/\/$/, '')
+  return `<p>If you are a consumer &mdash; you order mainly for purposes outside your
+trade, business or profession &mdash; you have the following right of
+withdrawal. Businesses have no right of withdrawal.</p>
+
+<h3>Withdrawal instructions</h3>
+<p><strong>Right of withdrawal.</strong> You have the right to withdraw from
+this contract within 14 days without giving any reason. The withdrawal period
+will expire after 14 days from the day of the conclusion of the contract.</p>
+<p>To exercise the right of withdrawal, you must inform us:</p>
+${operatorBlock(o)}
+<p>of your decision to withdraw from this contract by an unequivocal statement
+(for example, an email). You may use the model withdrawal form below, but it is
+not obligatory. You can also withdraw online, without signing in, at
+<a href="${escapeHtml(base)}${WITHDRAW_PATH}">${escapeHtml(base)}${WITHDRAW_PATH}</a>
+(&ldquo;${BUTTONS.withdrawLink.en}&rdquo;); we confirm receipt by email straight away. To meet the withdrawal deadline, it is sufficient for you to
+send your communication concerning your exercise of the right of withdrawal
+before the withdrawal period has expired.</p>
+<p><strong>Effects of withdrawal.</strong> If you withdraw from this contract,
+we shall reimburse to you all payments received from you without undue delay
+and in any event not later than 14 days from the day on which we are informed
+about your decision to withdraw from this contract. We will carry out such
+reimbursement using the same means of payment as you used for the initial
+transaction, unless you have expressly agreed otherwise; in any event, you will
+not incur any fees as a result of such reimbursement.</p>
+<p>If you requested to begin the performance of services during the withdrawal
+period, you shall pay us an amount which is in proportion to what has been
+provided until you have communicated us your withdrawal from this contract, in
+comparison with the full coverage of the contract.</p>
+<p class="pu-muted">End of withdrawal instructions.</p>
+
+<p><strong>In plain words:</strong> if your plan starts with the free trial,
+the 14 days to withdraw run alongside the 14-day trial. You have paid nothing
+during the trial, so withdrawing then costs nothing &mdash; and cancelling
+during the trial also means you are never charged. If you withdraw in time, we
+end your plan straight away and refund everything you have paid for it, in
+full.</p>
+
+<h3>Model withdrawal form</h3>
+<p class="pu-muted">(Complete and return this form only if you wish to withdraw from the contract.)</p>
+<ul style="list-style:none;padding-left:0">
+  <li>&mdash; To ${op}${o.address?.length ? `, ${o.address.map(escapeHtml).join(', ')}` : ''}, email: ${escapeHtml(o.supportEmail)}:</li>
+  <li>&mdash; I/We (*) hereby give notice that I/We (*) withdraw from my/our (*) contract of sale of the following goods (*)/for the provision of the following service (*),</li>
+  <li>&mdash; Ordered on (*)/received on (*),</li>
+  <li>&mdash; Name of consumer(s),</li>
+  <li>&mdash; Address of consumer(s),</li>
+  <li>&mdash; Signature of consumer(s) (only if this form is notified on paper),</li>
+  <li>&mdash; Date</li>
+</ul>
+<p class="pu-muted">(*) Delete as appropriate.</p>
+`
+}
+
 export function termsPage(o: LegalPageOptions): string {
   const updated = o.lastUpdated ?? LAST_UPDATED
   const operator = o.operator ?? o.brandName
@@ -309,13 +384,16 @@ remove a person, the unused part is credited against your next invoice.</p>
 
 <h2>How you order</h2>
 <ol>
-  <li>In ${b}, choose monthly or yearly billing under Settings &rarr; Billing.</li>
-  <li>You are taken to a payment page run by our payment provider, Stripe. There you see the price, can change the number of people, and enter your card and billing address.</li>
-  <li>Until you press the final button on that page you can correct your entries, or go back without ordering.</li>
-  <li>The contract is made when you press the final button and Stripe accepts your order.</li>
+  <li>In ${b}, choose monthly or yearly billing and the number of people under Settings &rarr; Billing.</li>
+  <li>You are taken to our payment page on ${escapeHtml(o.baseUrl)}. There you enter your card and billing address in fields provided by our payment provider, Stripe.</li>
+  <li>Right above the final button you see a summary: the plan, the number of people, the price including VAT per month or year, the free trial and the day of the first charge, the automatic renewal and how to cancel. You must tick the box to accept these terms and to confirm you have read our privacy policy.</li>
+  <li>Until you press the final button you can correct your entries, or go back (&ldquo;Change plan or people&rdquo;) without ordering.</li>
+  <li>The final button reads &ldquo;${BUTTONS.order.en}&rdquo; (&ldquo;${BUTTONS.order.de}&rdquo;). The contract is made when you press it and Stripe accepts your order.</li>
 </ol>
-<p>The contract language is English. We do not keep a separate copy of the
-contract text for you; the current terms are always at
+<p>Straight after your order we email you a confirmation with your order,
+these terms in full and the withdrawal instructions with the model withdrawal
+form. The contract language is English. We store the version of the terms you
+accepted with your order; the current terms are always at
 ${escapeHtml(o.baseUrl)}/terms, where you can save or print them.</p>
 
 <h2>Payment and invoices</h2>
@@ -327,7 +405,8 @@ full card number.</p>
 <h2>Renewal and cancelling</h2>
 <ul>
   <li>Your plan renews automatically at the end of each billing period, for another month or year, until you cancel.</li>
-  <li>You can cancel at any time under Settings &rarr; Billing &rarr; Manage billing, or by emailing ${mailto(o.supportEmail)}.</li>
+  <li>You can cancel at any time, without signing in, with the link &ldquo;${BUTTONS.cancelLink.en}&rdquo; (&ldquo;${BUTTONS.cancelLink.de}&rdquo;) at the bottom of every page, which leads to <a href="${escapeHtml(o.baseUrl.replace(/\/$/, ''))}${CANCEL_PATH}">${escapeHtml(o.baseUrl.replace(/\/$/, ''))}${CANCEL_PATH}</a>. We confirm your cancellation by email straight away, with the date and time we received it and the day your contract ends. You can also cancel under Settings &rarr; Billing &rarr; Manage billing, or by emailing ${mailto(o.supportEmail)}.</li>
+  <li>If you change your mind before your plan ends, you can keep it: sign in and choose &ldquo;Keep my plan&rdquo; under Settings &rarr; Billing.</li>
   <li>Cancelling takes effect at the end of the period you have paid for. Until then everything keeps working.</li>
   <li>We do not refund the current period, unless the law requires it (for example, if you withdraw as a consumer, see below).</li>
   <li>If you are a consumer and your yearly plan has already renewed at least once, you may also end it at any time with one month&rsquo;s notice; we then refund the part of the year you have paid for but not used.</li>
@@ -351,51 +430,7 @@ you do not want to pay the new price, you can cancel before it applies, and you
 will not pay it.</p>
 
 <h2>Right of withdrawal for consumers</h2>
-<p>If you are a consumer &mdash; you order mainly for purposes outside your
-trade, business or profession &mdash; you have the following right of
-withdrawal. Businesses have no right of withdrawal.</p>
-
-<h3>Withdrawal instructions</h3>
-<p><strong>Right of withdrawal.</strong> You have the right to withdraw from
-this contract within 14 days without giving any reason. The withdrawal period
-will expire after 14 days from the day of the conclusion of the contract.</p>
-<p>To exercise the right of withdrawal, you must inform us:</p>
-${operatorBlock(o)}
-<p>of your decision to withdraw from this contract by an unequivocal statement
-(for example, an email). You may use the model withdrawal form below, but it is
-not obligatory. To meet the withdrawal deadline, it is sufficient for you to
-send your communication concerning your exercise of the right of withdrawal
-before the withdrawal period has expired.</p>
-<p><strong>Effects of withdrawal.</strong> If you withdraw from this contract,
-we shall reimburse to you all payments received from you without undue delay
-and in any event not later than 14 days from the day on which we are informed
-about your decision to withdraw from this contract. We will carry out such
-reimbursement using the same means of payment as you used for the initial
-transaction, unless you have expressly agreed otherwise; in any event, you will
-not incur any fees as a result of such reimbursement.</p>
-<p>If you requested to begin the performance of services during the withdrawal
-period, you shall pay us an amount which is in proportion to what has been
-provided until you have communicated us your withdrawal from this contract, in
-comparison with the full coverage of the contract.</p>
-<p class="pu-muted">End of withdrawal instructions.</p>
-
-<p><strong>In plain words:</strong> if your plan starts with the free trial,
-the 14 days to withdraw run alongside the 14-day trial. You have paid nothing
-during the trial, so withdrawing then costs nothing &mdash; and cancelling
-during the trial also means you are never charged.</p>
-
-<h3>Model withdrawal form</h3>
-<p class="pu-muted">(Complete and return this form only if you wish to withdraw from the contract.)</p>
-<ul style="list-style:none;padding-left:0">
-  <li>&mdash; To ${op}${o.address?.length ? `, ${o.address.map(escapeHtml).join(', ')}` : ''}, email: ${escapeHtml(o.supportEmail)}:</li>
-  <li>&mdash; I/We (*) hereby give notice that I/We (*) withdraw from my/our (*) contract of sale of the following goods (*)/for the provision of the following service (*),</li>
-  <li>&mdash; Ordered on (*)/received on (*),</li>
-  <li>&mdash; Name of consumer(s),</li>
-  <li>&mdash; Address of consumer(s),</li>
-  <li>&mdash; Signature of consumer(s) (only if this form is notified on paper),</li>
-  <li>&mdash; Date</li>
-</ul>
-<p class="pu-muted">(*) Delete as appropriate.</p>
+${withdrawalSection(o)}
 
 <h2>Availability</h2>
 <p>We aim to keep the service running and will not pretend otherwise when it

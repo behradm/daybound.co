@@ -1,0 +1,145 @@
+/**
+ * Consumer-law records (migration 0025, pt9): the orders started on
+ * Daybound's payment page, with the terms consent and the once-only order
+ * confirmation, and every cancellation and withdrawal declaration.
+ */
+
+import type { Declaration, DeclarationOutcome } from '../../core/domain/contracts.js'
+import type { BillingPeriod } from '../../core/domain/billing.js'
+
+type Row = Record<string, unknown>
+
+export interface OrderRecord {
+  checkoutSessionId: string
+  userId: string
+  period: BillingPeriod
+  seats: number
+  unitAmount: number
+  currency: string
+  trialDays: number
+  createdAt: number
+  termsVersion: string | null
+  termsAcceptedAt: number | null
+  subscriptionId: string | null
+  confirmationSentAt: number | null
+}
+
+export interface ContractStore {
+  createOrder(o: Omit<OrderRecord, 'termsVersion' | 'termsAcceptedAt' | 'subscriptionId' | 'confirmationSentAt'>): Promise<void>
+  order(checkoutSessionId: string): Promise<OrderRecord | null>
+  /** Record the ticked terms box. Only the order's own account can, and only once (the first time counts). */
+  acceptTerms(checkoutSessionId: string, userId: string, version: string, at: number): Promise<boolean>
+  /** True for the one caller that may send the order confirmation; everyone after gets false. */
+  claimConfirmation(checkoutSessionId: string, subscriptionId: string, at: number): Promise<boolean>
+  /** Give the claim back when sending failed, so the next try sends it. */
+  releaseConfirmation(checkoutSessionId: string): Promise<void>
+
+  saveDeclaration(d: Declaration): Promise<void>
+  updateDeclaration(
+    id: string,
+    patch: { outcome: DeclarationOutcome; matchedUserId: string | null; subscriptionId: string | null; endsAt: number | null; refundedMinor: number | null; processedAt: number },
+  ): Promise<void>
+  declaration(id: string): Promise<Declaration | null>
+}
+
+function mapOrder(r: Row | null | undefined): OrderRecord | null {
+  if (!r) return null
+  const num = (k: string) => (r[k] == null ? null : Number(r[k]))
+  return {
+    checkoutSessionId: String(r['checkout_session_id']),
+    userId: String(r['user_id']),
+    period: r['period'] === 'yearly' ? 'yearly' : 'monthly',
+    seats: Number(r['seats']),
+    unitAmount: Number(r['unit_amount']),
+    currency: String(r['currency']),
+    trialDays: Number(r['trial_days']),
+    createdAt: Number(r['created_at']),
+    termsVersion: r['terms_version'] == null ? null : String(r['terms_version']),
+    termsAcceptedAt: num('terms_accepted_at'),
+    subscriptionId: r['subscription_id'] == null ? null : String(r['subscription_id']),
+    confirmationSentAt: num('confirmation_sent_at'),
+  }
+}
+
+function mapDeclaration(r: Row | null | undefined): Declaration | null {
+  if (!r) return null
+  const str = (k: string) => (r[k] == null ? null : String(r[k]))
+  const num = (k: string) => (r[k] == null ? null : Number(r[k]))
+  return {
+    id: String(r['id']),
+    kind: r['kind'] === 'withdraw' ? 'withdraw' : 'cancel',
+    receivedAt: Number(r['received_at']),
+    name: String(r['name']),
+    email: String(r['email']),
+    contract: String(r['contract']),
+    cancelType: r['cancel_type'] === 'extraordinary' ? 'extraordinary' : r['cancel_type'] === 'ordinary' ? 'ordinary' : null,
+    reason: str('reason'),
+    wishedEnd: str('wished_end'),
+    matchedUserId: str('matched_user_id'),
+    subscriptionId: str('subscription_id'),
+    outcome: String(r['outcome']) as DeclarationOutcome,
+    endsAt: num('ends_at'),
+    refundedMinor: num('refunded_minor'),
+  }
+}
+
+export function createD1ContractStore(db: D1Database): ContractStore {
+  const q = (sql: string, ...binds: unknown[]) => db.prepare(sql).bind(...binds)
+  return {
+    async createOrder(o) {
+      await q(
+        `INSERT OR REPLACE INTO billing_orders
+           (checkout_session_id, user_id, period, seats, unit_amount, currency, trial_days, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        o.checkoutSessionId, o.userId, o.period, o.seats, o.unitAmount, o.currency, o.trialDays, o.createdAt,
+      ).run()
+    },
+    async order(id) {
+      return mapOrder(await q('SELECT * FROM billing_orders WHERE checkout_session_id = ?', id).first<Row>())
+    },
+    async acceptTerms(id, userId, version, at) {
+      const r = await q(
+        `UPDATE billing_orders SET terms_version = ?, terms_accepted_at = ?
+          WHERE checkout_session_id = ? AND user_id = ? AND terms_accepted_at IS NULL`,
+        version, at, id, userId,
+      ).run()
+      if ((r.meta?.changes ?? 0) === 1) return true
+      // Already recorded (a second click): still a yes for this account's own order.
+      const row = await this.order(id)
+      return !!row && row.userId === userId && row.termsAcceptedAt != null
+    },
+    async claimConfirmation(id, subscriptionId, at) {
+      const r = await q(
+        `UPDATE billing_orders SET confirmation_sent_at = ?, subscription_id = ?
+          WHERE checkout_session_id = ? AND confirmation_sent_at IS NULL`,
+        at, subscriptionId, id,
+      ).run()
+      return (r.meta?.changes ?? 0) === 1
+    },
+    async releaseConfirmation(id) {
+      await q('UPDATE billing_orders SET confirmation_sent_at = NULL WHERE checkout_session_id = ?', id).run()
+    },
+
+    async saveDeclaration(d) {
+      await q(
+        `INSERT INTO contract_declarations
+           (id, kind, received_at, name, email, contract, cancel_type, reason, wished_end,
+            matched_user_id, subscription_id, outcome, ends_at, refunded_minor)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        d.id, d.kind, d.receivedAt, d.name, d.email, d.contract, d.cancelType, d.reason, d.wishedEnd,
+        d.matchedUserId, d.subscriptionId, d.outcome, d.endsAt, d.refundedMinor,
+      ).run()
+    },
+    async updateDeclaration(id, p) {
+      await q(
+        `UPDATE contract_declarations
+            SET outcome = ?, matched_user_id = ?, subscription_id = ?, ends_at = ?, refunded_minor = ?, processed_at = ?
+          WHERE id = ?`,
+        p.outcome, p.matchedUserId, p.subscriptionId, p.endsAt, p.refundedMinor, p.processedAt, id,
+      ).run()
+    },
+    async declaration(id) {
+      return mapDeclaration(await q('SELECT * FROM contract_declarations WHERE id = ?', id).first<Row>())
+    },
+  }
+}

@@ -137,10 +137,10 @@ describe('the Stripe adapter', () => {
     expect(decodeURIComponent(formEncode({ a: { b: [{ c: 1 }] }, d: undefined, e: true }))).toBe('a[b][0][c]=1&e=true')
   })
 
-  it('a new customer: subscription Checkout with the trial, card always, adjustable people, automatic tax, billing address, email and account id', async () => {
+  it('a new customer: subscription Checkout in elements mode (Daybound\'s own page) with the trial, card always, people, automatic tax, billing address, email and account id', async () => {
     const { calls, f } = recordingFetch()
     const api = createStripeApi({ secretKey: 'sk_test_x', fetch: f })
-    await api.createCheckoutSession({ priceId: 'price_m', quantity: 2, userId: 'usr_1', email: 'a@example.test', successUrl: 'https://d/s?session_id={CHECKOUT_SESSION_ID}', cancelUrl: 'https://d/c', trialDays: 14 })
+    await api.createCheckoutSession({ priceId: 'price_m', quantity: 2, userId: 'usr_1', email: 'a@example.test', returnUrl: 'https://d/s?session_id={CHECKOUT_SESSION_ID}', trialDays: 14 })
     const { url, init } = calls[0]!
     expect(url).toBe('https://api.stripe.com/v1/checkout/sessions')
     expect((init.headers as Record<string, string>)['stripe-version']).toBe(STRIPE_API_VERSION)
@@ -148,10 +148,9 @@ describe('the Stripe adapter', () => {
     const p = new URLSearchParams(String(init.body))
     expect(Object.fromEntries(p)).toMatchObject({
       mode: 'subscription',
+      ui_mode: 'elements',
       'line_items[0][price]': 'price_m',
       'line_items[0][quantity]': '2',
-      'line_items[0][adjustable_quantity][enabled]': 'true',
-      'line_items[0][adjustable_quantity][minimum]': '1',
       payment_method_collection: 'always',
       'automatic_tax[enabled]': 'true',
       billing_address_collection: 'required',
@@ -160,27 +159,62 @@ describe('the Stripe adapter', () => {
       'subscription_data[trial_period_days]': '14',
       'subscription_data[trial_settings][end_behavior][missing_payment_method]': 'cancel',
       'subscription_data[metadata][daybound_user_id]': 'usr_1',
-      success_url: 'https://d/s?session_id={CHECKOUT_SESSION_ID}',
+      return_url: 'https://d/s?session_id={CHECKOUT_SESSION_ID}',
     })
+    expect(Object.fromEntries(p)).not.toHaveProperty('success_url')
+    expect(Object.fromEntries(p)).not.toHaveProperty('line_items[0][adjustable_quantity][enabled]')
   })
 
   it('a returning customer: their Stripe customer (address kept for tax), no trial', async () => {
     const { calls, f } = recordingFetch()
     const api = createStripeApi({ secretKey: 'sk_test_x', fetch: f })
-    await api.createCheckoutSession({ priceId: 'price_y', quantity: 1, userId: 'usr_1', email: 'a@example.test', customerId: 'cus_1', successUrl: 's', cancelUrl: 'c', trialDays: 0 })
+    await api.createCheckoutSession({ priceId: 'price_y', quantity: 1, userId: 'usr_1', email: 'a@example.test', customerId: 'cus_1', returnUrl: 's', trialDays: 0 })
     const p = Object.fromEntries(new URLSearchParams(String(calls[0]!.init.body)))
     expect(p).toMatchObject({ customer: 'cus_1', 'customer_update[address]': 'auto' })
     expect(p).not.toHaveProperty('customer_email')
     expect(p).not.toHaveProperty('subscription_data[trial_period_days]')
   })
 
-  it('finds a price by lookup key, and passes a price id through', async () => {
-    const { calls, f } = recordingFetch({ data: [{ id: 'price_found', active: true }] })
+  it('finds a price by lookup key, or reads it by id', async () => {
+    const { calls, f } = recordingFetch({ data: [{ id: 'price_found', unit_amount: 400, currency: 'eur', recurring: { interval: 'month' } }] })
     const api = createStripeApi({ secretKey: 'sk_test_x', fetch: f })
-    expect(await api.resolvePrice('daybound_person_monthly')).toBe('price_found')
+    expect(await api.getPrice('daybound_person_monthly')).toMatchObject({ id: 'price_found', unit_amount: 400 })
     expect(decodeURIComponent(calls[0]!.url)).toContain('lookup_keys[0]=daybound_person_monthly')
-    expect(await api.resolvePrice('price_direct')).toBe('price_direct')
-    expect(calls).toHaveLength(1)
+    await api.getPrice('price_direct')
+    expect(calls[1]!.url).toBe('https://api.stripe.com/v1/prices/price_direct')
+  })
+
+  it('schedules an end at the period end, or on a later day without prorating; never both in one call', async () => {
+    const { calls, f } = recordingFetch({ id: 'sub_1' })
+    const api = createStripeApi({ secretKey: 'sk_test_x', fetch: f })
+    await api.scheduleCancel('sub_1', 'period_end')
+    expect(Object.fromEntries(new URLSearchParams(String(calls[0]!.init.body)))).toEqual({ cancel_at_period_end: 'true' })
+    await api.scheduleCancel('sub_1', 1_800_000_000)
+    expect(Object.fromEntries(new URLSearchParams(String(calls[1]!.init.body)))).toEqual({ cancel_at: '1800000000', proration_behavior: 'none' })
+  })
+
+  it('resumes by clearing whichever end was set (Stripe refuses both at once)', async () => {
+    const { calls, f } = recordingFetch({ id: 'sub_1' })
+    const api = createStripeApi({ secretKey: 'sk_test_x', fetch: f })
+    await api.resume({ id: 'sub_1', cancel_at_period_end: true, cancel_at: 1_800_000_000 })
+    expect(Object.fromEntries(new URLSearchParams(String(calls[0]!.init.body)))).toEqual({ cancel_at_period_end: 'false' })
+    await api.resume({ id: 'sub_1', cancel_at_period_end: false, cancel_at: 1_800_000_000 })
+    expect(Object.fromEntries(new URLSearchParams(String(calls[1]!.init.body)))).toEqual({ cancel_at: '' })
+  })
+
+  it('refunds every paid invoice through a credit note, with an idempotency key per invoice', async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = []
+    const f = (async (url: string, init: RequestInit) => {
+      calls.push({ url, init })
+      if (url.includes('/invoices')) return new Response(JSON.stringify({ data: [{ id: 'in_1', amount_paid: 800, currency: 'eur' }, { id: 'in_0', amount_paid: 0, currency: 'eur' }] }))
+      return new Response(JSON.stringify({ id: 'cn_1', total: 800 }))
+    }) as unknown as typeof fetch
+    const api = createStripeApi({ secretKey: 'sk_test_x', fetch: f })
+    expect(await api.refundSubscription('sub_1', 'daybound-withdrawal:decl_1')).toEqual({ refundedMinor: 800, currency: 'eur', creditNotes: ['cn_1'] })
+    expect(decodeURIComponent(calls[0]!.url)).toContain('subscription=sub_1&status=paid')
+    expect(calls).toHaveLength(2)
+    expect(Object.fromEntries(new URLSearchParams(String(calls[1]!.init.body)))).toMatchObject({ invoice: 'in_1', amount: '800', refund_amount: '800' })
+    expect((calls[1]!.init.headers as Record<string, string>)['idempotency-key']).toBe('daybound-withdrawal:decl_1:in_1')
   })
 
   it('throws on a Stripe error, without the key in the message', async () => {
