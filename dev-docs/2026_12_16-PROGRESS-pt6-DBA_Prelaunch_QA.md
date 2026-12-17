@@ -67,6 +67,16 @@ pt3 (homepage) and pt5 (dashboard redesign) came from origin/feat/pt3-DBA_Homepa
 
 ## Progress
 
+### 2026-12-17 — Claude (publish prep)
+
+- **State:** tested (rehearsal only, nothing published)
+- **Decision (Behrad, 17.12.2026):** "admin is behrad@bonanza.design, only me can sign up" → ADMIN_EMAIL and SIGNUPS both = behrad@bonanza.design.
+- **Changed:** production keys generated into `~/.daybound-production-secrets.env` (mode 600, outside the repo; ENCRYPTION_KEY_V1, SIGNING_KEY, ADMIN_EMAIL, SIGNUPS) for `wrangler deploy --secrets-file`; remote D1 `daybound` migrated with 0023_passkeys; untracked design snapshot pages moved from `assets/dist/` to `scratch/design-snapshots-assets-dist/` so they are not served publicly (62 public files remain).
+- **Proof:** `wrangler deploy --env production --dry-run` lists all bindings and vars; migration list shows 0023 ✅.
+- **Owner:** Behrad (go for publish)
+- **Blocker:** none
+- **Next:** `npx wrangler deploy --env production --secrets-file ~/.daybound-production-secrets.env`, then live test.
+
 ### 2026-12-17 — Claude (support email)
 
 - **State:** verified
