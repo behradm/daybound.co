@@ -29,3 +29,6 @@ wrangler.production.toml
 # deployment's ids/vars/domain never belong in the public repo — see the
 # workspace CLAUDE.md hard rule 1).
 wrangler.*.toml
+
+# local AI-generated source images (public repo — never commit)
+generated_images/
