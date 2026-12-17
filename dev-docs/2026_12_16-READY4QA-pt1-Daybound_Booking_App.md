@@ -39,9 +39,9 @@ solutions: >
   team, 6) Settings → Booking page look: set colours and a photo, check the booking page,
   7) Settings → Your data: download, then delete the second account. Design work is pt2.
 related_files:
-  - dev-docs/2026_12_16-PROGRESS-pt5-DBA_App.md
+  - dev-docs/2026_12_16-READY4QA-pt5-DBA_App.md
   - dev-docs/2026_12_16-READY4QA-pt4-DBA_MCP_Settings_And_Bookings.md
-  - dev-docs/2026_12_16-PROGRESS-pt3-DBA_Homepage.md
+  - dev-docs/2026_12_16-READY4QA-pt3-DBA_Homepage.md
   - dev-docs/evidence/pt1-Daybound_Booking_App/2026_12_16-Open_Source_Repo_Check.md
   - dev-docs/evidence/pt1-Daybound_Booking_App/2026_12_16-Security_Review.md
   - dev-docs/lessons.md

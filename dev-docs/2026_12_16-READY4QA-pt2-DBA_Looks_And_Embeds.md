@@ -40,9 +40,9 @@ solutions: >
   short MP4 → open your booking link; Event types → Embed → copy each style into a test page;
   check the bottom-right launcher on phone size. Not verified: Safari, real phone, team flows.
 related_files:
-  - dev-docs/2026_12_16-PROGRESS-pt5-DBA_App.md
+  - dev-docs/2026_12_16-READY4QA-pt5-DBA_App.md
   - dev-docs/2026_12_16-READY4QA-pt4-DBA_MCP_Settings_And_Bookings.md
-  - dev-docs/2026_12_16-PROGRESS-pt3-DBA_Homepage.md
+  - dev-docs/2026_12_16-READY4QA-pt3-DBA_Homepage.md
   - dev-docs/2026_12_16-READY4QA-pt1-Daybound_Booking_App.md
   - dev-docs/lessons.md
 claude_plans: []

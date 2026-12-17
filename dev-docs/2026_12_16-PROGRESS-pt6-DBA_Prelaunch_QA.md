@@ -1,6 +1,6 @@
 ---
 date_created: 2026-12-16
-date_edited: 2026-12-16T23:00
+date_edited: 2026-12-17T12:00
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
 status: PROGRESS
 series: daybound-booking-app
@@ -11,8 +11,7 @@ progress:
   start_heading: "## Progress"
   updated_by: Claude
   summary: >
-    Walkthrough of every function on merged main (6d58e1f) running in worktree
-    pt6-DBA_Prelaunch_QA; Google and Microsoft calendar connect wait for keys.
+    Walkthrough done and merged. Open: admin logo on every team page (fix assigned 17.12.2026).
 executive_summary: >
   Check every Daybound function end to end on the merged version before it goes live,
   then connect Google Calendar and Microsoft so calendars can be tested too.
@@ -27,11 +26,12 @@ solutions: >
   PROGRESS → agent walkthrough in Playwright (desktop + iPhone 15 profile), fixes with
   tests on feat/pt6-DBA_Prelaunch_QA; then Google/Microsoft keys; then go live.
 related_files:
+  - dev-docs/2026_12_16-PROGRESS-pt8-DBA_Passkey_Sign_In.md
   - dev-docs/2026_12_16-READY4QA-pt1-Daybound_Booking_App.md
   - dev-docs/2026_12_16-READY4QA-pt2-DBA_Looks_And_Embeds.md
-  - dev-docs/2026_12_16-PROGRESS-pt3-DBA_Homepage.md
+  - dev-docs/2026_12_16-READY4QA-pt3-DBA_Homepage.md
   - dev-docs/2026_12_16-READY4QA-pt4-DBA_MCP_Settings_And_Bookings.md
-  - dev-docs/2026_12_16-PROGRESS-pt5-DBA_App.md
+  - dev-docs/2026_12_16-READY4QA-pt5-DBA_App.md
 claude_plans: []
 tags: [dev-docs, qa, launch]
 ---
@@ -65,6 +65,15 @@ pt3 (homepage) and pt5 (dashboard redesign) came from origin/feat/pt3-DBA_Homepa
 **Open:** Microsoft — Daybound connects Outlook / Microsoft 365 calendars, but has no "Microsoft Teams link" meeting location (only Google Meet, own link, phone, in person). Asked Behrad.
 
 ## Progress
+
+### 2026-12-17 — Claude
+
+- **State:** proposed (fix assigned)
+- **Changed:** Behrad: "add a pt for the bug. it's small you can add it to one of the pts". Walkthrough finding 9 (the admin "Company logo" heads every team booking page, labelled "Daybound"; on the hosted service the operator's logo would show on every customer's team page) is fixed here, in worktree pt6-DBA_Prelaunch_QA.
+- **Proof:** dev-docs/evidence/pt6-DBA_Prelaunch_QA/2026_12_16-Walkthrough.md line 36 and row "Company logo upload".
+- **Owner:** Claude (agent)
+- **Blocker:** none
+- **Next:** fix, tests, merge into local main.
 
 ### 2026-12-16 — Claude (23:00)
 

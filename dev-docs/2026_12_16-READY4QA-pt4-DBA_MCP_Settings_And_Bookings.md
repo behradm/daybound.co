@@ -33,10 +33,10 @@ solutions: >
   that key; ask it to list your bookings and change a meeting type. A Claude.ai / ChatGPT
   connector needs Daybound online over https.
 related_files:
-  - dev-docs/2026_12_16-PROGRESS-pt5-DBA_App.md
+  - dev-docs/2026_12_16-READY4QA-pt5-DBA_App.md
   - dev-docs/2026_12_16-READY4QA-pt1-Daybound_Booking_App.md
   - dev-docs/2026_12_16-READY4QA-pt2-DBA_Looks_And_Embeds.md
-  - dev-docs/2026_12_16-PROGRESS-pt3-DBA_Homepage.md
+  - dev-docs/2026_12_16-READY4QA-pt3-DBA_Homepage.md
   - dev-docs/transcripts/2026_12_16-READY4QA-pt4-DBA_MCP_Settings_And_Bookings-transcrpt.md
   - dev-docs/evidence/pt4-DBA_MCP_Settings_And_Bookings/2026_12_16-MCP_Local_Calls.md
 claude_plans:

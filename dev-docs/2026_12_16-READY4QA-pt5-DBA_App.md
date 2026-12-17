@@ -1,18 +1,17 @@
 ---
 date_created: 2026-12-16
-date_edited: 2026-12-16
-status: PROGRESS
+date_edited: 2026-12-17T12:00
+status: READY4QA
 series: daybound-booking-app
 part: 5
 lineage: ["DBA"]
 progress:
-  start_line: 57
+  start_line: 56
   start_heading: "## Progress"
-  updated_by: Codex
+  updated_by: Claude
   summary: >
-    Pushed the dashboard, bookings and four Settings sections to feat/pt5-DBA_App
-    on GitHub at eb6a801. The local equivalent is 228244c on the original pt2 history.
-    Verify Workers and D1 before release.
+    Merged into local main and all tests pass (1427/1427). Not pushed, not deployed.
+    Next: Behrad QA on localhost.
 executive_summary: >
   Give the host dashboard the homepage’s visual identity and a dedicated place for navigation.
 problem: >
@@ -24,7 +23,7 @@ solutions: >
   Group the links in a responsive sidebar and bring booking links and the agenda together on the overview.
 related_files:
   - dev-docs/2026_12_16-READY4QA-pt2-DBA_Looks_And_Embeds.md
-  - dev-docs/2026_12_16-PROGRESS-pt3-DBA_Homepage.md
+  - dev-docs/2026_12_16-READY4QA-pt3-DBA_Homepage.md
   - dev-docs/2026_12_16-READY4QA-pt4-DBA_MCP_Settings_And_Bookings.md
   - dev-docs/2026_12_16-READY4QA-pt1-Daybound_Booking_App.md
   - dev-docs/lessons.md
@@ -55,6 +54,15 @@ Pt4 owns the MCP settings and bookings work.
 - Use only the committed pt2 baseline. Preserve changes in all other checkouts.
 
 ## Progress
+
+### 2026-12-17 — Claude
+
+- **State:** merged into local main (not pushed, not deployed)
+- **Changed:** Branch feat/pt5-DBA_App (eb6a801) merged into local main as 6d58e1f; pt4 Connected apps re-added to the redesigned API keys page. Renamed to READY4QA.
+- **Proof:** on main 1aaae85: typecheck 0; npm test 1427/1427 (core 907, workers 520 incl. the database tests); cli 43 pass + build.
+- **Owner:** Behrad
+- **Blocker:** none
+- **Next:** Behrad's QA on http://localhost:8787
 
 ### 2026-12-16 — Codex
 

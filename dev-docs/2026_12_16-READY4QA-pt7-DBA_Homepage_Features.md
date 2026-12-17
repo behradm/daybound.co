@@ -1,18 +1,18 @@
 ---
 date_created: 2026-12-16
-date_edited: 2026-12-16
+date_edited: 2026-12-17T12:00
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
-status: PROGRESS
+status: READY4QA
 series: daybound-booking-app
 part: 7
 lineage: ["DBA"]
 progress:
   start_line: 56
   start_heading: "## Progress"
-  updated_by: Codex
+  updated_by: Claude
   summary: >
-    Pushed the five homepage previews and 36-feature directory to GitHub at
-    9390234 on feat/pt7-DBA_Homepage_Features. Awaiting integration.
+    Merged into local main and all tests pass (1427/1427). Not pushed, not deployed.
+    Next: Behrad QA on localhost.
 executive_summary: >
   Let visitors try the key scheduling features, starting with MCP, and find
   the rest on one searchable page.
@@ -23,7 +23,7 @@ evidence: >
 solutions: >
   A single homepage preview with five tabs and a separate directory with linked headings.
 related_files:
-  - dev-docs/2026_12_16-PROGRESS-pt3-DBA_Homepage.md
+  - dev-docs/2026_12_16-READY4QA-pt3-DBA_Homepage.md
   - dev-docs/2026_12_16-READY4QA-pt2-DBA_Looks_And_Embeds.md
   - dev-docs/2026_12_16-READY4QA-pt4-DBA_MCP_Settings_And_Bookings.md
   - dev-docs/2026_12_16-PROGRESS-pt6-DBA_Prelaunch_QA.md
@@ -54,6 +54,15 @@ The full list lives at `/features`. Keep the booking flow and guest profiles int
 | The agent breaks down the feature set (content, claims checked); graphics minimal with placeholders; the design agent completes the visuals later on this feature branch | Behrad, 16.12.2026 | "don't spend so much on graphic. reason i pulled you in this to break down the feature set properly. i ask the design agent to complete. in a feature branch much better" |
 
 ## Progress
+
+### 2026-12-17 — Claude
+
+- **State:** merged into local main (not pushed, not deployed)
+- **Changed:** origin/feat/pt7-DBA_Homepage_Features (9390234) merged; 3 workers tests that leaked a changed address between tests fixed (6ab466c, merged as 1aaae85). Renamed to READY4QA.
+- **Proof:** on main 1aaae85: typecheck 0; npm test 1427/1427 (core 907, workers 520 incl. the database tests); cli 43 pass + build.
+- **Owner:** Behrad
+- **Blocker:** none
+- **Next:** Behrad's QA on http://localhost:8787
 
 ### 2026-12-16 — Codex
 
