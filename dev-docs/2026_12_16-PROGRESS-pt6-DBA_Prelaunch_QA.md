@@ -67,6 +67,13 @@ pt3 (homepage) and pt5 (dashboard redesign) came from origin/feat/pt3-DBA_Homepa
 
 ## Progress
 
+### 2026-12-17 — Claude (sign-up list)
+
+- **State:** deployed
+- **Decision (Behrad, 17.12.2026):** "whitelist: jarek@bonanza.design as well" → production SIGNUPS = `behrad@bonanza.design,jarek@bonanza.design` (secret updated; local secrets file updated). Jarek is not admin.
+- **Proof:** `wrangler secret put SIGNUPS --env production` succeeded; daybound.co/login 200.
+- **Next:** Behrad's live test continues.
+
 ### 2026-12-17 — Claude (first publish)
 
 - **State:** deployed
