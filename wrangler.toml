@@ -288,7 +288,7 @@ STRIPE_PORTAL_CONFIGURATION = "bpc_1UngaDL5qpY9wco0BVMV6OuZ"
 # The payment page (pt9, § 312j BGB) needs the TEST publishable key (pk_test_…,
 # Stripe dashboard → Developers → API keys). Not a secret. Until it is set,
 # the plan page answers "Payments are not set up yet".
-#STRIPE_PUBLISHABLE_KEY = "pk_test_…"
+STRIPE_PUBLISHABLE_KEY = "pk_test_51K8jmCL5qpY9wco0lZB4nKuAvkymb0KVN06nSfHciPRVOdIxnZbY4jISXlfGFmT5teonFZ6orHSPWV5hd1wmD52K00G2r5llSz"
 LEGAL_OPERATOR = "Bonanza Design GmbH"
 LEGAL_ADDRESS = "c/o The Delta Campus\nDonaustraße 44\n12043 Berlin\nGermany"
 LEGAL_REPRESENTATIVE = "Abbas Mirafshar (Managing Director)"

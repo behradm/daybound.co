@@ -114,6 +114,16 @@ All open questions closed 17.12.2026.
 
 ## Progress
 
+### 2026-12-17 — Claude (Codex review rounds 1–5, test copy redeployed)
+
+- **State:** Codex review PASS (round 5); deployed to staging.daybound.co only.
+- **Changed:** Codex review of the whole build (main + pt9). Round 1 FAIL: double subscriptions from 2 payment tabs; renewed-yearly cancellation ignored the 1-month notice; exempt managers opened bookings for unpaid teammates. Fixed in cabdeb9, 95fe5d1, c52318a, 6c7c1e2: compare-and-set plan record + 5-minute reconciler (duplicates refunded and cancelled, recorded before acting); one customer cancellation path (Daybound form / "Cancel plan" button via inbox link; cancel removed from the Stripe portal, config bpc_1UngaDL5qpY9wco0BVMV6OuZ refreshed: cancel False, card True, invoices True); ends from outside Daybound raise a durable support alert with the refund basis; durable email outbox (0028); host entitlement checked at both booking-host write points. Redesign, security and data checks: no findings.
+- **Proof:** Tests 1710 passed (re-run by Claude); no Stripe key in commits; Codex round 5 verbatim "VERDICT: PASS". Staging: migrations 0025–0028 applied; STRIPE_PUBLISHABLE_KEY (test, public) set in [env.staging.vars]; deployed; /, /login, /terms, /cancel-contract, /withdraw-contract, /imprint, booking page 200; footer links present; production home 200.
+- **Open choices (agent's, not Behrad's):** failed emails retried 1 day then dropped with a log line; emailing support stays a way to cancel (lawyer); outside-end alert even at €0.
+- **Owner:** Behrad
+- **Blocker:** none
+- **Next:** Behrad runs the new payment page and the inbox cancel on staging; then go-live steps.
+
 ### 2026-12-17 — Claude (Codex round 4: 3 new findings)
 
 - **"Cancel plan" goes through the inbox too** (Behrad's rule): the button sends the same single-use link as the public form to the account's own address (nothing to type), the page says "Check your inbox", nothing changes until the link's confirmation button. Same limit as the form (3 an hour per address). Terms updated. Replaces round 3's skip-the-inbox choice.
