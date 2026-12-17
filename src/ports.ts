@@ -270,6 +270,13 @@ export interface AccountRepository {
   imageInUse(key: string): Promise<boolean>
   /** Whether any user or team still points at this background video key. */
   videoInUse(key: string): Promise<boolean>
+  /**
+   * "End all access": every browser session, API key and connected-app grant
+   * (with its unused authorization codes and spent refresh tokens) of the
+   * user, in one D1 batch — all of it or none. Passkeys and the account
+   * itself stay, so the owner can sign in again.
+   */
+  revokeAllAccess(userId: string): Promise<void>
 }
 
 export interface UserRepository {

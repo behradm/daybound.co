@@ -201,6 +201,16 @@ export function createAccountRepository(session: D1DatabaseSession): AccountRepo
       return 'deleted'
     },
 
+    async revokeAllAccess(userId) {
+      await session.batch([
+        q(`DELETE FROM sessions WHERE user_id = ?1`, userId),
+        q(`DELETE FROM api_keys WHERE user_id = ?1`, userId),
+        q(`DELETE FROM oauth_spent_refresh_tokens WHERE grant_id IN (SELECT id FROM oauth_grants WHERE user_id = ?1)`, userId),
+        q(`DELETE FROM oauth_grants WHERE user_id = ?1`, userId),
+        q(`DELETE FROM oauth_codes WHERE user_id = ?1`, userId),
+      ])
+    },
+
     async upcomingBookingIdsOnDeletedEventTypes(userId, now) {
       const rows = await session
         .prepare(

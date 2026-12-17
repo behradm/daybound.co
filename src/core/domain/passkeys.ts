@@ -11,7 +11,7 @@
  */
 
 import type { Session } from './types.js'
-import { describeUserAgent } from './auth-service.js'
+import { RECENT_SIGN_IN_MS, describeUserAgent, hasRecentSignIn } from './auth-service.js'
 
 /** How long a passkey prompt stays answerable. One challenge, one use, then gone. */
 export const PASSKEY_CHALLENGE_TTL_MS = 5 * 60 * 1000
@@ -19,9 +19,10 @@ export const PASSKEY_CHALLENGE_TTL_MS = 5 * 60 * 1000
 /**
  * Adding or removing a passkey needs a sign-in this recent. A session left
  * open on a shared computer must not be enough to plant a passkey that keeps
- * someone else signed in to the account after the session ends.
+ * someone else signed in to the account after the session ends. The same
+ * rule as every other sensitive action (`RECENT_SIGN_IN_MS`).
  */
-export const PASSKEY_FRESH_SESSION_MS = 15 * 60 * 1000
+export const PASSKEY_FRESH_SESSION_MS = RECENT_SIGN_IN_MS
 
 /** Passkeys per account. Generous for phones, laptops and security keys; bounds the table. */
 export const MAX_PASSKEYS_PER_USER = 10
@@ -54,9 +55,9 @@ export function relyingParty(baseUrl: string): RelyingParty {
   return { id: url.hostname, origin: url.origin }
 }
 
-/** True when the session began recently enough to add or remove a passkey. */
+/** True when the session began recently enough to add or remove a passkey (`hasRecentSignIn`). */
 export function sessionIsFresh(session: Pick<Session, 'createdAt'>, now: number): boolean {
-  return now - session.createdAt <= PASSKEY_FRESH_SESSION_MS && session.createdAt <= now
+  return hasRecentSignIn(session, now)
 }
 
 /**

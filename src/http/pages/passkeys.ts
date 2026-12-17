@@ -79,7 +79,7 @@ export function passkeysSection(d: {
 
   const full = d.panel.list.length >= MAX_PASSKEYS_PER_USER
   const add = !d.panel.fresh
-    ? `<p class="pu-muted" data-passkey-stale>To add or remove a passkey, sign in again first: it needs a sign-in from the last ${minutes} minutes. Sign out, sign in with your email link or a passkey, and come back here.</p>`
+    ? `<p class="pu-muted" data-passkey-stale>To add or remove a passkey, sign in again first: it needs a sign-in from the last ${minutes} minutes. <a href="/login?again=account">Sign in again</a> with your email link or a passkey and you come straight back here.</p>`
     : full
       ? `<p class="pu-muted">You have ${MAX_PASSKEYS_PER_USER} passkeys, the most an account can have. Remove one to add another.</p>`
       : `<form method="post" action="/dashboard/settings/passkeys" data-passkey-register hidden style="margin-top:1rem">

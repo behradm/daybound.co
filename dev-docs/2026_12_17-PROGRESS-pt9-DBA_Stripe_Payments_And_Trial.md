@@ -102,6 +102,15 @@ All open questions closed 17.12.2026.
 
 ## Progress
 
+### 2026-12-17 — Claude (step 1 live)
+
+- **State:** deployed
+- **Changed:** homepage per-person prices (Monthly €4, Yearly €3 a month / €36, VAT included), comparison table per person (€36 / €216), all 4 "Start 14-day trial" buttons → new /coming-soon page; Solo/Team wording removed (commit 606e654, fast-forwarded into main).
+- **Proof:** 1486 tests pass; production version 906b8807-bdcc-4444-a96d-9b55d9cbe201; live /, /coming-soon, /features, /calendly-alternative, /imprint, /privacy, /login, /behrad/30-min all 200; live homepage has 4 trial buttons pointing to /coming-soon.
+- **Owner:** Behrad
+- **Blocker:** none
+- **Next:** step 2, Stripe connection — needs Stripe test keys from Behrad.
+
 ### 2026-12-17 — Claude
 
 - **State:** proposed
@@ -109,7 +118,7 @@ All open questions closed 17.12.2026.
 - **Proof:** see Evidence.
 - **Owner:** Behrad
 - **Blocker:** open questions above.
-- **Next:** Behrad says go to build (coming-soon page first, then Stripe).
+- **Next:** Behrad says go to build (coming-soon page first, then Stripe). (Done 17.12.2026: go given; step 1 live.)
 
 ### 2026-12-17 — Claude (build, Stripe payments)
 

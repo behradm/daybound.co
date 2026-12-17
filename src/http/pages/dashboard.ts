@@ -271,6 +271,23 @@ export interface LoginPageData {
    * States the instance's policy, never anything about a given address.
    */
   signupsOpen?: boolean
+  /**
+   * A sensitive action sent the person here because their sign-in is too
+   * old (the 15-minute rule): say why, and that they come straight back.
+   */
+  again?: boolean
+}
+
+/** Settings → Account after a "sign in again" detour (REAUTH_TARGETS.account). */
+export const SIGNED_IN_AGAIN_NOTICE =
+  'You signed in again. For the next 15 minutes you can download your data, delete your account, add or remove passkeys and end all access. Do it again below.'
+
+/** Why a sensitive action needs a fresh sign-in, and the way to get one, for the pages that hold such actions. */
+function reauthCallout(target: 'account' | 'api-keys', what: string): string {
+  return `<div class="pu-callout" role="note" data-reauth style="margin:0 0 1rem">
+      <p style="margin:0">${what} needs a sign-in from the last 15 minutes, to keep your account safe if someone else uses this browser.
+      <a href="/login?again=${target}">Sign in again</a> with your email link or a passkey and you come straight back here.</p>
+    </div>`
 }
 
 /**
@@ -299,6 +316,15 @@ export interface LoginPageData {
  */
 export function loginPage(d: LoginPageData): string {
   const mark = `<a class="pu-mark" href="/" style="display:inline-block;margin-bottom:1rem">${escapeHtml(d.brandName.toLowerCase())}<span>:</span></a>`
+  const heading = d.again
+    ? `<h1>Confirm it&rsquo;s you</h1>
+  <p class="pu-muted" data-again>For your safety, this step needs a sign-in from the last 15 minutes. Sign in again with your email link or a passkey and you come straight back to finish it.</p>`
+    : `<h1>${d.signupsOpen ? 'Sign in or create an account' : 'Sign in'}</h1>
+  <p class="pu-muted">${
+    d.signupsOpen
+      ? 'No password. Enter your email and we send a link that works once &mdash; the same link creates your account if you are new.'
+      : 'No password. We email you a link that works once.'
+  }</p>`
   const body = d.sent
     ? `${mark}
   <h1>Check your inbox</h1>
@@ -310,12 +336,7 @@ export function loginPage(d: LoginPageData): string {
   }
   <p style="margin-top:1.25rem"><a class="pu-btn pu-btn-ghost" href="/login">Back to sign in</a></p>`
     : `${mark}
-  <h1>${d.signupsOpen ? 'Sign in or create an account' : 'Sign in'}</h1>
-  <p class="pu-muted">${
-    d.signupsOpen
-      ? 'No password. Enter your email and we send a link that works once &mdash; the same link creates your account if you are new.'
-      : 'No password. We email you a link that works once.'
-  }</p>
+  ${heading}
   <form method="post" action="/login">
     <label for="email">Email</label>
     <input id="email" name="email" type="email" required aria-required="true" autocomplete="email webauthn"
@@ -2417,6 +2438,8 @@ export interface ApiKeysPageData extends DashboardChrome {
   errors?: Record<string, string>
   /** Apps connected with OAuth (an MCP connector such as Claude or ChatGPT). */
   apps?: OAuthGrantListing[]
+  /** Whether the session's sign-in is recent enough to create a key (the 15-minute rule); the route enforces it. */
+  recentSignIn?: boolean
 }
 
 /**
@@ -2471,6 +2494,7 @@ export function apiKeysPage(d: ApiKeysPageData): string {
   <form class="pu-card" method="post" action="/dashboard/api-keys" style="margin-top:1.5rem">
     ${csrfField(d.csrf)}
     <h2>Create a key</h2>
+    ${d.recentSignIn === false ? reauthCallout('api-keys', 'Creating a key') : ''}
     <label for="name">Name</label>
     <input id="name" name="name" required aria-required="true" maxlength="80"
            placeholder="Laptop CLI" value="${escapeHtml(d.nameValue ?? '')}"${describedBy('name', errors)}>
@@ -3001,6 +3025,8 @@ export function settingsPage(d: SettingsPageData): string {
   const companyValue = d.companyValue ?? d.user.company ?? ''
   const companyUrlValue = d.companyUrlValue ?? d.user.companyUrl ?? ''
 
+  // The 15-minute rule, for the page to say so before a click (the routes enforce it).
+  const recentSignIn = d.passkeys?.fresh !== false
   const section = d.section ?? (d.lookFocus ? 'appearance'
     : errors[DELETE_ERROR_KEY] || errors.passkey ? 'account'
     : errors.channel || errors.digest_hour || d.channelDraft ? 'notifications'
@@ -3154,18 +3180,26 @@ export function settingsPage(d: SettingsPageData): string {
   </div>
   <div ${pane('account')}>
     ${result('account')}
+    ${recentSignIn ? '' : reauthCallout('account', 'Downloading your data, deleting your account, adding or removing a passkey and ending all access each')}
     <section class="pu-card" aria-label="Sign-in sessions">
       <h2>Sign-in &amp; sessions</h2>
       <p>Signed in as <code>${escapeHtml(d.user.email)}</code><br>
         <span class="pu-muted">The sign-in address can&rsquo;t be changed here.</span></p>
+      <p class="pu-muted" data-access-controls>Sign out everywhere ends every browser sign-in, this one included, but API keys and connected apps keep working until you revoke them under <a href="/dashboard/api-keys">API keys</a>, and removing a passkey stops it signing in without signing anyone out.</p>
       <form class="db-sessions" method="post" action="/logout/everywhere">
         ${csrfField(d.csrf)}
         <button class="pu-btn pu-btn-ghost" type="submit">Sign out everywhere</button>
         <span class="pu-muted">Includes this device.</span>
       </form>
+      <form class="db-sessions" method="post" action="/dashboard/settings/end-all-access" style="margin-top:.75rem"
+            onsubmit="return confirm('End all access? Every browser is signed out, and every API key and connected app stops working.')">
+        ${csrfField(d.csrf)}
+        <button class="pu-btn pu-btn-danger" type="submit">End all access</button>
+        <span class="pu-muted">For emergencies: signs out every browser and turns off every API key and connected app at once. Your passkeys and email link still sign you back in.</span>
+      </form>
     </section>
     ${d.passkeys ? passkeysSection({ csrf: d.csrf, tz: d.user.tz, panel: d.passkeys, errors }) : ''}
-    ${accountDataSection({ csrf: d.csrf, email: d.user.email, errors })}
+    ${accountDataSection({ csrf: d.csrf, email: d.user.email, errors, recentSignIn })}
   </div>
 </section>` +
     shellBottom(d.brandName)

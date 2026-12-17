@@ -21,7 +21,7 @@
 import { Hono, type Context } from 'hono'
 import type { EnginePorts } from '../ports.js'
 import type { Session, User } from '../core/domain/types.js'
-import { csrfTokenFor, sessionCookieNamesToRead, verifyCsrf } from '../core/domain/auth-service.js'
+import { csrfTokenFor, hasRecentSignIn, sessionCookieNamesToRead, verifyCsrf } from '../core/domain/auth-service.js'
 import { validateSession } from '../core/domain/auth-flows.js'
 import {
   AUTH_CODE_TTL_MS,
@@ -44,6 +44,7 @@ import { limitFor, rateLimitIp } from './abuse-limits.js'
 import { flowCookie, flowCookieName, readCookie } from './dashboard-routes.js'
 import { CSRF_FIELD } from './pages/dashboard.js'
 import { consentPage, oauthErrorPage } from './pages/oauth.js'
+import { accessWords, sendAccountChangeAlert } from './security-alerts.js'
 
 /** Registrations per network per hour. A client registers once per install. */
 export const OAUTH_REGISTER_IP_LIMIT = { limit: 20, windowSeconds: 3600 }
@@ -312,23 +313,8 @@ export function buildOAuthRoutes(ports: EnginePorts): App {
     }
   }
 
-  app.get('/oauth/authorize', async (c) => {
-    c.header('cache-control', 'no-store')
-    const url = new URL(c.req.url)
-    const check = await checkAuthorize((n) => url.searchParams.get(n))
-    if (check.kind === 'page') return c.html(oauthErrorPage(brandName, check.message), 400)
-    if (check.kind === 'redirect') return c.redirect(check.location, 302)
-
-    const auth = await currentSession(c)
-    if (!auth) {
-      // Sign in first, then come back to this exact request (startSession
-      // reads the cookie; oauthReturnPath only accepts /oauth/authorize?…).
-      const back = encodeURIComponent(`/oauth/authorize${url.search}`)
-      c.header('set-cookie', flowCookie(returnCookie, back, RETURN_COOKIE_TTL_S, secureCookies))
-      return c.redirect('/login', 302)
-    }
-
-    const r = check.req
+  /** The authorize request's parameters, as the consent form posts them back. */
+  function authorizeParams(r: AuthorizeRequest): Record<string, string> {
     const params: Record<string, string> = {
       client_id: r.clientId,
       redirect_uri: r.redirectUri,
@@ -339,6 +325,36 @@ export function buildOAuthRoutes(ports: EnginePorts): App {
       resource: r.resource,
     }
     if (r.state !== null) params['state'] = r.state
+    return params
+  }
+
+  /**
+   * Sign in (again), then come back to this exact request: startSession
+   * reads the cookie, and oauthReturnPath only accepts /oauth/authorize?….
+   * `again` is the "confirm it's you" sign-in, for a session that is signed
+   * in but too long ago to let a new app in (the 15-minute rule).
+   */
+  function signInThenReturn(c: Ctx, search: string, again: boolean, status: 302 | 303 = 302): Response {
+    const back = encodeURIComponent(`/oauth/authorize${search}`)
+    c.header('set-cookie', flowCookie(returnCookie, back, RETURN_COOKIE_TTL_S, secureCookies))
+    return c.redirect(again ? '/login?again=app' : '/login', status)
+  }
+
+  app.get('/oauth/authorize', async (c) => {
+    c.header('cache-control', 'no-store')
+    const url = new URL(c.req.url)
+    const check = await checkAuthorize((n) => url.searchParams.get(n))
+    if (check.kind === 'page') return c.html(oauthErrorPage(brandName, check.message), 400)
+    if (check.kind === 'redirect') return c.redirect(check.location, 302)
+
+    const auth = await currentSession(c)
+    if (!auth) return signInThenReturn(c, url.search, false)
+    // Letting an app in is lasting access: ask for the recent sign-in
+    // before showing the consent screen, not after the person has chosen.
+    if (!hasRecentSignIn(auth.session, ports.clock.now())) return signInThenReturn(c, url.search, true)
+
+    const r = check.req
+    const params = authorizeParams(r)
     return c.html(
       consentPage({
         brandName,
@@ -379,6 +395,12 @@ export function buildOAuthRoutes(ports: EnginePorts): App {
       to.searchParams.set('error_description', 'The account owner cancelled.')
       return c.redirect(to.toString(), 302)
     }
+    // Enforced here too, not only on the screen: the consent page may have
+    // sat open past the 15 minutes. Back to the consent screen after the
+    // sign-in, where the person approves again; no code is issued now.
+    if (!hasRecentSignIn(auth.session, ports.clock.now())) {
+      return signInThenReturn(c, `?${new URLSearchParams(authorizeParams(r)).toString()}`, true, 303)
+    }
 
     // The person may narrow what the app asked for, never widen it.
     const scopes = field('access') === 'write' && r.scopes.includes('write') ? ['read', 'write'] : ['read']
@@ -398,6 +420,11 @@ export function buildOAuthRoutes(ports: EnginePorts): App {
       },
       now,
     )
+    await sendAccountChangeAlert(ports, auth.user, 'app_connected', {
+      name: r.clientName,
+      access: accessWords(scopes),
+      userAgent: c.req.header('user-agent'),
+    })
     to.searchParams.set('code', code)
     return c.redirect(to.toString(), 302)
   })

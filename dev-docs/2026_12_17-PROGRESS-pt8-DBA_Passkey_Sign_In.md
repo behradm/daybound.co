@@ -70,6 +70,15 @@ See frontmatter `evidence`.
 
 ## Progress
 
+### 2026-12-17 — Claude (security hardening live)
+
+- **State:** deployed
+- **Changed:** fixes from dev-docs/evidence/pt8-DBA_Passkey_Sign_In/2026_12_17-Security_Review.md (commit 95ea0c0, merged 7ee568a): 15-minute recent sign-in for export, account deletion, API key creation and app grants ("Confirm it's you" then back to the action); owner emails on passkey add/remove, API key creation, app approval; "End all access" button (sessions + keys + app grants); passkey tests (renamed origin test, invalid signature, zero counter, concurrent challenge — no bug found); Content-Security-Policy-Report-Only header.
+- **Proof:** tsc OK; 1525 tests pass on merged main; production version 27a115a5-8bcb-43f5-b0df-9b5a4c7402de; live /, /coming-soon, /login, /behrad/30-min, /imprint, /privacy, /features 200, /dashboard 302 signed out; report-only policy header present.
+- **Owner:** Behrad
+- **Blocker:** none
+- **Next:** Behrad tries "Confirm it's you" (export after 15 min) and the passkey test. Not changed, owner's call: email link alone still signs in. CI .github/workflows/ci.yml uses Node 20 while Wrangler needs 22+ (our GitHub login cannot push workflow files).
+
 ### 2026-12-17 — Claude (merge)
 
 - **State:** merged into local main (not pushed, not deployed)
