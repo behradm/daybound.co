@@ -110,6 +110,17 @@ All open questions closed 17.12.2026.
 
 ## Progress
 
+### 2026-12-17 — Claude (consumer-law items, Opus agent)
+
+- **State:** implemented + tested locally (commit c6fa91e; not deployed anywhere)
+- **Changed:** own payment page (Stripe Checkout elements mode) with button "Order with obligation to pay (Zahlungspflichtig bestellen)", pre-button summary and required terms tick box (consent stored); order confirmation email with terms, withdrawal instructions and model form; "Cancel contracts here" and "Withdraw from contract here" in every footer, no sign-in, rate-limited (10/hour per network, 3/hour per email), same page whether or not an account matches, "Keep my plan" undo for the owner; withdrawal within 14 days cancels now and refunds in full; migration 0025_consumer_contracts.sql; terms updated.
+- **Proof:** re-run by Claude: tsc OK, Tests 1632 passed (1632); no sk_test/sk_live key in commits since ae1dfbd. Agent: local preview created a Stripe test session (2 people, €0 due, 14-day trial, tax on), not paid.
+- **Open choices (agent's, not Behrad's):** English label first with German in brackets; everyone treated as consumer for withdrawal; 100% refund on withdrawal; a later wished end date ends the plan on that date with charge up to that day; extraordinary cancellation set to period end + support review; support reply promise 2 working days (14 days for extraordinary); people count chosen on plan page only; footer links hidden on embedded booking pages; abuse risk: anyone knowing a customer's email can end the plan in the first 14 days (owner emailed, manual restore).
+- **For the lawyer:** German wording of the withdraw button; § 312j layout; 14-day deadline counting (end of 14th day, Berlin time); terms say a consumer pays for days used before withdrawing but the code refunds in full — must match; email as durable medium; extraordinary cancellation handling.
+- **Owner:** Behrad
+- **Blocker:** STRIPE_PUBLISHABLE_KEY not set on staging (payment page shows "Payments are not set up yet" until it is); migration 0025 not applied to staging.
+- **Next:** Behrad provides the test publishable key; then Claude applies 0025 + deploys staging and re-runs the payment tests.
+
 ### 2026-12-17 — Claude (consumer-law build: order button, order email, cancel and withdraw buttons)
 
 - **State:** implemented + tested locally (not merged, not deployed; all inert while BILLING_ENABLED is off)
