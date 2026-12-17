@@ -85,19 +85,27 @@ Punctual talks to Google Calendar and Microsoft 365 using **your own** OAuth
 application. That is more setup than a hosted service, and it is also why no
 one else can see your calendar data.
 
+Google and Microsoft are used **only to connect calendars**. Nobody signs in
+through them: people sign in with an email link or a passkey (Face ID, a
+fingerprint or the device PIN, added under Settings → Account). If you set up
+an older version, the `purpose=identity` and `/callback/identity` redirect
+URIs and Microsoft's `xms_edov` claim are no longer used; you can remove them.
+
+Passkeys are tied to the host name in `BASE_URL`. If you move the instance to
+another domain, existing passkeys stop working there and people sign in with
+the email link and add a new passkey. A passkey made on `http://localhost`
+never works on your real domain, by design.
+
 ### Google
 
 1. In [Google Cloud Console](https://console.cloud.google.com/), create a
    project and enable the **Google Calendar API**.
 2. Configure the OAuth consent screen. While it is unverified you can add up to
    100 test users, which is plenty for a team.
-3. Create an **OAuth client ID** of type *Web application* with both redirect
-   URIs below registered — sign-in and calendar connect are deliberately
-   separate flows, so a leaked code for one can never be exchanged against
-   the other's endpoint:
+3. Create an **OAuth client ID** of type *Web application* with this
+   redirect URI registered:
 
 ```
-https://<your-worker-url>/auth/google/callback?purpose=identity
 https://<your-worker-url>/auth/google/callback?purpose=calendar
 ```
 
@@ -124,31 +132,18 @@ screen shows an "unverified app" warning; for an internal team that is fine.
    with a query string ("URL may not contain a query string") — a limit that
    also applies later, on the **Authentication** blade, unlike Google. So:
    register with a bare URI first, `https://<your-worker-url>/auth/microsoft/callback`,
-   then go to **Authentication** → **Add URI** and add both real ones (path
-   segments, not query params — this is the one place Microsoft's redirect
+   then go to **Authentication** → **Add URI** and add the real one (a path
+   segment, not a query param — this is the one place Microsoft's redirect
    URI shape differs from Google's):
    ```
-   https://<your-worker-url>/auth/microsoft/callback/identity
    https://<your-worker-url>/auth/microsoft/callback/calendar
    ```
-   Remove the bare placeholder once both are in. Also on this blade: enable
-   **ID tokens** under "Implicit grant and hybrid flows" — the identity flow
-   needs it.
+   Remove the bare placeholder once it is in.
 3. Grant delegated Graph permissions (**API permissions** → Add a permission
    → Microsoft Graph → Delegated): `openid`, `email`, `profile` (usually
    already present), `offline_access`, `Calendars.ReadWrite`. No admin
    consent needed — these are all per-user delegated grants.
-4. **Required for "Continue with Microsoft" sign-in:** add the `xms_edov`
-   optional claim. **Token configuration** → **Add optional claim** → token
-   type **ID** → tick `email` and `xms_edov` → Add (accept the prompt to add
-   the Graph `email` permission). `xms_edov` ("email domain owner verified")
-   is `true` only when Microsoft has verified that the account's tenant owns
-   its email domain. Without it the email in the token proves nothing — any
-   Entra tenant can set a user's address to someone else's — so Daybound
-   refuses a Microsoft sign-in whose ID token lacks `xms_edov: true` and tells
-   the person to use the email link instead. Connecting a Microsoft
-   *calendar* from a signed-in account does not depend on it.
-5. Set `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET` the same way.
+4. Set `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET` the same way.
 
 ## 6. Email (optional, but you want it)
 
@@ -372,7 +367,7 @@ rather than take our word for it.
 
 ## Troubleshooting
 
-**"unverified app" on Google sign-in.** Expected until Google finishes
+**"unverified app" when connecting a Google calendar.** Expected until Google finishes
 verification. Add yourself as a test user on the consent screen.
 
 **Emails are not arriving, and you bound Cloudflare Email Service.** They are

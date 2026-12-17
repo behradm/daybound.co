@@ -69,6 +69,7 @@ export interface Repositories {
   settings: SettingsRepository
   account: AccountRepository
   oauth: OAuthRepository
+  passkeys: PasskeyRepository
 
   /** Counts for the opt-in telemetry ping (ADR-0006 §5). Nothing identifying. */
   telemetryCounts(): Promise<{ users: number; eventTypes: number; bookings: number }>
@@ -157,6 +158,66 @@ export interface OAuthRepository {
   listForUser(userId: string): Promise<OAuthGrantListing[]>
   /** The grant and its spent-token record. */
   deleteGrant(grantId: string): Promise<void>
+}
+
+/**
+ * A registered passkey (migration 0023). Only the PUBLIC key: nothing here
+ * signs anyone in on its own.
+ */
+export interface Passkey {
+  id: string
+  userId: string
+  /** base64url, exactly as the browser reports it. */
+  credentialId: string
+  /** base64url of the COSE public key. */
+  publicKey: string
+  /** The authenticator's signature counter at the last sign-in (many always report 0). */
+  counter: number
+  transports: string[]
+  deviceType: 'singleDevice' | 'multiDevice'
+  /** Synced to the person's cloud keychain (multi-device passkeys only). */
+  backedUp: boolean
+  name: string
+  createdAt: number
+  lastUsedAt: number | null
+}
+
+/** One passkey ceremony in progress, keyed by the hash of a token in the browser's cookie. */
+export interface WebAuthnChallenge {
+  tokenHash: string
+  purpose: 'register' | 'authenticate'
+  /** base64url, as sent to the browser. */
+  challenge: string
+  /** Registration only: who asked, and from which session. */
+  userId: string | null
+  sessionHash: string | null
+  expiresAt: number
+  createdAt: number
+}
+
+/** Passkey storage (migration 0023). */
+export interface PasskeyRepository {
+  listForUser(userId: string): Promise<Passkey[]>
+  byCredentialId(credentialId: string): Promise<Passkey | null>
+  /**
+   * Store a new passkey unless the user already has `maxPerUser` (checked in
+   * the same statement) or the credential is registered already, to anyone.
+   */
+  create(passkey: Passkey, maxPerUser: number): Promise<'created' | 'duplicate' | 'limit'>
+  /** The user's own passkey only. False when there is no such row. */
+  rename(id: string, userId: string, name: string): Promise<boolean>
+  /** The user's own passkey only. False when there is no such row. */
+  delete(id: string, userId: string): Promise<boolean>
+  /**
+   * After a verified sign-in: move the counter from `from` to `to` and record
+   * the use — only if the row still holds `from`, so two sign-ins racing on
+   * one assertion cannot both win. False when another write got there first.
+   */
+  recordUse(id: string, from: number, to: number, backedUp: boolean, at: number): Promise<boolean>
+  /** Also sweeps expired challenges. */
+  createChallenge(challenge: WebAuthnChallenge, now: number): Promise<void>
+  /** Single-use: deletes the row and returns it, or null when it is gone, expired or for another purpose. */
+  consumeChallenge(tokenHash: string, purpose: WebAuthnChallenge['purpose'], now: number): Promise<WebAuthnChallenge | null>
 }
 
 /**
@@ -891,11 +952,11 @@ export interface CalendarProviders {
 /**
  * Where OAuth client credentials come from. In OSS, environment variables —
  * the self-hoster brings their own app. In cloud, our verified applications.
- * Identity and calendar are separate scopes for the same client (ADR-0005 §1).
+ * Used to connect calendars only; nobody signs in through a provider (pt8).
  */
 export interface OAuthCredentials {
   forProvider(name: CalendarProviderName): { clientId: string; clientSecret: string } | null
-  redirectUri(name: CalendarProviderName, purpose: 'identity' | 'calendar'): string
+  redirectUri(name: CalendarProviderName, purpose: 'calendar'): string
 }
 
 // ---------------------------------------------------------------------------
@@ -975,8 +1036,7 @@ export interface BlobCache {
 /**
  * Who may CREATE an account on this deployment. Existing users always sign
  * in regardless — this gates the find-or-create's create branch only, which
- * both the magic-link and OAuth identity flows funnel through
- * (`consumeMagicLink` in core/domain/auth-flows.ts).
+ * only the email link reaches (`consumeMagicLink` in core/domain/auth-flows.ts).
  *
  *  - 'open':      anyone (the default — a fresh self-host must let its own
  *                 operator register before anything else exists)

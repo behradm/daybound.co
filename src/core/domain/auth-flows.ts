@@ -253,9 +253,9 @@ export async function consumeMagicLink(
   const timezone = validTimeZoneOrNull(record.timezone) ?? validTimeZoneOrNull(input.timezone) ?? 'UTC'
   let user = existing
   if (!user) {
-    // The single authoritative signup gate: every account-creating flow
-    // (magic link AND OAuth identity, which redeems a synthetic link) funnels
-    // through this branch, so a policy check anywhere else is only UX.
+    // The single authoritative signup gate: the email link is the only
+    // account-creating flow (a passkey signs in to an account that already
+    // exists), so a policy check anywhere else is only UX.
     if (!signupAllowed(email, deps.signupPolicy)) return { ok: false, reason: 'signups_closed' }
     // Who is created as admin. With ADMIN_EMAIL set, exactly that address
     // and nobody else — on a shared instance strangers sign up, and "first

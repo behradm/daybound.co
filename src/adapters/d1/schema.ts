@@ -374,6 +374,43 @@ export const magicLinkTokens = sqliteTable(
   (t) => [index('magic_link_expiry_idx').on(t.expiresAt)],
 )
 
+// Passkeys (migration 0023). Only the public key is stored.
+export const passkeys = sqliteTable(
+  'passkeys',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').notNull(),
+    // base64url, as the browser reports it.
+    credentialId: text('credential_id').notNull(),
+    // base64url of the COSE public key.
+    publicKey: text('public_key').notNull(),
+    counter: integer('counter').notNull().default(0),
+    transportsJson: text('transports_json').notNull().default('[]'),
+    deviceType: text('device_type').notNull(),
+    backedUp: integer('backed_up').notNull().default(0),
+    name: text('name').notNull(),
+    createdAt: integer('created_at').notNull(),
+    lastUsedAt: integer('last_used_at'),
+  },
+  (t) => [uniqueIndex('passkeys_credential_idx').on(t.credentialId), index('passkeys_user_idx').on(t.userId)],
+)
+
+// One row per passkey ceremony in progress; single-use, short-lived (migration 0023).
+export const webauthnChallenges = sqliteTable(
+  'webauthn_challenges',
+  {
+    // SHA-256 of the random token in the browser's HttpOnly cookie.
+    tokenHash: text('token_hash').primaryKey(),
+    purpose: text('purpose').notNull(),
+    challenge: text('challenge').notNull(),
+    userId: text('user_id'),
+    sessionHash: text('session_hash'),
+    expiresAt: integer('expires_at').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('webauthn_challenges_user_idx').on(t.userId)],
+)
+
 export const apiKeys = sqliteTable(
   'api_keys',
   {
@@ -465,6 +502,8 @@ export const schema = {
   slotHolds,
   sessions,
   magicLinkTokens,
+  passkeys,
+  webauthnChallenges,
   apiKeys,
   webhooks,
   idempotencyKeys,

@@ -137,7 +137,8 @@ afterEach(() => {
 })
 
 // ---------------------------------------------------------------------------
-// 1 + 5 — Microsoft identity needs xms_edov; PKCE on every OAuth flow
+// 1 — Google and Microsoft no longer sign anyone in (pt8); 5 — PKCE on the
+// calendar flow, the one OAuth flow left
 // ---------------------------------------------------------------------------
 
 function idToken(claims: Record<string, unknown>): string {
@@ -145,66 +146,100 @@ function idToken(claims: Record<string, unknown>): string {
   return `${b64({ alg: 'none' })}.${b64(claims)}.sig`
 }
 
-/** /start, then the provider's redirect back, with the token endpoint stubbed to return `claims`. */
-async function oauthRoundTrip(
+/** Signed in: /start?purpose=calendar, then the provider's redirect back, with the token endpoint stubbed. */
+async function calendarRoundTrip(
   provider: 'google' | 'microsoft',
-  claims: Record<string, unknown>,
 ): Promise<{ start: Response; callback: Response; tokenRequest: URLSearchParams }> {
-  const start = await httpsApp.fetch(new Request(`${HTTPS}/auth/${provider}/start?purpose=identity`))
+  const session = `${SESSION_COOKIE_NAME}=${await seedSession('usr_link')}`
+  const start = await httpsApp.fetch(new Request(`${HTTPS}/auth/${provider}/start?purpose=calendar`, { headers: { cookie: session } }))
   const location = new URL(start.headers.get('location') ?? '')
   const stateCookie = (setCookies(start)[0] ?? '').split(';')[0] ?? ''
 
   let tokenRequest = new URLSearchParams()
   vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
     tokenRequest = new URLSearchParams(String(init.body))
-    return new Response(JSON.stringify({ access_token: 'at', id_token: idToken(claims) }), {
+    return new Response(JSON.stringify({ access_token: 'at', refresh_token: 'rt', expires_in: 3600 }), {
       headers: { 'content-type': 'application/json' },
     })
   })
   const back =
-    provider === 'microsoft' ? `${HTTPS}/auth/microsoft/callback/identity?` : `${HTTPS}/auth/google/callback?purpose=identity&`
+    provider === 'microsoft' ? `${HTTPS}/auth/microsoft/callback/calendar?` : `${HTTPS}/auth/google/callback?purpose=calendar&`
   const callback = await httpsApp.fetch(
     new Request(`${back}code=abc&state=${encodeURIComponent(location.searchParams.get('state') ?? '')}`, {
-      headers: { cookie: stateCookie },
+      headers: { cookie: `${session}; ${stateCookie}` },
     }),
   )
   return { start, callback, tokenRequest }
 }
 
-describe('1 — Microsoft sign-in requires the xms_edov claim', () => {
-  it('refuses a Microsoft id_token whose email domain is not verified, and creates no account', async () => {
-    const { callback } = await oauthRoundTrip('microsoft', { email: 'victim@bank.test' })
-    expect(callback.status).toBe(400)
-    expect(await callback.text()).toContain('Use the email link instead')
-    expect(setCookies(callback).some((c) => c.startsWith(SESSION_COOKIE_NAME))).toBe(false)
-    expect(await db.prepare('SELECT id FROM users WHERE email = ?').bind('victim@bank.test').first()).toBeNull()
+describe('1 — sign-in through Google or Microsoft is refused (pt8)', () => {
+  const withProviders = buildDashboardRoutes(
+    portsFor(HTTPS, { calendars: { get: () => unused, available: () => ['google', 'microsoft'] } }),
+    slots,
+  )
+
+  it('the sign-in page has no Google or Microsoft button, even with both configured', async () => {
+    const html = await (await withProviders.fetch(new Request(`${HTTPS}/login`))).text()
+    expect(html).not.toMatch(/Continue with (Google|Microsoft)/)
+    expect(html).not.toContain('purpose=identity')
+    expect(html).toContain('action="/login"')
+    expect(html).toContain('action="/auth/passkey"')
   })
 
-  it('refuses xms_edov=false and a non-boolean "true"', async () => {
-    for (const xms_edov of [false, 'true', 1]) {
-      const { callback } = await oauthRoundTrip('microsoft', { email: 'victim2@bank.test', xms_edov })
-      expect(callback.status).toBe(400)
+  it('/start?purpose=identity refuses: no redirect to the provider, no state cookie', async () => {
+    for (const provider of ['google', 'microsoft'] as const) {
+      const res = await withProviders.fetch(new Request(`${HTTPS}/auth/${provider}/start?purpose=identity`))
+      expect(res.status).toBe(400)
+      expect(res.headers.get('location')).toBeNull()
+      expect(setCookies(res)).toEqual([])
+      expect(await res.text()).toContain('Signing in with Google or Microsoft is no longer available')
     }
-    expect(await db.prepare('SELECT id FROM users WHERE email = ?').bind('victim2@bank.test').first()).toBeNull()
   })
 
-  it('signs in when xms_edov is true', async () => {
-    const { callback } = await oauthRoundTrip('microsoft', { email: 'Owner@Verified.test', xms_edov: true })
-    expect(callback.status).toBe(302)
-    expect(callback.headers.get('location')).toBe('/dashboard')
-    expect(setCookies(callback).some((c) => c.startsWith(`${SESSION_COOKIE_NAME}=`))).toBe(true)
+  it('an identity callback refuses before any token exchange, and opens no session', async () => {
+    // A state cookie from a real (calendar) start, so only the purpose is wrong.
+    const session = `${SESSION_COOKIE_NAME}=${await seedSession('usr_link')}`
+    const start = await httpsApp.fetch(new Request(`${HTTPS}/auth/google/start?purpose=calendar`, { headers: { cookie: session } }))
+    const state = new URL(start.headers.get('location') ?? '').searchParams.get('state') ?? ''
+    const stateCookie = (setCookies(start)[0] ?? '').split(';')[0] ?? ''
+    let exchanged = 0
+    vi.stubGlobal('fetch', async () => {
+      exchanged++
+      return new Response(JSON.stringify({ access_token: 'at', id_token: idToken({ email: 'new@example.test', email_verified: true, xms_edov: true }) }))
+    })
+    for (const url of [
+      `${HTTPS}/auth/google/callback?purpose=identity&code=abc&state=${encodeURIComponent(state)}`,
+      `${HTTPS}/auth/microsoft/callback/identity?code=abc&state=${encodeURIComponent(state)}`,
+    ]) {
+      const res = await httpsApp.fetch(new Request(url, { headers: { cookie: stateCookie } }))
+      expect(res.status).toBe(400)
+      expect(setCookies(res).some((c) => c.startsWith(`${SESSION_COOKIE_NAME}=`) && !c.includes('Max-Age=0'))).toBe(false)
+    }
+    expect(exchanged).toBe(0)
+    expect(await db.prepare('SELECT id FROM users WHERE email = ?').bind('new@example.test').first()).toBeNull()
   })
 
-  it('leaves Google unchanged: email_verified still decides', async () => {
-    expect((await oauthRoundTrip('google', { email: 'g@example.test', email_verified: false })).callback.status).toBe(400)
-    expect((await oauthRoundTrip('google', { email: 'g@example.test', email_verified: true })).callback.status).toBe(302)
+  it('connecting a calendar still needs a session, and still asks for calendar scopes only', async () => {
+    const anonymous = await httpsApp.fetch(new Request(`${HTTPS}/auth/google/start?purpose=calendar`))
+    expect(anonymous.status).toBe(302)
+    expect(anonymous.headers.get('location')).toBe('/login')
+
+    const session = `${SESSION_COOKIE_NAME}=${await seedSession('usr_link')}`
+    for (const provider of ['google', 'microsoft'] as const) {
+      const start = await httpsApp.fetch(new Request(`${HTTPS}/auth/${provider}/start?purpose=calendar`, { headers: { cookie: session } }))
+      const location = new URL(start.headers.get('location') ?? '')
+      expect(location.searchParams.get('scope')).not.toMatch(/\bopenid\b|\bprofile\b/)
+      expect(location.searchParams.get('redirect_uri')).toBe(
+        provider === 'microsoft' ? `${HTTPS}/auth/microsoft/callback/calendar` : `${HTTPS}/auth/google/callback?purpose=calendar`,
+      )
+    }
   })
 })
 
-describe('5 — PKCE (S256) on OAuth', () => {
-  it('sends an S256 challenge, and the matching verifier on the token exchange', async () => {
+describe('5 — PKCE (S256) on the calendar flow', () => {
+  it('sends an S256 challenge, the matching verifier on the token exchange, and lands on Connections', async () => {
     for (const provider of ['google', 'microsoft'] as const) {
-      const { start, tokenRequest } = await oauthRoundTrip(provider, { email: 'p@example.test', email_verified: true, xms_edov: true })
+      const { start, callback, tokenRequest } = await calendarRoundTrip(provider)
       const location = new URL(start.headers.get('location') ?? '')
       expect(location.searchParams.get('code_challenge_method')).toBe('S256')
       const verifier = tokenRequest.get('code_verifier') ?? ''
@@ -212,6 +247,8 @@ describe('5 — PKCE (S256) on OAuth', () => {
       expect(location.searchParams.get('code_challenge')).toBe(await pkceChallengeS256(verifier))
       // The verifier never travels through the browser's URL.
       expect(location.toString()).not.toContain(verifier)
+      expect(callback.status).toBe(302)
+      expect(callback.headers.get('location')).toBe('/dashboard/connections?connected=1')
     }
   })
 
@@ -222,13 +259,14 @@ describe('5 — PKCE (S256) on OAuth', () => {
   })
 
   it('refuses a callback whose state cookie carries no verifier', async () => {
-    const start = await httpsApp.fetch(new Request(`${HTTPS}/auth/google/start?purpose=identity`))
+    const session = `${SESSION_COOKIE_NAME}=${await seedSession('usr_link')}`
+    const start = await httpsApp.fetch(new Request(`${HTTPS}/auth/google/start?purpose=calendar`, { headers: { cookie: session } }))
     const state = new URL(start.headers.get('location') ?? '').searchParams.get('state') ?? ''
     const [name, value] = ((setCookies(start)[0] ?? '').split(';')[0] ?? '').split('=') as [string, string]
     const nonceOnly = `${name}=${value.split('.')[0]}`
     const res = await httpsApp.fetch(
-      new Request(`${HTTPS}/auth/google/callback?purpose=identity&code=abc&state=${encodeURIComponent(state)}`, {
-        headers: { cookie: nonceOnly },
+      new Request(`${HTTPS}/auth/google/callback?purpose=calendar&code=abc&state=${encodeURIComponent(state)}`, {
+        headers: { cookie: `${session}; ${nonceOnly}` },
       }),
     )
     expect(res.status).toBe(400)
@@ -317,7 +355,8 @@ describe('6 — session cookie name', () => {
   })
 
   it('the OAuth state cookie is __Host- on https', async () => {
-    const start = await httpsApp.fetch(new Request(`${HTTPS}/auth/google/start?purpose=identity`))
+    const session = `${SESSION_COOKIE_NAME}=${await seedSession('usr_link')}`
+    const start = await httpsApp.fetch(new Request(`${HTTPS}/auth/google/start?purpose=calendar`, { headers: { cookie: session } }))
     const cookie = setCookies(start)[0] ?? ''
     expect(cookie.startsWith('__Host-daybound_oauth=')).toBe(true)
     expect(cookie).toContain('Path=/;')

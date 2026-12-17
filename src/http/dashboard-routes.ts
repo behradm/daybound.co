@@ -8,13 +8,12 @@
  *
  * Three invariants run through the file:
  *
- *  1. **Identity and calendar consent are different flows** (ADR-0005 §1).
- *     `/auth/:provider/start?purpose=identity` asks for `openid email profile`
- *     and ends in a session; `?purpose=calendar` asks for calendar scopes and
- *     ends in a `calendar_connections` row. They have different redirect URIs
- *     (the `purpose` is part of the registered URI, see `oauth.ts`), different
- *     preconditions — connecting requires a session, signing in must not — and
- *     an authorization code issued for one is useless at the other.
+ *  1. **Signing in is the email link or a passkey, nothing else** (pt8).
+ *     Google and Microsoft are calendar connections only:
+ *     `/auth/:provider/start?purpose=calendar` needs a session, asks for
+ *     calendar scopes and ends in a `calendar_connections` row. The old
+ *     `purpose=identity` sign-in is refused at both ends, start and callback,
+ *     so an old bookmark or a half-finished flow cannot open a session.
  *
  *  2. **Every mutating dashboard request verifies a CSRF token** (ADR-0005 §5),
  *     derived from the session id hash rather than stored. Two POST families
@@ -95,6 +94,8 @@ import { saveCalendarConnection } from './calendar-connect.js'
 import { insightsPage } from './pages/insights.js'
 import { mountPollDashboard } from './poll-routes.js'
 import { mountAccountRoutes } from './account-routes.js'
+import { mountPasskeyRoutes } from './passkey-routes.js'
+import { sessionIsFresh, defaultPasskeyName } from '../core/domain/passkeys.js'
 import { OAUTH_RETURN_COOKIE, oauthReturnPath } from '../core/domain/oauth.js'
 import { DELETE_ERROR_KEY } from './pages/account.js'
 import { CHANNEL_EVENTS, channelAad, parseChannelEvents, parseDestination, type ChannelConfig, type NotificationChannel } from '../core/domain/chat-notify.js'
@@ -333,7 +334,6 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const policy = await effectiveSignupPolicy(ports.repositories({ consistency: 'bookmark' }))
     return {
       brandName,
-      providers: ports.calendars.available(),
       signupsOpen: policy.mode === 'open',
       localInbox: isLocalInbox(ports.config),
     }
@@ -555,11 +555,12 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   }
 
   // ===========================================================================
-  // OAuth — identity and calendar are SEPARATE flows (ADR-0005 §1)
+  // OAuth — connecting a calendar. Not a way to sign in (pt8).
   // ===========================================================================
 
   app.get('/auth/:provider/start', async (c) => {
     const provider = validProvider(c.req.param('provider'))
+    if (c.req.query('purpose') === 'identity') return identitySignInRefused(c)
     const purpose = validPurpose(c.req.query('purpose'))
     if (!provider || !purpose) return oauthError(c, 'Unknown sign-in method.')
 
@@ -571,12 +572,10 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       )
     }
 
-    // Connecting a calendar attaches authorisation to an existing identity, so
-    // it requires a session; signing in obviously must not (ADR-0005 §1).
-    if (purpose === 'calendar') {
-      const auth = await currentSession(c)
-      if (!auth) return c.redirect('/login', 302)
-    }
+    // Connecting a calendar attaches authorisation to an existing account,
+    // so it requires a session.
+    const auth = await currentSession(c)
+    if (!auth) return c.redirect('/login', 302)
 
     // State is signed AND bound to a cookie: the signature stops a forged state
     // and the cookie stops an attacker completing their own authorization in
@@ -596,13 +595,13 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     url.searchParams.set('client_id', creds.clientId)
     url.searchParams.set('redirect_uri', ports.oauth.redirectUri(provider, purpose))
     url.searchParams.set('response_type', 'code')
-    url.searchParams.set('scope', scopesFor(provider, purpose).join(' '))
+    url.searchParams.set('scope', scopesFor(provider).join(' '))
     url.searchParams.set('state', state)
     url.searchParams.set('code_challenge', await pkceChallengeS256(verifier))
     url.searchParams.set('code_challenge_method', 'S256')
-    if (provider === 'google' && purpose === 'calendar') {
-      // Only the calendar flow needs a refresh token, and Google issues one
-      // only with offline access plus an explicit consent prompt.
+    if (provider === 'google') {
+      // The calendar flow needs a refresh token, and Google issues one only
+      // with offline access plus an explicit consent prompt.
       url.searchParams.set('access_type', 'offline')
       url.searchParams.set('prompt', 'consent')
     }
@@ -617,7 +616,11 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   // redirect_uri we registered and sent.
   const oauthCallback = async (c: Ctx): Promise<Response> => {
     const provider = validProvider(c.req.param('provider'))
-    const purpose = validPurpose(c.req.param('purpose') ?? c.req.query('purpose'))
+    const rawPurpose = c.req.param('purpose') ?? c.req.query('purpose')
+    // Refused before the state check and the code exchange: whatever the
+    // provider sent back, no identity flow ends in a session any more.
+    if (rawPurpose === 'identity') return identitySignInRefused(c)
+    const purpose = validPurpose(rawPurpose)
     if (!provider || !purpose) return oauthError(c, 'Unknown sign-in method.')
 
     // The provider reports a refused consent screen here; it is a normal
@@ -639,74 +642,17 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const tokens = await exchangeCode(provider, purpose, code, verifier)
     if (!tokens) return oauthError(c, 'The provider rejected the sign-in. Please try again.')
 
-    return purpose === 'identity'
-      ? completeIdentity(c, provider, tokens)
-      : completeCalendarConnect(c, provider, tokens)
+    return completeCalendarConnect(c, provider, tokens)
   }
   app.get('/auth/:provider/callback', oauthCallback)
   app.get('/auth/:provider/callback/:purpose', oauthCallback)
 
-  /**
-   * Finish an identity sign-in.
-   *
-   * The address comes from the `id_token`, whose signature we do not check:
-   * this token arrived in the body of a direct TLS response from the provider's
-   * own token endpoint, which is the case OpenID Connect Core §3.1.3.7
-   * explicitly exempts. A token forwarded by a third party would need
-   * verification; one we fetched ourselves does not.
-   */
-  async function completeIdentity(
-    c: Ctx,
-    provider: CalendarProviderName,
-    tokens: TokenResponse,
-  ): Promise<Response> {
-    const identity = identityEmailFromIdToken(tokens.idToken, provider)
-    if (!identity.ok) {
-      return oauthError(
-        c,
-        identity.reason === 'unverified_domain'
-          ? 'Microsoft could not confirm that this account owns its email address. Use the email link instead.'
-          : 'The provider did not share an email address.',
-      )
-    }
-    const email = identity.email
-
-    const now = ports.clock.now()
-    const repos = ports.repositories({ consistency: 'bookmark' })
-
-    // Reuse the magic-link redemption path rather than reimplementing
-    // find-or-create and slug allocation. A verified OAuth address and a
-    // redeemed magic link prove exactly the same thing — control of an email
-    // address — so they must produce exactly the same account, and the only way
-    // to guarantee that is to share the code.
-    const linkToken = ports.crypto.randomToken(32)
-    await repos.sessions.createMagicLink({
-      tokenHash: await hash(linkToken),
-      email,
-      expiresAt: now + 60_000,
-      createdAt: now,
-    })
-    const result = await consumeMagicLink(
-      {
-        repos,
-        crypto: ports.crypto,
-        signupPolicy: await effectiveSignupPolicy(repos),
-        ...(ports.config.adminEmail ? { adminEmail: ports.config.adminEmail } : {}),
-      },
-      { token: linkToken, now, timezone: timezoneHint(c) },
+  /** The answer to any Google or Microsoft sign-in attempt: the flow is switched off (pt8). */
+  function identitySignInRefused(c: Ctx): Response | Promise<Response> {
+    return oauthError(
+      c,
+      'Signing in with Google or Microsoft is no longer available. Sign in with your email link or a passkey; you can still connect your calendar after signing in.',
     )
-    if (!result.ok) {
-      // Telling THIS person signups are closed is not an oracle: they just
-      // proved control of the address via the provider, so the only thing
-      // revealed is the instance's policy about their own email.
-      return oauthError(
-        c,
-        result.reason === 'signups_closed'
-          ? 'Sign-ups are closed on this instance. Ask its operator for access.'
-          : 'Could not complete sign-in. Please try again.',
-      )
-    }
-    return startSession(c, result.sessionToken)
   }
 
   /**
@@ -2689,7 +2635,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   // ===========================================================================
 
   app.get('/dashboard/settings', requireSession, async (c) =>
-    c.html(settingsPage({ brandName, baseUrl: ports.config.baseUrl, user: c.get('user'), csrf: c.get('csrf'), emailDelivery, ...(emailProblem ? { emailProblem } : {}), channels: await c.get('repos').channels.listForOwner('user', c.get('user').id) })),
+    c.html(settingsPage({ ...(await passkeyPanel(c)),  brandName, baseUrl: ports.config.baseUrl, user: c.get('user'), csrf: c.get('csrf'), emailDelivery, ...(emailProblem ? { emailProblem } : {}), channels: await c.get('repos').channels.listForOwner('user', c.get('user').id) })),
   )
 
   app.post('/dashboard/settings', requireSession, async (c) => {
@@ -2735,7 +2681,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
 
     if (Object.keys(errors).length > 0) {
       return c.html(
-        settingsPage({ channels: await repos.channels.listForOwner('user', user.id), brandName, baseUrl: ports.config.baseUrl, user, csrf: c.get('csrf'),
+        settingsPage({ ...(await passkeyPanel(c)),  channels: await repos.channels.listForOwner('user', user.id), brandName, baseUrl: ports.config.baseUrl, user, csrf: c.get('csrf'),
  emailDelivery, ...(emailProblem ? { emailProblem } : {}), slugValue: raw, errors }),
         400,
       )
@@ -2756,7 +2702,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       const ok = await repos.users.update(user.id, { slug: raw })
       if (!ok) {
         return c.html(
-          settingsPage({
+          settingsPage({ ...(await passkeyPanel(c)), 
             channels: await repos.channels.listForOwner('user', user.id),
             brandName,
             baseUrl: ports.config.baseUrl,
@@ -2774,7 +2720,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     }
 
     return c.html(
-      settingsPage({
+      settingsPage({ ...(await passkeyPanel(c)), 
         channels: await repos.channels.listForOwner('user', user.id),
         brandName,
         baseUrl: ports.config.baseUrl,
@@ -2824,7 +2770,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
 
     if (Object.keys(errors).length > 0) {
       return c.html(
-        settingsPage({
+        settingsPage({ ...(await passkeyPanel(c)), 
           channels: await c.get('repos').channels.listForOwner('user', user.id),
           brandName,
           baseUrl: ports.config.baseUrl,
@@ -2858,7 +2804,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     await advanceBookmark(c)
 
     return c.html(
-      settingsPage({
+      settingsPage({ ...(await passkeyPanel(c)), 
         channels: await repos.channels.listForOwner('user', user.id),
         brandName,
         baseUrl: ports.config.baseUrl,
@@ -2951,7 +2897,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const user = c.get('user')
     const repos = c.get('repos')
     const fail = async (message: string) =>
-      c.html(settingsPage({ channels: await repos.channels.listForOwner('user', user.id), brandName, baseUrl: ports.config.baseUrl, user, csrf: c.get('csrf'),
+      c.html(settingsPage({ ...(await passkeyPanel(c)),  channels: await repos.channels.listForOwner('user', user.id), brandName, baseUrl: ports.config.baseUrl, user, csrf: c.get('csrf'),
  emailDelivery, ...(emailProblem ? { emailProblem } : {}), errors: { avatar: message } }), 400)
 
     const stored = await storeUploadedImage(form.get('avatar'))
@@ -2962,7 +2908,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     await advanceBookmark(c)
 
     return c.html(
-      settingsPage({
+      settingsPage({ ...(await passkeyPanel(c)), 
         channels: await repos.channels.listForOwner('user', user.id),
         brandName,
         baseUrl: ports.config.baseUrl,
@@ -2988,7 +2934,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     await advanceBookmark(c)
 
     return c.html(
-      settingsPage({
+      settingsPage({ ...(await passkeyPanel(c)), 
         channels: await repos.channels.listForOwner('user', user.id),
         brandName,
         baseUrl: ports.config.baseUrl,
@@ -3007,6 +2953,26 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     settingsWithError: (c, message, status) => renderSettings(c, c.get('user'), { errors: { [DELETE_ERROR_KEY]: message } }, status),
   })
 
+  // Passkeys: sign in with one, and add, rename and remove them under
+  // Settings → Account (passkey-routes.ts).
+  mountPasskeyRoutes(app, {
+    ports, requireSession, csrfOk, csrfRejected, startSession, advanceBookmark,
+    secureCookies,
+    loginWithError: async (c, passkeyError, status) => c.html(loginPage({ ...(await loginChrome()), passkeyError }), status),
+    renderSettings: (c, extra, status) => renderSettings(c, c.get('user'), extra, status),
+  })
+
+  /** What the Account section shows about passkeys, for every render of Settings. */
+  async function passkeyPanel(c: Ctx): Promise<Pick<SettingsPageData, 'passkeys'>> {
+    return {
+      passkeys: {
+        list: await c.get('repos').passkeys.listForUser(c.get('user').id),
+        fresh: sessionIsFresh(c.get('session'), ports.clock.now()),
+        defaultName: defaultPasskeyName(c.req.header('user-agent')),
+      },
+    }
+  }
+
   // ===========================================================================
   // Booking page look — the host's own (core/domain/booking-look.ts)
   //
@@ -3022,7 +2988,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     status = 200,
   ): Promise<Response> {
     return c.html(
-      settingsPage({
+      settingsPage({ ...(await passkeyPanel(c)), 
         channels: await c.get('repos').channels.listForOwner('user', user.id),
         brandName,
         baseUrl: ports.config.baseUrl,
@@ -3276,7 +3242,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const repos = c.get('repos')
     const { draft, parsed, events } = readChannelForm(form)
     const page = async (extra: Partial<SettingsPageData>) =>
-      settingsPage({ section: 'notifications', brandName, baseUrl: ports.config.baseUrl, user, csrf: c.get('csrf'), emailDelivery, ...(emailProblem ? { emailProblem } : {}), channels: await repos.channels.listForOwner('user', user.id), ...extra })
+      settingsPage({ ...(await passkeyPanel(c)),  section: 'notifications', brandName, baseUrl: ports.config.baseUrl, user, csrf: c.get('csrf'), emailDelivery, ...(emailProblem ? { emailProblem } : {}), channels: await repos.channels.listForOwner('user', user.id), ...extra })
     if (!parsed.ok) return c.html(await page({ channelDraft: draft, errors: { channel: parsed.message } }), 400)
     if (events.length === 0) return c.html(await page({ channelDraft: draft, errors: { channel: 'Tick at least one event' } }), 400)
     await createChannel(c, 'user', user.id, parsed, events)
@@ -3324,7 +3290,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     })
     const notice = result.ok ? `Test sent to ${ch.label}.` : `Could not post to ${ch.label}: ${result.detail}`
     if (ch.ownerKind === 'user') {
-      return c.html(settingsPage({ section: 'notifications', brandName, baseUrl: ports.config.baseUrl, user, csrf: c.get('csrf'), emailDelivery, ...(emailProblem ? { emailProblem } : {}), channels: await c.get('repos').channels.listForOwner('user', user.id), ...(result.ok ? { notice } : { errors: { channel: notice } }) }), result.ok ? 200 : 400)
+      return c.html(settingsPage({ ...(await passkeyPanel(c)),  section: 'notifications', brandName, baseUrl: ports.config.baseUrl, user, csrf: c.get('csrf'), emailDelivery, ...(emailProblem ? { emailProblem } : {}), channels: await c.get('repos').channels.listForOwner('user', user.id), ...(result.ok ? { notice } : { errors: { channel: notice } }) }), result.ok ? 200 : 400)
     }
     return c.html(teamsPage({ ...(await teamsData(c)), ...(result.ok ? { notice } : { errors: { [`channel-${ch.ownerId}`]: notice } }) }), result.ok ? 200 : 400)
   })
@@ -4359,7 +4325,7 @@ function validProvider(value: string | undefined): CalendarProviderName | null {
 }
 
 function validPurpose(value: string | undefined): OAuthPurpose | null {
-  return value === 'identity' || value === 'calendar' ? value : null
+  return value === 'calendar' ? value : null
 }
 
 function bookingView(value: string | undefined): BookingListView {
@@ -4387,11 +4353,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /**
  * The email an OIDC provider asserted, from the id_token payload — as a
  * LABEL only (which account a calendar connection belongs to). Never use it
- * to decide who someone is: that is `identityEmailFromIdToken`.
+ * to decide who someone is: nothing in Daybound signs in through a provider.
  *
- * Decoded without verifying the signature — see `completeIdentity` for why
- * that is sound here, and why it would not be if the token arrived any other
- * way.
+ * Decoded without verifying the signature. That is sound for a label: the
+ * token arrived in the body of a direct TLS response from the provider's own
+ * token endpoint (OpenID Connect Core §3.1.3.7), and it decides nothing.
  */
 function emailFromIdToken(idToken: string, provider: CalendarProviderName): string | null {
   const payload = idTokenPayload(idToken)
@@ -4402,40 +4368,6 @@ function emailFromIdToken(idToken: string, provider: CalendarProviderName): stri
     if (payload['email_verified'] !== true && payload['email_verified'] !== 'true') return null
   }
   return email.trim().toLowerCase()
-}
-
-export type IdentityEmailResult =
-  | { ok: true; email: string }
-  | { ok: false; reason: 'no_email' | 'unverified_domain' }
-
-/**
- * The address an identity sign-in may sign in AS — the account it opens.
- *
- * Google: `email_verified` must be true.
- *
- * Microsoft: the `email` claim alone proves nothing. The authorize URL is
- * `/common`, so any Entra tenant can sign in, and a tenant's admin can set a
- * user's mail attribute to ANY address — someone else's included. Microsoft
- * says never to use `email` for authorization. The optional claim
- * `xms_edov` ("email domain owner verified") is true only when the address's
- * domain is verified as owned by that tenant (or the account is a Microsoft
- * account); without it, the address is unproven and sign-in is refused, fail
- * closed. The app registration must add `xms_edov` as an optional ID-token
- * claim (docs/self-hosting.md) or every Microsoft sign-in is refused.
- */
-export function identityEmailFromIdToken(idToken: string, provider: CalendarProviderName): IdentityEmailResult {
-  const payload = idTokenPayload(idToken)
-  if (!payload) return { ok: false, reason: 'no_email' }
-  const email = payload['email']
-  if (typeof email !== 'string' || email.trim() === '') return { ok: false, reason: 'no_email' }
-  if (provider === 'google') {
-    if (payload['email_verified'] !== true && payload['email_verified'] !== 'true') {
-      return { ok: false, reason: 'no_email' }
-    }
-  } else if (payload['xms_edov'] !== true) {
-    return { ok: false, reason: 'unverified_domain' }
-  }
-  return { ok: true, email: email.trim().toLowerCase() }
 }
 
 function idTokenPayload(idToken: string): Record<string, unknown> | null {

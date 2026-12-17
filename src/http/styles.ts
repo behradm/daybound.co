@@ -554,6 +554,8 @@ textarea{min-height:5rem;resize:vertical}
 input:has(+ .pu-err),select:has(+ .pu-err),textarea:has(+ .pu-err){border-color:var(--pu-status-danger)}
 .pu-err{display:flex;align-items:flex-start;gap:.4rem;color:var(--pu-status-danger);
   font-size:.8125rem;margin:.4rem 0 0}
+/* An error slot a script fills in later (the passkey prompts): the flex above would otherwise beat [hidden]. */
+.pu-err[hidden]{display:none}
 .pu-err::before{content:"!";flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;
   width:1rem;height:1rem;margin-top:.0625rem;border-radius:99px;background:var(--pu-danger);
   color:var(--pu-text-on-accent);font-size:.6875rem;font-weight:700;line-height:1}

@@ -22,6 +22,7 @@ import { createPollRepository } from './polls.js'
 import { createTeamInviteRepository } from './team-invites.js'
 import { createAccountRepository } from './account.js'
 import { createOAuthRepository } from './oauth.js'
+import { createPasskeyRepository } from './passkeys.js'
 import type {
   ApiKey,
   Booking,
@@ -1719,6 +1720,7 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
     teamInvites: createTeamInviteRepository(session),
     account: createAccountRepository(session),
     oauth: createOAuthRepository(session),
+    passkeys: createPasskeyRepository(session),
     async telemetryCounts() {
       const row = await first<{ users: number; event_types: number; bookings: number }>(
         `SELECT
