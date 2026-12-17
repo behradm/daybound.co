@@ -41,7 +41,7 @@ const chrome = { brandName: 'Punctual', user, csrf: 'tok', emailDelivery: 'brevo
 
 describe('login form timezone field', () => {
   it('submits the browser zone in a hidden field that is empty without script', () => {
-    const html = loginPage({ brandName: 'Punctual', providers: [] })
+    const html = loginPage({ brandName: 'Punctual' })
     expect(html).toContain('<input type="hidden" name="tz" id="login-tz" value="">')
     expect(html).toContain("Intl.DateTimeFormat().resolvedOptions().timeZone")
     // The script only fills the field; the form must not depend on it.
@@ -49,7 +49,7 @@ describe('login form timezone field', () => {
   })
 
   it('is absent from the "check your inbox" state, which has no form', () => {
-    expect(loginPage({ brandName: 'Punctual', providers: [], sent: true })).not.toContain('name="tz"')
+    expect(loginPage({ brandName: 'Punctual', sent: true })).not.toContain('name="tz"')
   })
 })
 

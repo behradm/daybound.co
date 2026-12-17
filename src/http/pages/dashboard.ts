@@ -56,6 +56,7 @@ import { slugify } from '../../core/domain/booking-service.js'
 import { formatInZone, localDateString, offsetLabel, parseLocalDate } from '../../core/time/zone.js'
 import type { ResolvedHost } from '../../core/domain/hosts.js'
 import { accountDataSection, DELETE_ERROR_KEY } from './account.js'
+import { passkeySignInSection, passkeysSection, type PasskeyPanelData } from './passkeys.js'
 import { appIcon } from './dashboard-icons.js'
 import { publicMeetingTypes } from './profile.js'
 import { avatarHtml, escapeHtml, hostsSentence, joinNames, logoHtml, shellFoot, shellHead } from './booking.js'
@@ -253,13 +254,13 @@ function describedBy(id: string, errors: Record<string, string>): string {
 
 export interface LoginPageData {
   brandName: string
-  /** Providers with OAuth credentials configured. Empty is a normal deployment. */
-  providers: CalendarProviderName[]
   /** True after a magic link request — identical for known and unknown addresses. */
   sent?: boolean
   /** Daybound: running on this machine with no email provider — point at /dev/inbox. */
   localInbox?: boolean
   error?: string
+  /** A failed passkey sign-in, shown beside the passkey button rather than the email field. */
+  passkeyError?: string
   /** Echoed back only on a malformed address, never on the neutral "sent" state. */
   email?: string
   /**
@@ -285,21 +286,17 @@ export interface LoginPageData {
  * The success state says nothing about whether the address has an account. Any
  * branch here is an enumeration oracle, so the copy carries no address at all.
  *
- * The one script on the page fills a hidden `tz` field from the browser's
- * own zone, so a new account's default hours are 09:00–17:00 where the host
- * actually is instead of UTC. It is an enhancement, not a dependency: with
- * script off the field submits empty and the flow falls back exactly as
- * before.
+ * One inline script fills a hidden `tz` field from the browser's own zone,
+ * so a new account's default hours are 09:00–17:00 where the host actually is
+ * instead of UTC. It is an enhancement, not a dependency: with script off the
+ * field submits empty and the flow falls back exactly as before.
+ *
+ * Two ways in, nothing else: the email link, and a passkey (pt8). Google and
+ * Microsoft only connect calendars, after sign-in. The passkey button is
+ * shown by its script in browsers that support passkeys, and the email field
+ * carries `webauthn` so the browser can offer saved passkeys as autofill.
  */
 export function loginPage(d: LoginPageData): string {
-  const buttons = d.providers
-    .map(
-      (p) =>
-        `<a class="pu-btn pu-btn-ghost" style="display:block;margin-top:.5rem"
-       href="/auth/${p}/start?purpose=identity">Continue with ${escapeHtml(providerLabel(p))}</a>`,
-    )
-    .join('\n    ')
-
   const mark = `<a class="pu-mark" href="/" style="display:inline-block;margin-bottom:1rem">${escapeHtml(d.brandName.toLowerCase())}<span>:</span></a>`
   const body = d.sent
     ? `${mark}
@@ -320,22 +317,14 @@ export function loginPage(d: LoginPageData): string {
   }</p>
   <form method="post" action="/login">
     <label for="email">Email</label>
-    <input id="email" name="email" type="email" required aria-required="true" autocomplete="email"
+    <input id="email" name="email" type="email" required aria-required="true" autocomplete="email webauthn"
            inputmode="email" value="${escapeHtml(d.email ?? '')}"${describedBy('email', d.error ? { email: d.error } : {})}>
     ${d.error ? `<p class="pu-err" id="err-email">${escapeHtml(d.error)}</p>` : ''}
     <input type="hidden" name="tz" id="login-tz" value="">
     <script>try{document.getElementById('login-tz').value=Intl.DateTimeFormat().resolvedOptions().timeZone||''}catch(e){}</script>
     <div style="margin-top:1.25rem"><button class="pu-btn" type="submit">Email me a link</button></div>
   </form>
-  ${
-    d.providers.length > 0
-      ? `<div style="margin-top:1.5rem;border-top:1px solid var(--pu-line);padding-top:1.25rem">
-    <p class="pu-muted" style="font-size:.8125rem">Signing in asks for your name and email only. Calendar access is
-       requested later, when you connect a calendar.</p>
-    ${buttons}
-  </div>`
-      : ''
-  }`
+  ${passkeySignInSection(d.passkeyError)}`
 
   return (
     shellHead({ title: `Sign in · ${d.brandName}`, brandName: d.brandName }) +
@@ -2596,6 +2585,8 @@ export interface SettingsPageData extends DashboardChrome {
   notice?: string
   /** Reopen Appearance after a personal look action. */
   lookFocus?: boolean
+  /** Settings → Account → Passkeys. Every route that renders Settings passes it. */
+  passkeys?: PasskeyPanelData
 }
 
 
@@ -3009,7 +3000,7 @@ export function settingsPage(d: SettingsPageData): string {
   const companyUrlValue = d.companyUrlValue ?? d.user.companyUrl ?? ''
 
   const section = d.section ?? (d.lookFocus ? 'appearance'
-    : errors[DELETE_ERROR_KEY] ? 'account'
+    : errors[DELETE_ERROR_KEY] || errors.passkey ? 'account'
     : errors.channel || errors.digest_hour || d.channelDraft ? 'notifications'
     : 'profile')
   const bookingUrl = `${trimSlash(d.baseUrl)}/${encodeURIComponent(d.user.slug)}`
@@ -3171,6 +3162,7 @@ export function settingsPage(d: SettingsPageData): string {
         <span class="pu-muted">Includes this device.</span>
       </form>
     </section>
+    ${d.passkeys ? passkeysSection({ csrf: d.csrf, tz: d.user.tz, panel: d.passkeys, errors }) : ''}
     ${accountDataSection({ csrf: d.csrf, email: d.user.email, errors })}
   </div>
 </section>` +

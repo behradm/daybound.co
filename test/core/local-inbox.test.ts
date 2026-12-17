@@ -107,12 +107,12 @@ describe('localInboxPage', () => {
 
 describe('login page points at the local inbox only when asked to', () => {
   it('shows the link after sending on a local instance', () => {
-    const html = loginPage({ brandName: 'Daybound', providers: [], sent: true, localInbox: true })
+    const html = loginPage({ brandName: 'Daybound', sent: true, localInbox: true })
     expect(html).toContain('href="/dev/inbox"')
   })
 
   it('stays silent otherwise', () => {
-    const html = loginPage({ brandName: 'Daybound', providers: [], sent: true })
+    const html = loginPage({ brandName: 'Daybound', sent: true })
     expect(html).not.toContain('/dev/inbox')
   })
 })

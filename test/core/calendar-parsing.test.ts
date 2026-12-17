@@ -7,7 +7,7 @@ import {
   toGraphDateTimeZone,
   toGraphEvent,
 } from '../../src/adapters/microsoft/provider.js'
-import { createEnvOAuthCredentials, GOOGLE_CALENDAR_SCOPES, GOOGLE_IDENTITY_SCOPES } from '../../src/adapters/oauth.js'
+import { createEnvOAuthCredentials, GOOGLE_CALENDAR_SCOPES, MICROSOFT_CALENDAR_SCOPES, scopesFor } from '../../src/adapters/oauth.js'
 import { partitionConnections } from '../../src/core/domain/booking-service.js'
 import type { CalendarConnection } from '../../src/core/domain/types.js'
 
@@ -350,27 +350,22 @@ describe('createEnvOAuthCredentials', () => {
     expect(creds.forProvider('google')).toBeNull()
   })
 
-  it('separates identity and calendar redirect URIs (ADR-0005 §1)', () => {
+  it('keeps the calendar redirect URIs self-hosters already registered, byte for byte (pt8)', () => {
     const creds = createEnvOAuthCredentials({}, 'https://book.example')
-    expect(creds.redirectUri('google', 'identity')).toBe('https://book.example/auth/google/callback?purpose=identity')
     expect(creds.redirectUri('google', 'calendar')).toBe('https://book.example/auth/google/callback?purpose=calendar')
     // Microsoft's Entra app registration rejects a query string on any
-    // registered redirect URI — purpose is a path segment there instead,
-    // but still its own distinct, exactly-registered URI per purpose.
-    expect(creds.redirectUri('microsoft', 'identity')).toBe('https://book.example/auth/microsoft/callback/identity')
+    // registered redirect URI — purpose is a path segment there instead.
     expect(creds.redirectUri('microsoft', 'calendar')).toBe('https://book.example/auth/microsoft/callback/calendar')
   })
 
   it('tolerates a trailing slash on baseUrl', () => {
     const creds = createEnvOAuthCredentials({}, 'https://book.example/')
-    expect(creds.redirectUri('google', 'identity')).toBe('https://book.example/auth/google/callback?purpose=identity')
+    expect(creds.redirectUri('google', 'calendar')).toBe('https://book.example/auth/google/callback?purpose=calendar')
   })
 
-  it('keeps sensitive calendar scopes out of the identity flow', () => {
-    expect(GOOGLE_IDENTITY_SCOPES).toEqual(['openid', 'email', 'profile'])
-    for (const scope of GOOGLE_IDENTITY_SCOPES) {
-      expect(GOOGLE_CALENDAR_SCOPES).not.toContain(scope)
-    }
+  it('asks providers for calendar scopes only — nothing signs in through them (pt8)', () => {
+    expect(scopesFor('google')).toEqual([...GOOGLE_CALENDAR_SCOPES])
+    expect(scopesFor('microsoft')).toEqual([...MICROSOFT_CALENDAR_SCOPES])
   })
 })
 

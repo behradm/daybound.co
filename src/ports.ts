@@ -953,11 +953,11 @@ export interface CalendarProviders {
 /**
  * Where OAuth client credentials come from. In OSS, environment variables —
  * the self-hoster brings their own app. In cloud, our verified applications.
- * Identity and calendar are separate scopes for the same client (ADR-0005 §1).
+ * Used to connect calendars only; nobody signs in through a provider (pt8).
  */
 export interface OAuthCredentials {
   forProvider(name: CalendarProviderName): { clientId: string; clientSecret: string } | null
-  redirectUri(name: CalendarProviderName, purpose: 'identity' | 'calendar'): string
+  redirectUri(name: CalendarProviderName, purpose: 'calendar'): string
 }
 
 // ---------------------------------------------------------------------------
@@ -1037,8 +1037,7 @@ export interface BlobCache {
 /**
  * Who may CREATE an account on this deployment. Existing users always sign
  * in regardless — this gates the find-or-create's create branch only, which
- * both the magic-link and OAuth identity flows funnel through
- * (`consumeMagicLink` in core/domain/auth-flows.ts).
+ * only the email link reaches (`consumeMagicLink` in core/domain/auth-flows.ts).
  *
  *  - 'open':      anyone (the default — a fresh self-host must let its own
  *                 operator register before anything else exists)

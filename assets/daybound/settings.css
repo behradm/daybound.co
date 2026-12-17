@@ -112,6 +112,12 @@
 .db-delete summary { color: var(--pu-status-danger) }
 .db-sessions { flex-wrap: wrap; margin-top: 20px }
 #account #your-data > p:last-of-type { margin-bottom: 0 }
+.db-passkeys { list-style: none; padding: 0; margin: 16px 0 0 }
+.db-passkey { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 0; border-top: 1px solid var(--pu-line) }
+.db-passkey > div { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere }
+.db-passkey form { display: flex; align-items: center; gap: 8px; margin: 0 }
+.db-passkey input { width: min(12rem, 100%); margin: 0 }
+.db-passkey .pu-btn { margin: 0 }
 @media (min-width: 901px) and (max-height: 760px) {
   .db-page:has(.db-settings) { padding-top: 28px }
   .db-settings .db-tabs { margin-bottom: 20px }

@@ -2,12 +2,11 @@
  * OAuth client credentials, scopes, and the token lifecycle both calendar
  * adapters share (ADR-0005 §1, §6).
  *
- * Identity and calendar are two separate authorisation acts against the same
- * OAuth client. Signing in asks for nothing sensitive; connecting a calendar
- * asks for the scopes that drive Google/Microsoft app verification. Bundling
- * them would drag every visitor who merely signs in through the unverified-app
- * screen during beta, which is precisely what ADR-0005 §1 refuses — hence the
- * two scope sets and the `purpose` on every redirect URI.
+ * Google and Microsoft are used for ONE thing: connecting a calendar. They
+ * are not a way to sign in — that is the email link or a passkey (pt8), so
+ * there is one flow, `purpose=calendar`, and its scope set below. The
+ * `purpose` stays in the redirect URI so the URIs self-hosters already
+ * registered keep working unchanged.
  *
  * Refresh lives here rather than in each provider because the failure that
  * matters is identical on both: a user who revoked access must surface as
@@ -27,13 +26,6 @@ import type {
 // ---------------------------------------------------------------------------
 
 /**
- * Identity only. No `access_type=offline`, no calendar scope — a login needs
- * one id_token and nothing else, and anything more here is what makes the
- * consent screen scary (ADR-0005 §1).
- */
-export const GOOGLE_IDENTITY_SCOPES = ['openid', 'email', 'profile'] as const
-
-/**
  * Requested at connect time only. These are the granular scopes rather than
  * the blanket `auth/calendar`: freeBusy for reading busy-ness, events for the
  * bookings we write, calendarlist.readonly so the host can pick a calendar.
@@ -47,25 +39,17 @@ export const GOOGLE_CALENDAR_SCOPES = [
   'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
 ] as const
 
-export const MICROSOFT_IDENTITY_SCOPES = ['openid', 'email', 'profile'] as const
-
-/**
- * `offline_access` is what makes Microsoft issue a refresh token at all, so it
- * belongs to the calendar flow and not to login — the identity flow is
- * one-shot by design.
- */
+/** `offline_access` is what makes Microsoft issue a refresh token at all. */
 export const MICROSOFT_CALENDAR_SCOPES = [
   'offline_access',
   'Calendars.ReadWrite',
 ] as const
 
-export type OAuthPurpose = 'identity' | 'calendar'
+/** The one OAuth flow: connecting a calendar. Signing in is never done through a provider (pt8). */
+export type OAuthPurpose = 'calendar'
 
-export function scopesFor(name: CalendarProviderName, purpose: OAuthPurpose): string[] {
-  if (name === 'google') {
-    return purpose === 'identity' ? [...GOOGLE_IDENTITY_SCOPES] : [...GOOGLE_CALENDAR_SCOPES]
-  }
-  return purpose === 'identity' ? [...MICROSOFT_IDENTITY_SCOPES] : [...MICROSOFT_CALENDAR_SCOPES]
+export function scopesFor(name: CalendarProviderName): string[] {
+  return name === 'google' ? [...GOOGLE_CALENDAR_SCOPES] : [...MICROSOFT_CALENDAR_SCOPES]
 }
 
 // ---------------------------------------------------------------------------
@@ -142,18 +126,15 @@ export function createEnvOAuthCredentials(env: OAuthEnv, baseUrl: string): OAuth
       return pairs[name]
     },
     redirectUri(name, purpose) {
-      // `purpose` is part of the registered URI, not just state: the two flows
-      // land on different handlers (session vs. connection) and must not be
-      // interchangeable even if an authorization code leaks between them.
+      // `purpose` is part of the registered URI, not just state. Only
+      // `calendar` exists now; the shape is kept so the URIs self-hosters
+      // registered keep matching byte for byte.
       //
       // Google accepts a query string on a registered Web redirect URI.
       // Microsoft's Entra app registration rejects ANY redirect URI carrying
       // one — "URL may not contain a query string" — both at initial
       // registration and when adding one afterward from the Authentication
-      // blade. So Microsoft gets `purpose` as a path segment instead. Both
-      // shapes keep the same security property: each purpose is still its
-      // own distinct, exactly-registered URI, so a code obtained for one
-      // purpose can never be exchanged against the other's endpoint.
+      // blade. So Microsoft gets `purpose` as a path segment instead.
       return name === 'microsoft'
         ? `${origin}/auth/${name}/callback/${purpose}`
         : `${origin}/auth/${name}/callback?purpose=${purpose}`

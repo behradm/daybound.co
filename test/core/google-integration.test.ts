@@ -479,19 +479,12 @@ describe('idempotent event creation', () => {
 })
 
 describe('OAuth configuration', () => {
-  it('separates identity from calendar consent (ADR-0005 §1)', () => {
+  it('builds the calendar redirect URI on the deployment origin, purpose inside it', () => {
     const oauth = createEnvOAuthCredentials(
       { GOOGLE_CLIENT_ID: 'cid', GOOGLE_CLIENT_SECRET: 'csec' },
       'https://punctual.sh',
     )
-    const identity = oauth.redirectUri('google', 'identity')
-    const calendar = oauth.redirectUri('google', 'calendar')
-    expect(identity).not.toBe(calendar)
-    expect(identity).toContain('punctual.sh')
-    // Purpose is inside the registered URI, so a code issued for one flow is
-    // useless at the other endpoint.
-    expect(identity).toContain('identity')
-    expect(calendar).toContain('calendar')
+    expect(oauth.redirectUri('google', 'calendar')).toBe('https://punctual.sh/auth/google/callback?purpose=calendar')
   })
 
   it('reports a provider as unavailable when its credentials are absent', () => {

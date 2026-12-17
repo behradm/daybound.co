@@ -62,7 +62,7 @@ describe('dashboard chrome', () => {
     expect(html).toContain('src="/daybound/dashboard.js"')
     const admin = apiKeysPage({ ...chrome, user: { ...user, role: 'admin' }, keys: [] })
     expect(admin).toContain('href="/dashboard/admin"')
-    const login = loginPage({ brandName: 'Daybound', providers: [] })
+    const login = loginPage({ brandName: 'Daybound' })
     expect(login).not.toContain('/daybound/dashboard.')
     expect(login).not.toContain('daybound.theme')
   })

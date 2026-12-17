@@ -1,7 +1,7 @@
 {
   "name": "@punctual/engine",
   "version": "0.3.0",
-  "description": "Edge-native scheduling engine \u2014 the complete single-team product, on Cloudflare Workers",
+  "description": "Edge-native scheduling engine — the complete single-team product, on Cloudflare Workers",
   "license": "MIT",
   "type": "module",
   "exports": {
@@ -27,6 +27,7 @@
   "dependencies": {
     "@cf-wasm/photon": "^0.4.0",
     "@resvg/resvg-wasm": "^2.6.2",
+    "@simplewebauthn/server": "^14.2.1",
     "drizzle-orm": "^0.45.2",
     "hono": "^4.13.27",
     "satori": "^0.29.0",
@@ -35,6 +36,7 @@
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "^0.21.3",
     "@cloudflare/workers-types": "^5.20260814.1",
+    "@simplewebauthn/browser": "^14.2.0",
     "@types/node": "^26.2.0",
     "typescript": "^5.9.2",
     "vitest": "^4.1.10",
