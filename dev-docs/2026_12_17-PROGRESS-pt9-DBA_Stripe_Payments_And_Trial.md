@@ -112,6 +112,17 @@ All open questions closed 17.12.2026.
 
 ## Progress
 
+### 2026-12-17 — Claude (inbox-confirmed cancel and withdraw)
+
+- **State:** implemented + tested locally (commit 5f8f326; not deployed)
+- **Changed:** form takes only the email and changes nothing; matched address gets a single-use 7-day link (Confirm / Keep my plan), unmatched gets "no plan found" + support; the link opens the § 312k confirmation page with the legal fields and the final button; only that button acts; each step stored in the 0025 tables; owner notice removed; terms updated.
+- **Proof:** re-run by Claude: tsc OK, Tests 1638 passed (1638); no Stripe key in commits since 6bf3d41.
+- **Open choices (agent's):** link valid 7 days; 14-day withdrawal counted from the first form, not the click; "Keep my plan" opens a page with 1 button (mail scanners open links); if the account lookup fails the link is still sent and the confirm step re-checks.
+- **Test publishable key** saved in ~/.daybound-stripe-test.env (STRIPE_PUBLISHABLE_KEY, same account as the test secret key).
+- **Owner:** Claude
+- **Blocker:** none
+- **Next:** after the pt10/pt11 merge into main, merge main into pt9, deploy staging with migration 0025 + publishable key, re-run payment tests; then Codex review of the whole build (Behrad's ask).
+
 ### 2026-12-17 — Claude (cancel and withdraw through the inbox)
 
 - Built Behrad's inbox decision for `/cancel-contract` and `/withdraw-contract`: first form = address only, changes nothing, page identical for every address; matched address gets a single-use link (7 days, only its hash stored) with "Confirm …" and "Keep my plan"; no plan → "no plan found" email with the support address; the link opens the § 312k confirmation page (name, contract, ordinary/extraordinary + reason, wished end) and only its button acts; "Keep my plan" closes the request. Each step stored (`contract_requests` in migration 0025, linked to `contract_declarations.request_id`). Owner notice email removed; the receipt now carries the "Keep my plan" way back when the plan ends later. Terms text updated. Rate limits unchanged (on the first form).
