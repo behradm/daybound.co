@@ -117,7 +117,8 @@ All open questions closed 17.12.2026.
 - **Not tested live:** API/MCP 402 and Jarek exemption (automated tests only); past-due banner seen only in automated tests.
 - **Owner:** Behrad
 - **Blocker:** none
-- **Next:** Behrad confirms the trial reminder email arrived; then terms paid-service section, Stripe dashboard settings, go-live.
+- **Update 17.12.2026:** Behrad confirmed the reminder email arrived (screenshot): subject "Your Daybound (test) trial ends on 19 December 2026", €4.00 a month, 1 person, VAT included, Manage billing link. Test 3 passed.
+- **Next:** terms paid-service section, Stripe dashboard settings, go-live.
 
 ### 2026-12-17 — Claude (step 1 live)
 
