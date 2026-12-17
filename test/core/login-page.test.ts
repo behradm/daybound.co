@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { loginPage } from '../../src/http/pages/dashboard.js'
+import { confirmSignInPage, loginPage } from '../../src/http/pages/dashboard.js'
 
 describe('loginPage', () => {
   it('carries the wordmark above the heading, in both states', () => {
@@ -65,5 +65,32 @@ describe('loginPage', () => {
     const html = loginPage({ brandName: 'Punctual', signupsOpen: true, sent: true })
     expect(html).toContain('<h1>Check your inbox</h1>')
     expect(html).not.toContain('create an account')
+  })
+
+  it('keeps the artwork, clock and photo picker separate from every sign-in form', () => {
+    for (const html of [
+      loginPage({ brandName: 'Daybound' }),
+      loginPage({ brandName: 'Daybound', sent: true }),
+      loginPage({ brandName: 'Daybound', again: true, email: 'someone@example.com' }),
+      confirmSignInPage({ brandName: 'Daybound', email: 'someone@example.com', token: 'test', nonce: 'nonce', action: '/auth/verify' }),
+    ]) {
+      expect(html).toContain('<meta name="robots" content="noindex">')
+      expect(html).toContain('href="/privacy"')
+      expect(html).toContain('href="/imprint"')
+      expect(html).toContain('src="/daybound/clock.js"')
+      expect(html).toContain('class="clock-ui" hidden')
+      const clock = html.slice(html.indexOf('<aside class="clock"'))
+      expect(clock).toContain('type="file"')
+      expect(clock).not.toContain('someone@example.com')
+      expect(clock).not.toContain('<form')
+      expect(html.lastIndexOf('</form>')).toBeLessThan(html.indexOf('<aside class="clock"'))
+    }
+  })
+
+  it('escapes the brand, email and error in the new sign-in layout', () => {
+    const html = loginPage({ brandName: '<x-brand>', email: '"><x-address>', error: '<x-error>' })
+    expect(html).not.toContain('<x-')
+    expect(html).toContain('aria-describedby="err-email"')
+    expect(html).toContain('id="err-email">&lt;x-error&gt;')
   })
 })

@@ -234,6 +234,28 @@ describe('dashboard: Embed on your website', () => {
     expect(html).toContain(`/dashboard/event-types/${page.eventTypeId}/embed/preview?style=badge`)
   })
 
+  it('explains each selected placement and previews the exact copyable code before the builder script runs', async () => {
+    const ports = makePorts()
+    const page = await seedBookable('studio')
+    const auth = { headers: { cookie: await seedSession(ports, page.userId) } }
+    for (const style of ['inline', 'button', 'text', 'badge', 'launcher', 'iframe']) {
+      const base = `/dashboard/event-types/${page.eventTypeId}/embed`
+      const query = `style=${style}&color=%23ff642e&text=Call%20me&height=530`
+      const html = await (await fetchVia(ports, `${base}?${query}`, auth)).text()
+      expect(html.match(/<svg class="eb-mini"/g)).toHaveLength(6)
+      expect(html).toContain(`id="eb-help-${style}" data-for="${style}">`)
+      expect(html).toContain('Booking here makes a real booking.')
+      expect(html).toContain('data-size="phone"')
+      const response = await fetchVia(ports, `${base}/code?${query}`, auth)
+      expect(response.headers.get('content-type')).toContain('text/plain')
+      const code = await response.text()
+      const copy = html.match(/<textarea id="pu-embed-code"[^>]*>([^<]*)<\/textarea>/)?.[1]
+      expect(copy?.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')).toBe(code)
+      const sample = await (await fetchVia(ports, `${base}/preview?${query}`, auth)).text()
+      expect(sample).toContain(`<div class="booking">${code}</div>`)
+    }
+  })
+
   it('escapes option values in the code and the preview', async () => {
     const ports = makePorts()
     const page = await seedBookable('escape')

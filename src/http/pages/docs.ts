@@ -562,10 +562,10 @@ export const MCP_TOOL_GROUPS: Array<[string, Array<[string, string, string, stri
       ['update_schedule', 'write', 'Change some days’ hours, the timezone or the name of a schedule.', 'scheduleId (default: your default); weekly {"monday": ["09:00-17:00"], "friday": []}; timezone; name'],
       ['set_date_override', 'write', 'A day off, or different hours on one date.', 'date; ranges (empty = day off); scheduleId'],
       ['remove_date_override', 'write', 'Back to the usual hours on that date.', 'date; scheduleId'],
-      ['get_booking_look', 'read', 'Your booking page look and your teams’, plus the 10 ready-made looks and the fonts to choose from.', 'none'],
-      ['update_booking_look', 'write', 'Apply a look, set accent and background colours, font, welcome headline and note.', 'look, accent, background, font, headline, note (null removes); teamId'],
+      ['get_booking_look', 'read', 'Your booking page look and your teams’, plus 20 themes, fonts and the photo and video library.', 'none'],
+      ['update_booking_look', 'write', 'Choose a theme, library photo or video, colours, font and welcome text.', 'look, media, accent, background, font, headline, note (null removes), teamId'],
       ['get_profile', 'read', 'Name, email, timezone, job title, company, booking link, teams and your role in each.', 'none'],
-      ['update_profile', 'write', 'Change name, job title, company, company link or timezone.', 'name, jobTitle, company, companyUrl, timezone'],
+      ['update_profile', 'write', 'Edit your profile, card layout, photo shape and timezone.', 'name, jobTitle, company, companyUrl, profileDescription, profileCard, avatarShape, timezone'],
     ],
   ],
 ]

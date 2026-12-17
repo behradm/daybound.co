@@ -39,6 +39,9 @@ export const users = sqliteTable(
     jobTitle: text('job_title'),
     // Optional https URL wrapped around the company name; null until set.
     companyUrl: text('company_url'),
+    profileDescription: text('profile_description'),
+    profileCard: text('profile_card').notNull().default('studio'),
+    avatarShape: text('avatar_shape').notNull().default('circle'),
     // Instance administration, not team membership (see team_members.role
     // for that). A fresh instance's first user bootstraps as admin in code;
     // everyone else defaults to 'member'.
@@ -53,6 +56,7 @@ export const users = sqliteTable(
     bookingFont: text('booking_font'),
     bookingLogoKey: text('booking_logo_key'),
     bookingVideoKey: text('booking_video_key'),
+    bookingMedia: text('booking_media'),
     bookingHeadline: text('booking_headline'),
     bookingNote: text('booking_note'),
     createdAt: integer('created_at').notNull(),
@@ -80,6 +84,7 @@ export const teams = sqliteTable(
     bookingFont: text('booking_font'),
     bookingLogoKey: text('booking_logo_key'),
     bookingVideoKey: text('booking_video_key'),
+    bookingMedia: text('booking_media'),
     bookingHeadline: text('booking_headline'),
     bookingNote: text('booking_note'),
     createdAt: integer('created_at').notNull(),

@@ -53,11 +53,57 @@
 .db-profile-fields label { margin-top: 0 }
 .db-profile-fields > div:last-child { grid-column: 1 / -1; margin-top: 4px }
 #profile .db-identity { padding: 0; overflow: hidden; margin: 0 }
-.db-card-art { position: relative; height: clamp(105px, 15cqi, 150px); background: url(./ribbon.svg) center 52% / cover }
-.db-business-card { position: relative; margin-top: -36px; text-align: center; padding-inline: clamp(18px, 2.5cqi, 26px) }
-.db-business-card > :first-child { margin: 0 auto 15px; outline: 4px solid var(--pu-surface-raised) }
-.db-business-card h2 { margin-bottom: 2px; font-size: 1.45rem }
-.db-business-card p:empty { display: none }
+#profile .db-identity { position: sticky; top: calc(var(--settings-top) + 72px) }
+.db-card-preview .db-cover { width: auto; display: block }
+.db-card-preview .db-print { width: 100%; height: 100% }
+.db-card-preview { background: var(--pu-paper); padding: 18px 18px 24px; border-bottom: 1px solid var(--pu-line) }
+.db-business-card { padding-inline: clamp(18px, 2.5cqi, 26px) }
+.db-profile-submit { display: flex; align-items: center; gap: 20px; flex-wrap: wrap }
+.db-jump { display: none; font-size: .86rem }
+.db-description, .db-choices { grid-column: 1 / -1 }
+.db-description label { display: flex; justify-content: space-between; align-items: baseline }
+.db-description label .pu-muted { font-weight: 400; font-size: .79rem; font-variant-numeric: tabular-nums }
+.db-choices { margin: 0; padding: 0; border: 0; container-type: inline-size }
+.db-choices legend { padding: 0; font-size: .9rem; font-weight: 520; letter-spacing: -.025em }
+.db-choices > div { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: clamp(6px,1.7cqw,14px); margin-top: 10px }
+.db-choices label { display: grid; gap: 7px; cursor: pointer; font-size: clamp(11px,3cqw,13px); text-align: center; color: var(--pu-text-secondary) }
+.db-choice {
+  display: grid; place-items: center; height: clamp(48px, 13.5cqw, 70px); background: var(--pu-paper-dim);
+  border: 1px solid transparent; position: relative; border-radius: 10px; transition: background .2s, border-color .2s;
+}
+.db-choices label:hover .db-choice { border-color: var(--pu-line) }
+.db-choices label:has(:checked) { color: var(--pu-text-primary) }
+.db-choices input:checked + .db-choice { background: var(--pu-surface-raised); border-color: currentColor; box-shadow: inset 0 0 0 .55px }
+.db-choices input:focus-visible + .db-choice { outline: 3px solid var(--pu-border-focus); outline-offset: 3px }
+.db-choice b, .db-choice i:first-child { background: url(./ribbon.svg) 56% center / cover }
+.db-choice b { width: 28px; height: 28px }
+.db-choice-circle b { border-radius: 50% }
+.db-choice-rounded b { border-radius: 7px }
+.db-choice-arch b { border-radius: 16px 16px 2px 2px; height: 33px }
+.db-choice-portrait b { border-radius: 3px; height: 36px }
+.db-choice i { position: absolute; background: currentColor; border-radius: 3px; left: 16%; width: 50%; height: 5%; top: 73% }
+.db-choice i:first-child { top: 19%; width: 68%; height: 33% }
+.db-choice i:nth-child(2) { border-radius: 50%; width: 17%; height: auto; aspect-ratio: 1; top: 41%; left: 22%; box-shadow: 0 0 0 1px var(--pu-paper) }
+.db-choice-folio i:first-child { height: 38%; border-radius: 0 }
+.db-choice-folio i:nth-child(2) { top: 62%; left: 16% }
+.db-choice-folio i:last-child { left: 40%; top: 69%; width: 42% }
+.db-choice-editorial i:first-child { height: 6%; top: 22% }
+.db-choice-editorial i:nth-child(2) { left: 16%; top: 59% }
+.db-choice-editorial i:last-child { top: 37%; height: 10%; width: 63% }
+.db-choice-portrait i:first-child { width: 34%; aspect-ratio: 1; height: auto; left: 33%; border-radius: 50% }
+.db-choice-portrait i:nth-child(2) { display:none }
+.db-choice-portrait i:last-child { left: 25% }
+.db-choice-minimal i:first-child { top: 36%; width: 22%; height: auto; aspect-ratio: 1; border-radius: 50% }
+.db-choice-minimal i:nth-child(2), .db-choice-minimal i:last-child { top: 41%; left: 45%; width: 39%; height: 5%; border-radius: 3px; box-shadow: none }
+.db-choice-minimal i:last-child { top: 54%; width: 27%; opacity: .46 }
+@container (max-width: 325px) {
+  .db-choices > div { grid-template-columns: repeat(3, minmax(0,1fr)) }
+  .db-choice { height: 22cqw }
+}
+@container (max-width: 675px) {
+  #profile .db-identity { position: static; scroll-margin-block-start: 136px }
+  .db-jump { display: inline }
+}
 .db-address {
   margin-top: 20px; padding: 6px 7px 6px 14px; justify-content: space-between; gap: 4px;
   font-size: .875rem; letter-spacing: -.015em; border-radius: 12px; background: var(--side); text-align: left;
@@ -85,10 +131,7 @@
 .db-control .pu-look-h, .db-control .db-group-title, .db-control .pu-lt-tag { display: none }
 .db-control .pu-grid > div + div { margin-top: .55rem }
 .db-control .pu-grid, #notifications .pu-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)) !important }
-.db-control .pu-lt-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 14px }
 .db-control .pu-lt-view { width: 100%; border-radius: 8px; font-size: .66rem }
-.db-control .pu-lt-name { font-size: .73rem; font-weight: 500; letter-spacing: -.02em }
-.db-control .pu-lt-mock { transform: scale(.3) }
 .db-control .pu-lt[aria-pressed=true] .pu-lt-name::after { content: none }
 .db-control .pu-lt[aria-pressed=true] .pu-lt-view { outline-width: 2px }
 .db-preview { position: sticky; top: calc(var(--settings-top) + 70px); min-width: 0 }
@@ -125,7 +168,6 @@
 @media (max-width: 900px) { .db-settings { --settings-top: 67px } }
 @container (max-width: 790px) {
   .db-profile-fields { grid-template-columns: minmax(0, 1fr) }
-  .db-control .pu-lt-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) }
 }
 @container (max-width: 675px) {
   .db-profile-layout, .db-design { grid-template-columns: minmax(0, 1fr) }
@@ -133,7 +175,6 @@
   .db-preview .pu-look-frame { height: clamp(210px, 62cqi, 320px) }
   .db-preview .pu-muted { display: none }
   .db-preview-head .pu-look-h { font-size: .85rem }
-  .db-control .pu-lt-grid { grid-template-columns: repeat(4, minmax(0, 1fr)) }
   .db-profile-fields { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .db-tabs { justify-content: space-between; gap: 4px }
   .db-tabs svg { display: none }
@@ -148,7 +189,6 @@
   .db-settings input, .db-settings textarea, .db-settings select { font-size: 1rem }
 }
 @container (max-width: 326px) {
-  .db-control .pu-lt-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) }
   .db-preview-head .pu-look-h { max-width: 7rem }
 }
 @container (max-width: 285px) {

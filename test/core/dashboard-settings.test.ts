@@ -134,6 +134,34 @@ describe('settings sections', () => {
     expect(html.match(/class="db-control" name="booking-design" open/g)).toHaveLength(1)
   })
 
+  it('offers five layouts and five photo shapes in the profile form with one selected in each group', () => {
+    const html = render({ user: { ...user, profileCard: 'editorial', avatarShape: 'square' } })
+    const form = html.split('action="/dashboard/settings/profile"')[1]!.split('</form>')[0]!
+    const values = (name: string, selected: string) => {
+      const inputs = (form.match(/<input\b[^>]*>/g) ?? []).filter((tag) => tag.includes(`name="${name}"`))
+      for (const tag of inputs) expect(tag).toContain('type="radio"')
+      const checked = inputs.filter((tag) => tag.includes(' checked'))
+      expect(checked).toHaveLength(1)
+      expect(checked[0]).toContain(`value="${selected}"`)
+      return inputs.map((tag) => /value="([^"]+)"/.exec(tag)?.[1]).sort()
+    }
+    expect(values('profile_card', 'editorial')).toEqual(['editorial', 'folio', 'minimal', 'portrait', 'studio'])
+    expect(values('avatar_shape', 'square')).toEqual(['arch', 'circle', 'portrait', 'rounded', 'square'])
+    expect(html).toContain('data-card="editorial" data-shape="square"')
+    expect(html).toContain('href="/daybound/card.css"')
+  })
+
+  it('escapes the description in the profile editor and the guest preview, with the same length limit as the server', () => {
+    const profileDescription = 'Design & research\n</textarea><script>bad()</script>'
+    const html = render({ user: { ...user, profileDescription } })
+    const escaped = 'Design &amp; research\n&lt;/textarea&gt;&lt;script&gt;bad()&lt;/script&gt;'
+    expect(html).toMatch(/<textarea[^>]*name="profile_description"[^>]*maxlength="400"/)
+    expect(html).toContain(`>${escaped}</textarea>`)
+    expect(html).toContain(`<p class="db-bio">${escaped}</p>`)
+    expect(html).not.toContain('<script>bad()')
+    expect(html).toContain('data-card="studio" data-shape="circle"')
+  })
+
   it('keeps the morning digest independent of profile updates', () => {
     const html = render({ user: { ...user, digestHour: 8 } })
     const profile = html.split('action="/dashboard/settings/profile"')[1]!.split('</form>')[0]!

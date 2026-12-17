@@ -58,8 +58,12 @@ import type { ResolvedHost } from '../../core/domain/hosts.js'
 import { accountDataSection, DELETE_ERROR_KEY } from './account.js'
 import { passkeySignInSection, passkeysSection, type PasskeyPanelData } from './passkeys.js'
 import { appIcon } from './dashboard-icons.js'
+import { signInShell } from './sign-in.js'
+import { eventPreview } from './event-editor.js'
 import { publicMeetingTypes } from './profile.js'
-import { avatarHtml, escapeHtml, hostsSentence, joinNames, logoHtml, shellFoot, shellHead } from './booking.js'
+import { AVATAR_SHAPES, PROFILE_CARDS, PROFILE_DESCRIPTION_MAX } from '../../core/domain/profile-card.js'
+import { LOOK_MEDIA } from '../../core/domain/look-media.js'
+import { avatarHtml, businessCard, businessCardStyle, escapeHtml, hostsSentence, joinNames, logoHtml, shellFoot, shellHead } from './booking.js'
 import { HEADLINE_MAX, LOOK_PICKER_DEFAULTS, NOTE_MAX, lookLogoUrl, lookOf, lookVideoUrl, parseHexColor, type BookingLook, type LookFields } from '../../core/domain/booking-look.js'
 import { LOOK_FONTS, LOOK_PRESETS, lookFont, lookPreset } from '../../core/domain/look-presets.js'
 import { lookTilesCss } from '../look-render.js'
@@ -315,45 +319,37 @@ function reauthCallout(target: 'account' | 'api-keys', what: string): string {
  * carries `webauthn` so the browser can offer saved passkeys as autofill.
  */
 export function loginPage(d: LoginPageData): string {
-  const mark = `<a class="pu-mark" href="/" style="display:inline-block;margin-bottom:1rem">${escapeHtml(d.brandName.toLowerCase())}<span>:</span></a>`
+  if (d.sent) {
+    return signInShell(d.brandName, `<h1>Check your inbox</h1>
+      <p>If that address can sign in, a link is on its way. It works once and expires in 15 minutes.</p>${
+        d.localInbox
+          ? '<p>Running locally. Your link is in the <a href="/dev/inbox">local inbox</a>.</p>'
+          : ''
+      }
+      <a class="secondary" href="/login">Back to sign in</a>`)
+  }
+
   const heading = d.again
     ? `<h1>Confirm it&rsquo;s you</h1>
-  <p class="pu-muted" data-again>For your safety, this step needs a sign-in from the last 15 minutes. Sign in again with your email link or a passkey and you come straight back to finish it.</p>`
+      <p data-again>This step needs a sign-in from the last 15 minutes. Sign in again and you&rsquo;ll come straight back to finish.</p>`
     : `<h1>${d.signupsOpen ? 'Sign in or create an account' : 'Sign in'}</h1>
-  <p class="pu-muted">${
-    d.signupsOpen
-      ? 'No password. Enter your email and we send a link that works once &mdash; the same link creates your account if you are new.'
-      : 'No password. We email you a link that works once.'
-  }</p>`
-  const body = d.sent
-    ? `${mark}
-  <h1>Check your inbox</h1>
-  <p class="pu-muted">If that address can sign in, a link is on its way. It works once and expires in 15 minutes.</p>${
-    d.localInbox
-      ? `
-  <p class="pu-muted" style="margin-top:1rem">Running locally: emails are not sent. Your link is in the <a href="/dev/inbox">local inbox</a>.</p>`
-      : ''
-  }
-  <p style="margin-top:1.25rem"><a class="pu-btn pu-btn-ghost" href="/login">Back to sign in</a></p>`
-    : `${mark}
-  ${heading}
+      <p>${d.signupsOpen
+        ? 'We&rsquo;ll email you a one-time link to sign in, and the same link creates your account if you are new.'
+        : 'We&rsquo;ll email you a one-time sign-in link.'
+      }</p>`
+
+  return signInShell(d.brandName, `${heading}
   <form method="post" action="/login">
     <label for="email">Email</label>
     <input id="email" name="email" type="email" required aria-required="true" autocomplete="email webauthn"
-           inputmode="email" value="${escapeHtml(d.email ?? '')}"${describedBy('email', d.error ? { email: d.error } : {})}>
-    ${d.error ? `<p class="pu-err" id="err-email">${escapeHtml(d.error)}</p>` : ''}
+           inputmode="email" placeholder="you@example.com" value="${escapeHtml(d.email ?? '')}"${d.error ? ' aria-invalid="true" aria-describedby="err-email"' : ''}>
+    ${d.error ? `<p class="pu-err" role="alert" id="err-email">${escapeHtml(d.error)}</p>` : ''}
     <input type="hidden" name="tz" id="login-tz" value="">
     <script>try{document.getElementById('login-tz').value=Intl.DateTimeFormat().resolvedOptions().timeZone||''}catch(e){}</script>
-    <div style="margin-top:1.25rem"><button class="pu-btn" type="submit">Email me a link</button></div>
-    <p class="pu-muted" style="margin-top:.75rem;font-size:.85rem">By continuing you agree to the <a href="/terms">terms of service</a> and the <a href="/dpa">data processing agreement</a>. See our <a href="/privacy">privacy policy</a>.</p>
+    <button class="primary" type="submit">Email me a link</button>
   </form>
-  ${passkeySignInSection(d.passkeyError)}`
-
-  return (
-    shellHead({ title: `Sign in · ${d.brandName}`, brandName: d.brandName }) +
-    `<section class="pu-card" style="max-width:26rem;margin:3rem auto">${body}</section>` +
-    shellFoot()
-  )
+  ${passkeySignInSection(d.passkeyError)}
+  <p class="legal">By continuing, you agree to the <a href="/terms">terms of service</a> and the <a href="/dpa">data processing agreement</a>. See our <a href="/privacy">privacy policy</a>.</p>`)
 }
 
 export interface ConfirmSignInPageData {
@@ -375,20 +371,13 @@ export interface ConfirmSignInPageData {
  * is before anything happens.
  */
 export function confirmSignInPage(d: ConfirmSignInPageData): string {
-  const mark = `<a class="pu-mark" href="/" style="display:inline-block;margin-bottom:1rem">${escapeHtml(d.brandName.toLowerCase())}<span>:</span></a>`
-  return (
-    shellHead({ title: `Sign in · ${d.brandName}`, brandName: d.brandName }) +
-    `<section class="pu-card" style="max-width:26rem;margin:3rem auto">${mark}
-  <h1>Sign in as ${escapeHtml(d.email)}?</h1>
-  <p class="pu-muted">If you did not ask for this link, close this page &mdash; nothing happens until you continue.</p>
+  return signInShell(d.brandName, `<h1>Sign in as ${escapeHtml(d.email)}?</h1>
+  <p>If you did not ask for this link, close this page. Nothing happens until you continue.</p>
   <form method="post" action="${d.action}">
     <input type="hidden" name="token" value="${escapeHtml(d.token)}">
     <input type="hidden" name="nonce" value="${escapeHtml(d.nonce)}">
-    <div style="margin-top:1.25rem"><button class="pu-btn" type="submit">Continue</button></div>
-  </form>
-</section>` +
-    shellFoot()
-  )
+    <button class="primary" type="submit">Continue</button>
+  </form>`)
 }
 
 function providerLabel(p: CalendarProviderName): string {
@@ -787,19 +776,19 @@ const LOCATION_OPTIONS: ReadonlyArray<{ value: EventType['locationType']; label:
 const EVENT_TYPE_FIELD_ORDER: readonly string[] = [
   'title',
   'slug',
+  'durationMinutes',
+  'locationType',
+  'locationValue',
   'description',
   'owner',
   'schedulingType',
   'scheduleId',
-  'durationMinutes',
-  'slotIntervalMinutes',
-  'bufferBeforeMinutes',
-  'bufferAfterMinutes',
   'minNoticeMinutes',
   'maxHorizonDays',
+  'bufferBeforeMinutes',
+  'bufferAfterMinutes',
+  'slotIntervalMinutes',
   'maxPerDay',
-  'locationType',
-  'locationValue',
   'questions',
 ]
 
@@ -861,205 +850,189 @@ export function eventTypeForm(d: EventTypeFormData): string {
   const et = d.eventType
   const errors = d.errors ?? {}
   const teams = d.teams ?? []
-  // An id is what separates "edit this row" from "create a row"; a draft handed
-  // back after a failed create has none, so it correctly re-posts as a create.
-  const editing = Boolean(et && et.id !== '')
-  const action = editing
-    ? `/dashboard/event-types/${encodeURIComponent(et!.id)}`
-    : '/dashboard/event-types'
-
-  const num = (v: number | null | undefined, fallback: string): string =>
-    v === null || v === undefined ? fallback : String(v)
-
-  // The address a guest will actually use: the OWNER's slug first, and the
-  // owner is the team when there is one. The user's own slug there would
-  // print a link that 404s for every team-owned event type.
+  // A failed create returns a draft with no id. Keep posting to create in that case.
+  const editing = Boolean(et?.id)
+  const action = editing ? `/dashboard/event-types/${encodeURIComponent(et!.id)}` : '/dashboard/event-types'
+  const heading = editing ? 'Edit event type' : 'New event type'
   const ownerTeam = teams.find((t) => t.id === et?.ownerTeamId)
-  const prefix = ownerTeam ? ownerTeam.slug : d.user.slug
-  // A slug that failed validation is not previewed as an address: the error
-  // right above already quotes it, and "/support/Bad Slug!" reads as a claim.
+  const prefix = ownerTeam?.slug ?? d.user.slug
   const slugPreview = et?.slug && /^[a-z0-9-]+$/.test(et.slug) ? escapeHtml(et.slug) : '&lt;slug&gt;'
-
   const errorCount = formErrorCount(errors)
-  const errorNotice =
-    errorCount === 0
-      ? ''
-      : `<div class="pu-callout pu-form-errors" role="alert">Fix the ${
-          errorCount === 1 ? 'field' : `${errorCount} fields`
-        } marked below.</div>`
-
+  const errorNotice = errorCount === 0 ? '' : `<div class="pu-callout pu-form-errors" role="alert">Fix the ${
+    errorCount === 1 ? 'field' : `${errorCount} fields`
+  } marked below.</div>`
+  const openOnError = (...ids: string[]): string => ids.some((id) => errors[id]) ? ' open' : ''
+  const feedback = (id: string) => describedBy(id, errors) + autofocusAttr(id, errors)
   const numberField = (
-    id: string,
-    label: string,
-    help: string,
-    attrs: string,
-    value: string,
-  ): string => `<div>
+    id: string, label: string, help: string, attrs: string, value: number | null | undefined, unit = 'min',
+  ): string => `<div class="ev-number">
         <label for="${id}">${label}</label>
         <input id="${id}" name="${id}" type="number" ${attrs}
-               value="${escapeHtml(value)}"${describedBy(id, errors)}${autofocusAttr(id, errors)}>
+               value="${escapeHtml(String(value ?? ''))}"${feedback(id)}>
         ${fieldError(id, errors)}
+        <span aria-hidden="true">${unit}</span>
         <p class="pu-help">${help}</p>
       </div>`
 
-  // Owner, scheduling, hosts and the personal schedule are each rendered only
-  // when there is something to choose; a host with no team and one default
-  // schedule gets no "Who hosts" group at all rather than an empty one.
   const whoHosts = [ownershipFields(d, teams, errors), hostsFields(d, errors), scheduleField(d, errors)]
-    .join('\n    ')
-    .trim()
+    .join('\n    ').trim()
+  const defaultSchedule = d.schedules?.find((s) => s.isDefault) ?? d.schedules?.[0]
+  const timingKeys = ['slotIntervalMinutes', 'bufferBeforeMinutes', 'bufferAfterMinutes', 'minNoticeMinutes', 'maxHorizonDays', 'maxPerDay']
+  const openHosts = d.hostChoices?.some((h) => h.draft) || (d.hostChoices?.length && d.notice)
+    ? ' open' : openOnError('owner', 'schedulingType', 'hosts', 'scheduleId')
 
   return (
-    shellTop(d, editing ? 'Edit event type' : 'New event type', 'events') +
-    (d.notice ? notice(d.notice) : '') +
-    `<section class="pu-card" aria-label="${editing ? 'Edit event type' : 'New event type'}">
-  <h1>${editing ? 'Edit event type' : 'New event type'}</h1>
-  ${editing ? `<p style="margin:-.25rem 0 1rem"><a href="/dashboard/event-types/${encodeURIComponent(et!.id)}/embed">Embed on your website</a> &mdash; inline, pop-up, floating button or chat-style launcher.</p>` : ''}
-  ${editing ? logoPanel({ csrf: d.csrf, action: `/dashboard/event-types/${encodeURIComponent(et!.id)}/logo`, key: et!.logoKey ?? null, shape: et!.logoShape ?? null, name: et!.title, errorKey: 'logo', errors, hint: "Heads this event type's booking page and social card instead of your photo or the company logo. Square works best." }) : ''}
-  <form method="post" action="${escapeHtml(action)}" class="pu-et-form">
+    shellTop(d, heading, 'events', true) +
+    `<link rel="stylesheet" href="/daybound/event-editor.css">
+<script type="module" src="/daybound/event-editor.js"></script>
+<section class="ev-editor" aria-label="${heading}">
+  <a class="ev-back" href="/dashboard">${appIcon('next', 15)} Event types</a>
+  <div class="ev-header">
+    <h1>${heading}</h1>
+    <div><a href="/dashboard">Cancel</a>
+    <button class="pu-btn" type="submit" form="event-editor">${editing ? 'Save changes' : 'Create event type'}</button></div>
+  </div>
+  ${d.notice ? notice(d.notice) : ''}
+  ${errorNotice}
+
+  <form method="post" action="${escapeHtml(action)}" class="pu-et-form" id="event-editor">
     ${csrfField(d.csrf)}
-    ${errorNotice}
+    <div class="ev-fields">
+      <fieldset class="ev-basics">
+        <legend>Basics</legend>
+        <label for="title">Event name</label>
+        <input id="title" name="title" required aria-required="true" maxlength="120" placeholder="30 min intro call"
+               value="${escapeHtml(et?.title ?? '')}"${feedback('title')}>
+        ${fieldError('title', errors)}
 
-    <fieldset class="pu-fs">
-      <legend>Basics</legend>
-      <label for="title">Title</label>
-      <input id="title" name="title" required aria-required="true" maxlength="120" placeholder="30 min intro call"
-             value="${escapeHtml(et?.title ?? '')}"${describedBy('title', errors)}${autofocusAttr('title', errors)}>
-      ${fieldError('title', errors)}
-
-      <label for="slug">URL slug</label>
-      <input id="slug" name="slug" maxlength="60" pattern="[a-z0-9\-]+"
-             value="${escapeHtml(et?.slug ?? '')}"${describedBy('slug', errors)}${autofocusAttr('slug', errors)}>
-      ${fieldError('slug', errors)}
-      <p class="pu-help">Booked at <code>/${escapeHtml(prefix)}/${slugPreview}</code>.
-        Leave blank to use the title. Lowercase letters, numbers and hyphens.</p>
-
-      <label for="description">Description</label>
-      <textarea id="description" name="description" maxlength="2000"${describedBy('description', errors)}${autofocusAttr('description', errors)}>${escapeHtml(et?.description ?? '')}</textarea>
-      ${fieldError('description', errors)}
-    </fieldset>
-${
-  whoHosts === ''
-    ? ''
-    : `
-    <fieldset class="pu-fs">
-      <legend>Who hosts</legend>
-      ${whoHosts}
-    </fieldset>
-`
-}
-    <fieldset class="pu-fs">
-      <legend>When and how long</legend>
-      <div class="pu-num-grid">
-      ${numberField(
-        'durationMinutes',
-        'Duration (minutes)',
-        'A multiple of 5.',
-        'min="5" max="1440" step="5" required aria-required="true"',
-        num(et?.durationMinutes, '30'),
-      )}
-      ${numberField(
-        'slotIntervalMinutes',
-        'Slot interval (minutes)',
-        'Blank means one slot per duration.',
-        'min="5" max="1440" step="5"',
-        num(et?.slotIntervalMinutes, ''),
-      )}
-      ${numberField(
-        'bufferBeforeMinutes',
-        'Buffer before (minutes)',
-        'Kept free before each booking.',
-        'min="0" max="240" step="5"',
-        num(et?.bufferBeforeMinutes, '0'),
-      )}
-      ${numberField(
-        'bufferAfterMinutes',
-        'Buffer after (minutes)',
-        'Kept free after each booking.',
-        'min="0" max="240" step="5"',
-        num(et?.bufferAfterMinutes, '0'),
-      )}
-      ${numberField(
-        'minNoticeMinutes',
-        'Minimum notice (minutes, e.g. 1440 = 1 day)',
-        'The earliest a guest can book from now.',
-        'min="0" max="43200" step="5"',
-        num(et?.minNoticeMinutes, '60'),
-      )}
-      ${numberField(
-        'maxHorizonDays',
-        'Bookable up to (days ahead)',
-        'How far ahead a guest can book.',
-        'min="1" max="730"',
-        num(et?.maxHorizonDays, '60'),
-      )}
-      ${numberField(
-        'maxPerDay',
-        'Maximum per day',
-        'Blank means unlimited. Counted per host-local day.',
-        'min="1" max="100"',
-        num(et?.maxPerDay, ''),
-      )}
-      </div>
-    </fieldset>
-
-    <fieldset class="pu-fs">
-      <legend>Where</legend>
-      <label for="locationType">Location</label>
-      <select id="locationType" name="locationType"${describedBy('locationType', errors)}${autofocusAttr('locationType', errors)}>
-        ${LOCATION_OPTIONS.map(
-          (o) =>
+        <details class="ev-url"${openOnError('slug')}>
+          <summary>${appIcon('connections', 15)}<span data-url>Booking link</span><span class="ev-underline">Edit</span><span class="ev-underline">Done</span></summary>
+          <label for="slug">Custom link ending</label>
+          <input id="slug" name="slug" maxlength="60" pattern="[a-z0-9\\-]+" autocapitalize="off" spellcheck="false"
+                 value="${escapeHtml(et?.slug ?? '')}"${feedback('slug')}>
+          ${fieldError('slug', errors)}
+          <p class="pu-help"><span data-address>Booked at <code>/${escapeHtml(prefix)}/${slugPreview}</code>.</span>
+            Leave blank to use the title. Use lowercase letters, numbers and hyphens.</p>
+        </details>
+      </fieldset>
+      <fieldset class="ev-duration">
+        <legend>Duration</legend>
+        <div class="ev-times" role="group" aria-label="Duration in minutes" hidden></div>
+        ${numberField('durationMinutes', 'Length in minutes', 'Choose a multiple of 5 minutes.', 'min="5" max="1440" step="5" required aria-required="true"', et?.durationMinutes ?? 30)}
+      </fieldset>
+      <fieldset class="ev-place">
+        <legend>Where</legend>
+        <label for="locationType">Location</label>
+        <select id="locationType" name="locationType"${feedback('locationType')}>
+          ${LOCATION_OPTIONS.map((o) =>
             `<option value="${o.value}"${(et?.locationType ?? 'google_meet') === o.value ? ' selected' : ''}>${escapeHtml(o.label)}</option>`,
-        ).join('\n        ')}
-      </select>
-      ${fieldError('locationType', errors)}
-
-      <div class="pu-loc-wrap">
-        <label for="locationValue">Location details</label>
-        <input id="locationValue" name="locationValue" maxlength="500"
-               value="${escapeHtml(et?.locationValue ?? '')}"${describedBy('locationValue', errors)}${autofocusAttr('locationValue', errors)}>
-        ${fieldError('locationValue', errors)}
-        <p class="pu-help">The meeting URL, phone number or address. Google Meet mints its own link.</p>
+          ).join('\n          ')}
+        </select>
+        ${fieldError('locationType', errors)}
+        <div class="pu-loc-wrap">
+          <label for="locationValue">Location details</label>
+          <input id="locationValue" name="locationValue" maxlength="500" value="${escapeHtml(et?.locationValue ?? '')}"${feedback('locationValue')}>
+          ${fieldError('locationValue', errors)}
+          <noscript><p class="pu-help">Enter your meeting URL, phone number or address.</p></noscript>
+        </div>
+      </fieldset>
+      <div>
+        <label for="description">Description <span class="ev-optional">Optional</span></label>
+        <textarea id="description" name="description" rows="3" maxlength="2000" placeholder="What should guests expect?"${feedback('description')}>${escapeHtml(et?.description ?? '')}</textarea>
+        ${fieldError('description', errors)}
       </div>
-    </fieldset>
 
-    <fieldset class="pu-fs">
-      <legend>Questions</legend>
-      <label for="questions">Custom questions</label>
-      <textarea id="questions" name="questions" rows="5"${describedBy('questions', errors)}${autofocusAttr('questions', errors)}
-                placeholder="Company | text | required&#10;Topic | select | optional | Sales, Support">${escapeHtml(d.questionsText ?? formatQuestions(et?.questions ?? []))}</textarea>
-      ${fieldError('questions', errors)}
-      <p class="pu-help">One question per line, parts split by <code>|</code>: label | type | required or optional | options.
-        Type is text, textarea or select; a select&rsquo;s options are split by commas. Example above.
-        Name and email are always asked and are not listed here.</p>
-    </fieldset>
+      <div class="ev-options">
+        ${whoHosts ? `<details class="ev-row" data-hosts${openHosts}>
+          <summary>${appIcon('teams', 20)}<span>Hosts &amp; availability<small data-host-summary></small></span>${appIcon('next', 17)}</summary>
+          <fieldset>
+            <legend>Who hosts</legend>
+            ${whoHosts}
+            <p class="pu-help" data-owner-note hidden>Every member of the new team will host this event. Choose individual hosts after saving.</p>
+          </fieldset>
+        </details>` : `<a class="ev-row" href="/dashboard/availability" target="_blank" rel="noopener">
+          ${appIcon('bookings', 20)}<span>Availability<small>${defaultSchedule ? weeklyHoursSummary(defaultSchedule) : 'Edit your working hours'}</small></span>${appIcon('preview', 16)}
+        </a>`}
+        <details class="ev-row" data-timing${openOnError(...timingKeys)}>
+          <summary>${appIcon('availability', 20)}<span>Booking rules<small data-rule-summary>Notice, buffers and daily limits</small></span>${appIcon('next', 17)}</summary>
+          <fieldset>
+            <legend>Booking rules</legend>
+            <div class="ev-rule-grid">
+              ${numberField('minNoticeMinutes', 'Minimum notice', 'How soon a guest can book.', 'min="0" max="43200" step="1"', et?.minNoticeMinutes ?? 60)}
+              ${numberField('maxHorizonDays', 'Booking window', 'How far ahead guests can book.', 'min="1" max="730"', et?.maxHorizonDays ?? 60, 'days')}
+              ${numberField('bufferBeforeMinutes', 'Buffer before', 'Time for preparation.', 'min="0" max="240" step="5"', et?.bufferBeforeMinutes ?? 0)}
+              ${numberField('bufferAfterMinutes', 'Buffer after', 'Time to wrap up.', 'min="0" max="240" step="5"', et?.bufferAfterMinutes ?? 0)}
+              ${numberField('slotIntervalMinutes', 'Start times every', 'Leave blank to match duration.', 'min="5" max="1440" step="5"', et?.slotIntervalMinutes)}
+              ${numberField('maxPerDay', 'Daily limit', 'Maximum bookings per host.', 'min="1" max="100" placeholder="Unlimited"', et?.maxPerDay, '')}
+            </div>
+            <p class="ev-example" data-example hidden></p>
+          </fieldset>
+        </details>
 
-    <label for="active" style="display:flex;align-items:center;gap:.5rem;margin-top:1.25rem">
-      <input id="active" name="active" type="checkbox" value="1" style="width:auto"
-             ${et === undefined || et.active ? 'checked' : ''}>
-      <span>Visible on the booking page</span>
-    </label>
-
-    <div style="margin-top:1.5rem;display:flex;gap:.75rem;flex-wrap:wrap">
-      <button class="pu-btn" type="submit">${editing ? 'Save changes' : 'Create event type'}</button>
-      <a class="pu-btn pu-btn-ghost" href="/dashboard">Cancel</a>
+        <details class="ev-row" data-questions${openOnError('questions')}>
+          <summary>${appIcon('polls', 20)}<span>Guest questions<small data-count>Name and email are included</small></span>${appIcon('next', 17)}</summary>
+          <fieldset>
+            <legend>Questions</legend>
+            <div data-raw-questions>
+              <label for="questions">Custom questions</label>
+              <textarea id="questions" name="questions" rows="5"${feedback('questions')}
+                        placeholder="Company | text | required&#10;Topic | select | optional | Sales, Support">${escapeHtml(d.questionsText ?? formatQuestions(et?.questions ?? []))}</textarea>
+              ${fieldError('questions', errors)}
+              <p class="pu-help">One question per line, parts split by <code>|</code>: label | type | required or optional | options.
+                Use text, textarea or select. Separate choices with commas.</p>
+            </div>
+            <div data-builder hidden>
+              <div data-question-list></div>
+              <button type="button" class="pu-btn pu-btn-ghost" data-add>${appIcon('plus', 16)} Add question</button>
+              <template>
+                <div class="ev-question">
+                  <div class="ev-question-head">
+                    <label>Question <span></span><input data-label required maxlength="200" placeholder="What company are you with?"></label>
+                    <button type="button" data-remove title="Remove question">${appIcon('close')}</button>
+                  </div>
+                  <div class="ev-answer">
+                    <label>Answer type<select data-type>
+                      <option value="text">Short answer</option>
+                      <option value="textarea">Long answer</option>
+                      <option value="select">Dropdown</option>
+                    </select></label>
+                    <label><input type="checkbox" data-required> Required</label>
+                  </div>
+                  <label data-choices hidden>Choices, separated by commas<input placeholder="Sales, Support, Other"></label>
+                </div>
+              </template>
+            </div>
+          </fieldset>
+        </details>
+      </div>
     </div>
+
+    <aside class="ev-side" aria-label="Event summary">
+      ${eventPreview(d.user, teams, et)}
+      <label class="ev-visible pu-switch">
+        <input class="pu-switch-input" id="active" name="active" type="checkbox" value="1"${et === undefined || et.active ? ' checked' : ''}>
+        <span class="pu-switch-track" aria-hidden="true"><span class="pu-switch-thumb"></span></span>
+        <span>Visible on the booking page<small data-visibility></small></span>
+      </label>
+      ${editing ? `<div class="ev-embed">${appIcon('embed', 18)}<a href="${action}/embed">Embed on your website</a></div>` : ''}
+    </aside>
   </form>
-</section>
-${
-  editing
-    ? `<form class="pu-card" method="post" style="margin-top:1.5rem"
-        action="/dashboard/event-types/${encodeURIComponent(et!.id)}/delete">
-  ${csrfField(d.csrf)}
-  <h2>Delete this event type</h2>
-  <p class="pu-muted">Only possible once it has no upcoming confirmed bookings &mdash; deleting it out
-    from under a booking leaves that guest with no confirmation at all. To stop taking new bookings
-    while keeping the meetings you already have, untick &ldquo;Visible on the booking page&rdquo; instead.</p>
-  ${fieldError('delete', errors)}
-  <button class="pu-btn pu-btn-danger" type="submit">Delete event type</button>
-</form>`
-    : ''
-}` +
+  ${editing ? `<div class="ev-management">
+    <details class="ev-row"${openOnError('logo')}>
+      <summary>${appIcon('brush', 20)}<span>Event logo<small>Customise this event&rsquo;s booking page</small></span>${appIcon('next', 17)}</summary>
+      ${logoPanel({ csrf: d.csrf, action: action + '/logo', key: et!.logoKey ?? null, shape: et!.logoShape ?? null, name: et!.title, errorKey: 'logo', errors, hint: 'Save other changes before updating your logo. Square works best.' })}
+    </details>
+    <details class="ev-row ev-delete"${openOnError('delete')}>
+      <summary>Delete this event type${appIcon('next', 17)}</summary>
+      <form method="post" action="${action}/delete">
+        ${csrfField(d.csrf)}
+        <p>Only events with no upcoming bookings can be deleted. Turn off visibility to stop new bookings and keep existing meetings.</p>
+        ${fieldError('delete', errors)}
+        <button class="pu-btn pu-btn-danger" type="submit">Delete event type</button>
+      </form>
+    </details>
+  </div>` : ''}
+</section>` +
     shellBottom(d.brandName)
   )
 }
@@ -1107,9 +1080,9 @@ function ownershipFields(d: EventTypeFormData, teams: Team[], errors: Record<str
 /**
  * The hosts of a team-owned event type: who, in what order, required or
  * optional (collective) or weighted (round-robin), and which of THEIR
- * schedules this event type draws from. Server-rendered checkboxes and
- * selects, no client JS; the route reads the whole block back and replaces
- * the set atomically.
+ * schedules this event type draws from. The route reads the whole block
+ * back and replaces the set atomically. The alternate mode's controls stay
+ * inert in a template until the host changes the scheduling select.
  *
  * One `.pu-host-row` grid per host rather than a table: a table's columns
  * cannot stack, and on a phone three columns of controls squeeze each to a
@@ -1151,12 +1124,11 @@ function hostsFields(d: EventTypeFormData, errors: Record<string, string>): stri
         !collective && v.selected && weightTotal > 0
           ? `<span class="pu-host-share">&asymp; ${Math.round((v.weight / weightTotal) * 100)}%</span>`
           : ''
-      const mode = collective
-        ? `<select name="host-${uid}-mode" aria-label="${escapeHtml(name)}: required or optional">
+      const attendance = `<select name="host-${uid}-mode" aria-label="${escapeHtml(name)}: required or optional">
             <option value="required"${v.required ? ' selected' : ''}>Required</option>
             <option value="optional"${v.required ? '' : ' selected'}>Optional</option>
           </select>`
-        : `<span class="pu-host-weight"><input name="host-${uid}-weight" type="number" min="1" max="100" aria-label="${escapeHtml(name)}: round-robin weight"
+      const weight = `<span class="pu-host-weight"><input name="host-${uid}-weight" type="number" min="1" max="100" aria-label="${escapeHtml(name)}: round-robin weight"
                  value="${escapeHtml(v.weightText)}" placeholder="${c.teamWeight}">${share}</span>`
       // The first row cannot go up nor the last down: a disabled button says
       // so where a no-op round trip would only reload the page.
@@ -1171,8 +1143,12 @@ function hostsFields(d: EventTypeFormData, errors: Record<string, string>): stri
           <input type="checkbox" name="host-${uid}" value="on"${v.selected ? ' checked' : ''}>
           ${avatarHtml({ key: c.user.avatarKey, name, size: 28 })}
           <span>${escapeHtml(name)}</span></label>
-        <div>${mode}</div>
-        <div><select name="host-${uid}-schedule" aria-label="${escapeHtml(name)}: schedule for this event type">
+        <div>
+          <span class="ev-host-label" data-mode-heading>${collective ? 'Attendance' : 'Weight'}</span>
+          ${collective ? attendance : weight}
+          <template data-alternative-mode>${collective ? weight : attendance}</template>
+        </div>
+        <div><span class="ev-host-label">Availability schedule</span><select name="host-${uid}-schedule" aria-label="${escapeHtml(name)}: schedule for this event type">
             <option value=""${v.scheduleId === null ? ' selected' : ''}>Default</option>${scheduleOptions}
           </select>
           <span class="pu-host-sched-note">${hostScheduleNote(c, v.scheduleId)}</span></div>
@@ -1207,7 +1183,7 @@ function hostsFields(d: EventTypeFormData, errors: Record<string, string>): stri
       ? ` &middot; <a href="/${escapeHtml(teamSlug)}/${escapeHtml(et.slug)}" target="_blank" rel="noopener">Preview booking page (opens in a new tab)</a>`
       : ''
 
-  return `<fieldset class="pu-fs">
+  return `<fieldset class="pu-fs" data-host-list="${escapeHtml(et.ownerTeamId ?? '')}">
       <legend>Hosts</legend>
       <!-- Implicit submission (Enter in any field) activates the FIRST submit
            button in tree order — without this it would be a host's "move up"
@@ -1215,11 +1191,8 @@ function hostsFields(d: EventTypeFormData, errors: Record<string, string>): stri
            editor's "+ Add range". -->
       <button type="submit" class="pu-sr" tabindex="-1">Save changes</button>
       <p class="pu-help" style="margin:0 0 .5rem">
-        ${
-          collective
-            ? 'Slots are when every <strong>required</strong> host is free. An optional host joins a booking when free and is left out when not.'
-            : 'One of the ticked hosts takes each booking. A higher weight takes a proportionally larger share of them — weight 2 gets twice as many as weight 1; blank uses the team weight.'
-        }
+        <span data-collective${collective ? '' : ' hidden'}>Every required host must be free. Optional hosts join when they can.</span>
+        <span data-round-robin${collective ? ' hidden' : ''}>One selected host takes each booking. A higher weight takes a proportionally larger share. Leave it blank to use the team weight.</span>
         ${
           explicit
             ? 'This event type has its own host list; new team members are not added to it automatically.'
@@ -1231,11 +1204,12 @@ function hostsFields(d: EventTypeFormData, errors: Record<string, string>): stri
         <button type="submit" name="host-select" value="none" formnovalidate class="pu-btn pu-btn-ghost">Select none</button>
       </div>
       <div class="pu-host-row pu-host-head" aria-hidden="true">
-        <span>Host</span><span>${collective ? 'Attendance' : 'Weight'}</span><span>Schedule for this event type</span><span>Order</span>
+        <span>Host</span><span data-mode-heading>${collective ? 'Attendance' : 'Weight'}</span><span>Schedule for this event type</span><span>Order</span>
       </div>
       ${rows}
       ${fieldError('hosts', errors)}
-      ${preview}
+      <div data-saved-hosts>${preview}</div>
+      <p class="pu-help" data-host-count hidden></p>
       <p class="pu-help"><a href="/dashboard/teams" target="_blank" rel="noopener">Manage member schedules (opens in a new tab)</a>${previewLink}</p>
     </fieldset>`
 }
@@ -1308,8 +1282,8 @@ function weeklyHoursSummary(s: Schedule): string {
 }
 
 /**
- * Same discipline as `ownershipFields`'s scheduling select: no client JS
- * involved, and the value is ignored server-side (readEventTypeForm) for a
+ * Like the scheduling select, this works without client JS. The value
+ * is ignored server-side (readEventTypeForm) for a
  * team-owned draft — a team event type has multiple hosts and no single
  * schedule fits all of them (engine.ts). Rendered only when the host has
  * more than their one default schedule to choose from, same "nothing
@@ -1325,13 +1299,13 @@ function scheduleField(d: EventTypeFormData, errors: Record<string, string>): st
         `<option value="${escapeHtml(s.id)}"${et?.scheduleId === s.id ? ' selected' : ''}>${escapeHtml(s.name)}${s.isDefault ? ' (default)' : ''}</option>`,
     )
     .join('\n      ')
-  return `<label for="scheduleId">Availability schedule</label>
+  return `<div data-personal-schedule><label for="scheduleId">Availability schedule</label>
     <select id="scheduleId" name="scheduleId"${describedBy('scheduleId', errors)}${autofocusAttr('scheduleId', errors)}>
       <option value=""${et?.scheduleId ? '' : ' selected'}>Default</option>
       ${options}
     </select>
     ${fieldError('scheduleId', errors)}
-    <p class="pu-help">Which hours this event type draws from. A team-owned event type sets this per host, in the Hosts block above.</p>`
+    <p class="pu-help">These are the hours you offer for this event.</p></div>`
 }
 
 // ---------------------------------------------------------------------------
@@ -2692,13 +2666,8 @@ export function channelsPanel(o: {
  * Styles and behaviour for the look picker, once per page however many
  * panels it holds (Settings has one; Teams has one per managed team).
  *
- * The script is an enhancement only — every control works without it:
- *   - the preview iframe follows unsaved changes (a colour, the font, the
- *     welcome text) by reloading with them as query parameters; the preview
- *     route validates them like the forms do and stores nothing;
- *   - Desktop / Phone switches the preview's width (desktop is drawn at
- *     1100 px and scaled down to fit);
- *   - after a look action the page scrolls back to the panel.
+ * Scripted previews and saves use the same validated overrides. Without
+ * JavaScript each group still submits its own standard form.
  */
 export function lookPickerAssets(): string {
   const css =
@@ -2734,54 +2703,18 @@ export function lookPickerAssets(): string {
 .pu-look-modes button[aria-pressed=true]{border-color:var(--pu-green-fill);color:var(--pu-green-700)}
 @media (prefers-reduced-motion:reduce){.pu-lt-view{transition:none}.pu-lt:hover .pu-lt-view{transform:none}}
 `
-  const js = `(function(){
-function each(l,f){for(var i=0;i<l.length;i++)f(l[i])}
-each(document.querySelectorAll('.pu-look'),function(root){
-  var frame=root.querySelector('.pu-look-frame'),iframe=frame&&frame.querySelector('iframe');
-  if(!iframe)return;
-  var base=root.getAttribute('data-preview'),mode='desktop',timer;
-  function fit(){
-    var w=frame.clientWidth,h=frame.clientHeight;
-    if(!w||!h)return;
-    if(mode==='phone'){var pw=Math.min(390,w);iframe.style.cssText='width:'+pw+'px;height:'+h+'px;margin:0 auto;transform:none';return}
-    var s=Math.min(1,w/1100);
-    iframe.style.cssText='width:'+(w/s)+'px;height:'+(h/s)+'px;transform:scale('+s+')';
-  }
-  var modes=root.querySelector('.pu-look-modes');
-  if(modes){modes.hidden=false;each(modes.querySelectorAll('button'),function(b){b.addEventListener('click',function(){
-    mode=b.value;each(modes.querySelectorAll('button'),function(x){x.setAttribute('aria-pressed',x===b?'true':'false')});fit()})})}
-  fit();window.addEventListener('resize',fit);
-  if(typeof ResizeObserver!=='undefined')new ResizeObserver(fit).observe(frame);
-  if(root.closest('details'))root.closest('details').addEventListener('toggle',fit);
-  function refresh(){
-    var q=[];
-    each(root.querySelectorAll('[data-look-live]'),function(el){
-      if(el.getAttribute('data-touched'))q.push(encodeURIComponent(el.name)+'='+encodeURIComponent(el.value))});
-    iframe.src=base+(q.length?'?'+q.join('&'):'');
-  }
-  each(root.querySelectorAll('[data-look-live]'),function(el){
-    function touched(){el.setAttribute('data-touched','1');clearTimeout(timer);timer=setTimeout(refresh,300)}
-    el.addEventListener('input',touched);el.addEventListener('change',touched)});
-});
-var go=document.querySelector('.pu-look[data-focus]');
-if(go&&go.scrollIntoView)go.scrollIntoView({block:'start'});
-})()`
-  return `<style>${css}</style>\n<script>document.addEventListener('DOMContentLoaded',function(){${js}})</script>`
+  return `<style>${css}</style><link rel="stylesheet" href="/daybound/studio.css">
+    <script defer src="/daybound/studio.js"></script>`
 }
 
-/**
- * "Booking page look" — the look picker (core/domain/booking-look.ts,
- * look-presets.ts). A host's own on Settings, a team's inside its settings
- * on Teams. Shared controls include the 10 ready-made looks as tiles (one click
- * posts `${action}/preset`), a live preview of the real booking page,
- * then the overrides — colours (post together to `action`, each with its
- * own Remove), background image (`${action}/image`), background video
- * (`${action}/video`), logo (`${action}/logo`), and the font and welcome
- * text (`${action}/text`). `suffix` keeps ids and error keys apart when
- * several panels share a page. `focus` returns to a team panel after a save.
- * `editor` opens a group in the two-column personal settings editor.
- * The page must include `lookPickerAssets()` once.
- */
+// Each control still works as an ordinary POST without JS. With JS, edits
+// share one preview and only changed fields are submitted to /design.
+const colourPairs = [
+  ['Poppy', '#d03e20', '#ffe8d9'], ['Plum', '#58245f', '#ecdaf6'],
+  ['Lido', '#004ea8', '#c4e7fc'], ['Moss', '#285337', '#e3edcc'],
+  ['Honey', '#352409', '#ffce56'], ['Graphite', '#151514', '#e7e6e1'],
+] as const
+
 export function lookPanel(o: {
   csrf: string
   action: string
@@ -2805,20 +2738,22 @@ export function lookPanel(o: {
   const hint = 'font-size:.8125rem;margin:.25rem 0 0'
   const colour = (field: 'accent' | 'background', label: string, help: string, value: string | null): string => {
     const id = `look-${field}${o.suffix}`
-    // An <input type="color"> cannot be empty: unset shows the default
-    // colour, and posting that back unchanged leaves the colour unset
-    // (lookColorsFromForm). "Remove" is its own submit button.
-    return `<div style="min-width:0">
-        <label for="${escapeHtml(id)}">${label}</label>
-        <div style="display:flex;align-items:center;gap:.6rem;flex-wrap:wrap">
-          <input type="color" id="${escapeHtml(id)}" name="${field}" value="${value ?? LOOK_PICKER_DEFAULTS[field]}" data-look-live
-                 style="width:3.25rem;height:2.25rem;padding:.15rem;cursor:pointer"${describedBy(id, o.errors)}>
-          ${value ? `<code>${escapeHtml(value)}</code>
-          <button class="pu-btn-plain" type="submit" name="remove" value="${field}">Remove</button>` : '<span class="pu-muted" style="font-size:.875rem">Not set</span>'}
-        </div>
-        <p class="pu-muted" style="${hint}">${help}</p>
-        ${fieldError(id, o.errors)}
-      </div>`
+    const swatches = colourPairs.map((pair) => pair[field === 'accent' ? 1 : 2])
+    return `<div class="db-paint" data-paint="${field}">
+      <label for="${escapeHtml(id)}">${label}</label>
+      <div class="db-tint">
+        <input type="color" id="${escapeHtml(id)}" name="${field}" value="${value ?? LOOK_PICKER_DEFAULTS[field]}"
+          data-initial="${value ?? ''}" data-look-live${describedBy(id, o.errors)}>
+        <input type="text" data-hex class="db-enhanced" aria-label="${label} hex code" maxlength="7"
+          autocomplete="off" spellcheck="false" placeholder="#RRGGBB">
+        <button type="submit" class="pu-btn-plain${value ? '' : ' db-enhanced'}" name="remove" value="${field}">Reset</button>
+      </div>
+      <div class="db-swatches db-enhanced">
+        ${[...swatches, '#ffffff', '#121212'].map(c => `<button type="button" value="${c}" style="--chip:${c}" aria-label="Set ${label.toLowerCase()} to ${c}"></button>`).join('')}
+      </div>
+      <p class="pu-muted" style="${hint}">${help}</p>
+      ${fieldError(id, o.errors)}
+    </div>`
   }
   const imageId = `look-image${o.suffix}`
   const presetId = `look-preset${o.suffix}`
@@ -2829,7 +2764,7 @@ export function lookPanel(o: {
   const noteId = `look-note${o.suffix}`
 
   const tiles = LOOK_PRESETS.map(
-    (p) => `<button class="pu-lt" type="submit" name="preset" value="${p.id}" aria-pressed="${preset?.id === p.id ? 'true' : 'false'}" title="${escapeHtml(p.tagline)}">
+    (p) => `<button class="pu-lt" type="submit" name="preset" value="${p.id}" aria-pressed="${preset?.id === p.id ? 'true' : 'false'}" title="${escapeHtml(p.tagline)}" data-accent="${p.accent}" data-background="${p.art.base}" data-font="${p.font ?? ''}">
         <span class="pu-lt-view">
           <span class="pu-lt-art pu-lt-art-${p.id}" aria-hidden="true"><i></i><i></i><i></i></span>
           <span class="pu-lt-mock pu-lt-mock-${p.id}" aria-hidden="true"><span class="pu-lt-h">Aa</span><span class="pu-lt-l"></span><span class="pu-lt-l"></span><span class="pu-lt-b"></span></span>
@@ -2838,20 +2773,20 @@ export function lookPanel(o: {
         <span class="pu-lt-tag">${escapeHtml(p.tagline)}</span>
       </button>`,
   ).join('\n      ')
-  // Photo and video sit on top of a look's own background, so say so rather than let the tile and the page disagree.
-  const covered =
-    preset && (imageKey || videoUrl)
-      ? `<p class="pu-muted" style="${hint}">Your background ${videoUrl ? 'video' : 'image'} shows in place of the ${escapeHtml(preset.name)} background. Remove it to see the theme background.</p>`
-      : ''
-
+  const library = (kind: 'photo' | 'video') => LOOK_MEDIA.filter(item => item.kind === kind).map(item =>
+    `<button class="db-scene" type="submit" name="media" value="${item.id}" aria-pressed="${look?.media === item.id}">
+      <img src="${item.video ? item.poster : item.poster.replace('/library/', '/library/thumbs/')}" alt="" loading="lazy">
+      <span>${item.video ? '<i aria-hidden="true">▶</i>' : ''}${item.name}</span>
+    </button>`).join('')
+  const uploaded = videoUrl ? 'video' : imageKey ? 'image' : null
   const presets = `
   <p class="pu-look-h" style="margin-top:.5rem">Ready-made looks</p>
-  <p class="pu-muted" style="${hint}">Select a theme to apply it immediately.</p>
+  <p class="pu-muted" style="${hint}">Choose a starting point. Each theme pairs a typeface with a palette and artwork.</p>
   <form method="post" action="${action}/preset">
     ${csrfField(o.csrf)}
     <div class="pu-lt-grid" role="group" aria-label="Ready-made looks">
       ${tiles}
-      <button class="pu-lt pu-lt-none" type="submit" name="preset" value="" aria-pressed="${preset ? 'false' : 'true'}" title="The standard page, with only your own colours and background">
+      <button class="pu-lt pu-lt-none" type="submit" name="preset" value="" aria-pressed="${preset ? 'false' : 'true'}" data-accent="${LOOK_PICKER_DEFAULTS.accent}" data-background="${LOOK_PICKER_DEFAULTS.background}" data-font="" title="The standard page">
         <span class="pu-lt-view">No look</span>
         <span class="pu-lt-name">Standard</span>
         <span class="pu-lt-tag">The plain page, with your own colours</span>
@@ -2859,7 +2794,7 @@ export function lookPanel(o: {
     </div>
   </form>
   ${fieldError(presetId, o.errors)}
-  ${covered}`
+  ${uploaded ? `<p class="pu-muted" style="${hint}">Your uploaded ${uploaded} takes the place of theme artwork.</p>` : ''}`
   const preview = `
   <div class="db-preview-head"><p class="pu-look-h">${o.editor ? "Booking page preview" : "Preview"}</p>
   <div class="pu-look-modes" hidden>
@@ -2868,18 +2803,36 @@ export function lookPanel(o: {
   </div>
   </div>
   <div class="pu-look-frame"><iframe src="${action}/preview" title="Preview of the booking page" loading="lazy"></iframe></div>
-  <p class="pu-muted" style="${hint}">Sample times. Preview colours, font and text as you edit.</p>`
+  <form class="db-draft db-enhanced" action="${action}/design" method="post">
+    ${csrfField(o.csrf)}
+    <div data-changes hidden></div>
+    <span role="status">Sample times</span>
+    <button class="pu-btn-plain" type="button" data-discard disabled>Discard</button>
+    <button class="pu-btn" type="submit" disabled>Save design</button>
+  </form>`
   const colours = `
   <p class="pu-look-h">Colours</p>
-  <form method="post" action="${action}">
+  <div class="db-pairs db-enhanced" role="group" aria-label="Colour pairings">
+    ${colourPairs.map(([name, ink, paper]) => `<button type="button" title="${name}" aria-label="${name}" data-ink="${ink}" data-paper="${paper}" style="background:${paper};color:${ink}">Aa</button>`).join('')}
+  </div>
+  <form method="post" action="${action}" class="db-colours">
     ${csrfField(o.csrf)}
-    <div class="pu-grid" style="grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.75rem 1rem">
-      ${colour('accent', 'Accent colour', 'Buttons, chosen times and links. Button text turns white or black to stay readable.', accent)}
-      ${colour('background', 'Background colour', 'Around the booking card. The card itself keeps its normal colours.', background)}
-    </div>
-    <div style="margin-top:.75rem"><button class="pu-btn pu-btn-ghost" type="submit">Save colours</button></div>
+    ${colour('accent', 'Accent colour', 'Buttons and selected times. Text adjusts for contrast.', accent)}
+    ${colour('background', 'Background colour', 'Replaces theme artwork. Reset to bring it back.', background)}
+    ${uploaded ? `<p class="pu-muted" style="${hint}">Your uploaded ${uploaded} sits above the background colour.</p>` : ''}
+    <div style="margin-top:.75rem"><button class="pu-btn pu-btn-ghost db-native" type="submit">Save colours</button></div>
   </form>`
   const media = `
+  <form method="post" action="${action}/media" class="db-library">
+    ${csrfField(o.csrf)}
+    <div class="db-library-heading">Photos
+      <button type="submit" class="pu-btn-plain" name="media" value="" aria-pressed="${!look?.media}">${uploaded ? 'Use upload' : 'Use theme or colour'}</button>
+    </div>
+    <div class="db-scenes">${library('photo')}</div>
+    <p class="db-library-heading">Video loops</p>
+    <div class="db-scenes">${library('video')}</div>
+    ${fieldError(`look-media${o.suffix}`, o.errors)}
+  </form>
   <div style="margin-top:1.25rem">
     <p style="font-weight:600;margin:0 0 .4rem">Background image</p>
     <div style="display:flex;gap:1rem;align-items:center;flex-wrap:wrap">
@@ -2968,10 +2921,19 @@ export function lookPanel(o: {
   <form method="post" action="${action}/text" style="margin-top:1.25rem">
     ${csrfField(o.csrf)}
     <p class="db-group-title" style="font-weight:600;margin:0">Font and welcome text</p>
-    <div class="pu-grid" style="grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:0 1rem">
-      <div style="min-width:0">
-        <label for="${escapeHtml(fontFieldId)}">Font</label>
-        <select id="${escapeHtml(fontFieldId)}" name="font" data-look-live${describedBy(fontFieldId, o.errors)}>
+    <div class="db-typeset">
+      <div>
+        <label for="${escapeHtml(fontFieldId)}" class="db-native">Font</label>
+        <div class="db-type-preview db-enhanced"><button type="button" data-cycle="-1" aria-label="Previous font">←</button>
+          <button type="button" data-cycle="1" aria-label="Try the next font">Aa</button>
+          <button type="button" data-cycle="1" aria-label="Next font">→</button>
+        </div>
+        <div class="db-fonts db-enhanced" role="group" aria-label="Heading font">
+          <button type="button" data-font-choice="">Theme font</button>
+          ${LOOK_FONTS.map(f => `<button type="button" data-font-choice="${f.id}" title="${escapeHtml(f.feel)}"
+             style="font-family:${escapeHtml(f.display)};font-weight:${f.displayWeight}">${escapeHtml(f.name)}</button>`).join('')}
+        </div>
+        <select id="${escapeHtml(fontFieldId)}" name="font" class="db-native" data-look-live${describedBy(fontFieldId, o.errors)}>
           <option value=""${fontId === '' ? ' selected' : ''}>${presetFont ? `From the look (${escapeHtml(presetFont.name)})` : 'Standard'}</option>
           ${LOOK_FONTS.map((f) => `<option value="${f.id}"${fontId === f.id ? ' selected' : ''}>${escapeHtml(f.name)} — ${escapeHtml(f.feel)}</option>`).join('\n          ')}
         </select>
@@ -2990,17 +2952,21 @@ export function lookPanel(o: {
     <textarea id="${escapeHtml(noteId)}" name="note" maxlength="${NOTE_MAX}" rows="3" data-look-live${describedBy(noteId, o.errors)}>${escapeHtml(look?.note ?? '')}</textarea>
     <p class="pu-muted" style="${hint}">A short note under the headline. Plain text, up to ${NOTE_MAX} characters.</p>
     ${fieldError(noteId, o.errors)}
-    <div style="margin-top:.75rem"><button class="pu-btn pu-btn-ghost" type="submit">Save font and welcome text</button></div>
+    <div style="margin-top:.75rem"><button class="pu-btn pu-btn-ghost db-native" type="submit">Save font and welcome text</button></div>
   </form>`
 
-  // Teams use the same forms inside their own expandable cards.
+  // A team may have several panels on the page. Only open its own errors.
+  const errorFields: Record<LookGroup, string[]> = {
+    preset: [presetId], colours: [`look-accent${o.suffix}`, `look-background${o.suffix}`],
+    media: [imageId, videoId, `look-media${o.suffix}`], logo: [logoId], text: [fontFieldId, headlineId, noteId],
+  }
+  const expanded = o.editor ?? (Object.keys(errorFields) as LookGroup[]).find(id => errorFields[id].some(key => o.errors[key]))
   const group = (id: LookGroup, title: string, controls: string) => `
-    <details class="db-control" name="booking-design"${o.editor === id ? ' open' : ''}>
+    <details class="db-control" name="booking-design${escapeHtml(o.suffix)}"${expanded === id ? ' open' : ''}>
       <summary>${title}${appIcon('next', 16)}</summary>
       <div>${controls}</div>
     </details>`
-  const content = o.editor
-    ? `<div class="db-design">
+  const content = `<div class="${o.editor ? 'db-design' : 'db-team-design'}">
         <div class="db-controls">
           ${group('preset', 'Themes', presets)}
           ${group('colours', 'Colours', colours)}
@@ -3010,7 +2976,6 @@ export function lookPanel(o: {
         </div>
         <div class="db-preview">${preview}</div>
       </div>`
-    : presets + preview + colours + media + logo + text
   return `<div class="pu-look" id="look${escapeHtml(o.suffix)}" data-preview="${action}/preview"${o.focus ? ' data-focus="1"' : ''}>
   ${o.focus && o.notice ? notice(o.notice) : ''}
   ${content}
@@ -3032,7 +2997,27 @@ export function settingsPage(d: SettingsPageData): string {
     : errors.channel || errors.digest_hour || d.channelDraft ? 'notifications'
     : 'profile')
   const bookingUrl = `${trimSlash(d.baseUrl)}/${encodeURIComponent(d.user.slug)}`
-  const preset = lookPreset(lookOf(d.user)?.preset)
+  const design = lookOf(d.user)
+  const preset = lookPreset(design?.preset)
+  const cardStyle = [
+    preset && `--pu-paper:${preset.card};--pu-text-primary:${preset.ink};--pu-text-secondary:${preset.soft}`,
+    `--pu-green-fill:${parseHexColor(design?.accent) ?? preset?.accent ?? 'var(--pu-ink-950)'}`,
+  ].filter(Boolean).join(';')
+  const description = d.user.profileDescription ?? ''
+  const cardChoices = (field: 'profile_card' | 'avatar_shape', title: string) => {
+    const layout = field === 'profile_card'
+    const options = layout ? PROFILE_CARDS : AVATAR_SHAPES
+    const selected = (layout ? d.user.profileCard : d.user.avatarShape) ?? options[0]
+    return `<fieldset class="db-choices">
+      <legend>${title}</legend>
+      <div>${options.map((id) => `<label>
+        <input class="pu-sr" type="radio" name="${field}" value="${id}"${selected === id ? ' checked' : ''}>
+        <span aria-hidden="true" class="db-choice db-choice-${id}">${layout ? '<i></i><i></i><i></i>' : '<b></b>'}</span>
+        ${id[0]!.toUpperCase() + id.slice(1)}
+      </label>`).join('')}</div>
+      ${fieldError(field, errors)}
+    </fieldset>`
+  }
   const sections = [
     ['profile', 'Profile', 'person'],
     ['appearance', 'Appearance', 'brush'],
@@ -3112,17 +3097,25 @@ export function settingsPage(d: SettingsPageData): string {
                    value="${escapeHtml(companyUrlValue)}"${describedBy('company_url', errors)}>
             ${fieldError('company_url', errors)}
           </div>
-          <div><button class="pu-btn" type="submit">Save profile</button></div>
+          <div class="db-description">
+            <label for="profile_description">Description <span class="pu-muted" data-bio-count>${description.length} / ${PROFILE_DESCRIPTION_MAX}</span></label>
+            <textarea name="profile_description" id="profile_description" rows="3" maxlength="${PROFILE_DESCRIPTION_MAX}"
+              placeholder="Introduce yourself and what you’d love to meet about."${describedBy('profile_description', errors)}>${escapeHtml(description)}</textarea>
+            ${fieldError('profile_description', errors)}
+          </div>
+          ${cardChoices('profile_card', 'Profile card')}
+          ${cardChoices('avatar_shape', 'Photo shape')}
+          <div class="db-profile-submit"><button class="pu-btn" type="submit">Save profile</button>
+            <a class="db-jump" href="#card-preview">Preview card ↓</a>
+          </div>
         </form>
       </section>
-      <section class="pu-card db-identity" aria-label="Your booking page">
-        <div class="db-card-art" aria-hidden="true">
-          ${preset ? `<span class="pu-lt-art pu-lt-art-${preset.id}"><i></i><i></i><i></i></span>` : ''}
+      <section class="pu-card db-identity" id="card-preview" tabindex="-1" aria-label="Your booking page">
+        ${businessCardStyle(design)}
+        <div class="db-card-preview" style="${escapeHtml(cardStyle)}">
+          ${businessCard({ ...d.user, name: nameValue, jobTitle: jobTitleValue, company: companyValue, companyUrl: companyUrlValue }, design, 'settings')}
         </div>
         <div class="db-business-card">
-          ${avatarHtml({ key: d.user.avatarKey, name: nameValue, size: 72, alt: '' })}
-          <h2 data-display="name">${escapeHtml(nameValue)}</h2>
-          <p class="pu-muted" data-display="role">${escapeHtml([jobTitleValue, companyValue].filter(Boolean).join(' · '))}</p>
           <div class="db-address">
             <span>${escapeHtml(bookingUrl.replace(/^https?:\/\//, ''))}</span>
             ${quickCopy(bookingUrl, 'your booking page')}

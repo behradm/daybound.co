@@ -223,6 +223,8 @@ beforeAll(async () => {
   await db.prepare(user).bind(ALICE, ALICE_EMAIL, 'Alice Closer', 'UTC', 'alice-ac', AVATAR, 'member', NOW).run()
   await db.prepare(user).bind(BOB, BOB_EMAIL, 'Bob Stays', 'UTC', 'bob-ac', SHARED_IMAGE, 'member', NOW).run()
   await db.prepare(user).bind(CAROL, 'carol-ac@example.test', 'Carol Admin', 'UTC', 'carol-ac', null, 'admin', NOW).run()
+  await db.prepare('UPDATE users SET profile_description = ?, profile_card = ?, avatar_shape = ? WHERE id = ?')
+    .bind('Product designer', 'editorial', 'arch', ALICE).run()
   await db.prepare('UPDATE users SET booking_accent = ?, booking_bg_color = ?, booking_bg_image_key = ? WHERE id = ?')
     .bind('#112233', '#445566', ALICE_BG, ALICE).run()
   const claim = 'INSERT INTO slug_claims (slug,kind,owner_id,created_at) VALUES (?,?,?,?)'
@@ -241,8 +243,8 @@ beforeAll(async () => {
   await db.prepare('UPDATE users SET booking_bg_image_key = ? WHERE id = ?').bind(SOLO_BG, CAROL).run()
   // Alice's ready-made look, with her own logo and video; the solo team's video is also Carol's.
   await db
-    .prepare('UPDATE users SET booking_preset = ?, booking_font = ?, booking_logo_key = ?, booking_video_key = ?, booking_headline = ?, booking_note = ? WHERE id = ?')
-    .bind('ribbon', 'syne', ALICE_LOGO, ALICE_VIDEO, 'Hello there', 'Pick a time.', ALICE)
+    .prepare('UPDATE users SET booking_preset = ?, booking_font = ?, booking_logo_key = ?, booking_video_key = ?, booking_headline = ?, booking_note = ?, booking_media = ? WHERE id = ?')
+    .bind('ribbon', 'syne', ALICE_LOGO, ALICE_VIDEO, 'Hello there', 'Pick a time.', 'photo-02', ALICE)
     .run()
   await db.prepare('UPDATE teams SET booking_video_key = ? WHERE id = ?').bind(SOLO_VIDEO, TEAM_SOLO).run()
   await db.prepare('UPDATE users SET booking_video_key = ? WHERE id = ?').bind(SOLO_VIDEO, CAROL).run()
@@ -332,6 +334,14 @@ beforeEach(() => {
 
 // ---------------------------------------------------------------------------
 
+it('carries the public card on a personal booking, never on a team represented by that same person', async () => {
+  const { eventTypes } = ports.repositories({ consistency: 'bookmark' })
+  const personal = await eventTypes.bookingPageContext('alice-ac', 'intro')
+  const team = await eventTypes.bookingPageContext('solo-ac', 'solo')
+  expect(personal?.host).toMatchObject({ id: ALICE, profileDescription: 'Product designer', profileCard: 'editorial', avatarShape: 'arch' })
+  expect(team?.host).toMatchObject({ id: ALICE, profileDescription: null, profileCard: 'studio', avatarShape: 'circle' })
+})
+
 describe('download my data', () => {
   it('is the signed-in host’s own data, as an attachment, with no secret in it', async () => {
     const res = await get('/dashboard/settings/export', await seedSession(ALICE))
@@ -342,6 +352,7 @@ describe('download my data', () => {
     const data = JSON.parse(text)
 
     expect(data.profile.email).toBe(ALICE_EMAIL)
+    expect(data.profile).toMatchObject({ profileDescription: 'Product designer', profileCard: 'editorial', avatarShape: 'arch' })
     expect(data.schedules.map((s: { id: string }) => s.id)).toEqual(['sch_ac_alice'])
     expect(data.eventTypes.map((e: { id: string }) => e.id)).toEqual([ET_PERSONAL])
     const ids = data.bookings.map((b: { id: string }) => b.id).sort()
@@ -360,6 +371,7 @@ describe('download my data', () => {
       backgroundColour: '#445566',
       hasBackgroundImage: true,
       readyMadeLook: 'ribbon',
+      libraryMedia: 'photo-02',
       font: 'syne',
       hasLogo: true,
       hasBackgroundVideo: true,

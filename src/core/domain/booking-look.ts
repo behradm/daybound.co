@@ -14,13 +14,15 @@
  *     dropped, never interpolated. The migration's CHECKs are a third line.
  *   - a background image URL is never user text: it is built from a stored
  *     thumbnail key that must match `THUMB_KEY_PATTERN` (64 hex + a fixed
- *     suffix), pointing at the existing media route.
+ *     suffix), pointing at the existing media route, or a built-in ID
+ *     validated against the local catalogue in look-media.ts.
  *
  * Pure: no Workers imports, so it runs in `test/core`.
  */
 
 import { THUMB_KEY_PATTERN, VIDEO_KEY_PATTERN, backgroundKeyFor, fitKeyFor } from './media.js'
 import { lookFont, lookPreset } from './look-presets.js'
+import { lookMedia } from './look-media.js'
 import type { EventType } from './types.js'
 
 /** The only colour format accepted anywhere: "#" and exactly six hex digits. No names, no shorthand, no functions. */
@@ -45,6 +47,8 @@ export interface LookFields {
   bookingLogoKey?: string | null
   /** The background video's key (`VIDEO_KEY_PATTERN`). */
   bookingVideoKey?: string | null
+  /** A built-in background, displayed instead of uploaded media until cleared. */
+  bookingMedia?: string | null
   /** Welcome headline and note: plain text, escaped on render. */
   bookingHeadline?: string | null
   bookingNote?: string | null
@@ -67,6 +71,9 @@ export interface BookingLook {
   /** The logo's THUMBNAIL key; the page shows its uncropped `-fit.webp` sibling. */
   logoKey?: string
   videoKey?: string
+  media?: string
+  /** A request hint, never a stored preference. */
+  posterOnly?: true
   headline?: string
   note?: string
 }
@@ -107,6 +114,7 @@ export function lookOf(fields: LookFields | null | undefined): BookingLook | nul
   const background = parseHexColor(fields.bookingBackground)
   const key = fields.bookingBackgroundImageKey
   const backgroundImageKey = typeof key === 'string' && THUMB_KEY_PATTERN.test(key) ? key : null
+  const media = lookMedia(fields.bookingMedia)?.id
   const preset = lookPreset(fields.bookingPreset)?.id
   const font = lookFont(fields.bookingFont)?.id
   const logo = fields.bookingLogoKey
@@ -115,7 +123,7 @@ export function lookOf(fields: LookFields | null | undefined): BookingLook | nul
   const videoKey = typeof video === 'string' && VIDEO_KEY_PATTERN.test(video) ? video : undefined
   const headline = cleanLookText(fields.bookingHeadline, HEADLINE_MAX, false) ?? undefined
   const note = cleanLookText(fields.bookingNote, NOTE_MAX, true) ?? undefined
-  if (!accent && !background && !backgroundImageKey && !preset && !font && !logoKey && !videoKey && !headline && !note) return null
+  if (!accent && !background && !backgroundImageKey && !preset && !font && !logoKey && !videoKey && !media && !headline && !note) return null
   return {
     accent,
     background,
@@ -124,6 +132,7 @@ export function lookOf(fields: LookFields | null | undefined): BookingLook | nul
     ...(font ? { font } : {}),
     ...(logoKey ? { logoKey } : {}),
     ...(videoKey ? { videoKey } : {}),
+    ...(media ? { media } : {}),
     ...(headline ? { headline } : {}),
     ...(note ? { note } : {}),
   }
@@ -170,10 +179,11 @@ export function lookVideoUrl(videoKey: unknown): string | null {
  * motion.
  */
 export function lookForRequest(look: BookingLook | null, headers: { get(name: string): string | null }): BookingLook | null {
-  if (!look?.videoKey) return look
-  if ((headers.get('save-data') ?? '').trim().toLowerCase() !== 'on') return look
+  if (!look || (headers.get('save-data') ?? '').trim().toLowerCase() !== 'on') return look
+  const hasMovie = lookMedia(look.media)?.kind === 'video'
+  if (!look.videoKey && !hasMovie) return look
   const { videoKey: _dropped, ...rest } = look
-  return rest
+  return hasMovie ? { ...rest, posterOnly: true } : rest
 }
 
 // ---------------------------------------------------------------------------

@@ -21,7 +21,7 @@ export const featureGroups: FeatureGroup[] = [
     title: 'Your booking page',
     features: [
       { id: 'meeting-types', title: 'Meeting types', copy: 'Give each meeting type a link with its own length, description and questions for guests. You can also add a different logo for each one.' },
-      { id: 'looks', title: 'Ready-made looks', copy: 'Pick one of 10 designs for your booking page and preview it before you save.' },
+      { id: 'looks', title: 'Ready-made looks', copy: 'Pick one of 20 designs for your booking page and preview it before you save.' },
       { id: 'branding', title: 'Your brand', copy: 'Add your logo, choose one of 9 fonts, set your accent and background colours and write a welcome line.' },
       { id: 'background', title: 'Photo or video background', copy: 'Put your own photo or video behind your booking page.' },
       { id: 'profile', title: 'Your name and photo', copy: 'Show your photo, name, job title and company, with a link to your website.' },

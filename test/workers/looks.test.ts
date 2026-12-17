@@ -13,7 +13,15 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { buildRouter } from '../../src/http/router.js'
 import { createD1Repositories } from '../../src/adapters/d1/repositories.js'
 import { MAX_VIDEO_BYTES, VIDEO_ERRORS, fitKeyFor } from '../../src/core/domain/media.js'
-import { LOOK_FONT_ERROR, LOOK_HEADLINE_ERROR, LOOK_NOTE_ERROR, LOOK_PRESET_ERROR } from '../../src/core/domain/booking-look.js'
+import {
+  LOOK_FONT_ERROR,
+  LOOK_HEADLINE_ERROR,
+  LOOK_NOTE_ERROR,
+  LOOK_PICKER_DEFAULTS,
+  LOOK_PRESET_ERROR,
+  lookOf,
+} from '../../src/core/domain/booking-look.js'
+import { previewLook } from '../../src/http/look-routes.js'
 import { LOOK_PRESETS } from '../../src/core/domain/look-presets.js'
 import { MAX_UPLOAD_REQUEST_BYTES, MAX_VIDEO_REQUEST_BYTES } from '../../src/http/abuse-limits.js'
 import { mp4, webm } from '../video-fixtures.js'
@@ -137,7 +145,7 @@ async function postForm(path: string, cookie: string | null, body: Record<string
 async function upload(
   path: string,
   who: { cookie: string; csrf: string },
-  field: 'logo' | 'video',
+  field: 'logo' | 'video' | 'image',
   bytes: Uint8Array,
   type: string,
   name = 'upload.bin',
@@ -163,7 +171,7 @@ const HEX = (c: string) => c.repeat(64)
 
 type Row = Record<string, string | null>
 const LOOK_COLUMNS =
-  'booking_accent, booking_bg_color, booking_bg_image_key, booking_preset, booking_font, booking_logo_key, booking_video_key, booking_headline, booking_note'
+  'booking_accent, booking_bg_color, booking_bg_image_key, booking_media, booking_preset, booking_font, booking_logo_key, booking_video_key, booking_headline, booking_note'
 const userLook = (id: string) => db.prepare(`SELECT ${LOOK_COLUMNS} FROM users WHERE id = ?`).bind(id).first<Row>()
 const teamLook = () => db.prepare(`SELECT ${LOOK_COLUMNS} FROM teams WHERE id = ?`).bind(TEAM).first<Row>()
 const stored = async (key: string) => (await env.AVATARS.head(key)) !== null
@@ -203,6 +211,7 @@ describe('migration 0021', () => {
       booking_accent: null,
       booking_bg_color: null,
       booking_bg_image_key: null,
+      booking_media: null,
       booking_preset: null,
       booking_font: null,
       booking_logo_key: null,
@@ -285,7 +294,7 @@ describe('migration 0021', () => {
 })
 
 describe('applying a ready-made look', () => {
-  it('the settings page shows the ten looks and the preview', async () => {
+  it('the settings page shows every look and the preview', async () => {
     const carol = await as(CAROL)
     const html = await (await get('/dashboard/settings', { cookie: carol.cookie })).text()
     for (const p of LOOK_PRESETS) expect(html).toContain(`name="preset" value="${p.id}"`)
@@ -316,8 +325,17 @@ describe('applying a ready-made look', () => {
       expect(html).toContain('<link rel="preload" href="/fonts/sora-variable.woff2" as="font" type="font/woff2" crossorigin>')
       expect(html).toContain(`<meta name="theme-color" content="${zigzag.art.base}">`)
       expect(html).toContain('prefers-reduced-motion:reduce){.pu-look-bg')
-      // No request leaves the origin: no stylesheet link, no font CDN.
-      expect(html).not.toMatch(/fonts\.googleapis|fonts\.gstatic|<link rel="stylesheet"/)
+      // Only the two local guest stylesheets are needed, and only on the booking step.
+      const styles: string[] = []
+      const assets: string[] = []
+      await new HTMLRewriter()
+        .on('link[rel~="stylesheet"]', { element(el) { styles.push(el.getAttribute('href') ?? '') } })
+        .on('link[rel~="preload"]', { element(el) { assets.push(el.getAttribute('href') ?? '') } })
+        .on('[src]', { element(el) { assets.push(el.getAttribute('src') ?? '') } })
+        .transform(new Response(html)).text()
+      expect(styles, path).toEqual(path.includes('/confirm?') ? [] : ['/daybound/card.css', '/daybound/booking.css'])
+      for (const asset of assets) expect(new URL(asset, BASE).origin).toBe(BASE)
+      expect(html).not.toMatch(/fonts\.googleapis|fonts\.gstatic|@import\s|url\(\s*["']?(?:https?:)?\/\//i)
     }
   })
 
@@ -876,5 +894,195 @@ describe('live preview', () => {
     expect(res.status).toBe(200)
     expect(res.headers.get('x-frame-options')).toBe('SAMEORIGIN')
     expect(await res.text()).toContain('--pu-green-fill:#ff6a1f')
+  })
+})
+
+describe('built-in media library', () => {
+  const personal = '/dashboard/settings/look'
+  const team = `/dashboard/teams/${TEAM}/look`
+
+  it('uses the owner’s choice on profiles, event types, embeds and confirmations', async () => {
+    const { cookie, csrf } = await as(DAVE)
+    expect((await postForm(`${personal}/media`, cookie, { csrf, media: 'video-04' })).status).toBe(200)
+    expect((await userLook(DAVE))!.booking_media).toBe('video-04')
+    for (const path of ['/lk-dave', '/lk-dave/chat', '/lk-dave/chat?embed=1', `/lk-dave/chat/confirm?start=${NOW + 86_400_000}&tz=UTC`]) {
+      const html = await page(path)
+      expect(html, path).toContain('data-src="/daybound/library/video-04.mp4"')
+      expect(html, path).toContain('poster="/daybound/library/video-04.webp"')
+    }
+    const limited = await (await get('/lk-dave', { 'Save-Data': 'on' })).text()
+    expect(limited).toContain('/daybound/library/video-04.webp')
+    expect(limited).not.toContain('video-04.mp4')
+    const preview = await (await get(`${personal}/preview?media=photo-02`, { cookie })).text()
+    expect(preview).toContain('/daybound/library/photo-02.webp')
+    expect(preview).not.toContain('video-04.mp4')
+    expect((await userLook(DAVE))!.booking_media).toBe('video-04')
+    expect((await postForm(`${personal}/media`, cookie, { csrf, media: '' })).status).toBe(200)
+    expect((await userLook(DAVE))!.booking_media).toBeNull()
+  })
+
+  it('requires CSRF, a valid id and management rights, with schema checks on both owner tables', async () => {
+    const alice = await as(ALICE)
+    const bob = await as(BOB)
+    const route = `${team}/media`
+    expect((await postForm(route, bob.cookie, { csrf: bob.csrf, media: 'photo-10' })).status).toBe(404)
+    expect((await postForm(route, alice.cookie, { media: 'photo-10' })).status).toBe(403)
+    expect((await postForm(route, alice.cookie, { csrf: alice.csrf, media: 'photo-10' })).status).toBe(200)
+    expect((await postForm(route, alice.cookie, { csrf: alice.csrf, media: 'photo-99' })).status).toBe(400)
+    expect((await postForm(route, alice.cookie, { csrf: alice.csrf })).status).toBe(400)
+    expect((await teamLook())!.booking_media).toBe('photo-10')
+    expect((await userLook(ALICE))!.booking_media).toBeNull()
+    for (const path of ['/lk-crew', '/lk-crew/crew-call']) {
+      expect(await page(path)).toContain('/daybound/library/photo-10.webp')
+    }
+    for (const table of ['users', 'teams']) {
+      await expect(db.prepare(`UPDATE ${table} SET booking_media = ? WHERE id = ?`).bind('../photo-10', table === 'users' ? ALICE : TEAM).run()).rejects.toThrow()
+    }
+    expect((await postForm(route, alice.cookie, { csrf: alice.csrf, media: '' })).status).toBe(200)
+    expect((await teamLook())!.booking_media).toBeNull()
+  })
+
+  it('keeps uploaded files while a library choice is active and switches back on uploads', async () => {
+    const dave = await as(DAVE)
+    const choose = (media: string) => postForm(`${personal}/media`, dave.cookie, { csrf: dave.csrf, media })
+    await choose('photo-06')
+    expect((await upload(`${personal}/image`, dave, 'image', pngBytes(), 'image/png')).status).toBe(200)
+    expect((await userLook(DAVE))!.booking_media).toBeNull()
+    await choose('video-01')
+    expect((await upload(`${personal}/video`, dave, 'video', webm(), 'video/webm')).status).toBe(200)
+    const row = (await userLook(DAVE))!
+    expect(row.booking_media).toBeNull()
+    await choose('photo-08')
+    const covered = await page('/lk-dave/chat')
+    expect(covered).toContain('/daybound/library/photo-08.webp')
+    expect(covered).not.toContain(row.booking_video_key!)
+    expect(await stored(row.booking_video_key!)).toBe(true)
+    expect(await stored(row.booking_bg_image_key!)).toBe(true)
+    await choose('')
+    expect(await page('/lk-dave/chat')).toContain(row.booking_video_key!)
+  })
+})
+
+describe('saving an appearance draft', () => {
+  const personal = '/dashboard/settings/look/design'
+  const team = `/dashboard/teams/${TEAM}/look/design`
+
+  it('saves exactly the preview, including intentional default colours, without replacing uploads', async () => {
+    const { cookie, csrf } = await as(CAROL)
+    const users = () => ports.repositories({ consistency: 'bookmark' }).users
+    await users().update(CAROL, {
+      bookingAccent: '#112233',
+      bookingBackground: '#445566',
+      bookingBackgroundImageKey: `${HEX('a')}-thumb.webp`,
+      bookingVideoKey: `${HEX('b')}-v.mp4`,
+      bookingLogoKey: `${HEX('c')}-thumb.webp`,
+    })
+    const save = async (changes: Record<string, string>) => {
+      const expected = previewLook((await users().byId(CAROL))!, new URLSearchParams(changes))
+      const res = await postForm(personal, cookie, { csrf, ...changes })
+      expect(res.status).toBe(200)
+      expect(lookOf(await users().byId(CAROL))).toEqual(expected)
+      return userLook(CAROL)
+    }
+    const first = await save({
+      preset: 'sawtooth',
+      media: 'video-01',
+      accent: LOOK_PICKER_DEFAULTS.accent.toUpperCase(),
+      background: LOOK_PICKER_DEFAULTS.background,
+      font: 'sora',
+      headline: '  Welcome  ',
+      note: 'Line one\r\nLine two',
+    })
+    expect(first).toMatchObject({
+      booking_preset: 'sawtooth',
+      booking_media: 'video-01',
+      booking_accent: LOOK_PICKER_DEFAULTS.accent,
+      booking_bg_color: LOOK_PICKER_DEFAULTS.background,
+      booking_font: 'sora',
+      booking_headline: 'Welcome',
+      booking_note: 'Line one\nLine two',
+      booking_bg_image_key: `${HEX('a')}-thumb.webp`,
+      booking_video_key: `${HEX('b')}-v.mp4`,
+      booking_logo_key: `${HEX('c')}-thumb.webp`,
+    })
+    expect(await save({})).toEqual(first)
+    expect(await save({ note: '' })).toEqual({ ...first, booking_note: null })
+    const second = await save({ preset: 'ribbon', background: '#ffeecc' })
+    expect(second).toEqual({ ...first, booking_preset: 'ribbon', booking_accent: null, booking_bg_color: '#ffeecc', booking_note: null })
+    expect(await save({ preset: '', media: '', background: '', font: '' })).toEqual({
+      ...second, booking_preset: null, booking_media: null, booking_bg_color: null, booking_font: null,
+    })
+  })
+
+  it('rejects invalid changes atomically and requires a signed-in owner with a valid token', async () => {
+    const { cookie, csrf } = await as(DAVE)
+    const before = await userLook(DAVE)
+    expect((await postForm(personal, null, { csrf, media: 'photo-01' })).status).toBe(302)
+    expect((await postForm(personal, cookie, { csrf: 'wrong', media: 'photo-01' })).status).toBe(403)
+    const invalid = { preset: '?', media: 'photo-99', accent: 'red', background: '#fff', font: 'unlisted', headline: 'X'.repeat(81), note: 'X'.repeat(281) }
+    for (const [field, value] of Object.entries(invalid)) {
+      const res = await postForm(personal, cookie, { csrf, preset: 'zigzag', headline: 'Draft', [field]: value })
+      expect(res.status, field).toBe(400)
+      expect(await userLook(DAVE), field).toEqual(before)
+    }
+  })
+
+  it('only lets managers save team drafts and leaves their own appearance untouched', async () => {
+    const alice = await as(ALICE)
+    const bob = await as(BOB)
+    const before = await userLook(ALICE)
+    const draft = { preset: 'ribbon', media: 'photo-05', accent: '#33BB77', font: 'syne', note: 'Team' }
+    expect((await postForm(team, bob.cookie, { csrf: bob.csrf, ...draft })).status).toBe(404)
+    expect((await postForm(team, alice.cookie, { ...draft })).status).toBe(403)
+    expect((await postForm(team, alice.cookie, { csrf: alice.csrf, ...draft })).status).toBe(200)
+    const saved = await teamLook()
+    expect(saved).toMatchObject({
+      booking_preset: 'ribbon', booking_media: 'photo-05', booking_accent: '#33bb77', booking_bg_color: null, booking_font: 'syne', booking_note: 'Team',
+    })
+    expect((await postForm(team, alice.cookie, { csrf: alice.csrf, media: '', note: 'X'.repeat(281) })).status).toBe(400)
+    expect(await teamLook()).toEqual(saved)
+    expect(await userLook(ALICE)).toEqual(before)
+  })
+})
+
+describe('public business cards', () => {
+  it('keeps the profile preview, meeting choices, availability and embeds in sync with a saved card', async () => {
+    const { cookie, csrf } = await as(DAVE)
+    const result = await postForm('/dashboard/settings/profile', cookie, {
+      csrf, name: 'Dana', profile_card: 'minimal', avatar_shape: 'portrait',
+      profile_description: 'Research & design.\n</p><script>bad()</script>',
+    })
+    expect(result.status).toBe(200)
+    const settings = await result.text()
+    expect(settings).toContain('name="profile_card" value="minimal" checked')
+    expect(settings).toContain('name="avatar_shape" value="portrait" checked')
+    expect(settings).toContain('data-card="minimal" data-shape="portrait"')
+    const bio = '<p class="db-bio">Research &amp; design.\n&lt;/p&gt;&lt;script&gt;bad()&lt;/script&gt;</p>'
+    expect(settings).toContain(bio)
+    for (const path of ['/lk-dave', '/lk-dave?embed=1', '/lk-dave/chat', '/lk-dave/chat?embed=1']) {
+      const html = await page(path)
+      expect(html, path).toContain('data-card="minimal" data-shape="portrait"')
+      expect(html, path).toContain(bio)
+      expect(html, path).not.toContain('<script>bad()')
+      expect(html, path).toContain('href="/daybound/card.css"')
+      expect(html, path).toContain('href="/daybound/booking.css"')
+      if (path.includes('/chat')) expect(html, path).toContain('<h1>Chat</h1>')
+      else expect(html, path).toContain('href="/lk-dave/chat')
+    }
+    const preview = await get('/dashboard/settings/look/preview', { cookie })
+    expect(await preview.text()).toContain(bio)
+  })
+
+  it('does not expose a representative’s personal card on a team page', async () => {
+    const { cookie, csrf } = await as(ALICE)
+    const result = await postForm('/dashboard/settings/profile', cookie, {
+      csrf, name: 'Alice', profile_card: 'editorial', avatar_shape: 'arch', profile_description: 'Alice’s personal introduction',
+    })
+    expect(result.status).toBe(200)
+    for (const path of ['/lk-crew', '/lk-crew/crew-call']) {
+      const html = await page(path)
+      expect(html, path).not.toContain('Alice’s personal introduction')
+      expect(html, path).not.toContain('data-card="editorial"')
+    }
   })
 })

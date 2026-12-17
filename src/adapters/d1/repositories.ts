@@ -17,6 +17,7 @@
  */
 
 import type { HomeOwner } from '../../core/domain/home.js'
+import { AVATAR_SHAPES, PROFILE_CARDS, PROFILE_DEFAULTS } from '../../core/domain/profile-card.js'
 import type { NotificationChannel } from '../../core/domain/chat-notify.js'
 import { createPollRepository } from './polls.js'
 import { createTeamInviteRepository } from './team-invites.js'
@@ -138,7 +139,7 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
       return (res.meta.changes ?? 0) > 0
     },
     async create(user) {
-      const row = { ...user, createdAt: Date.now() }
+      const row = { ...PROFILE_DEFAULTS, ...user, createdAt: Date.now() }
       // The slug claim goes in the SAME batch as the user row: the
       // caller (uniqueSlug in auth-flows.ts) already checked both users AND
       // teams for this slug, but that check and this write are two separate
@@ -154,9 +155,10 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
       try {
         await session.batch([
           q(
-            'INSERT INTO users (id,email,name,tz,slug,avatar_key,company,job_title,company_url,role,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+            'INSERT INTO users (id,email,name,tz,slug,avatar_key,company,job_title,company_url,profile_description,profile_card,avatar_shape,role,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
             row.id, row.email.toLowerCase(), row.name, row.tz, row.slug,
-            row.avatarKey, row.company, row.jobTitle, row.companyUrl, row.role, row.createdAt,
+            row.avatarKey, row.company, row.jobTitle, row.companyUrl,
+            row.profileDescription, row.profileCard, row.avatarShape, row.role, row.createdAt,
           ),
           q(
             'INSERT INTO slug_claims (slug,kind,owner_id,created_at) VALUES (?,?,?,?)',
@@ -179,6 +181,9 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
       if (patch.company !== undefined) (sets.push('company = ?'), binds.push(patch.company))
       if (patch.jobTitle !== undefined) (sets.push('job_title = ?'), binds.push(patch.jobTitle))
       if (patch.companyUrl !== undefined) (sets.push('company_url = ?'), binds.push(patch.companyUrl))
+      if (patch.profileDescription !== undefined) (sets.push('profile_description = ?'), binds.push(patch.profileDescription))
+      if (patch.profileCard !== undefined) (sets.push('profile_card = ?'), binds.push(patch.profileCard))
+      if (patch.avatarShape !== undefined) (sets.push('avatar_shape = ?'), binds.push(patch.avatarShape))
       if (patch.role !== undefined) (sets.push('role = ?'), binds.push(patch.role))
       if (patch.digestHour !== undefined) (sets.push('digest_hour = ?'), binds.push(patch.digestHour))
       if (patch.bookingAccent !== undefined) (sets.push('booking_accent = ?'), binds.push(patch.bookingAccent))
@@ -187,6 +192,7 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
       if (patch.bookingPreset !== undefined) (sets.push('booking_preset = ?'), binds.push(patch.bookingPreset))
       if (patch.bookingFont !== undefined) (sets.push('booking_font = ?'), binds.push(patch.bookingFont))
       if (patch.bookingLogoKey !== undefined) (sets.push('booking_logo_key = ?'), binds.push(patch.bookingLogoKey))
+      if (patch.bookingMedia !== undefined) (sets.push('booking_media = ?'), binds.push(patch.bookingMedia))
       if (patch.bookingVideoKey !== undefined) (sets.push('booking_video_key = ?'), binds.push(patch.bookingVideoKey))
       if (patch.bookingHeadline !== undefined) (sets.push('booking_headline = ?'), binds.push(patch.bookingHeadline))
       if (patch.bookingNote !== undefined) (sets.push('booking_note = ?'), binds.push(patch.bookingNote))
@@ -269,12 +275,13 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
            COALESCE(u.company, ru.company) AS u_company,
            COALESCE(u.job_title, ru.job_title) AS u_job_title,
            COALESCE(u.company_url, ru.company_url) AS u_company_url,
+           u.profile_description AS u_profile_description, u.profile_card AS u_profile_card, u.avatar_shape AS u_avatar_shape,
            COALESCE(u.created_at, ru.created_at) AS u_created_at,
            u.booking_accent AS u_booking_accent, u.booking_bg_color AS u_booking_bg_color, u.booking_bg_image_key AS u_booking_bg_image_key,
-           u.booking_preset AS u_booking_preset, u.booking_font AS u_booking_font, u.booking_logo_key AS u_booking_logo_key, u.booking_video_key AS u_booking_video_key, u.booking_headline AS u_booking_headline, u.booking_note AS u_booking_note,
+           u.booking_preset AS u_booking_preset, u.booking_font AS u_booking_font, u.booking_logo_key AS u_booking_logo_key, u.booking_video_key AS u_booking_video_key, u.booking_media AS u_booking_media, u.booking_headline AS u_booking_headline, u.booking_note AS u_booking_note,
            t.id AS t_id, t.name AS t_name, t.slug AS t_slug, t.logo_key AS t_logo_key, t.show_name AS t_show_name, t.created_at AS t_created_at,
            t.booking_accent AS t_booking_accent, t.booking_bg_color AS t_booking_bg_color, t.booking_bg_image_key AS t_booking_bg_image_key,
-           t.booking_preset AS t_booking_preset, t.booking_font AS t_booking_font, t.booking_logo_key AS t_booking_logo_key, t.booking_video_key AS t_booking_video_key, t.booking_headline AS t_booking_headline, t.booking_note AS t_booking_note,
+           t.booking_preset AS t_booking_preset, t.booking_font AS t_booking_font, t.booking_logo_key AS t_booking_logo_key, t.booking_video_key AS t_booking_video_key, t.booking_media AS t_booking_media, t.booking_headline AS t_booking_headline, t.booking_note AS t_booking_note,
            et.*
          FROM event_types et
          LEFT JOIN users u ON u.id = et.owner_user_id
@@ -306,6 +313,9 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
         // `u.` only, never COALESCEd with the representative member `ru`:
         // a team page wears the team's look, and a member's personal look
         // must not ride along on `host` where something could pick it up.
+        profile_description: row['u_profile_description'],
+        profile_card: row['u_profile_card'],
+        avatar_shape: row['u_avatar_shape'],
         booking_accent: row['u_booking_accent'],
         booking_bg_color: row['u_booking_bg_color'],
         booking_bg_image_key: row['u_booking_bg_image_key'],
@@ -313,6 +323,7 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
         booking_font: row['u_booking_font'],
         booking_logo_key: row['u_booking_logo_key'],
         booking_video_key: row['u_booking_video_key'],
+        booking_media: row['u_booking_media'],
         booking_headline: row['u_booking_headline'],
         booking_note: row['u_booking_note'],
       })
@@ -336,6 +347,7 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
               booking_font: row['t_booking_font'],
               booking_logo_key: row['t_booking_logo_key'],
               booking_video_key: row['t_booking_video_key'],
+              booking_media: row['t_booking_media'],
               booking_headline: row['t_booking_headline'],
               booking_note: row['t_booking_note'],
             })
@@ -1307,6 +1319,7 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
       if (patch.bookingPreset !== undefined) (sets.push('booking_preset = ?'), binds.push(patch.bookingPreset))
       if (patch.bookingFont !== undefined) (sets.push('booking_font = ?'), binds.push(patch.bookingFont))
       if (patch.bookingLogoKey !== undefined) (sets.push('booking_logo_key = ?'), binds.push(patch.bookingLogoKey))
+      if (patch.bookingMedia !== undefined) (sets.push('booking_media = ?'), binds.push(patch.bookingMedia))
       if (patch.bookingVideoKey !== undefined) (sets.push('booking_video_key = ?'), binds.push(patch.bookingVideoKey))
       if (patch.bookingHeadline !== undefined) (sets.push('booking_headline = ?'), binds.push(patch.bookingHeadline))
       if (patch.bookingNote !== undefined) (sets.push('booking_note = ?'), binds.push(patch.bookingNote))
@@ -1793,6 +1806,9 @@ function mapUser(row: Record<string, unknown> | null): User | null {
     company: row['company'] == null ? null : String(row['company']),
     jobTitle: row['job_title'] == null ? null : String(row['job_title']),
     companyUrl: row['company_url'] == null ? null : String(row['company_url']),
+    profileDescription: row['profile_description'] == null ? null : String(row['profile_description']),
+    profileCard: PROFILE_CARDS.find((id) => id === row['profile_card']) ?? PROFILE_DEFAULTS.profileCard,
+    avatarShape: AVATAR_SHAPES.find((id) => id === row['avatar_shape']) ?? PROFILE_DEFAULTS.avatarShape,
     role: row['role'] === 'admin' ? 'admin' : 'member',
     digestHour: row['digest_hour'] == null ? null : Number(row['digest_hour']),
     digestSentOn: row['digest_sent_on'] == null ? null : String(row['digest_sent_on']),
@@ -1802,6 +1818,7 @@ function mapUser(row: Record<string, unknown> | null): User | null {
     bookingPreset: row['booking_preset'] == null ? null : String(row['booking_preset']),
     bookingFont: row['booking_font'] == null ? null : String(row['booking_font']),
     bookingLogoKey: row['booking_logo_key'] == null ? null : String(row['booking_logo_key']),
+    bookingMedia: row['booking_media'] == null ? null : String(row['booking_media']),
     bookingVideoKey: row['booking_video_key'] == null ? null : String(row['booking_video_key']),
     bookingHeadline: row['booking_headline'] == null ? null : String(row['booking_headline']),
     bookingNote: row['booking_note'] == null ? null : String(row['booking_note']),
@@ -1823,6 +1840,7 @@ function mapTeam(row: Record<string, unknown> | null): Team | null {
     bookingPreset: row['booking_preset'] == null ? null : String(row['booking_preset']),
     bookingFont: row['booking_font'] == null ? null : String(row['booking_font']),
     bookingLogoKey: row['booking_logo_key'] == null ? null : String(row['booking_logo_key']),
+    bookingMedia: row['booking_media'] == null ? null : String(row['booking_media']),
     bookingVideoKey: row['booking_video_key'] == null ? null : String(row['booking_video_key']),
     bookingHeadline: row['booking_headline'] == null ? null : String(row['booking_headline']),
     bookingNote: row['booking_note'] == null ? null : String(row['booking_note']),

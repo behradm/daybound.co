@@ -323,6 +323,9 @@ export interface UserRepository {
         | 'company'
         | 'jobTitle'
         | 'companyUrl'
+        | 'profileDescription'
+        | 'profileCard'
+        | 'avatarShape'
         | 'role'
         | 'digestHour'
         | 'bookingAccent'
@@ -332,6 +335,7 @@ export interface UserRepository {
         | 'bookingFont'
         | 'bookingLogoKey'
         | 'bookingVideoKey'
+        | 'bookingMedia'
         | 'bookingHeadline'
         | 'bookingNote'
       >
@@ -705,7 +709,7 @@ export interface TeamRepository {
       Pick<
         Team,
         | 'name' | 'slug' | 'showName' | 'bookingAccent' | 'bookingBackground' | 'bookingBackgroundImageKey'
-        | 'bookingPreset' | 'bookingFont' | 'bookingLogoKey' | 'bookingVideoKey' | 'bookingHeadline' | 'bookingNote'
+        | 'bookingPreset' | 'bookingFont' | 'bookingLogoKey' | 'bookingVideoKey' | 'bookingMedia' | 'bookingHeadline' | 'bookingNote'
       >
     >,
   ): Promise<boolean>
