@@ -66,6 +66,14 @@ export interface AccountRouteDeps {
     booking: Booking,
     by: { cancelledBy: 'host' | 'guest'; actor?: User; reason?: string },
   ): Promise<boolean>
+  /**
+   * The 15-minute rule: null when this session's sign-in is recent enough,
+   * else the response that sends the person to sign in again and back to
+   * Settings → Account, where they confirm again. Export and delete both
+   * need it: a session can stay open for weeks, and an unattended browser
+   * must not be enough to take all the data or close the account.
+   */
+  requireRecentSignIn(c: Ctx): Response | null
   /** The settings page with a message under the delete form. */
   settingsWithError(c: Ctx, message: string, status: 400 | 409): Promise<Response>
   secureCookies: boolean
@@ -80,6 +88,9 @@ export function mountAccountRoutes(app: App, deps: AccountRouteDeps): void {
   // ===========================================================================
 
   app.get('/dashboard/settings/export', requireSession, async (c) => {
+    // Before the rate limit, so a refused request does not spend a download.
+    const stale = deps.requireRecentSignIn(c)
+    if (stale) return stale
     const user = c.get('user')
     const repos = c.get('repos')
     const limit = await ports.rateLimiter.check('account_export:user', user.id, EXPORT_LIMIT_PER_HOUR, 3600)
@@ -314,6 +325,8 @@ export function mountAccountRoutes(app: App, deps: AccountRouteDeps): void {
   app.post('/dashboard/settings/delete-account', requireSession, async (c) => {
     const form = await c.req.formData()
     if (!(await csrfOk(c, form))) return csrfRejected(c)
+    const stale = deps.requireRecentSignIn(c)
+    if (stale) return stale
     const user = c.get('user')
     const repos = c.get('repos')
 

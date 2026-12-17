@@ -843,3 +843,64 @@ export function teamInviteEmail(input: TeamInviteEmailInput): EmailContent {
   }
   return render(shellInput, `${input.inviterName} invited you to ${input.teamName} on ${input.brandName}`)
 }
+
+// ---------------------------------------------------------------------------
+// Security alerts: a change to how the account can be reached
+// ---------------------------------------------------------------------------
+
+export type AccountChange = 'passkey_added' | 'passkey_removed' | 'api_key_created' | 'app_connected'
+
+export interface AccountChangeEmailInput {
+  brandName: string
+  supportEmail?: string
+  change: AccountChange
+  /** The passkey's, key's or app's name as the account shows it. */
+  name: string
+  /** For a key or an app: what it may do ("read", "read and write"). */
+  access?: string
+  /** When, rendered in the account owner's zone. */
+  at: number
+  tz: string
+  /** A fixed-vocabulary "Chrome on macOS" (`describeUserAgent`), never the raw header. */
+  device: string
+  /** Settings → Account, where "End all access" is. */
+  settingsUrl: string
+}
+
+const CHANGE_WORDS: Record<AccountChange, { subject: string; heading: string; label: string }> = {
+  passkey_added: { subject: 'A passkey was added to your account', heading: 'New passkey added', label: 'Passkey' },
+  passkey_removed: { subject: 'A passkey was removed from your account', heading: 'Passkey removed', label: 'Passkey' },
+  api_key_created: { subject: 'A new API key was created', heading: 'New API key created', label: 'API key' },
+  app_connected: { subject: 'An app was connected to your account', heading: 'New app connected', label: 'App' },
+}
+
+/**
+ * Sent to the account's own address whenever a way into the account is added
+ * or a passkey removed, so an owner whose signed-in browser was used by
+ * someone else hears about it. Names come from the account owner or an app's
+ * registration — `shell` escapes them and `render` sanitises the subject.
+ */
+export function accountChangeEmail(input: AccountChangeEmailInput): EmailContent {
+  const words = CHANGE_WORDS[input.change]
+  const rows: DetailRow[] = [
+    { label: words.label, value: input.name.slice(0, 120) },
+    ...(input.access ? [{ label: 'Access', value: input.access }] : []),
+    { label: 'When', value: `${formatInZone(input.at, input.tz, { dateStyle: 'medium', timeStyle: 'short' }, 'en-GB')} (${input.tz})` },
+    { label: 'Device', value: input.device },
+  ]
+  return render(
+    {
+      brandName: input.brandName,
+      preheader: `${words.heading} on your ${input.brandName} account.`,
+      heading: words.heading,
+      intro: `${words.subject} on ${input.brandName}. If this was you, there is nothing to do.`,
+      rows,
+      ctas: [{ label: 'Review your account', url: input.settingsUrl, primary: true }],
+      notes: [
+        'If this was not you: sign in, open Settings → Account and press "End all access". That signs out every browser and turns off every API key and connected app.',
+        ...(input.supportEmail ? [`Questions? Write to ${input.supportEmail}.`] : []),
+      ],
+    },
+    `${words.subject} · ${input.brandName}`,
+  )
+}

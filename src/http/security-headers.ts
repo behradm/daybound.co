@@ -12,9 +12,15 @@
  * 'self'` keeps them (the dashboard's embed preview, framed only by the
  * dashboard's own embed page).
  *
- * Not here on purpose: a script `Content-Security-Policy`. The pages carry
- * inline scripts (the embed resize snippet, dashboard helpers), and a policy
- * that blocks them would break pages silently; that needs its own pass.
+ * Scripts: REPORT-ONLY for now (`SCRIPT_POLICY_REPORT_ONLY`). The pages
+ * still carry inline scripts and `onclick`/`onsubmit` handlers (the login
+ * page's time-zone line, dashboard helpers, the analytics snippet), and an
+ * enforced policy would break them silently. Report-only blocks nothing: the
+ * browser only lists what the policy WOULD have blocked in its console, which
+ * is the inventory for moving those scripts to files or hashes before the
+ * policy is ever enforced. It does not touch framing: frame-ancestors is
+ * ignored in a report-only policy, so the embed exceptions above are
+ * unchanged.
  */
 
 import type { MiddlewareHandler } from 'hono'
@@ -35,6 +41,15 @@ export const SAME_ORIGIN_FRAME_HEADERS = {
   'x-frame-options': 'SAMEORIGIN',
   'content-security-policy': "frame-ancestors 'self'",
 } as const
+
+/**
+ * The script policy we intend to enforce one day, sent as
+ * `Content-Security-Policy-Report-Only` on every HTML page: scripts only from
+ * this site (and Google's tag loader, when an analytics id is set), no
+ * inline scripts or handlers, no plugins, no `<base>` rewriting.
+ */
+export const SCRIPT_POLICY_REPORT_ONLY =
+  "script-src 'self' https://www.googletagmanager.com; object-src 'none'; base-uri 'self'"
 
 /** Paths served cross-origin to customers' pages, outside the booking routes. */
 const FRAMEABLE_PATHS = new Set(['/embed.js'])
@@ -64,6 +79,12 @@ export function securityHeaders(baseUrl: string): MiddlewareHandler<{ Variables:
       const csp = existing.get('content-security-policy')
       if (!csp) headers['content-security-policy'] = ancestors
       else if (!/frame-ancestors/i.test(csp)) headers['content-security-policy'] = `${csp}; ${ancestors}`
+    }
+
+    // Report-only: never blocks, so it cannot break a page or an embed.
+    const html = (existing.get('content-type') ?? '').toLowerCase().startsWith('text/html')
+    if (html && !existing.has('content-security-policy-report-only')) {
+      headers['content-security-policy-report-only'] = SCRIPT_POLICY_REPORT_ONLY
     }
 
     // The guest manage page's URL carries the booking's token: never send it
