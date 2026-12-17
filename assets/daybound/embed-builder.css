@@ -1,0 +1,168 @@
+/* This stylesheet is only loaded by the two embed builders. */
+.eb { container: embed-builder / inline-size; --eb-gap: clamp(26px, 3.2vw, 56px) }
+.eb [hidden] { display: none !important }
+.eb p { margin: 0 }
+.eb-back, .eb-head, .eb-actions, .eb .pu-btn, .eb-preview-head, .eb-sizes, .eb-caution {
+  display: flex; align-items: center;
+}
+.eb-back {
+  width: fit-content; max-width: 100%; gap: 5px; margin-bottom: 17px;
+  color: var(--pu-text-secondary); font-size: .86rem; text-decoration: none;
+}
+.eb-back svg { transform: rotate(180deg) }
+.eb-back:hover, .eb-actions a:hover { color: var(--pu-text-primary); text-decoration: underline }
+.eb-head { flex-wrap: wrap; gap: 16px; justify-content: space-between }
+.eb h1 {
+  margin: 0; font-size: clamp(2rem, 3.6cqi, 3.05rem);
+  line-height: 1.1; font-weight: 545; letter-spacing: -.062em;
+}
+.eb-actions { gap: 20px; font-size: .88rem }
+.eb-actions a { text-decoration: none; font-weight: 475 }
+.eb .pu-btn { justify-content: center; gap: 8px; min-height: 42px; padding: 9px 18px; font-size: .88rem; width: fit-content }
+.eb .eb-target { margin-top: 10px; font-size: .96rem; color: var(--pu-text-secondary) }
+.eb-target a { color: var(--pu-text-primary); font-weight: 490; text-decoration-color: var(--pu-field-border) }
+.eb-target a:hover { text-decoration-color: currentColor }
+.eb-target svg { display: inline-block; vertical-align: -1px }
+.eb .pu-notice { margin-top: 20px }
+
+#pu-embed-form {
+  margin-top: clamp(26px, 3cqi, 42px); display: grid; align-items: start;
+  grid-template-columns: minmax(345px, 37%) minmax(0, 1fr);
+  grid-template-areas: "style preview" "settings preview" "code preview";
+  gap: 26px var(--eb-gap);
+}
+.eb fieldset { border: 0; padding: 0; margin: 0; min-width: 0 }
+.eb h2, .eb legend { margin: 0; padding: 0; font-size: 1.18rem; font-weight: 555; letter-spacing: -.04em; line-height: 1.3 }
+.eb legend { width: 100%; padding-bottom: 17px }
+.eb-placement { grid-area: style; min-width: 0 }
+.eb-placement legend { padding-top: 5px }
+.eb-owner { margin-bottom: 19px }
+.eb label { margin: 0 0 6px; font-size: .85rem; font-weight: 505 }
+.eb-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 12px }
+.eb .eb-choice { position: relative; margin: 0; cursor: pointer; min-width: 0 }
+.eb-choice strong {
+  display: block; margin-top: 6px; color: var(--pu-text-secondary);
+  font-size: clamp(.76rem, 1.12cqi, .855rem); line-height: 1.32;
+  letter-spacing: -.016em; font-weight: 465; text-wrap: balance; text-align: center;
+}
+.eb-mini-frame {
+  position: relative; display: block; background: var(--pu-paper-dim); border-radius: 12px;
+  padding: clamp(8px, .94cqi, 12px); border: 1px solid transparent;
+  transition: background .2s, border-color .2s, box-shadow .2s;
+}
+.eb-mini { width: 100%; height: auto; color: #0e7c4c; transition: transform .2s ease-out }
+.eb-mini-frame > span {
+  position: absolute; right: -5px; top: -5px; width: 21px; height: 21px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--pu-green-fill); color: var(--pu-text-on-accent);
+  transform: scale(.6); opacity: 0; transition: opacity .16s, transform .2s;
+}
+.eb-mini-frame > span svg { stroke-width: 2.4 }
+.eb-choice input:focus-visible + .eb-mini-frame { outline: 2px solid #8154f6; outline-offset: 3px }
+.eb-choice:hover .eb-mini-frame { background: var(--hover) }
+.eb-choice:hover .eb-mini { transform: translateY(-2px) }
+.eb-choice input:checked + .eb-mini-frame { border-color: var(--pu-ink-950); box-shadow: inset 0 0 0 1px var(--pu-ink-950) }
+.eb-choice input:checked + .eb-mini-frame > span { opacity: 1; transform: scale(1) }
+.eb-choice input:checked ~ strong { color: var(--pu-text-primary); font-weight: 570 }
+.eb .eb-advice { margin-top: 14px; color: var(--pu-text-secondary); font-size: .885rem; line-height: 1.52 }
+.eb-placement .eb-advice { min-height: 3em }
+
+.eb-preview { grid-area: preview; min-width: 0; position: sticky; top: 24px }
+.eb-preview-head { gap: 9px; margin-bottom: 13px }
+.eb-preview h2 { margin-right: auto }
+.eb-sizes { border-radius: 100px; background: var(--pu-paper-dim); padding: 3px }
+.eb-sizes button, #eb-open {
+  display: grid; place-items: center; background: none; border: 0; border-radius: 100px;
+  color: var(--pu-text-secondary); cursor: pointer; font: inherit; font-size: .8rem; font-weight: 500;
+  padding: 6px 12px; line-height: 1.35;
+}
+.eb-sizes button[aria-pressed=true] {
+  background: var(--selected); color: var(--pu-text-primary); box-shadow: 0 1px 3px #1c191411;
+}
+.eb-sizes button:hover { color: var(--pu-text-primary) }
+#eb-open { color: var(--pu-text-primary); width: 36px; height: 36px; padding: 0; border: 1px solid var(--pu-line) }
+#eb-open:hover { background: var(--hover) }
+.eb-stage {
+  position: relative; display: grid; place-items: center; border-radius: 18px; border: 1px solid var(--pu-line);
+  background: var(--pu-paper-dim); overflow: clip; isolation: isolate;
+  height: clamp(450px, calc(100svh - 270px), 790px);
+}
+#pu-embed-preview {
+  display: block; width: 100%; max-width: 100%; border: 0; height: 100%; background: #fff;
+  transition: max-width .3s ease, height .3s ease, border-radius .3s, box-shadow .3s;
+}
+.eb-stage[data-size=phone] iframe#pu-embed-preview {
+  width: 100%; max-width: min(390px, 100% - 24px); height: calc(100% - 24px);
+  border-radius: 16px; box-shadow: 0 4px 25px #17171414, 0 0 0 1px var(--pu-line);
+}
+.eb .eb-caution { align-items: flex-start; gap: 7px; color: var(--pu-text-secondary); font-size: .81rem; margin-top: 11px }
+.eb-caution svg { margin-top: 2px }
+.eb-preview[aria-busy=true] .eb-stage { opacity: .7; pointer-events: none }
+
+.eb-options { grid-area: settings }
+.eb-options legend, #embed-install { padding-top: 22px; border-top: 1px solid var(--pu-line) }
+.eb-fields { display: grid; gap: 16px }
+.eb-pair { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end }
+.eb-pair > div { flex: 1 1 135px; min-width: 0 }
+.eb input:not([type=checkbox],[type=radio]), .eb select {
+  display: block; min-width: 0; height: 43px; padding: 0 11px;
+  border-radius: 11px; font-size: .91rem;
+}
+.eb-check { display: flex !important; gap: 9px; margin: 0 !important; align-items: flex-start; cursor: pointer }
+.eb-check input { flex: none; height: 16px; width: 16px !important; margin: 2px 0 0; cursor: pointer }
+.eb-height { position: relative }
+.eb-height span { position: absolute; right: 12px; top: 11px; color: var(--pu-text-secondary); font-size: .85rem; pointer-events: none }
+.eb #embed-height { padding-right: 36px }
+.eb-colour {
+  display: flex; align-items: center; border: 1px solid var(--pu-field-border); border-radius: 11px;
+  padding-inline: 8px; background: var(--pu-paper); gap: 7px; height: 43px;
+}
+.eb-colour:focus-within { outline: 2px solid var(--pu-border-focus); box-shadow: var(--pu-ring) }
+.eb .eb-colour input[type=color] {
+  appearance: none; width: 26px; height: 26px; border: 0; flex: none; padding: 0;
+  overflow: hidden; border-radius: 50%; cursor: pointer;
+}
+.eb-colour input::-webkit-color-swatch-wrapper { padding: 0 }
+.eb-colour input::-webkit-color-swatch { border: 1px solid #7773; border-radius: 50% }
+.eb-colour input::-moz-color-swatch { border: 1px solid #7773; border-radius: 50% }
+.eb .eb-colour input[type=text] {
+  border: none; padding: 0; height: 38px; font: 400 .8rem var(--pu-font-mono); text-transform: uppercase;
+}
+.eb-colour input:focus-visible { box-shadow: none; outline: 0 }
+.eb .eb-fields input:invalid, .eb-colour:has(input:invalid) { outline: 1px solid var(--pu-status-danger); outline-offset: 1px }
+.eb-fields:not(:has([name=colors]:checked)) #eb-palette { display: none }
+.eb #embed-update { margin-top: 15px }
+#embed-install { min-width: 0; grid-area: code; scroll-margin-top: 32px }
+#embed-install .eb-advice { margin-top: 9px }
+#pu-embed-code {
+  display: block; background: var(--pu-paper-dim); border: 1px solid var(--pu-line); border-radius: 12px;
+  color: var(--pu-text-primary); font: 400 .79rem/1.52 var(--pu-font-mono);
+  margin: 15px 0 12px; padding: 13px; overflow-wrap: anywhere;
+}
+#embed-status:not(:empty) {
+  position: fixed; z-index: 6; left: 50%; bottom: 22px; transform: translateX(-50%); width: max-content;
+  max-width: 90vw; padding: 10px 18px; border-radius: 18px; background: var(--pu-green-fill); color: var(--pu-text-on-accent);
+  font-size: .875rem; box-shadow: 0 3px 20px #0001; pointer-events: none;
+}
+
+@media (max-width: 900px) { .eb-preview { top: 83px } }
+@container embed-builder (max-width: 795px) {
+  #pu-embed-form {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "style" "preview" "settings" "code";
+  }
+  .eb-preview { position: static }
+  .eb-stage { height: clamp(420px, 62svh, 620px) }
+  .eb-placement .eb-advice { min-height: auto }
+  .eb-choices { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 9px }
+}
+@container embed-builder (max-width: 565px) {
+  .eb-choices { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 9px }
+  .eb-mini { max-width: 111px; margin: auto }
+  .eb-sizes button { padding: 6px 9px }
+  .eb-target, .eb .eb-advice { font-size: .87rem }
+  .eb input:not([type=checkbox],[type=radio]), .eb select { font-size: 1rem }
+  .eb-back { margin-bottom: 13px }
+  .eb-actions { flex-direction: row-reverse }
+}
+@container embed-builder (max-width: 430px) { .eb-sizes { display: none } }
+@container embed-builder (max-width: 320px) { .eb-pair > div { flex-basis: 100% } }

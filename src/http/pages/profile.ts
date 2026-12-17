@@ -5,21 +5,15 @@
  * 2026_12_16-Embed_Options_Calendly_TimeTuna.md). The guest picks one and
  * lands on that meeting type's normal booking page.
  *
- * What is listed is decided by the caller (`publicMeetingTypes`): only the
- * owner's own, only active ones — exactly the pages `/:slug/:event` would
- * serve. This file only renders, with the booking page's own pieces and
- * classes (`shellHead` for the look, `.pu-host`, the home page's
- * `.pu-home-list` cards), so it adds no styles of its own.
- *
- * With `?embed=1` every link carries the embed's options, like the booking
- * page's own links. In the corner launcher (`view=panel`) this page IS the
- * teaser: the host, then the list.
+ * Links always work by themselves. On the full page the browser can also
+ * bring that link's availability into the second column, keeping the card
+ * and the other meeting types in reach. Launcher teasers stay compact.
  */
 
 import type { EventType, Team, User } from '../../core/domain/types.js'
 import type { BookingLook } from '../../core/domain/booking-look.js'
 import type { EmbedOptions } from '../embed-options.js'
-import { avatarHtml, embedQuery, escapeHtml, locationLabel, shellFoot, shellHead } from './booking.js'
+import { businessCard, avatarHtml, embedQuery, escapeHtml, locationLabel, shellFoot, shellHead } from './booking.js'
 
 export type ProfileOwner = { kind: 'user'; user: User } | { kind: 'team'; team: Team }
 
@@ -66,26 +60,12 @@ function header(d: ProfilePageData): string {
   const name = profileName(d.owner)
   // A team that hides its name has no head row (the booking page's rule):
   // the prompt is the heading. Its own look still applies.
-  if (name === null) {
-    return `<header class="pu-event-header">
-  <h1>${CHOOSE}</h1>
-</header>`
-  }
-  let sub = ''
-  if (d.owner.kind === 'user') {
-    const u = d.owner.user
-    const parts = [u.jobTitle, u.company].filter((s): s is string => Boolean(s)).map(escapeHtml)
-    if (parts.length > 0) sub = `<p class="pu-host-org">${parts.join(', ')}</p>`
-  }
-  // A team's mark is its initials — never the instance's company logo.
-  const mark = avatarHtml({ key: d.owner.kind === 'user' ? d.owner.user.avatarKey : null, name, size: 56 })
-  return `<header class="pu-event-header">
-  <div class="pu-host">
-    ${mark}
-    <div><h1 class="pu-host-name">${escapeHtml(name)}</h1>${sub}</div>
-  </div>
-  <p class="pu-muted">${CHOOSE}.</p>
-</header>`
+  if (name === null) return `<h1>${CHOOSE}</h1>`
+  if (d.owner.kind === 'user') return businessCard(d.owner.user, d.look, 'profile')
+  return `<div class="pu-host">
+    ${avatarHtml({ key: null, name, size: 56 })}
+    <h1 class="pu-host-name">${escapeHtml(name)}</h1>
+  </div>`
 }
 
 function item(d: ProfilePageData, et: EventType): string {
@@ -96,7 +76,7 @@ function item(d: ProfilePageData, et: EventType): string {
   const where = locationLabel(et)
   return `<li><a class="pu-home-item" href="${escapeHtml(href)}">
       <span class="pu-home-item-title">${escapeHtml(et.title)}</span>
-      <span class="pu-home-item-meta"><span class="pu-dot"></span> ${et.durationMinutes} min${where ? ` · ${escapeHtml(where)}` : ''}</span>
+      <span class="pu-home-item-meta">${et.durationMinutes} min${where ? ` · ${escapeHtml(where)}` : ''}</span>
       ${et.description ? `<span class="pu-home-item-desc">${escapeHtml(et.description)}</span>` : ''}
     </a></li>`
 }
@@ -115,10 +95,17 @@ export function profilePage(d: ProfilePageData): string {
       welcome: true,
       embed: d.embedOptions,
     }) +
-    header(d) +
-    `<ul class="pu-home-list" aria-label="Meeting types">
-    ${d.eventTypes.map((et) => item(d, et)).join('\n    ')}
-  </ul>` +
+    `<div class="db-meetings">
+      <header class="pu-event-header">${header(d)}</header>
+      ${profileName(d.owner) === null ? '' : '<h2>Choose a meeting type</h2>'}
+      <ul class="pu-home-list" aria-label="Meeting types">
+        ${d.eventTypes.map((et) => item(d, et)).join('\n    ')}
+      </ul>
+    </div>` +
+    (d.panel ? '' : `<div class="db-availability" hidden aria-label="Availability" role="region">
+      <p class="db-status" role="status">Finding available times…</p>
+      <div class="db-dates"></div>
+    </div><script src="/daybound/availability.js" defer></script>`) +
     shellFoot(true, d.embed, operator, d.panel ? 'teaser' : 'profile')
   )
 }

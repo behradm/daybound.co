@@ -18,15 +18,30 @@ export type EmbedStyle = (typeof EMBED_STYLES)[number]
 
 /** Shown on the dashboard, in this order. */
 export const EMBED_STYLE_LABELS: Record<EmbedStyle, { name: string; help: string }> = {
-  inline: { name: 'Inline', help: 'Your booking page inside your web page, growing to fit.' },
-  button: { name: 'Pop-up button', help: 'A button on your page; a click opens your booking page in a pop-up.' },
-  text: { name: 'Pop-up text link', help: 'A text link on your page that opens the pop-up.' },
-  badge: { name: 'Floating button', help: 'A button that stays in the bottom corner and opens the pop-up.' },
+  inline: {
+    name: 'Inline',
+    help: 'Show booking right on your contact page. The calendar grows to fit as guests move through the steps.',
+  },
+  button: {
+    name: 'Pop-up button',
+    help: 'Give a service or pricing page a clear next step. A click opens booking over the page.',
+  },
+  text: {
+    name: 'Pop-up text link',
+    help: 'Place a quiet link beside your bio or inside an article. A click opens booking over the page.',
+  },
+  badge: {
+    name: 'Floating button',
+    help: 'Keep booking in reach on a long page. The button stays in the corner as visitors scroll.',
+  },
   launcher: {
     name: 'Chat-style launcher',
-    help: 'A round button in the corner that opens a panel with your look and welcome, then your times.',
+    help: 'Introduce yourself before guests choose a time. The calendar icon opens a welcome panel.',
   },
-  iframe: { name: 'Plain iframe', help: 'No script, for site builders that do not allow one. No pop-up, no auto-height.' },
+  iframe: {
+    name: 'Plain iframe',
+    help: 'Use this when your site blocks scripts. Booking sits in a fixed-height frame with its own scrolling.',
+  },
 }
 
 /** Which options each style uses; the dashboard hides the rest. */

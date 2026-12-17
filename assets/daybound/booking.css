@@ -1,0 +1,142 @@
+/* Guest-facing calendar. A preset still owns its surfaces, ink and type. */
+body[data-booking] {
+  margin: 0; display: flex; flex-direction: column; align-items: center;
+  min-height: 100vh; min-height: 100svh; padding: clamp(20px,6vh,84px) 24px 24px;
+  letter-spacing: -.018em; -webkit-font-smoothing: antialiased;
+}
+body:not([data-themed],[data-custom-font]) { --pu-font-display: var(--pu-font-ui) }
+body[data-booking]:not([data-embedded]) .pu-wrap { margin-top: auto }
+body .pu-wrap {
+  --pad: clamp(22px, 2.5vw, 36px);
+  display: grid; grid-template-columns: minmax(0, 32%) minmax(0, 1fr);
+  grid-template-rows: auto auto auto 1fr;
+  max-width: 1090px; width: 100%; padding: 0; margin: 0 auto;
+}
+body:not([data-themed]) .pu-wrap {
+  background: var(--pu-surface-raised); border: 1px solid var(--pu-line);
+  border-radius: 26px; box-shadow: 0 14px 52px #2520160c,0 3px 8px #25201605;
+}
+.pu-wrap > * { min-width: 0; overflow-wrap: anywhere }
+.pu-wrap > .pu-event-header, .pu-wrap > .db-meetings {
+  grid-column: 1; grid-row: 1 / -1; margin: 0; padding: var(--pad);
+  border: none; border-right: 1px solid var(--pu-line);
+}
+.db-meetings .pu-event-header { padding: 0; border: 0; margin: 0 }
+.db-person { margin-bottom: 26px }
+.db-cover { margin: -12px -12px -36px }
+.db-person[data-card=folio] .db-cover { margin-top: -12px }
+.db-meetings h2, .pu-wrap > .pu-event-header h1 {
+  font-family: var(--pu-font-display); font-size: 1.08rem; line-height: 1.28;
+  padding-top: 22px; border-top: 1px solid var(--pu-line); margin: 0 0 14px; letter-spacing: -.03em;
+}
+.pu-wrap > .pu-event-header h1 { font-size: 1.45rem }
+.pu-event-header > .pu-muted, .pu-meta { line-height: 1.55; font-size: 14px }
+.pu-event-header .pu-meta { gap: .8rem; margin-top: 18px }
+.pu-meta li { max-width: 100% }
+.pu-meta li:last-child { flex-basis: 100% }
+.db-meetings .pu-home-list { display: grid; padding: 0; list-style: none; margin: 0; grid-template-columns: 1fr; gap: 10px }
+.pu-home-list li { min-width: 0 }
+.db-meetings .pu-home-item {
+  display: flex; flex-direction: column; position: relative; line-height: 1.4; height: auto;
+  padding: 14px 34px 14px 16px; border: 1px solid var(--pu-line); border-radius: 14px;
+  background: transparent; gap: 3px; text-decoration: none; color: inherit;
+  box-shadow: none; transition: background .2s, border-color .2s;
+}
+.db-meetings .pu-home-item::after {
+  content: ""; position: absolute; width: 7px; height: 7px; top: 21px; right: 18px;
+  border: solid var(--pu-text-secondary); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg);
+}
+.db-meetings .pu-home-item:hover { transform: none; background: var(--pu-green-tint) }
+.db-meetings .pu-home-item[aria-current] {
+  box-shadow: inset 0 0 0 .5px var(--pu-green-700); border-color: var(--pu-green-700); background: var(--pu-green-tint);
+}
+.db-meetings .pu-home-item[aria-current]::after {
+  width: 6px; height: 10px; border: solid var(--pu-green-700); border-width: 0 2px 2px 0; top: 17px;
+}
+.db-meetings .pu-home-item-title { font: 590 15px/1.35 var(--pu-font-ui); color: inherit }
+.db-meetings :is(.pu-home-item-meta, .pu-home-item-desc) { font-size: 13px; color: var(--pu-text-secondary); margin: 0; line-height: 1.5 }
+.db-meetings .pu-home-item-desc { font-size: 14px; color: inherit; margin-top: 6px }
+.db-meetings:has([aria-current]) .pu-home-item:not([aria-current]) .pu-home-item-desc { display: none }
+
+.pu-wrap > :is(.pu-look-intro,.pu-hosts,.pu-grid,.db-availability,.pu-teaser) {
+  grid-column: 2; padding: var(--pad); margin: 0;
+}
+.pu-wrap > :is(.pu-look-intro,.pu-hosts) { padding-bottom: 0; border: 0 }
+.pu-wrap .pu-look-logo { max-width: 65%; margin: 0 }
+.pu-wrap .pu-look-headline { margin: 12px 0 0; font-size: clamp(22px,2.1vw,32px); line-height: 1.14 }
+.pu-wrap .pu-look-note { font-size: 15px; margin: 10px 0 0 }
+.pu-wrap .pu-grid {
+  display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: var(--pad); align-items: start;
+}
+.pu-grid > .pu-card {
+  min-width: 0; padding: 0; margin: 0; background: transparent; border: 0; box-shadow: none;
+  scroll-margin-top: 24px;
+}
+.db-date-title {
+  display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap;
+  margin-bottom: 24px; padding-bottom: 22px; border-bottom: 1px solid var(--pu-line); scroll-margin-top: 24px;
+}
+.db-date-title h2 { margin: 0; font-size: 1.45rem; line-height: 1.24; letter-spacing: -.035em }
+.pu-grid .pu-card h2 { font-size: 17px; line-height: 1.35; letter-spacing: -.025em; margin: 0 }
+.pu-grid .pu-card > .pu-muted { margin-top: 10px; line-height: 1.45; font-size: 14px }
+.pu-grid .pu-card > .pu-slots { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(88px,100%),1fr)); gap: 8px; max-height: 375px; margin-top: 18px; overflow-y: auto; padding: 3px }
+.pu-slots .pu-slot { display: grid; align-content: center; min-height: 46px; padding: 8px 3px; font: 530 14px var(--pu-font-ui); border-radius: 10px }
+.pu-grid .pu-btn { min-width: 36px; min-height: 36px; border-radius: 50%; display: grid; place-items: center }
+.pu-grid .pu-cal { gap: clamp(3px,.5vw,7px); margin-top: 20px; grid-template-columns: repeat(7,minmax(0,1fr)) }
+.pu-cal .pu-cal-head { font: 490 12px var(--pu-font-ui); letter-spacing: -.015em }
+.pu-cal .pu-day { border-radius: 50%; font: 480 15px var(--pu-font-ui); min-width: 0; padding: 0 }
+.pu-cal .pu-day[data-has-slots] { font-weight: 610 }
+.pu-cal .pu-day[aria-current] { box-shadow: inset 0 0 0 1px var(--pu-green-700) }
+.pu-cal .pu-day[aria-selected=true], .pu-cal .pu-day[data-has-slots]:hover { color: var(--pu-text-on-accent); background: var(--pu-green-fill) }
+.pu-cal .pu-day[aria-disabled=true] { box-shadow: none; color: var(--pu-text-secondary); background: transparent; opacity: .6 }
+.db-status:empty { display: none }
+.db-status { margin: 0; font-size: .9rem; color: var(--pu-text-secondary) }
+.db-dates[aria-busy] { opacity: .4; pointer-events: none }
+.pu-wrap:has(.db-availability[hidden],.pu-teaser), .pu-wrap:has(.db-meetings):not(:has(.db-availability)) {
+  display: block; max-width: 520px;
+}
+.pu-wrap:has(.db-availability[hidden],.pu-teaser) > :is(.db-meetings,.pu-event-header),
+.pu-wrap:has(.db-meetings):not(:has(.db-availability)) .db-meetings { border: none }
+body[data-calendar-only] .pu-wrap { display: block; max-width: 760px }
+body[data-calendar-only] .pu-wrap > .pu-event-header { padding-bottom: 0; border: none }
+body[data-calendar-only] .pu-look-intro { display: none }
+body[data-booking] .pu-foot {
+  font: 450 13px/1.4 var(--pu-font-ui); letter-spacing: -.015em; color: var(--pu-text-secondary);
+  margin: 18px auto 0; width: fit-content; max-width: 95%; padding: 7px 14px;
+  background: var(--pu-paper); border-radius: 40px;
+}
+body[data-booking] .pu-foot + .pu-foot { margin-top: 8px }
+body[data-booking] .pu-foot:last-of-type { margin-bottom: auto }
+.pu-foot a { color: inherit }
+.pu-foot .pu-mark { font: 690 14px var(--pu-font-ui); letter-spacing: -.055em; color: var(--pu-text-primary) }
+body[data-embedded] { padding: 12px; min-height: 0 }
+@media (max-width: 1020px) {
+  .pu-wrap .pu-grid { grid-template-columns: minmax(0,1fr) minmax(150px, .7fr); gap: 18px }
+  body .pu-wrap { --pad: 22px }
+}
+@media (max-width: 860px) {
+  body[data-booking] { padding: 14px 12px 24px }
+  body[data-embedded] { padding: 6px }
+  body .pu-wrap { display: flex; flex-direction: column; max-width: 640px; --pad: 24px }
+  .pu-wrap > .pu-event-header, .pu-wrap > .db-meetings { border-right: 0; border-bottom: 1px solid var(--pu-line) }
+  .pu-wrap > .pu-look-intro { order: -1 }
+  .db-meetings .pu-home-item { padding-block: 12px }
+  .pu-grid .pu-card > .pu-slots { max-height: none }
+}
+@media (max-width: 610px) {
+  body .pu-wrap { --pad: 20px }
+  .pu-wrap .pu-grid { grid-template-columns: minmax(0,1fr); gap: 28px }
+  .pu-grid .pu-card > .pu-slots { grid-template-columns: repeat(auto-fit,minmax(min(88px,100%),1fr)) }
+  .pu-wrap > .pu-event-header .db-cover, .db-meetings .db-cover { margin-inline: -8px; margin-top: -8px }
+  .db-date-title { align-items: flex-start; flex-direction: column }
+  .db-date-title h2 { font-size: 20px }
+  .pu-cal .pu-day { font-size: 14px }
+}
+@media (prefers-reduced-motion: reduce) { .db-meetings .pu-home-item { transition: none } }
+.db-meetings .pu-home-item:focus-visible { outline: 2px solid var(--pu-border-focus); outline-offset: 3px }
+@media (max-width: 675px) { .pu-look-video[data-src$="video-04.mp4"] { object-position: 22% center } }
+
+@media (min-width: 861px) and (min-height: 740px) {
+  .db-availability { position: sticky; top: 0; align-self: start }
+}

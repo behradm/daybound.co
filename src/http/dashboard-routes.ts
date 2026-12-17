@@ -41,6 +41,7 @@ import type {
   SignupPolicy,
 } from '../ports.js'
 import type { SlotService } from '../engine.js'
+import { profileCardChanges } from '../core/domain/profile-card.js'
 import type { WebhookEvent, CompanyLogo,
   Booking,
   CalendarConnection,
@@ -2402,7 +2403,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     if (!team) return notFound(c)
     const stored = await storeUploadedImage(form.get('image'), { background: true })
     if (!stored.ok) return teamLookPage(c, team, { errors: { [`look-image-${team.id}`]: stored.message } }, 400)
-    await c.get('repos').teams.update(team.id, { bookingBackgroundImageKey: stored.key })
+    await c.get('repos').teams.update(team.id, { bookingBackgroundImageKey: stored.key, bookingMedia: null })
     await advanceBookmark(c)
     return teamLookPage(c, team, { notice: `${team.name}: Background image updated.` })
   })
@@ -2854,6 +2855,12 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const companyRaw = String(form.get('company') ?? '').trim()
     const companyUrlRaw = String(form.get('company_url') ?? '').trim()
     const errors = validateProfileFields({ name, jobTitle: jobTitleRaw, company: companyRaw, companyUrl: companyUrlRaw })
+    const card = profileCardChanges({
+      profileDescription: form.get('profile_description') ?? undefined,
+      profileCard: form.get('profile_card') ?? undefined,
+      avatarShape: form.get('avatar_shape') ?? undefined,
+    })
+    Object.assign(errors, card.errors)
 
     if (Object.keys(errors).length > 0) {
       return c.html(
@@ -2861,10 +2868,10 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
           channels: await c.get('repos').channels.listForOwner('user', user.id),
           brandName,
           baseUrl: ports.config.baseUrl,
-          user,
+          user: { ...user, ...card.patch },
           csrf: c.get('csrf'),
           emailDelivery,
-        ...(emailProblem ? { emailProblem } : {}),
+          ...(emailProblem ? { emailProblem } : {}),
           nameValue: name,
           jobTitleValue: jobTitleRaw,
           companyValue: companyRaw,
@@ -2885,7 +2892,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     if (digestHour === 'invalid') {
       return renderSettings(c, user, { errors: { digest_hour: 'Pick an hour from the list' } }, 400)
     }
-    const patch = { name, company, jobTitle, companyUrl, ...(digestHour === undefined ? {} : { digestHour }) }
+    const patch = { name, company, jobTitle, companyUrl, ...card.patch, ...(digestHour === undefined ? {} : { digestHour }) }
     const repos = c.get('repos')
     await repos.users.update(user.id, patch)
     await advanceBookmark(c)
@@ -3085,16 +3092,24 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         emailDelivery,
         ...(emailProblem ? { emailProblem } : {}),
         ...extra,
-        ...(extra.lookFocus ? { lookGroup: settingsLookGroup(c.req.path) } : {}),
+        ...(extra.lookFocus ? { lookGroup: await settingsLookGroup(c, extra.errors) } : {}),
       }),
       status as 200,
     )
   }
 
   /** Keep upload, removal and validation results with the control that produced them. */
-  function settingsLookGroup(path: string): NonNullable<SettingsPageData['lookGroup']> {
-    const field = path.split('/look/')[1]?.split('/')[0]
-    if (field === 'image' || field === 'video') return 'media'
+  async function settingsLookGroup(c: Ctx, errors?: Record<string, string>): Promise<NonNullable<SettingsPageData['lookGroup']>> {
+    let field = c.req.path.split('/look/')[1]?.split('/')[0]
+    if (field === 'design') {
+      // A combined save can span groups. Open the first invalid control,
+      // otherwise the first field submitted in the draft (cached by Hono).
+      const invalid = Object.keys(errors ?? {}).find((id) => id.startsWith('look-'))
+      field = invalid?.slice('look-'.length) ?? [...(await c.req.formData()).keys()].find((key) => key !== 'csrf')
+      if (!field) return 'preset'
+      if (field === 'font' || field === 'headline' || field === 'note') return 'text'
+    }
+    if (field === 'image' || field === 'video' || field === 'media') return 'media'
     if (field === 'logo' || field === 'text' || field === 'preset') return field
     return 'colours'
   }
@@ -3143,9 +3158,9 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const user = c.get('user')
     const stored = await storeUploadedImage(form.get('image'), { background: true })
     if (!stored.ok) return renderSettings(c, user, { errors: { 'look-image': stored.message }, lookFocus: true }, 400)
-    await c.get('repos').users.update(user.id, { bookingBackgroundImageKey: stored.key })
+    await c.get('repos').users.update(user.id, { bookingBackgroundImageKey: stored.key, bookingMedia: null })
     await advanceBookmark(c)
-    return renderSettings(c, { ...user, bookingBackgroundImageKey: stored.key }, { notice: 'Background image updated.', lookFocus: true })
+    return renderSettings(c, { ...user, bookingBackgroundImageKey: stored.key, bookingMedia: null }, { notice: 'Background image updated.', lookFocus: true })
   })
 
   app.post('/dashboard/settings/look/image/delete', requireSession, async (c) => {

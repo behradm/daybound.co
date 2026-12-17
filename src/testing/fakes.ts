@@ -23,6 +23,7 @@ import type { Interval,
 } from '../core/domain/types.js'
 import { periodStart, type InsightEvent, type InsightKind } from '../core/domain/insights.js'
 import type { NotificationChannel } from '../core/domain/chat-notify.js'
+import { PROFILE_DEFAULTS } from '../core/domain/profile-card.js'
 import type { InsightsPort,
   ApiKeyRepository,
   AvailabilityRepository,
@@ -161,7 +162,7 @@ export function createFakeRepositories(): FakeRepositories {
       return null
     },
     async create(user) {
-      const created: User = { ...user, createdAt: Date.now() }
+      const created: User = { ...PROFILE_DEFAULTS, ...user, createdAt: Date.now() }
       users.set(created.id, created)
       lastBookmark = `bm-${users.size}`
       return created
@@ -526,6 +527,7 @@ export function createFakeRepositories(): FakeRepositories {
         company: null,
         jobTitle: null,
         companyUrl: null,
+        ...PROFILE_DEFAULTS,
         role: 'member',
         createdAt: 0,
         ...user,

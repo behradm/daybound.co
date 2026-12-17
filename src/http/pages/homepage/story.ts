@@ -44,7 +44,7 @@ export function story(brand: string, signupsOpen: boolean, featuresPath: string)
       </details>
       <details name="db-setup" class="db-style-step">
         <summary><span>02</span>Make it yours</summary>
-        <p>Start with one of 10 designs. Add your logo, choose a font or use your own photo or video as the background.</p>
+        <p>Start with one of 20 designs. Add your logo, choose a font or use your own photo or video as the background.</p>
       </details>
       <details name="db-setup" class="db-share-step">
         <summary><span>03</span>Share your page</summary>

@@ -1,4 +1,5 @@
 import type { LogoShape } from './media.js'
+import type { ProfileCardFields } from './profile-card.js'
 export type { CompanyLogo, LogoShape } from './media.js'
 
 /**
@@ -19,7 +20,7 @@ export interface Interval {
 // Users, teams
 // ---------------------------------------------------------------------------
 
-export interface User {
+export interface User extends ProfileCardFields {
   id: string
   email: string
   name: string
@@ -71,6 +72,8 @@ export interface User {
   bookingFont?: string | null
   bookingLogoKey?: string | null
   bookingVideoKey?: string | null
+  /** A built-in photo or video id from look-media.ts, if selected. */
+  bookingMedia?: string | null
   bookingHeadline?: string | null
   bookingNote?: string | null
   createdAt: number
@@ -101,6 +104,8 @@ export interface Team {
   bookingFont?: string | null
   bookingLogoKey?: string | null
   bookingVideoKey?: string | null
+  /** A built-in photo or video id from look-media.ts, if selected. */
+  bookingMedia?: string | null
   bookingHeadline?: string | null
   bookingNote?: string | null
   createdAt: number

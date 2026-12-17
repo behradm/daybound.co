@@ -1,0 +1,63 @@
+/* One component in Profile settings, the public directory and booking pages. */
+.db-person {
+  position: relative; container-type: inline-size; width: 100%; min-width: 0;
+  color: var(--pu-text-primary); text-align: left; overflow-wrap: anywhere;
+}
+.db-cover {
+  height: 110px; position: relative; margin-bottom: -35px;
+  overflow: clip; border-radius: 15px; background: url(./ribbon.svg) 50% 40% / cover;
+}
+.db-cover > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover }
+.db-print { container-type: size; isolation: isolate; overflow: hidden }
+.db-print i { display: block; position: absolute }
+.db-print, .db-print *, .db-print::before, .db-print::after, .db-print *::before { animation: none !important }
+.db-person-head { position: relative; display: grid; gap: 14px; align-items: center }
+.db-person .db-avatar {
+  --side-length: 80px;
+  width: var(--side-length); height: var(--side-length); border-radius: 50%;
+  background: var(--pu-paper); display: grid; place-items: center;
+  font-size: calc(var(--side-length) * .43); overflow: clip;
+}
+.db-avatar > :is(img, div) {
+  grid-area: 1 / 1; width: 100% !important; height: 100% !important;
+  border-radius: 0 !important; font: 520 1em/1 var(--name-face,var(--pu-font-ui)) !important;
+}
+[data-shape=rounded] .db-avatar { border-radius: 23% }
+[data-shape=square] .db-avatar { border-radius: 0 }
+[data-shape=arch] .db-avatar { border-radius: 50% 50% 6% 6%; height: calc(var(--side-length) * 1.18) }
+[data-shape=portrait] .db-avatar { border-radius: 10%; height: calc(var(--side-length) * 1.34) }
+[data-shape=natural] .db-avatar { width: auto; max-width: 100%; border-radius: 0; justify-self: start }
+[data-shape=natural] .db-avatar img { width: auto !important; max-width: 100% !important; object-fit: contain }
+.db-person .db-person-name .pu-host-name {
+  display: block; margin: 0; line-height: 1.1; color: inherit;
+  font-family: var(--name-face,var(--pu-font-ui)); font-size: clamp(24px, 9.6cqw, 36px);
+  letter-spacing: var(--name-tracking,-.055em); font-weight: var(--name-weight,560); text-wrap: balance;
+}
+.db-person .db-person-name .pu-host-org {
+  font-size: 14px; letter-spacing: -.02em; line-height: 1.45; color: var(--pu-text-secondary); margin: 6px 0 0;
+}
+.db-person .pu-host-link { color: inherit; text-decoration: underline; text-underline-offset: .2em }
+.db-person .db-bio { margin: 15px 0 0; white-space: pre-line; font-size: 15px; line-height: 1.55; letter-spacing: -.014em }
+.db-person :is(.db-bio, .pu-host-org):empty { display: none }
+.db-person:not([data-card=studio], [data-card=folio]) .db-cover { display: none }
+[data-card=studio] .db-avatar { margin-left: 16px; box-shadow: 0 0 0 4px var(--pu-paper) }
+/* Folio pairs a tall, edge-to-edge art panel with a small signature. */
+[data-card=folio] .db-cover { height: 168px; margin-bottom: 20px; border-radius: 5px }
+[data-card=folio] .db-person-head { grid-template-columns: auto minmax(0, 1fr) }
+[data-card=folio] .db-avatar { --side-length: 54px }
+[data-card=folio] .db-person-name .pu-host-name { font-size: clamp(21px, 8cqw, 30px) }
+[data-card=editorial] .db-person-head { gap: 20px; border-top: 5px solid var(--pu-green-fill); padding-top: 16px }
+[data-card=editorial] .db-person-name { order: -1 }
+[data-card=editorial] .db-person-name .pu-host-name { font-size: clamp(33px, 14cqw, 56px); line-height: 1.02 }
+[data-card=editorial] .db-avatar { --side-length: 64px }
+[data-card=portrait] { text-align: center }
+[data-card=portrait] .db-person-head { justify-items: center; gap: 22px }
+[data-card=portrait] .db-avatar { --side-length: clamp(112px, 52cqw, 172px); justify-self: center }
+[data-card=minimal] .db-person-head { grid-template-columns: auto minmax(0, 1fr); gap: 16px }
+[data-card=minimal] .db-avatar { --side-length: 56px }
+[data-card=minimal] .db-person-name .pu-host-name { font-size: clamp(20px, 7.8cqw, 29px) }
+[data-shape=natural] .db-person-head { grid-template-columns: minmax(0, 1fr) }
+@container (min-width: 380px) {
+  [data-card=studio] .db-cover { height: 132px }
+  [data-card=folio] .db-cover { height: 196px }
+}

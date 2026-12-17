@@ -1,0 +1,43 @@
+/* This is the sample website inside the preview frame. Leave the actual widget alone. */
+@font-face {
+  font-family: Inter; font-weight: 100 900; font-display: swap;
+  src: url(/fonts/inter-variable.woff2) format("woff2");
+}
+@font-face {
+  font-family: Instrument; font-weight: 400; font-display: swap;
+  src: url(/fonts/instrumentserif-400.woff2) format("woff2");
+}
+body {
+  --inset: clamp(18px, 5vw, 40px);
+  margin: 0; background: #fcfaf4; color: #333127;
+  font: 400 16px/1.45 Inter, Arial, sans-serif; letter-spacing: -.025em;
+  -webkit-font-smoothing: antialiased; overflow-wrap: anywhere;
+}
+header, strong { display: flex; align-items: center }
+header {
+  box-sizing: border-box; padding: 10px var(--inset); justify-content: space-between;
+  height: 58px; gap: 18px; font-size: clamp(11px, 2.4vw, 14px);
+}
+strong { font-size: 24px; font-weight: 560; letter-spacing: -.055em; gap: 7px }
+.intro { display: none }
+.booking > iframe { vertical-align: top }
+
+/* Inline and plain iframe begin directly below the masthead. The other four
+   styles need a real section to contain their call to action. */
+main:has(script[data-style]:not([data-style=inline])) {
+  display: flex; flex-direction: column; min-height: calc(100svh - 58px);
+}
+main:has(script[data-style]:not([data-style=inline]))::before {
+  content: ""; flex: 1 0 135px; background: #ce734e url(./casa.webp) center 52% / cover;
+}
+main:has(script[data-style]:not([data-style=inline])) .intro {
+  display: block; padding: clamp(18px, 4vw, 36px) var(--inset) 0;
+}
+h1 { margin: 0; font: 400 clamp(44px, 11vw, 80px)/1 Instrument, Georgia, serif; letter-spacing: -.04em }
+p { margin: 10px 0 0; color: #625e51; font-size: clamp(14px, 3vw, 17px) }
+.booking:has(script:is([data-style=button],[data-style=text])) {
+  padding: clamp(16px, 3.5vw, 28px) var(--inset) clamp(24px, 5vw, 45px);
+}
+.booking:has(script:is([data-style=badge],[data-style=launcher])) { height: 98px }
+.booking a { color: #323024; font-weight: 550; text-underline-offset: .21em }
+@media (max-width: 325px) { header span { display: none } }

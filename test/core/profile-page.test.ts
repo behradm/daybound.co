@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { EventType, Team, User } from '../../src/core/domain/types.js'
+import { lookOf } from '../../src/core/domain/booking-look.js'
 import { embedOptionsFromQuery } from '../../src/http/embed-options.js'
 import { profilePage, publicMeetingTypes, type ProfilePageData } from '../../src/http/pages/profile.js'
 
@@ -50,6 +51,51 @@ describe('the page', () => {
     expect(html).toContain('Talk &lt;now&gt;')
     expect(html).toContain('&quot;quoted&quot; &amp; &lt;b&gt;bold&lt;/b&gt;')
     expect(html).toContain('Acme &amp; Co')
+  })
+
+  it.each([
+    ['studio', 'portrait'],
+    ['folio', 'circle'],
+    ['editorial', 'arch'],
+    ['portrait', 'square'],
+    ['minimal', 'rounded'],
+  ] as const)('renders the %s card independently of the %s photo shape', (profileCard, avatarShape) => {
+    const user = {
+      ...host, profileCard, avatarShape, avatarKey: `${'a'.repeat(64)}-thumb.webp`,
+      profileDescription: 'Research & design.\n</p><script>bad()</script>',
+    }
+    const html = profilePage(data({ owner: { kind: 'user', user } }))
+    expect(html).toContain(`data-card="${profileCard}" data-shape="${avatarShape}"`)
+    expect(html).toContain(`src="/avatars/${user.avatarKey}"`)
+    expect(html).toContain('<p class="db-bio">Research &amp; design.\n&lt;/p&gt;&lt;script&gt;bad()&lt;/script&gt;</p>')
+    expect(html).not.toContain('<script>bad()')
+    expect(html).toContain('<h1 class="pu-host-name">Grace &lt;script&gt;')
+    expect(html).toContain('href="/grace/intro"')
+  })
+
+  it('keeps the original link usable before the availability script runs, and the launcher compact', () => {
+    const html = profilePage(data())
+    expect(html).toContain('data-card="studio" data-shape="circle"')
+    expect(html).not.toContain('class="db-bio"')
+    expect(html).toContain('href="/grace/intro"')
+    expect(html).toContain('aria-label="Availability"')
+    expect(html).toContain('src="/daybound/availability.js"')
+    const teaser = profilePage(data({ embed: true, panel: true }))
+    expect(teaser).toContain('href="/grace/intro?embed=1"')
+    expect(teaser).not.toContain('src="/daybound/availability.js"')
+    expect(teaser).not.toContain('aria-label="Availability"')
+  })
+
+  it('uses the active theme, colour or library poster on the cover, without duplicating video playback', () => {
+    const look = { bookingPreset: 'ribbon', bookingBackground: '#accdef', bookingMedia: 'video-04' }
+    const cover = (fields: Parameters<typeof lookOf>[0]) => {
+      const html = profilePage(data({ look: lookOf(fields) }))
+      return html.split('class="db-cover"')[1]!.split('</div>')[0]!
+    }
+    expect(cover({ bookingPreset: 'ribbon' })).toContain('class="db-print"')
+    expect(cover({ ...look, bookingMedia: null })).toContain('background:#accdef')
+    expect(cover(look)).toContain('src="/daybound/library/video-04.webp"')
+    expect(cover(look)).not.toContain('<video')
   })
 
   it('carries the embed options and posts its step', () => {

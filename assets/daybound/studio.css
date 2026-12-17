@@ -1,0 +1,77 @@
+/* The picker works as independent server forms until the live editor starts. */
+.pu-look:not(.db-live) .db-enhanced, .db-live .db-native, .pu-look [hidden] { display: none !important }
+.pu-look button { cursor: pointer }
+.pu-look button:disabled { cursor: default; opacity: .46 }
+.pu-look button:focus-visible { outline: 3px solid var(--pu-border-focus); outline-offset: 3px }
+.pu-look .db-control > summary { padding: 16px 19px; font-size: .99rem }
+.pu-look .db-control > div { padding: 0 19px 20px }
+.pu-look .db-control .pu-lt-grid, .db-scenes {
+  display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 14px 11px;
+}
+.pu-look .db-control .pu-lt-view { aspect-ratio: 1.36; width: 100%; border-radius: 9px }
+.pu-look .db-control .pu-lt-mock { transform: scale(.38) }
+.pu-look .db-control .pu-lt-name, .db-scenes span { color: var(--pu-text-primary); font-size: .79rem; letter-spacing: -.025em; font-weight: 500 }
+.db-library-heading { margin: 20px 0 10px; font-size: .87rem; font-weight: 535; letter-spacing: -.02em; display: flex; justify-content: space-between; align-items: baseline }
+.db-library > div.db-library-heading { margin-top: 0 }
+.db-library .pu-btn-plain { font-size: .79rem }
+.db-library button[aria-pressed=true].pu-btn-plain { color: var(--pu-text-secondary); text-decoration: none }
+.db-scene { display: grid; background: none; padding: 0; border: 0; margin: 0; gap: 6px; min-width: 0; text-align: left; font: inherit }
+.db-scene img { width: 100%; border-radius: 9px; aspect-ratio: 1.36; object-fit: cover; background: var(--pu-paper-dim) }
+.db-scene[aria-pressed=true] img, .pu-look .db-control .pu-lt[aria-pressed=true] .pu-lt-view {
+  outline: 2px solid var(--pu-text-primary); outline-offset: 2px;
+}
+.db-scene i { font-style: normal; font-size: .66rem; margin-right: 5px }
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  .db-scene img { transition: transform .18s }
+  .db-scene:hover img { transform: translateY(-2px) }
+}
+.db-pairs { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 7px }
+.db-pairs button { aspect-ratio: 1; padding: 0; font: 520 18px/1 var(--pu-font-ui); letter-spacing: -.06em; border: 0; border-radius: 10px }
+.db-pairs button:hover, .db-swatches button:hover::before { outline: 1px solid currentColor; outline-offset: 2px }
+.db-colours .db-paint { margin-top: 22px }
+.db-tint { display: flex; align-items: center; gap: 9px; border: 1px solid var(--pu-line); border-radius: 12px; padding: 6px 12px 6px 6px }
+.db-tint:focus-within { border-color: var(--pu-border-focus) }
+.db-tint input[type=color] { display: block; width: 36px; height: 36px; flex: none; padding: 0; border: none; cursor: pointer; border-radius: 7px; overflow: hidden }
+.db-tint ::-webkit-color-swatch-wrapper { padding: 0 }
+.db-tint ::-webkit-color-swatch { border: 1px solid #0001; border-radius: 7px }
+.db-tint .pu-btn-plain { font-size: .82rem; flex: none; white-space: nowrap }
+.db-tint input[data-hex] { flex: 1; border: 0; padding: 2px; background: none; font: 500 .94rem/1.5 ui-monospace, monospace; box-shadow: none; outline: none; min-width: 0 }
+.db-tint input[aria-invalid=true] { color: var(--pu-status-danger) }
+.db-swatches { display: flex; align-items: center; justify-content: space-between; margin-block: 6px }
+.db-swatches button { display: grid; place-items: center; padding: 0; flex: 1; height: 34px; background: transparent; border: 0 }
+.db-swatches button::before { content: ''; width: min(23px, 85%); aspect-ratio: 1; border-radius: 100%; border: 1px solid #0001; background: var(--chip) }
+.db-type-preview { display: grid; align-items: center; grid-template-columns: 44px auto 44px; padding: 10px; border-radius: 13px; background: var(--pu-paper-dim) }
+.db-type-preview button { color: inherit; background: none; border: 0; font-size: 19px; padding: 0; border-radius: 8px; height: 44px }
+.db-type-preview button:nth-child(2) { height: 82px; font: 540 58px/1 var(--pu-font-ui); letter-spacing: -.045em }
+.db-type-preview button:hover { background: var(--pu-surface-raised) }
+.db-fonts { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); margin: 10px 0; gap: 6px }
+.db-fonts button { background: transparent; padding: 9px 5px; border: 1px solid var(--pu-line); border-radius: 9px; font: 500 .875rem/1.22 var(--pu-font-ui); color: inherit; letter-spacing: -.03em; overflow-wrap: anywhere }
+.db-fonts button:hover { border-color: var(--pu-text-secondary) }
+.db-fonts button[aria-pressed=true] { background: var(--pu-text-primary); color: var(--pu-paper); border-color: var(--pu-text-primary) }
+.db-typeset label { margin-top: 20px }
+.pu-look .db-draft { margin: 12px 0 0; display: flex; align-items: center; gap: 16px; font-size: .83rem }
+.db-draft [role=status] { margin-right: auto; color: var(--pu-text-secondary) }
+.pu-look .db-draft .pu-btn { margin: 0; font-size: .875rem; padding: 10px 18px }
+.db-draft [data-discard]:disabled { visibility: hidden }
+.pu-look .db-preview .pu-look-frame { height: clamp(285px,min(52cqi, 100svh - 244px),630px) }
+.db-team-design { container-type:inline-size }
+.db-team-design .db-controls { margin: 16px 0 }
+.db-team-design summary { cursor: pointer }
+.db-team-design summary svg { display: none }
+.db-team-design .db-control > div { max-width: 500px }
+.db-team-design .pu-lt-view { align-self: stretch }
+.db-team-design .db-preview-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap }
+.db-team-design .pu-look-modes { display: flex }
+@container (max-width:675px) {
+  .db-design .db-preview { position: sticky; top: calc(var(--settings-top) + 52px); z-index: 1; background: var(--pu-paper); padding: 10px 0 12px }
+  .db-design .db-preview .pu-look-frame { height: clamp(145px,min(57cqi,26svh),255px) }
+  .pu-look .db-draft { margin-top: 9px; gap: 10px; font-size: .74rem }
+  .pu-look .db-draft .pu-btn { padding: 9px 13px; font-size: .8rem }
+  .db-design .db-control :is(button,input,summary,select,textarea) { scroll-margin-top: calc(26svh + 230px) }
+}
+@container (max-width:460px) {
+  .db-design .db-preview { top: calc(var(--settings-top) + 41px) }
+}
+@media (max-height: 580px) {
+  .db-design .db-preview { position: static }
+}

@@ -1,5 +1,5 @@
 /**
- * The ready-made looks, pure: the ten presets and their fonts, the colour
+ * The ready-made looks, pure: the presets and their fonts, the colour
  * arithmetic that keeps each card readable, what the shared renderer emits
  * (and what it never can), the welcome text and its escaping, the video
  * signature check, and byte ranges.
@@ -57,13 +57,26 @@ function fetched(text: string): string[] {
   return out
 }
 
-describe('the ten ready-made looks', () => {
-  it('are ten, each with its own id, name and accent', () => {
-    expect(LOOK_PRESETS).toHaveLength(10)
-    expect(new Set(LOOK_PRESET_IDS).size).toBe(10)
-    expect(new Set(LOOK_PRESETS.map((p) => p.name)).size).toBe(10)
-    expect(new Set(LOOK_PRESETS.map((p) => p.accent)).size).toBe(10)
-    expect(new Set(LOOK_PRESETS.map((p) => p.art.css)).size).toBe(10)
+describe('the ready-made looks', () => {
+  it('keeps the original ids and adds ten distinct designs', () => {
+    expect(LOOK_PRESET_IDS).toEqual([
+      'fold', 'sweep', 'sawtooth', 'bands', 'ribbon', 'zigzag', 'sunrise', 'midnight', 'prism', 'steps',
+      'lagoon', 'eclipse', 'bloom', 'dune', 'aurora', 'vinyl', 'terrazzo', 'canyon', 'blueprint', 'mist',
+    ])
+    expect(new Set(LOOK_PRESETS.map((p) => p.name)).size).toBe(LOOK_PRESETS.length)
+    expect(new Set(LOOK_PRESETS.map((p) => p.accent)).size).toBe(LOOK_PRESETS.length)
+    expect(new Set(LOOK_PRESETS.map((p) => p.art.css)).size).toBe(LOOK_PRESETS.length)
+  })
+
+  it('defines every paint, pattern and clip inside its own SVG', () => {
+    for (const p of LOOK_PRESETS) {
+      for (const image of p.art.css.match(INLINE_SVG) ?? []) {
+        const svg = decodeURIComponent(image)
+        const ids = [...svg.matchAll(/\bid='([^']+)'/g)].map((m) => m[1])
+        expect(new Set(ids).size, p.id).toBe(ids.length)
+        for (const [, ref] of svg.matchAll(/url\(#([^)]+)\)/g)) expect(ids, p.id).toContain(ref)
+      }
+    }
   })
 
   it('have ids and fonts the migration’s CHECK accepts, and a font that exists', () => {
@@ -78,7 +91,7 @@ describe('the ten ready-made looks', () => {
 
   it('are not a purple-gradient set: no two share a page colour and a card', () => {
     const signatures = LOOK_PRESETS.map((p) => `${p.art.base}|${p.card}|${p.font}`)
-    expect(new Set(signatures).size).toBe(10)
+    expect(new Set(signatures).size).toBe(LOOK_PRESETS.length)
     expect(LOOK_PRESETS.some((p) => p.scheme === 'dark')).toBe(true)
     expect(LOOK_PRESETS.some((p) => p.scheme === 'light')).toBe(true)
   })
@@ -240,6 +253,17 @@ describe('renderBookingLook — the one place a look becomes markup', () => {
     }
   })
 
+  it.each(['card.css', 'booking.css'])('ships %s with only local guest assets', (name) => {
+    const assets = path.join(import.meta.dirname, '..', '..', 'assets')
+    const css = readFileSync(path.join(assets, 'daybound', name), 'utf8')
+    expect(css).not.toMatch(/@import\b/i)
+    for (const ref of fetched(css)) {
+      const url = new URL(ref, `https://book.example/daybound/${name}`)
+      expect(url.origin).toBe('https://book.example')
+      expect(existsSync(path.join(assets, url.pathname)), ref).toBe(true)
+    }
+  })
+
   it('the owner’s colours override a look’s, and a background colour replaces its art', () => {
     const accent = renderBookingLook(lookOf({ bookingPreset: 'ribbon', bookingAccent: '#1a73e8' }))
     expect(accent.css).toContain('--pu-green-fill:#1a73e8')
@@ -381,17 +405,19 @@ describe('welcome text', () => {
 
 describe('applying a ready-made look', () => {
   it('sets the id and clears the two colour overrides, so the page is the look as its tile showed it', () => {
-    expect(lookPresetFromForm('zigzag')).toEqual({
-      ok: true,
-      patch: { bookingPreset: 'zigzag', bookingAccent: null, bookingBackground: null },
-    })
+    for (const id of LOOK_PRESET_IDS) {
+      expect(lookPresetFromForm(id)).toEqual({
+        ok: true,
+        patch: { bookingPreset: id, bookingAccent: null, bookingBackground: null },
+      })
+    }
   })
 
   it('an empty id removes the look and nothing else', () => {
     for (const none of ['', null, undefined]) expect(lookPresetFromForm(none)).toEqual({ ok: true, patch: { bookingPreset: null } })
   })
 
-  it('refuses an id that is not one of the ten', () => {
+  it('refuses an unknown id', () => {
     for (const bad of ['Zigzag', 'zigzag ', 'purple', '<script>', '__proto__', 'a'.repeat(200)]) {
       expect(lookPresetFromForm(bad)).toEqual({ ok: false, error: LOOK_PRESET_ERROR })
     }
@@ -565,17 +591,29 @@ describe('the look picker panel', () => {
   const panel = (fields = {}, errors = {}) =>
     lookPanel({ csrf: 'tok', action: '/dashboard/settings/look', fields, errors, suffix: '' })
 
-  it('shows ten tiles, each a one-click form button, plus the plain page', () => {
+  it('shows one tile per design, each a one-click form button, plus the plain page', () => {
     const html = panel()
     for (const p of LOOK_PRESETS) {
       expect(html).toContain(`name="preset" value="${p.id}"`)
       expect(html).toContain(p.name)
     }
-    expect(html.match(/name="preset" value="[a-z]+"/g)).toHaveLength(10)
+    expect(html.match(/name="preset" value="[a-z]+"/g)).toHaveLength(LOOK_PRESETS.length)
     expect(html).toContain('name="preset" value=""')
     expect(html).toContain('action="/dashboard/settings/look/preset"')
     expect(html).toContain('<iframe')
     expect(html).toContain('/dashboard/settings/look/preview')
+  })
+
+  it('includes an atomic design save, original media, colour pairs and visual type choices', () => {
+    const html = panel({ bookingMedia: 'video-04' })
+    expect(html).toContain('action="/dashboard/settings/look/design"')
+    expect(html.match(/name="media" value="photo-\d+"/g)).toHaveLength(10)
+    expect(html.match(/name="media" value="video-\d+"/g)).toHaveLength(5)
+    expect(html).toContain('name="media" value="video-04" aria-pressed="true"')
+    expect(html.match(/data-ink="/g)).toHaveLength(6)
+    expect(html).toContain('aria-label="Accent colour hex code"')
+    expect(html).toContain('aria-label="Background colour hex code"')
+    for (const font of LOOK_FONTS) expect(html).toContain(`data-font-choice="${font.id}"`)
   })
 
   it('marks the look in use', () => {

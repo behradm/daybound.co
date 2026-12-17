@@ -1107,6 +1107,40 @@ describe('settings — profile (name and company)', () => {
     return /name="csrf" value="([^"]+)"/.exec(await page.text())?.[1] ?? ''
   }
 
+  it('saves the description, card and photo frame without losing them on a legacy profile update', async () => {
+    const cookie = await seedSession(PROFILE_HOST_ID)
+    const save = async (fields: Record<string, string>) =>
+      post('/dashboard/settings/profile', { csrf: await settingsCsrf(cookie), name: 'Original Name', ...fields }, cookie)
+    const repos = createD1Repositories(db, { consistency: 'bookmark' })
+    const user = () => repos.users.bySlug('profile-host')
+    expect(await user()).toMatchObject({ profileDescription: null, profileCard: 'studio', avatarShape: 'circle' })
+    const saved = await save({ profile_description: '  My work.\r\nMy studio.  ', profile_card: 'folio', avatar_shape: 'arch' })
+    expect(saved.status).toBe(200)
+    const expected = { profileDescription: 'My work.\nMy studio.', profileCard: 'folio', avatarShape: 'arch' }
+    expect(await user()).toMatchObject(expected)
+    // An older form leaves the card untouched. An explicitly empty description clears it.
+    expect((await save({})).status).toBe(200)
+    expect(await user()).toMatchObject(expected)
+    expect((await save({ profile_description: ' ' })).status).toBe(200)
+    expect(await user()).toMatchObject({ ...expected, profileDescription: null })
+  })
+
+  it('rejects invalid public-card input before saving any of the submitted profile fields', async () => {
+    await resetProfileHost()
+    const cookie = await seedSession(PROFILE_HOST_ID)
+    const invalid: Array<Record<string, string>> = [
+      { profile_description: 'x'.repeat(401) },
+      { profile_card: 'custom-layout' },
+      { avatar_shape: 'unexpected' },
+    ]
+    for (const fields of invalid) {
+      const bad = await post('/dashboard/settings/profile', { name: 'Should not save', csrf: await settingsCsrf(cookie), ...fields }, cookie)
+      expect(bad.status).toBe(400)
+    }
+    const user = await createD1Repositories(db, { consistency: 'bookmark' }).users.byId(PROFILE_HOST_ID)
+    expect(user?.name).toBe('Original Name')
+  })
+
   it('saves a new name, position and company', async () => {
     await resetProfileHost()
     const cookie = await seedSession(PROFILE_HOST_ID)
