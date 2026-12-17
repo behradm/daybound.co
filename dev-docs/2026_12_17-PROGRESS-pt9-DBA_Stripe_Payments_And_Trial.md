@@ -108,6 +108,16 @@ All open questions closed 17.12.2026.
 
 ## Progress
 
+### 2026-12-17 — Claude (paid-service terms, legal agent)
+
+- **State:** implemented (commit 4fb39ba, not deployed — release only together with BILLING_ENABLED)
+- **Changed:** terms: plans and prices, trial, ordering steps, payment and invoices, renewal and cancelling, failed payment, price changes (30-day notice), consumer right of withdrawal + model form, liability rewritten for a paid service, account deletion ends the plan. Privacy: Stripe Payments Europe as recipient, stored plan data, legal bases, invoice retention 8 years. DPA unchanged (Stripe sees only the paying customer, not guests).
+- **Proof:** 1603 tests pass.
+- **Assumptions for Behrad:** 30-day price-change notice (consumer courts may require active consent); removing a person mid-period credits the next invoice (Stripe default); yearly consumer plans after renewal cancellable monthly with pro-rata refund (§ 309 No. 9 BGB) — manual refund for now; account deletion ends the plan with no refund; Stripe ids kept after deletion (cleanup job needed later).
+- **Go-live blockers found (consumer law):** § 312k BGB cancel button (public "Cancel contracts here" link + form + instant confirmation email; Stripe portal does not meet it); § 312j BGB order button (Stripe hosted Checkout has fixed labels only — verified in Stripe docs: submit_type auto/pay/subscribe/book/donate, not settable in elements mode — so a custom "zahlungspflichtig bestellen" button needs Checkout elements mode); EU withdrawal button (§ 356a BGB, since 19.06.2026); contract confirmation email with terms + withdrawal instructions (§ 312f BGB); terms checkbox at checkout (consent_collection.terms_of_service). A lawyer must review before go-live.
+- **Owner:** Behrad
+- **Next:** Behrad decides whether to build the consumer-law items or sell to businesses only.
+
 ### 2026-12-17 — Claude (end-to-end test on the test copy)
 
 - **State:** tested (Stripe test mode, staging.daybound.co)
