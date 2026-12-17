@@ -14,7 +14,7 @@
 import { escapeHtml } from './booking.js'
 import type { EngineConfig } from '../../ports.js'
 import { TRIAL_DAYS } from '../../core/domain/billing.js'
-import { BUTTONS, CANCEL_PATH, WITHDRAW_PATH } from '../../core/domain/contracts.js'
+import { BUTTONS, CANCEL_PATH, REQUEST_TTL_DAYS, WITHDRAW_PATH } from '../../core/domain/contracts.js'
 
 type EngineConfigLegal = EngineConfig['legalDetails']
 
@@ -296,7 +296,7 @@ ${operatorBlock(o)}
 (for example, an email). You may use the model withdrawal form below, but it is
 not obligatory. You can also withdraw online, without signing in, at
 <a href="${escapeHtml(base)}${WITHDRAW_PATH}">${escapeHtml(base)}${WITHDRAW_PATH}</a>
-(&ldquo;${BUTTONS.withdrawLink.en}&rdquo;); we confirm receipt by email straight away. To meet the withdrawal deadline, it is sufficient for you to
+(&ldquo;${BUTTONS.withdrawLink.en}&rdquo;): enter the email address of your account, open the link we send to that inbox (it works once, for ${REQUEST_TTL_DAYS} days), and press &ldquo;${BUTTONS.withdrawConfirm.en}&rdquo;; we confirm receipt by email straight away. If you ask online within the withdrawal period, we treat your withdrawal as in time even if you confirm it after the period ends. To meet the withdrawal deadline, it is sufficient for you to
 send your communication concerning your exercise of the right of withdrawal
 before the withdrawal period has expired.</p>
 <p><strong>Effects of withdrawal.</strong> If you withdraw from this contract,
@@ -405,7 +405,7 @@ full card number.</p>
 <h2>Renewal and cancelling</h2>
 <ul>
   <li>Your plan renews automatically at the end of each billing period, for another month or year, until you cancel.</li>
-  <li>You can cancel at any time, without signing in, with the link &ldquo;${BUTTONS.cancelLink.en}&rdquo; (&ldquo;${BUTTONS.cancelLink.de}&rdquo;) at the bottom of every page, which leads to <a href="${escapeHtml(o.baseUrl.replace(/\/$/, ''))}${CANCEL_PATH}">${escapeHtml(o.baseUrl.replace(/\/$/, ''))}${CANCEL_PATH}</a>. We confirm your cancellation by email straight away, with the date and time we received it and the day your contract ends. You can also cancel under Settings &rarr; Billing &rarr; Manage billing, or by emailing ${mailto(o.supportEmail)}.</li>
+  <li>You can cancel at any time, without signing in, with the link &ldquo;${BUTTONS.cancelLink.en}&rdquo; (&ldquo;${BUTTONS.cancelLink.de}&rdquo;) at the bottom of every page, which leads to <a href="${escapeHtml(o.baseUrl.replace(/\/$/, ''))}${CANCEL_PATH}">${escapeHtml(o.baseUrl.replace(/\/$/, ''))}${CANCEL_PATH}</a>. Enter the email address of your account; we send a link to that inbox (it works once, for ${REQUEST_TTL_DAYS} days). The link opens a page where you say which contract you are cancelling and when, and press &ldquo;${BUTTONS.cancelConfirm.en}&rdquo; (&ldquo;${BUTTONS.cancelConfirm.de}&rdquo;) — or choose &ldquo;Keep my plan&rdquo;, and nothing changes. Nothing changes before you press that button. We then confirm your cancellation by email straight away, with the date and time we received it and the day your contract ends. You can also cancel under Settings &rarr; Billing &rarr; Manage billing, or by emailing ${mailto(o.supportEmail)}.</li>
   <li>If you change your mind before your plan ends, you can keep it: sign in and choose &ldquo;Keep my plan&rdquo; under Settings &rarr; Billing.</li>
   <li>Cancelling takes effect at the end of the period you have paid for. Until then everything keeps working.</li>
   <li>We do not refund the current period, unless the law requires it (for example, if you withdraw as a consumer, see below).</li>

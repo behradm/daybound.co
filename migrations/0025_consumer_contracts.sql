@@ -9,15 +9,24 @@
 --                            (§ 312f BGB) go out once: the webhook and the
 --                            return from the payment page both try, the first
 --                            one to set `confirmation_sent_at` sends it.
+--   contract_requests        step 1 of the public cancel / withdraw forms
+--                            (Behrad 17.12.2026: "you insert your email, you
+--                            go to your inbox, confirm or keep"): the address
+--                            typed, whether it had a plan, the hash of the
+--                            single-use link emailed to it, and what became
+--                            of it — confirmed (then a declaration row),
+--                            kept (nothing changed), or never used. The link
+--                            itself is never stored, only its hash.
 --   contract_declarations    every cancellation (§ 312k BGB) and withdrawal
---                            (§ 356a BGB) sent through the public forms,
---                            kept as proof of what was declared and when,
---                            and what Daybound did with it. What the person
---                            typed is stored as typed; `matched_user_id` and
---                            `subscription_id` are filled in only from
---                            Daybound's and Stripe's own records.
+--                            (§ 356a BGB) confirmed with the button on the
+--                            confirmation page the link opens, kept as proof
+--                            of what was declared and when, and what Daybound
+--                            did with it. What the person typed is stored as
+--                            typed; `matched_user_id` and `subscription_id`
+--                            are filled in only from Daybound's and Stripe's
+--                            own records.
 --
--- Neither table is deleted with an account: both are evidence a court or a
+-- None of these tables is deleted with an account: both are evidence a court or a
 -- consumer body may ask for (statutory limitation period, 3 years from the
 -- end of the year).
 
@@ -37,8 +46,25 @@ CREATE TABLE IF NOT EXISTS billing_orders (
 );
 CREATE INDEX IF NOT EXISTS billing_orders_user_idx ON billing_orders (user_id, created_at);
 
+CREATE TABLE IF NOT EXISTS contract_requests (
+  id               TEXT PRIMARY KEY,
+  kind             TEXT NOT NULL CHECK (kind IN ('cancel', 'withdraw')),
+  email            TEXT NOT NULL,
+  requested_at     INTEGER NOT NULL,
+  expires_at       INTEGER NOT NULL,
+  token_hash       TEXT NOT NULL,
+  -- 'pending' (link sent), 'no_plan' (no plan found: told so, no link),
+  -- 'confirmed', 'kept'.
+  status           TEXT NOT NULL CHECK (status IN ('pending', 'no_plan', 'confirmed', 'kept')),
+  matched_user_id  TEXT,
+  decided_at       INTEGER,
+  declaration_id   TEXT
+);
+CREATE INDEX IF NOT EXISTS contract_requests_email_idx ON contract_requests (email, requested_at);
+
 CREATE TABLE IF NOT EXISTS contract_declarations (
   id               TEXT PRIMARY KEY,
+  request_id       TEXT,
   kind             TEXT NOT NULL CHECK (kind IN ('cancel', 'withdraw')),
   received_at      INTEGER NOT NULL,
   name             TEXT NOT NULL,

@@ -4,7 +4,7 @@
  * confirmation, and every cancellation and withdrawal declaration.
  */
 
-import type { Declaration, DeclarationOutcome } from '../../core/domain/contracts.js'
+import type { Declaration, DeclarationKind, DeclarationOutcome } from '../../core/domain/contracts.js'
 import type { BillingPeriod } from '../../core/domain/billing.js'
 
 type Row = Record<string, unknown>
@@ -24,7 +24,34 @@ export interface OrderRecord {
   confirmationSentAt: number | null
 }
 
+export type RequestStatus = 'pending' | 'no_plan' | 'confirmed' | 'kept'
+
+/** Step 1 of the public forms: an address asked to cancel or withdraw; a link went to its inbox. */
+export interface ContractRequest {
+  id: string
+  kind: DeclarationKind
+  email: string
+  requestedAt: number
+  expiresAt: number
+  tokenHash: string
+  status: RequestStatus
+  matchedUserId: string | null
+  decidedAt: number | null
+  declarationId: string | null
+}
+
 export interface ContractStore {
+  createRequest(r: ContractRequest): Promise<void>
+  request(id: string): Promise<ContractRequest | null>
+  /**
+   * Close a pending, unexpired request as confirmed or kept. True for the one
+   * caller that closed it; false when it was used, kept or expired already —
+   * which is what makes the emailed link single-use.
+   */
+  closeRequest(id: string, status: 'confirmed' | 'kept', at: number): Promise<boolean>
+  /** Link the declaration a confirmed request produced. */
+  setRequestDeclaration(id: string, declarationId: string): Promise<void>
+
   createOrder(o: Omit<OrderRecord, 'termsVersion' | 'termsAcceptedAt' | 'subscriptionId' | 'confirmationSentAt'>): Promise<void>
   order(checkoutSessionId: string): Promise<OrderRecord | null>
   /** Record the ticked terms box. Only the order's own account can, and only once (the first time counts). */
@@ -61,12 +88,29 @@ function mapOrder(r: Row | null | undefined): OrderRecord | null {
   }
 }
 
+function mapRequest(r: Row | null | undefined): ContractRequest | null {
+  if (!r) return null
+  return {
+    id: String(r['id']),
+    kind: r['kind'] === 'withdraw' ? 'withdraw' : 'cancel',
+    email: String(r['email']),
+    requestedAt: Number(r['requested_at']),
+    expiresAt: Number(r['expires_at']),
+    tokenHash: String(r['token_hash']),
+    status: String(r['status']) as RequestStatus,
+    matchedUserId: r['matched_user_id'] == null ? null : String(r['matched_user_id']),
+    decidedAt: r['decided_at'] == null ? null : Number(r['decided_at']),
+    declarationId: r['declaration_id'] == null ? null : String(r['declaration_id']),
+  }
+}
+
 function mapDeclaration(r: Row | null | undefined): Declaration | null {
   if (!r) return null
   const str = (k: string) => (r[k] == null ? null : String(r[k]))
   const num = (k: string) => (r[k] == null ? null : Number(r[k]))
   return {
     id: String(r['id']),
+    requestId: str('request_id'),
     kind: r['kind'] === 'withdraw' ? 'withdraw' : 'cancel',
     receivedAt: Number(r['received_at']),
     name: String(r['name']),
@@ -86,6 +130,27 @@ function mapDeclaration(r: Row | null | undefined): Declaration | null {
 export function createD1ContractStore(db: D1Database): ContractStore {
   const q = (sql: string, ...binds: unknown[]) => db.prepare(sql).bind(...binds)
   return {
+    async createRequest(r) {
+      await q(
+        `INSERT INTO contract_requests (id, kind, email, requested_at, expires_at, token_hash, status, matched_user_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        r.id, r.kind, r.email, r.requestedAt, r.expiresAt, r.tokenHash, r.status, r.matchedUserId,
+      ).run()
+    },
+    async request(id) {
+      return mapRequest(await q('SELECT * FROM contract_requests WHERE id = ?', id).first<Row>())
+    },
+    async closeRequest(id, status, at) {
+      const r = await q(
+        `UPDATE contract_requests SET status = ?, decided_at = ?
+          WHERE id = ? AND status = 'pending' AND expires_at > ?`,
+        status, at, id, at,
+      ).run()
+      return (r.meta?.changes ?? 0) === 1
+    },
+    async setRequestDeclaration(id, declarationId) {
+      await q('UPDATE contract_requests SET declaration_id = ? WHERE id = ?', declarationId, id).run()
+    },
     async createOrder(o) {
       await q(
         `INSERT OR REPLACE INTO billing_orders
@@ -123,10 +188,10 @@ export function createD1ContractStore(db: D1Database): ContractStore {
     async saveDeclaration(d) {
       await q(
         `INSERT INTO contract_declarations
-           (id, kind, received_at, name, email, contract, cancel_type, reason, wished_end,
+           (id, request_id, kind, received_at, name, email, contract, cancel_type, reason, wished_end,
             matched_user_id, subscription_id, outcome, ends_at, refunded_minor)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        d.id, d.kind, d.receivedAt, d.name, d.email, d.contract, d.cancelType, d.reason, d.wishedEnd,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        d.id, d.requestId, d.kind, d.receivedAt, d.name, d.email, d.contract, d.cancelType, d.reason, d.wishedEnd,
         d.matchedUserId, d.subscriptionId, d.outcome, d.endsAt, d.refundedMinor,
       ).run()
     },

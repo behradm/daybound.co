@@ -1,35 +1,38 @@
 /**
- * Processing a cancellation (§ 312k BGB) or withdrawal (§ 356a BGB) sent
- * through the public forms (pt9). Nobody signs in, so nothing in the form is
- * trusted beyond the address it names:
+ * Cancellations (§ 312k BGB) and withdrawals (§ 356a BGB) through the public
+ * forms (pt9), in two steps (Behrad 17.12.2026: "you insert your email, you
+ * go to your inbox, confirm or keep"):
  *
- *   - the declaration is stored first, as typed, with the time it arrived;
- *   - the address is matched to an account, and that account's plan is
- *     READ BACK from Stripe before anything changes;
- *   - a cancellation only ever sets the plan to end at the end of the paid
- *     period (or on a later day the person asked for), which the account
- *     owner can undo with "Keep my plan";
- *   - a withdrawal within 14 days of the order ends the plan now and refunds
- *     what was paid (nothing, during the trial); a later one is treated as an
- *     ordinary cancellation;
- *   - the address given always gets the receipt; the account's own address
- *     gets a notice with the way back whenever its plan was changed; anything
- *     that did not match, or failed, goes to SUPPORT_EMAIL for a person.
- *
- * The page the visitor sees afterwards is the same whatever happened here,
- * so the form never tells a stranger whether an address has an account.
+ *   1. `requestDeclaration`: the address is stored with a single-use link's
+ *      hash, and the link goes to that address only — or, when it has no
+ *      plan, an email saying so. Nothing changes on any plan. The page the
+ *      visitor sees is the same either way.
+ *   2. `processDeclaration`, after the button on the confirmation page the
+ *      link opens: the declaration is stored as typed, the account's plan is
+ *      READ BACK from Stripe, and only then:
+ *        - a cancellation sets the plan to end at the end of the paid period
+ *          (or on a later day asked for), which "Keep my plan" undoes;
+ *        - a withdrawal within 14 days of the order ends the plan now and
+ *          refunds what was paid; a later one is an ordinary cancellation;
+ *        - the receipt goes to the same address; anything that no longer
+ *          matched, or failed, goes to SUPPORT_EMAIL for a person.
  */
 
 import { isEntitledStatus, formatMoney } from '../core/domain/billing.js'
 import {
   endOfDayBerlin,
-  ownerNoticeEmail,
+  noPlanEmail,
   receiptEmail,
+  requestLinkEmail,
+  REQUEST_TTL_DAYS,
   supportForwardEmail,
   withdrawalDeadline,
   withinWithdrawalPeriod,
+  CANCEL_PATH,
+  WITHDRAW_PATH,
   type Declaration,
   type DeclarationInput,
+  type DeclarationKind,
   type Seller,
 } from '../core/domain/contracts.js'
 import type { EnginePorts } from '../ports.js'
@@ -64,17 +67,83 @@ async function scheduleEnd(billing: BillingPort, sub: StripeSubscription, wished
   return { endsAt: updated.cancel_at ? updated.cancel_at * 1000 : target === 'period_end' ? pe : target * 1000, changed: true }
 }
 
+/** Where an address stands for these forms: its account, when that account pays for a plan of its own. */
+async function accountWithPlan(ports: EnginePorts, billing: BillingPort, email: string): Promise<{ id: string; email: string } | null> {
+  const user = await ports.repositories({ consistency: 'bookmark' }).users.byEmail(email)
+  if (!user) return null
+  const record = await billing.store.get(user.id)
+  return record?.subscriptionId && isEntitledStatus(record.status) ? { id: user.id, email: user.email } : null
+}
+
+/**
+ * Step 1. Store the request and email the address: the confirm / keep link
+ * when it has a plan, otherwise "no plan found". Changes nothing on any plan.
+ * Throws only when the request cannot be stored.
+ */
+export async function requestDeclaration(ports: EnginePorts, billing: BillingPort, kind: DeclarationKind, email: string): Promise<void> {
+  const now = ports.clock.now()
+  const seller = sellerFrom(ports.config)
+  const account = await accountWithPlan(ports, billing, email).catch((err) => {
+    console.error('[daybound] contract request: account lookup failed; sending the link anyway', err)
+    return { id: '', email } // the confirmation step checks again and forwards to support if needed
+  })
+  const id = `req_${ports.crypto.randomToken(12)}`
+  const secret = ports.crypto.randomToken(32)
+  const expiresAt = now + REQUEST_TTL_DAYS * 86_400_000
+  await billing.contracts.createRequest({
+    id,
+    kind,
+    email,
+    requestedAt: now,
+    expiresAt,
+    tokenHash: await ports.crypto.hash(secret),
+    status: account ? 'pending' : 'no_plan',
+    matchedUserId: account?.id || null,
+    decidedAt: null,
+    declarationId: null,
+  })
+  const base = `${ports.config.baseUrl.replace(/\/$/, '')}${kind === 'cancel' ? CANCEL_PATH : WITHDRAW_PATH}/confirm?t=${encodeURIComponent(`${id}.${secret}`)}`
+  const content = account
+    ? requestLinkEmail(kind, seller, { confirm: base, keep: `${base}&keep=1` }, now, expiresAt)
+    : noPlanEmail(kind, seller, email, now)
+  try {
+    await ports.email.send({ to: email, ...content })
+  } catch (err) {
+    console.error(`[daybound] contract request ${id}: email failed`, err)
+  }
+}
+
+/** The request a link names, when the link's secret matches. Expiry and use are checked by the caller. */
+export async function requestFromLink(ports: EnginePorts, billing: BillingPort, token: string) {
+  const dot = token.indexOf('.')
+  if (dot <= 0) return null
+  const request = await billing.contracts.request(token.slice(0, dot))
+  if (!request) return null
+  return (await ports.crypto.hash(token.slice(dot + 1))) === request.tokenHash ? request : null
+}
+
 export interface ProcessResult {
   declaration: Declaration
   emailsSent: number
 }
 
-export async function processDeclaration(ports: EnginePorts, billing: BillingPort, input: DeclarationInput): Promise<ProcessResult> {
+/**
+ * Step 2: the button on the confirmation page was pressed. `startedAt` is
+ * when the person asked in step 1: a withdrawal asked for in time stays in
+ * time, however long the email took to be opened.
+ */
+export async function processDeclaration(
+  ports: EnginePorts,
+  billing: BillingPort,
+  input: DeclarationInput,
+  from: { requestId: string; startedAt: number },
+): Promise<ProcessResult> {
   const now = ports.clock.now()
   const seller = sellerFrom(ports.config)
   const d: Declaration = {
     ...input,
     id: `decl_${ports.crypto.randomToken(12)}`,
+    requestId: from.requestId,
     receivedAt: now,
     matchedUserId: null,
     subscriptionId: null,
@@ -89,7 +158,6 @@ export async function processDeclaration(ports: EnginePorts, billing: BillingPor
   let trial = false
   let deadline: number | null = null
   let refundText: string | null = null
-  let ownerEmail: string | null = null
 
   try {
     const user = await ports.repositories({ consistency: 'bookmark' }).users.byEmail(input.email)
@@ -101,9 +169,8 @@ export async function processDeclaration(ports: EnginePorts, billing: BillingPor
     } else {
       d.matchedUserId = user.id
       d.subscriptionId = sub.id
-      ownerEmail = user.email
       const madeAt = (sub.created ?? 0) * 1000
-      if (input.kind === 'withdraw' && sub.created && withinWithdrawalPeriod(madeAt, now)) {
+      if (input.kind === 'withdraw' && sub.created && withinWithdrawalPeriod(madeAt, Math.min(from.startedAt, now))) {
         await billing.stripe.cancelSubscription(sub.id)
         d.outcome = 'withdrawn'
         d.endsAt = now
@@ -160,9 +227,6 @@ export async function processDeclaration(ports: EnginePorts, billing: BillingPor
     }
   }
   await send(d.email, receiptEmail(d, seller, { trial, deadline, refundText }), d.name)
-  if (ownerEmail && (d.outcome === 'scheduled' || d.outcome === 'withdrawn' || d.outcome === 'late_withdrawal')) {
-    await send(ownerEmail, ownerNoticeEmail(d, seller, { trial }))
-  }
   if (forward.length) await send(seller.supportEmail, supportForwardEmail(d, seller, forward.join('; ')))
   return { declaration: d, emailsSent }
 }

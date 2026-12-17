@@ -1,37 +1,43 @@
 /**
- * Public routes for ending a paid plan (pt9), active only with billing on:
+ * Public routes for ending a paid plan (pt9), active only with billing on,
+ * through the inbox (Behrad 17.12.2026: "you insert your email, you go to
+ * your inbox, confirm or keep"):
  *
- *   GET/POST /cancel-contract     § 312k BGB "Cancel contracts here"
- *   GET/POST /withdraw-contract   § 356a BGB "Withdraw from contract here"
+ *   GET/POST /cancel-contract           § 312k BGB "Cancel contracts here":
+ *   GET/POST /withdraw-contract         § 356a BGB "Withdraw from contract here":
+ *                                       the address only; a link goes to it
+ *   GET/POST /<either>/confirm?t=…      the confirmation page the link opens:
+ *                                       the legal fields and the button that acts
+ *   GET      /<either>/confirm?t=…&keep=1, POST /<either>/keep
+ *                                       "Keep my plan": the request is closed
  *
  * plus the footer links to both on every page of the site (`consumerLinks`).
  *
- * No sign-in, by law: § 312k forbids extra hurdles. Abuse is held off
- * instead by (1) a per-network limit and a per-address limit, (2) a signed
- * form token, so the form must have been loaded from this site, (3) never
- * telling the visitor whether the address has an account — the page after
- * the button is the same either way — and (4) only ever changing a plan in a
- * way its owner can see and, for a cancellation, undo ("Keep my plan"),
- * with an email to the account's own address saying how.
+ * No sign-in. Abuse is held off by (1) a per-network and a per-address limit
+ * on the first form, (2) a signed form token, so that form must have been
+ * loaded from this site, (3) the first page being the same for every
+ * address, and (4) nothing changing on a plan until someone with the
+ * account's own inbox presses the button behind the emailed link — which
+ * works once, for REQUEST_TTL_DAYS days.
  *
  * With billing off the routes fall through to whatever handled these paths
  * before (a 404), and no footer changes.
  */
 
 import { Hono, type Context, type MiddlewareHandler } from 'hono'
-import { BUTTONS, CANCEL_PATH, LEGAL_TIME_ZONE, parseDeclarationForm, WITHDRAW_PATH, type DeclarationKind } from '../core/domain/contracts.js'
-import { processDeclaration } from '../adapters/contract-service.js'
+import { BUTTONS, CANCEL_PATH, LEGAL_TIME_ZONE, parseDeclarationForm, parseRequestEmail, WITHDRAW_PATH, type DeclarationKind } from '../core/domain/contracts.js'
+import { processDeclaration, requestDeclaration, requestFromLink } from '../adapters/contract-service.js'
 import { localDateString } from '../core/time/zone.js'
 import type { EnginePorts } from '../ports.js'
 import { limitFor, rateLimitIp, type AbuseLimit } from './abuse-limits.js'
-import { declarationFormPage, declarationReceivedPage } from './pages/contracts.js'
+import { declarationFormPage, declarationReceivedPage, keepPage, keptPage, linkUnusablePage, requestFormPage, requestSentPage } from './pages/contracts.js'
 import { errorPage, escapeHtml, shellFoot, shellHead } from './pages/booking.js'
 
 type Env = Record<string, unknown>
 
 /** Sends per client network (both forms together, typos included). A person sends one, maybe a few after a typo. */
 export const DECLARATION_IP_LIMIT: AbuseLimit = { limit: 10, windowSeconds: 3600 }
-/** Declarations naming one address: stops the form being used to fill a stranger's inbox. */
+/** Requests naming one address: stops the form being used to fill a stranger's inbox. */
 export const DECLARATION_EMAIL_LIMIT: AbuseLimit = { limit: 3, windowSeconds: 3600 }
 /** How long a loaded form may be sent. Long enough to look up a contract, short enough that a token is not a standing pass. */
 const TOKEN_TTL_MS = 6 * 3_600_000
@@ -57,11 +63,9 @@ export function buildContractRoutes(ports: EnginePorts): Hono<{ Bindings: Env }>
 
   const page = (c: Context, title: string, body: string, status: 200 | 400 | 429 = 200) => {
     c.header('cache-control', 'no-store')
+    // The confirmation URLs carry the link's secret: never pass it on as a Referer.
     c.header('referrer-policy', 'no-referrer')
-    return c.html(
-      shellHead({ title: `${title} · ${brandName}`, brandName, canonical: `${ports.config.baseUrl.replace(/\/$/, '')}${c.req.path}` }) + body + shellFoot(),
-      status,
-    )
+    return c.html(shellHead({ title: `${title} · ${brandName}`, brandName }) + body + shellFoot(), status)
   }
 
   for (const [path, kind] of [
@@ -70,49 +74,88 @@ export function buildContractRoutes(ports: EnginePorts): Hono<{ Bindings: Env }>
   ] as const) {
     const title = kind === 'cancel' ? 'Cancel your contract' : 'Withdraw from your contract'
     const today = () => localDateString(ports.clock.now(), LEGAL_TIME_ZONE)
-    const form = async (c: Context, extra: { values?: Parameters<typeof declarationFormPage>[0]['values']; errors?: Record<string, string> } = {}, status: 200 | 400 = 200) =>
-      page(
-        c,
-        title,
-        declarationFormPage({ kind, token: await formToken(ports, kind), today: today(), supportEmail: ports.config.supportEmail, ...extra }),
-        status,
-      )
+    const requestForm = async (c: Context, extra: { email?: string; error?: string } = {}, status: 200 | 400 = 200) =>
+      page(c, title, requestFormPage({ kind, token: await formToken(ports, kind), supportEmail: ports.config.supportEmail, ...extra }), status)
 
+    // ---- Step 1: the address only ---------------------------------------
     app.get(path, async (c, next) => {
       if (!on()) return next()
-      return form(c)
+      return requestForm(c)
     })
 
     app.post(path, async (c, next) => {
       const billing = ports.billing
       if (!billing || !on()) return next()
       const tooMany = () =>
-        page(
-          c,
-          'Too many requests',
-          errorPage('Too many requests', `Please wait an hour and send the form again, or write to ${ports.config.supportEmail}.`),
-          429,
-        )
+        page(c, 'Too many requests', errorPage('Too many requests', `Please wait an hour and send the form again, or write to ${ports.config.supportEmail}.`), 429)
       const ip = rateLimitIp(c.req.header('cf-connecting-ip'))
       const ipLimit = limitFor(ports.config, 'declaration:ip', DECLARATION_IP_LIMIT)
       if (!(await ports.rateLimiter.check('declaration:ip', ip, ipLimit.limit, ipLimit.windowSeconds)).allowed) return tooMany()
 
       const body = await c.req.formData()
-      const parsed = parseDeclarationForm(kind, body, today())
+      const typed = String(body.get('email') ?? '').slice(0, 254)
       if (!(await tokenOk(ports, kind, String(body.get('token') ?? '')))) {
-        return form(c, { values: parsed.input, errors: { form: 'This form was open too long or did not come from this site. Please check your entries and send it again.' } }, 400)
+        return requestForm(c, { email: typed, error: 'This form was open too long or did not come from this site. Please send it again.' }, 400)
       }
-      if (!parsed.ok) return form(c, { values: parsed.input, errors: parsed.errors }, 400)
+      const email = parseRequestEmail(body)
+      if (!email) return requestForm(c, { email: typed, error: 'Please enter the email address of your account.' }, 400)
 
       const emailLimit = limitFor(ports.config, 'declaration:email', DECLARATION_EMAIL_LIMIT)
-      if (!(await ports.rateLimiter.check('declaration:email', parsed.input.email, emailLimit.limit, emailLimit.windowSeconds)).allowed) return tooMany()
+      if (!(await ports.rateLimiter.check('declaration:email', email, emailLimit.limit, emailLimit.windowSeconds)).allowed) return tooMany()
 
-      const { declaration } = await processDeclaration(ports, billing, parsed.input)
+      await requestDeclaration(ports, billing, kind, email)
+      return page(c, 'Check your inbox', requestSentPage(kind))
+    })
+
+    // ---- Step 2: the link from the inbox ---------------------------------
+    /** The pending, unexpired request this link belongs to, or null. */
+    const usable = async (link: string) => {
+      const billing = ports.billing!
+      const request = await requestFromLink(ports, billing, link)
+      if (!request || request.kind !== kind || request.status !== 'pending' || request.expiresAt <= ports.clock.now()) return null
+      return request
+    }
+    const confirmPage = (c: Context, link: string, email: string, extra: { values?: Parameters<typeof declarationFormPage>[0]['values']; errors?: Record<string, string> } = {}, status: 200 | 400 = 200) =>
+      page(c, title, declarationFormPage({ kind, link, email, today: today(), supportEmail: ports.config.supportEmail, ...extra }), status)
+    const unusable = (c: Context) => page(c, 'Link no longer works', linkUnusablePage(kind), 400)
+
+    app.get(`${path}/confirm`, async (c, next) => {
+      if (!on()) return next()
+      const link = c.req.query('t') ?? ''
+      const request = await usable(link)
+      if (!request) return unusable(c)
+      if (c.req.query('keep') === '1') return page(c, 'Keep your plan', keepPage({ kind, link }))
+      return confirmPage(c, link, request.email)
+    })
+
+    // Only this button acts on a plan.
+    app.post(`${path}/confirm`, async (c, next) => {
+      const billing = ports.billing
+      if (!billing || !on()) return next()
+      const body = await c.req.formData()
+      const link = String(body.get('t') ?? '')
+      const request = await usable(link)
+      if (!request) return unusable(c)
+      const parsed = parseDeclarationForm(kind, body, today(), request.email)
+      if (!parsed.ok) return confirmPage(c, link, request.email, { values: parsed.input, errors: parsed.errors }, 400)
+      // Single use: only the first press closes the request and goes on.
+      if (!(await billing.contracts.closeRequest(request.id, 'confirmed', ports.clock.now()))) return unusable(c)
+      const { declaration } = await processDeclaration(ports, billing, parsed.input, { requestId: request.id, startedAt: request.requestedAt })
+      await billing.contracts.setRequestDeclaration(request.id, declaration.id)
       return page(
         c,
         kind === 'cancel' ? 'Cancellation received' : 'Withdrawal received',
         declarationReceivedPage({ input: parsed.input, receivedAt: declaration.receivedAt, reference: declaration.id }),
       )
+    })
+
+    app.post(`${path}/keep`, async (c, next) => {
+      const billing = ports.billing
+      if (!billing || !on()) return next()
+      const body = await c.req.formData()
+      const request = await usable(String(body.get('t') ?? ''))
+      if (!request || !(await billing.contracts.closeRequest(request.id, 'kept', ports.clock.now()))) return unusable(c)
+      return page(c, 'Nothing has changed', keptPage())
     })
   }
   return app

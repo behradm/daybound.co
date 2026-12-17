@@ -112,6 +112,13 @@ All open questions closed 17.12.2026.
 
 ## Progress
 
+### 2026-12-17 — Claude (cancel and withdraw through the inbox)
+
+- Built Behrad's inbox decision for `/cancel-contract` and `/withdraw-contract`: first form = address only, changes nothing, page identical for every address; matched address gets a single-use link (7 days, only its hash stored) with "Confirm …" and "Keep my plan"; no plan → "no plan found" email with the support address; the link opens the § 312k confirmation page (name, contract, ordinary/extraordinary + reason, wished end) and only its button acts; "Keep my plan" closes the request. Each step stored (`contract_requests` in migration 0025, linked to `contract_declarations.request_id`). Owner notice email removed; the receipt now carries the "Keep my plan" way back when the plan ends later. Terms text updated. Rate limits unchanged (on the first form).
+- Agent's choices, not yet Behrad's: link lasts 7 days; a withdrawal asked for inside the 14 days counts as in time even if the link is clicked after (the request time counts); the "Keep" link in the email opens a page with one button (mail scanners open links, so a plain link must not act); a failed account lookup still sends a link (the confirm step re-checks and forwards to support).
+- Lawyer's list: whether requiring the inbox click is allowed under § 312k / § 356a BGB.
+- Checks: `npx tsc --noEmit -p .` OK; `npm test` → Tests 1638 passed (1638). Not deployed.
+
 ### 2026-12-17 — Claude (consumer-law items, Opus agent)
 
 - **State:** implemented + tested locally (commit c6fa91e; not deployed anywhere)

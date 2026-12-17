@@ -5,8 +5,10 @@
  *   1. § 312j BGB  Daybound's own payment page: the order button's words,
  *                  the summary right above it, the required terms box
  *   2. § 312f BGB  the order confirmation email, once, with terms + withdrawal form
- *   3. § 312k BGB  "Cancel contracts here": no sign-in, limits, no account
- *                  enumeration, matched → Stripe + both emails, unmatched → support
+ *   3. § 312k BGB  "Cancel contracts here", through the inbox: the form (the
+ *                  address only) changes nothing; the link goes to that inbox
+ *                  (or a "no plan found" email); the link is single-use and
+ *                  expires; "Keep my plan" closes it; only the button acts
  *   4. § 356a BGB  "Withdraw from contract here": within / after 14 days
  *   5. billing off → no links, no pages
  */
@@ -140,10 +142,28 @@ async function tokenFor(app: App, path: string): Promise<string> {
   const html = await (await get(app, path)).text()
   return /name="token" value="([^"]+)"/.exec(html)?.[1] ?? ''
 }
-async function declare(path: '/cancel-contract' | '/withdraw-contract', fields: Record<string, string>, ip?: string): Promise<Response> {
-  return post(on, path, { token: await tokenFor(on, path), contract: 'Daybound plan', ...fields }, ip ? { ip } : {})
-}
+type ContractPath = '/cancel-contract' | '/withdraw-contract'
 const mailsTo = (addr: string, from: number) => emails.sent.slice(from).filter((m) => m.to === addr)
+/** Step 1: send the address; returns the page and the link from that inbox's email (null when no link came). */
+async function requestLink(path: ContractPath, email: string, ip?: string): Promise<{ res: Response; link: string | null }> {
+  const from = emails.sent.length
+  const res = await post(on, path, { token: await tokenFor(on, path), email }, ip ? { ip } : {})
+  const mail = mailsTo(email.trim().toLowerCase(), from).at(-1)
+  const m = mail ? /confirm\?t=([^\s"&<)]+)/.exec(mail.text) : null
+  return { res, link: m ? decodeURIComponent(m[1]!) : null }
+}
+/** Step 2: the button on the confirmation page the link opens. */
+async function confirm(path: ContractPath, link: string, fields: Record<string, string> = {}): Promise<Response> {
+  return post(on, `${path}/confirm`, { t: link, contract: 'Daybound plan', ...fields })
+}
+/** Both steps, for a matched address. */
+async function declare(path: ContractPath, email: string, fields: Record<string, string> = {}): Promise<Response> {
+  const { link } = await requestLink(path, email)
+  expect(link, `link for ${email}`).toBeTruthy()
+  return confirm(path, link!, fields)
+}
+const count = async (table: string) => (await db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())!.n
+const stripeWrites = () => stripe.count('scheduleCancel') + stripe.count('cancelSubscription') + stripe.count('refundSubscription')
 
 // People
 const BUYER = { id: 'usr_cl_buyer', email: 'cl-buyer@example.test', name: 'Bea Buyer', slug: 'cl-buyer' }
@@ -156,13 +176,15 @@ const WD_LATE = { id: 'usr_cl_wdl', email: 'cl-wdl@example.test', name: 'Lia Lat
 const DATED = { id: 'usr_cl_dated', email: 'cl-dated@example.test', name: 'Dora Dated', slug: 'cl-dated' }
 const EXTRA = { id: 'usr_cl_extra', email: 'cl-extra@example.test', name: 'Ed Extra', slug: 'cl-extra' }
 const NOPLAN = { id: 'usr_cl_noplan', email: 'cl-noplan@example.test', name: 'Nils Noplan', slug: 'cl-noplan' }
+const WD_EDGE = { id: 'usr_cl_wde', email: 'cl-wde@example.test', name: 'Erin Edge', slug: 'cl-wde' }
+const KEEPER = { id: 'usr_cl_keep', email: 'cl-keep@example.test', name: 'Kim Keep', slug: 'cl-keep' }
 const FREE = { id: 'usr_cl_free', email: 'cl-free@example.test', name: 'Free', slug: 'cl-free' }
 
 beforeAll(async () => {
   const user = 'INSERT INTO users (id,email,name,tz,slug,role,created_at) VALUES (?,?,?,?,?,?,?)'
   const et = `INSERT INTO event_types (id,owner_user_id,owner_team_id,scheduling_type,slug,title,duration_minutes,created_at) VALUES (?,?,?,?,?,?,?,?)`
   await db.batch([
-    ...[BUYER, BUYER2, RETURNING, TRIALER, WD_TRIAL, WD_PAID, WD_LATE, DATED, EXTRA, NOPLAN, FREE].map((u) =>
+    ...[BUYER, BUYER2, RETURNING, TRIALER, WD_TRIAL, WD_PAID, WD_LATE, WD_EDGE, KEEPER, DATED, EXTRA, NOPLAN, FREE].map((u) =>
       db.prepare(user).bind(u.id, u.email, u.name, 'Europe/Berlin', u.slug, 'member', clock),
     ),
     db.prepare(et).bind('et_cl_free', FREE.id, null, 'personal', 'chat', 'Chat', 30, clock),
@@ -174,6 +196,8 @@ beforeAll(async () => {
   await setRow(WD_PAID.id, stripe.sub('sub_cl_wdp', { user: WD_PAID.id, status: 'active', qty: 2, created: Math.floor((clock - 3 * DAY) / 1000) }))
   stripe.paid.set('sub_cl_wdp', 800)
   await setRow(WD_LATE.id, stripe.sub('sub_cl_wdl', { user: WD_LATE.id, status: 'active', created: Math.floor((clock - 20 * DAY) / 1000) }))
+  await setRow(WD_EDGE.id, stripe.sub('sub_cl_wde', { user: WD_EDGE.id, status: 'active', created: Math.floor((clock - 13 * DAY) / 1000) }))
+  await setRow(KEEPER.id, stripe.sub('sub_cl_keep', { user: KEEPER.id, status: 'active' }))
   await setRow(DATED.id, stripe.sub('sub_cl_dated', { user: DATED.id, status: 'active', periodEnd: trialEnd(5) }))
   await setRow(EXTRA.id, stripe.sub('sub_cl_extra', { user: EXTRA.id, status: 'active' }))
 })
@@ -194,12 +218,17 @@ describe('billing off: no links, no pages (the site as before)', () => {
       }
       const who = await as(FREE.id)
       expect(await (await get(app, '/dashboard', who.cookie)).text()).not.toContain('Cancel contracts here')
+      const from = emails.sent.length
       for (const path of ['/cancel-contract', '/withdraw-contract']) {
         expect((await get(app, path)).status, path).toBe(404)
-        expect((await post(app, path, { name: 'X', email: BUYER.email, contract: 'x' })).status, path).toBe(404)
+        expect((await post(app, path, { email: BUYER.email })).status, path).toBe(404)
+        expect((await get(app, `${path}/confirm?t=req_x.y`)).status, path).toBe(404)
+        expect((await post(app, `${path}/confirm`, { t: 'req_x.y', name: 'X', contract: 'x' })).status, path).toBe(404)
+        expect((await post(app, `${path}/keep`, { t: 'req_x.y' })).status, path).toBe(404)
       }
-      const n = await db.prepare('SELECT COUNT(*) AS n FROM contract_declarations').first<{ n: number }>()
-      expect(n?.n).toBe(0)
+      expect(emails.sent.length).toBe(from)
+      expect(await count('contract_requests')).toBe(0)
+      expect(await count('contract_declarations')).toBe(0)
     })
   }
 })
@@ -377,43 +406,110 @@ describe('§ 312f: the order confirmation email', () => {
 })
 
 // ===========================================================================
-// 3. § 312k BGB — cancel contracts here
+// 3. § 312k BGB — cancel contracts here, through the inbox
 // ===========================================================================
 
 describe('§ 312k: cancel contracts here', () => {
-  it('the form is reachable signed out, with the fields the law names and the "Cancel now" button', async () => {
+  it('the first form is reachable signed out and asks only for the address', async () => {
     const res = await get(on, '/cancel-contract')
     expect(res.status).toBe(200)
     const html = await res.text()
-    for (const f of ['name="name"', 'name="email"', 'name="contract"', 'name="cancel_type" value="ordinary"', 'name="cancel_type" value="extraordinary"', 'name="reason"', 'name="end" value="earliest"', 'name="end_date"']) {
-      expect(html).toContain(f)
-    }
-    expect(html).toContain('Cancel now <span lang="de">(Jetzt kündigen)</span></button>')
+    expect(html).toContain('name="email"')
+    for (const f of ['name="name"', 'name="contract"', 'name="cancel_type"', 'Jetzt kündigen']) expect(html).not.toContain(f)
     expect(html).not.toContain('action="/login"')
   })
 
-  it('matched: the plan is set to end in Stripe (read back first), the receipt and the owner\'s notice go out, the declaration is stored', async () => {
+  it('the form alone changes nothing: the link goes to that inbox, the page is the same for every address', async () => {
+    const writes = stripeWrites()
+    const decls = await count('contract_declarations')
     const from = emails.sent.length
-    const res = await declare('/cancel-contract', { name: 'Tom Trial', email: 'CL-Trial@Example.test', cancel_type: 'ordinary', end: 'earliest' })
+    const matched = await requestLink('/cancel-contract', 'CL-Extra@Example.test')
+    const unknown = await requestLink('/cancel-contract', 'nobody-here@example.test')
+    const noplan = await requestLink('/cancel-contract', NOPLAN.email)
+    // No account enumeration: the three pages are byte-identical.
+    const pages = await Promise.all([matched, unknown, noplan].map((r) => r.res.text()))
+    expect(matched.res.status).toBe(200)
+    expect(pages[0]).toContain('Check your inbox')
+    expect(pages[0]).toContain('We sent a link to confirm.')
+    expect(pages[1]).toBe(pages[0])
+    expect(pages[2]).toBe(pages[0])
+    // Nothing happened to any plan, and no declaration exists yet.
+    expect(stripeWrites()).toBe(writes)
+    expect(await count('contract_declarations')).toBe(decls)
+    // The matched address got the link, and nobody else did.
+    expect(matched.link).toMatch(/^req_/)
+    const mail = mailsTo(EXTRA.email, from)
+    expect(mail).toHaveLength(1)
+    expect(mail[0]!.subject).toContain('Confirm cancellation')
+    expect(mail[0]!.text).toContain('Nothing has changed yet.')
+    expect(mail[0]!.text).toContain('Keep my plan')
+    expect(mail[0]!.text).toContain('&keep=1')
+    expect(mail[0]!.text).toMatch(/The link works once, until \d+ \w+ \d{4}/)
+    expect(mailsTo(SUPPORT, from)).toHaveLength(0)
+    const req = await db.prepare('SELECT * FROM contract_requests WHERE email = ? ORDER BY requested_at DESC').bind(EXTRA.email).first<Record<string, unknown>>()
+    expect(req).toMatchObject({ kind: 'cancel', status: 'pending', matched_user_id: EXTRA.id, requested_at: clock, expires_at: clock + 7 * DAY })
+    // Only the hash of the link's secret is stored.
+    expect(String(req?.['token_hash'])).not.toContain(matched.link!.split('.')[1]!)
+  })
+
+  it('an address without an account or plan gets "no plan found" and how to reach support; nothing else', async () => {
+    const from = emails.sent.length
+    const unknown = await requestLink('/cancel-contract', 'stranger@example.test')
+    const noplan = await requestLink('/cancel-contract', NOPLAN.email)
+    expect(unknown.link).toBeNull()
+    expect(noplan.link).toBeNull()
+    for (const addr of ['stranger@example.test', NOPLAN.email]) {
+      const m = mailsTo(addr, from)
+      expect(m).toHaveLength(1)
+      expect(m[0]!.subject).toBe('No Daybound plan found for this address')
+      expect(m[0]!.text).toContain('nothing was changed')
+      expect(m[0]!.text).toContain(SUPPORT)
+    }
+    expect(mailsTo(SUPPORT, from)).toHaveLength(0)
+    const row = await db.prepare("SELECT status, matched_user_id FROM contract_requests WHERE email = 'stranger@example.test'").first<Record<string, unknown>>()
+    expect(row).toEqual({ status: 'no_plan', matched_user_id: null })
+  })
+
+  it('the link opens the confirmation page with the legal fields and "Cancel now"; opening it changes nothing', async () => {
+    const { link } = await requestLink('/cancel-contract', TRIALER.email)
+    const writes = stripeWrites()
+    const res = await get(on, `/cancel-contract/confirm?t=${encodeURIComponent(link!)}`)
+    expect(res.status).toBe(200)
+    expect(res.headers.get('referrer-policy')).toBe('no-referrer')
+    const html = await res.text()
+    for (const f of ['name="name"', 'name="contract"', 'name="cancel_type" value="ordinary"', 'name="cancel_type" value="extraordinary"', 'name="reason"', 'name="end" value="earliest"', 'name="end_date"']) {
+      expect(html).toContain(f)
+    }
+    expect(html).toContain(TRIALER.email)
+    expect(html).not.toContain('name="email"')
+    expect(html).toContain('Cancel now <span lang="de">(Jetzt kündigen)</span></button>')
+    expect(html).toContain('data-keep-button')
+    expect(stripeWrites()).toBe(writes)
+  })
+
+  it('confirm acts: the plan is set to end in Stripe (read back first), the receipt with the way back, both steps stored', async () => {
+    const { link } = await requestLink('/cancel-contract', TRIALER.email)
+    const from = emails.sent.length
+    const res = await confirm('/cancel-contract', link!, { name: 'Tom Trial', cancel_type: 'ordinary', end: 'earliest' })
     expect(res.status).toBe(200)
     const page = await res.text()
     expect(page).toContain('Your cancellation has been received')
     expect(page).toContain('cl-trial@example.test')
     expect(stripe.last('scheduleCancel')).toEqual({ subscriptionId: 'sub_cl_trial', at: 'period_end' })
-    const row = await db.prepare("SELECT * FROM contract_declarations WHERE email = 'cl-trial@example.test'").first<Record<string, unknown>>()
-    expect(row).toMatchObject({ kind: 'cancel', outcome: 'scheduled', matched_user_id: TRIALER.id, subscription_id: 'sub_cl_trial', cancel_type: 'ordinary', wished_end: 'earliest' })
-    expect(row?.['received_at']).toBe(clock)
+    const reqId = link!.split('.')[0]!
+    const row = await db.prepare('SELECT * FROM contract_declarations WHERE request_id = ?').bind(reqId).first<Record<string, unknown>>()
+    expect(row).toMatchObject({ kind: 'cancel', email: TRIALER.email, outcome: 'scheduled', matched_user_id: TRIALER.id, subscription_id: 'sub_cl_trial', cancel_type: 'ordinary', wished_end: 'earliest', received_at: clock })
+    const req = await db.prepare('SELECT status, decided_at, declaration_id FROM contract_requests WHERE id = ?').bind(reqId).first<Record<string, unknown>>()
+    expect(req).toEqual({ status: 'confirmed', decided_at: clock, declaration_id: row?.['id'] })
     const mails = mailsTo(TRIALER.email, from)
-    expect(mails).toHaveLength(2)
-    const receipt = mails.find((m) => m.subject.startsWith('We received your cancellation'))!
-    expect(receipt.text).toContain('We received your cancellation on')
-    expect(receipt.text).toMatch(/Your contract ends on \d+ \w+ \d{4}/)
-    expect(receipt.text).toContain('You will not be charged')
-    const notice = mails.find((m) => m.subject.startsWith('Your Daybound plan ends on'))!
-    expect(notice.text).toContain('Keep my plan')
-    expect(notice.text).toContain(`${BASE}/dashboard/settings/billing`)
+    expect(mails).toHaveLength(1) // the receipt only: the separate owner notice is gone
+    expect(mails[0]!.subject).toMatch(/^We received your cancellation/)
+    expect(mails[0]!.text).toContain('We received your cancellation on')
+    expect(mails[0]!.text).toMatch(/Your contract ends on \d+ \w+ \d{4}/)
+    expect(mails[0]!.text).toContain('You will not be charged')
+    expect(mails[0]!.text).toContain('Keep my plan')
+    expect(mails[0]!.text).toContain(`${BASE}/dashboard/settings/billing`)
     expect(mailsTo(SUPPORT, from)).toHaveLength(0)
-    // Daybound's copy follows Stripe.
     expect((await db.prepare('SELECT cancel_at_period_end FROM billing_accounts WHERE user_id = ?').bind(TRIALER.id).first<Record<string, unknown>>())?.['cancel_at_period_end']).toBe(1)
   })
 
@@ -430,41 +526,65 @@ describe('§ 312k: cancel contracts here', () => {
     expect(after).not.toContain('Keep my plan')
   })
 
-  it('unmatched: the same page, a receipt to the address given, the request forwarded to support, nothing changed in Stripe', async () => {
-    const writes = () => stripe.count('scheduleCancel') + stripe.count('cancelSubscription')
-    const before = writes()
-    const from = emails.sent.length
-    const matched = await (await declare('/cancel-contract', { name: 'Same Name', email: EXTRA.email, end: 'earliest' })).text()
-    const unknown = await (await declare('/cancel-contract', { name: 'Same Name', email: 'nobody-here@example.test', end: 'earliest' })).text()
-    const noplan = await (await declare('/cancel-contract', { name: 'Same Name', email: NOPLAN.email, end: 'earliest' })).text()
-    // No account enumeration: apart from the address itself and the reference, the pages are identical.
-    const normal = (html: string, email: string) => html.replaceAll(email, 'EMAIL').replace(/decl_[A-Za-z0-9_-]+/g, 'REF')
-    expect(normal(unknown, 'nobody-here@example.test')).toBe(normal(matched, EXTRA.email))
-    expect(normal(noplan, NOPLAN.email)).toBe(normal(matched, EXTRA.email))
-    expect(writes()).toBe(before + 1) // only EXTRA's plan
-    const receipt = mailsTo('nobody-here@example.test', from)
-    expect(receipt).toHaveLength(1)
-    expect(receipt[0]!.text).toContain('We received your cancellation on')
-    expect(receipt[0]!.text).toContain('within 2 working days')
-    const forwarded = mailsTo(SUPPORT, from)
-    expect(forwarded.map((m) => m.subject)).toEqual([
-      expect.stringContaining('nobody-here@example.test'),
-      expect.stringContaining(NOPLAN.email),
-    ])
-    expect(forwarded[0]!.text).toContain('no account has this email address')
-    expect(forwarded[1]!.text).toContain('no running plan')
-    const row = await db.prepare("SELECT outcome, matched_user_id FROM contract_declarations WHERE email = 'nobody-here@example.test'").first<Record<string, unknown>>()
-    expect(row).toEqual({ outcome: 'manual', matched_user_id: null })
+  it('the link is single-use: a second press, or the other form\'s path, does nothing', async () => {
+    const { link } = await requestLink('/cancel-contract', EXTRA.email)
+    expect((await post(on, '/withdraw-contract/confirm', { t: link!, name: 'Ed', contract: 'x' })).status).toBe(400)
+    const writes = stripeWrites()
+    expect((await confirm('/cancel-contract', link!, { name: 'Ed', end: 'earliest' })).status).toBe(200)
+    expect(stripeWrites()).toBe(writes + 1)
+    const again = await confirm('/cancel-contract', link!, { name: 'Ed', end: 'earliest' })
+    expect(again.status).toBe(400)
+    expect(await again.text()).toContain('This link no longer works')
+    expect((await get(on, `/cancel-contract/confirm?t=${encodeURIComponent(link!)}`)).status).toBe(400)
+    expect(stripeWrites()).toBe(writes + 1)
+    // A wrong secret for a real request is refused too.
+    const other = await requestLink('/cancel-contract', DATED.email)
+    expect((await confirm('/cancel-contract', `${other.link!.split('.')[0]}.wrong`, { name: 'X', end: 'earliest' })).status).toBe(400)
   })
 
-  it('an extraordinary cancellation needs a reason; with one, the plan is set to end as a safeguard and support checks the reason', async () => {
-    const bad = await declare('/cancel-contract', { name: 'Ed', email: 'cl-extra-2@example.test', cancel_type: 'extraordinary', end: 'earliest' })
+  it('the link expires after 7 days', async () => {
+    const { link } = await requestLink('/cancel-contract', DATED.email)
+    const writes = stripeWrites()
+    clock += 7 * DAY - 1000
+    expect((await get(on, `/cancel-contract/confirm?t=${encodeURIComponent(link!)}`)).status).toBe(200)
+    clock += 1000
+    expect((await get(on, `/cancel-contract/confirm?t=${encodeURIComponent(link!)}`)).status).toBe(400)
+    expect((await confirm('/cancel-contract', link!, { name: 'Dora', end: 'earliest' })).status).toBe(400)
+    expect((await post(on, '/cancel-contract/keep', { t: link! })).status).toBe(400)
+    expect(stripeWrites()).toBe(writes)
+    const req = await db.prepare('SELECT status FROM contract_requests WHERE id = ?').bind(link!.split('.')[0]).first<Record<string, unknown>>()
+    expect(req?.['status']).toBe('pending')
+  })
+
+  it('"Keep my plan" from the email: opening the link changes nothing; the button closes the request; the link is then dead', async () => {
+    const { link } = await requestLink('/cancel-contract', KEEPER.email)
+    const writes = stripeWrites()
+    const from = emails.sent.length
+    const opened = await get(on, `/cancel-contract/confirm?t=${encodeURIComponent(link!)}&keep=1`)
+    expect(opened.status).toBe(200)
+    expect(await opened.text()).toContain('data-keep-button')
+    const reqId = link!.split('.')[0]!
+    expect((await db.prepare('SELECT status FROM contract_requests WHERE id = ?').bind(reqId).first<Record<string, unknown>>())?.['status']).toBe('pending')
+    const kept = await post(on, '/cancel-contract/keep', { t: link! })
+    expect(kept.status).toBe(200)
+    expect(await kept.text()).toContain('Nothing has changed')
+    expect(await db.prepare('SELECT status, decided_at, declaration_id FROM contract_requests WHERE id = ?').bind(reqId).first<Record<string, unknown>>()).toEqual({ status: 'kept', decided_at: clock, declaration_id: null })
+    expect((await confirm('/cancel-contract', link!, { name: 'Kim', end: 'earliest' })).status).toBe(400)
+    expect((await post(on, '/cancel-contract/keep', { t: link! })).status).toBe(400)
+    expect(stripeWrites()).toBe(writes)
+    expect(emails.sent.length).toBe(from)
+    expect(await db.prepare('SELECT COUNT(*) AS n FROM contract_declarations WHERE request_id = ?').bind(reqId).first<{ n: number }>()).toEqual({ n: 0 })
+  })
+
+  it('an extraordinary cancellation needs a reason (the link stays usable); with one, the plan is set to end and support checks the reason', async () => {
+    stripe.subs.get('sub_cl_extra')!.cancel_at_period_end = false
+    stripe.subs.get('sub_cl_extra')!.cancel_at = null
+    const { link } = await requestLink('/cancel-contract', EXTRA.email)
+    const bad = await confirm('/cancel-contract', link!, { name: 'Ed', cancel_type: 'extraordinary', end: 'earliest' })
     expect(bad.status).toBe(400)
     expect(await bad.text()).toContain('Please give the reason')
     const from = emails.sent.length
-    stripe.subs.get('sub_cl_extra')!.cancel_at_period_end = false
-    stripe.subs.get('sub_cl_extra')!.cancel_at = null
-    const res = await declare('/cancel-contract', { name: 'Ed', email: EXTRA.email, cancel_type: 'extraordinary', reason: 'The service was down for a week.', end: 'earliest' })
+    const res = await confirm('/cancel-contract', link!, { name: 'Ed', cancel_type: 'extraordinary', reason: 'The service was down for a week.', end: 'earliest' })
     expect(res.status).toBe(200)
     expect(mailsTo(EXTRA.email, from).find((m) => m.subject.startsWith('We received'))!.text).toContain('extraordinary cancellation')
     const fwd = mailsTo(SUPPORT, from)
@@ -474,31 +594,33 @@ describe('§ 312k: cancel contracts here', () => {
 
   it('a wished end after the paid period ends the plan on that day, without prorating', async () => {
     const day = new Date(clock + 40 * DAY).toISOString().slice(0, 10)
-    await declare('/cancel-contract', { name: 'Dora', email: DATED.email, end: 'date', end_date: day })
+    await declare('/cancel-contract', DATED.email, { name: 'Dora', end: 'date', end_date: day })
     const at = stripe.last('scheduleCancel') as { subscriptionId: string; at: number }
     expect(at.subscriptionId).toBe('sub_cl_dated')
     expect(typeof at.at).toBe('number')
     expect(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(at.at * 1000 - 1000)).toBe(day)
   })
 
-  it('a form that was not loaded from this site is refused, and nothing is stored', async () => {
-    const before = (await db.prepare('SELECT COUNT(*) AS n FROM contract_declarations').first<{ n: number }>())!.n
-    const forged = await post(on, '/cancel-contract', { token: `${clock}.forged`, name: 'X', email: EXTRA.email, contract: 'x', end: 'earliest' })
-    expect(forged.status).toBe(400)
-    const stale = await post(on, '/cancel-contract', { name: 'X', email: EXTRA.email, contract: 'x', end: 'earliest' })
-    expect(stale.status).toBe(400)
-    expect((await db.prepare('SELECT COUNT(*) AS n FROM contract_declarations').first<{ n: number }>())!.n).toBe(before)
+  it('a first form that was not loaded from this site is refused: nothing stored, nothing sent', async () => {
+    const before = await count('contract_requests')
+    const from = emails.sent.length
+    expect((await post(on, '/cancel-contract', { token: `${clock}.forged`, email: EXTRA.email })).status).toBe(400)
+    expect((await post(on, '/cancel-contract', { email: EXTRA.email })).status).toBe(400)
+    expect(await count('contract_requests')).toBe(before)
+    expect(emails.sent.length).toBe(from)
   })
 
   it('rate-limited by network (10 an hour) and by the address named (3 an hour), without a sign-in', async () => {
     const ip = '203.0.113.77'
     const statuses: number[] = []
-    for (let i = 0; i < 11; i++) statuses.push((await declare('/cancel-contract', { name: 'Spam', email: `flood-${i}@example.test`, end: 'earliest' }, ip)).status)
+    for (let i = 0; i < 11; i++) statuses.push((await requestLink('/cancel-contract', `flood-${i}@example.test`, ip)).res.status)
     expect(statuses.slice(0, 10).every((s) => s === 200)).toBe(true)
     expect(statuses[10]).toBe(429)
+    const from = emails.sent.length
     const per: number[] = []
-    for (let i = 0; i < 4; i++) per.push((await declare('/cancel-contract', { name: 'Spam', email: 'target@example.test', end: 'earliest' })).status)
+    for (let i = 0; i < 4; i++) per.push((await requestLink('/cancel-contract', 'target@example.test')).res.status)
     expect(per).toEqual([200, 200, 200, 429])
+    expect(mailsTo('target@example.test', from)).toHaveLength(3)
   })
 })
 
@@ -507,42 +629,58 @@ describe('§ 312k: cancel contracts here', () => {
 // ===========================================================================
 
 describe('§ 356a: withdraw from contract here', () => {
-  it('the form is reachable signed out with the "Confirm withdrawal" button', async () => {
-    const html = await (await get(on, '/withdraw-contract')).text()
+  it('the first form asks only for the address; the link opens the page with "Confirm withdrawal"', async () => {
+    const form = await (await get(on, '/withdraw-contract')).text()
+    expect(form).toContain('name="email"')
+    expect(form).not.toContain('Widerruf bestätigen')
+    const { link } = await requestLink('/withdraw-contract', WD_TRIAL.email)
+    const mail = emails.sent.at(-1)!
+    expect(mail.subject).toContain('Confirm withdrawal')
+    const html = await (await get(on, `/withdraw-contract/confirm?t=${encodeURIComponent(link!)}`)).text()
     expect(html).toContain('Confirm withdrawal <span lang="de">(Widerruf bestätigen)</span></button>')
     expect(html).not.toContain('name="cancel_type"')
   })
 
-  it('within 14 days, during the trial: the plan ends now, nothing to refund (€0), both emails', async () => {
+  it('within 14 days, during the trial: the plan ends now, nothing to refund (€0), one receipt', async () => {
+    const { link } = await requestLink('/withdraw-contract', WD_TRIAL.email)
     const from = emails.sent.length
-    const res = await declare('/withdraw-contract', { name: 'Wanda', email: WD_TRIAL.email })
+    const res = await confirm('/withdraw-contract', link!, { name: 'Wanda' })
     expect(await res.text()).toContain('Your withdrawal has been received')
     expect(stripe.last('cancelSubscription')).toBe('sub_cl_wdt')
     expect(stripe.last('refundSubscription')).toMatchObject({ subscriptionId: 'sub_cl_wdt' })
     const row = await db.prepare('SELECT * FROM contract_declarations WHERE email = ?').bind(WD_TRIAL.email).first<Record<string, unknown>>()
-    expect(row).toMatchObject({ kind: 'withdraw', outcome: 'withdrawn', refunded_minor: 0, ends_at: clock })
+    expect(row).toMatchObject({ kind: 'withdraw', outcome: 'withdrawn', refunded_minor: 0, ends_at: clock, request_id: link!.split('.')[0] })
     const mails = mailsTo(WD_TRIAL.email, from)
-    expect(mails).toHaveLength(2)
+    expect(mails).toHaveLength(1) // the receipt; the separate owner notice is gone
     const receipt = mails.find((m) => m.subject.startsWith('We received your withdrawal'))!
     expect(receipt.text).toContain('Your contract has ended today')
     expect(receipt.text).toContain('nothing to refund')
-    expect(mails.find((m) => m.subject === 'Your Daybound plan has ended')).toBeTruthy()
+    expect(receipt.text).not.toContain('Keep my plan')
     expect((await db.prepare('SELECT status FROM billing_accounts WHERE user_id = ?').bind(WD_TRIAL.id).first<Record<string, unknown>>())?.['status']).toBe('canceled')
   })
 
   it('within 14 days, after a payment: ended now and the payment refunded', async () => {
     const from = emails.sent.length
-    await declare('/withdraw-contract', { name: 'Paul', email: WD_PAID.email })
+    await declare('/withdraw-contract', WD_PAID.email, { name: 'Paul' })
     expect(stripe.last('refundSubscription')).toEqual({ subscriptionId: 'sub_cl_wdp', idempotencyKey: expect.stringMatching(/^daybound-withdrawal:decl_/) })
     const receipt = mailsTo(WD_PAID.email, from).find((m) => m.subject.startsWith('We received'))!
     expect(receipt.text).toContain('We have refunded €8.00')
     expect((await db.prepare('SELECT refunded_minor FROM contract_declarations WHERE email = ?').bind(WD_PAID.email).first<Record<string, unknown>>())?.['refunded_minor']).toBe(800)
   })
 
+  it('asked within 14 days but confirmed after: still in time (the request counts, not the click)', async () => {
+    const { link } = await requestLink('/withdraw-contract', WD_EDGE.email) // order 13 days ago
+    clock += 2 * DAY // the email is opened on day 15
+    await confirm('/withdraw-contract', link!, { name: 'Erin' })
+    expect(stripe.last('cancelSubscription')).toBe('sub_cl_wde')
+    const row = await db.prepare('SELECT outcome FROM contract_declarations WHERE email = ?').bind(WD_EDGE.email).first<Record<string, unknown>>()
+    expect(row?.['outcome']).toBe('withdrawn')
+  })
+
   it('after 14 days: receipt confirmed, the period has passed, treated as an ordinary cancellation', async () => {
     const cancels = stripe.count('cancelSubscription')
     const from = emails.sent.length
-    await declare('/withdraw-contract', { name: 'Lia', email: WD_LATE.email })
+    await declare('/withdraw-contract', WD_LATE.email, { name: 'Lia' })
     expect(stripe.count('cancelSubscription')).toBe(cancels)
     expect(stripe.last('scheduleCancel')).toEqual({ subscriptionId: 'sub_cl_wdl', at: 'period_end' })
     const row = await db.prepare('SELECT outcome FROM contract_declarations WHERE email = ?').bind(WD_LATE.email).first<Record<string, unknown>>()
@@ -551,6 +689,7 @@ describe('§ 356a: withdraw from contract here', () => {
     expect(receipt.text).toContain('withdrawal period for this contract ended on')
     expect(receipt.text).toContain('ordinary cancellation')
     expect(receipt.text).toMatch(/your contract ends on \d+ \w+ \d{4}/)
+    expect(receipt.text).toContain('Keep my plan')
   })
 
   it('the 14 days end at the end of the 14th day after the order, Berlin time', () => {
@@ -566,6 +705,9 @@ describe('the terms describe what was built', () => {
     expect(html).toContain(`${BASE}/cancel-contract`)
     expect(html).toContain(`${BASE}/withdraw-contract`)
     expect(html).toContain('Keep my plan')
+    expect(html).toContain('we send a link to that inbox (it works once, for 7 days)')
+    expect(html).toContain('open the link we send to that inbox (it works once, for 7 days)')
+    expect(html).toContain('Nothing changes before you press that button.')
     expect(html).toContain('these terms in full and the withdrawal instructions')
   })
 })

@@ -9,6 +9,12 @@
  *   § 312k BGB  a "cancel contracts here" button, reachable without signing in
  *   § 356a BGB  a "withdraw from contract here" button (EU, since 19.06.2026)
  *
+ * The public forms work through the inbox (Behrad 17.12.2026: "you insert
+ * your email, you go to your inbox, confirm or keep"): the first form asks
+ * only for an address and changes nothing; a single-use link goes to that
+ * address; the link opens the confirmation page with the legal fields and
+ * the button, and only that button acts.
+ *
  * Button wording, one rule for all of them: the English wording is the label
  * (the contract language is English), and the German statutory wording
  * follows it in brackets on the same button or link, so a German reader and
@@ -24,6 +30,9 @@ export const WITHDRAWAL_DAYS = 14
 
 /** Which version of /terms a customer accepted. Bump with every change to the terms text. */
 export const TERMS_VERSION = '2026-12-17'
+
+/** How long the emailed confirmation link works. A week: long enough for a holiday inbox, short enough not to linger. */
+export const REQUEST_TTL_DAYS = 7
 
 export const CANCEL_PATH = '/cancel-contract'
 export const WITHDRAW_PATH = '/withdraw-contract'
@@ -62,6 +71,8 @@ export interface DeclarationInput {
 
 export interface Declaration extends DeclarationInput {
   id: string
+  /** The inbox request whose link led to this declaration. */
+  requestId: string | null
   receivedAt: number
   matchedUserId: string | null
   subscriptionId: string | null
@@ -72,32 +83,38 @@ export interface Declaration extends DeclarationInput {
 
 const EMAIL_RE = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/
 
+/** Step 1: only the address. Lowercased; null when it is not an address. */
+export function parseRequestEmail(form: { get(name: string): unknown }): string | null {
+  const v = form.get('email')
+  const email = typeof v === 'string' ? v.trim().slice(0, 254).toLowerCase() : ''
+  return EMAIL_RE.test(email) ? email : null
+}
+
 function field(form: { get(name: string): unknown }, name: string, max: number): string {
   const v = form.get(name)
   return typeof v === 'string' ? v.trim().slice(0, max) : ''
 }
 
 /**
- * Read and check a cancellation or withdrawal form. Only what is needed to
- * identify the person and the contract is required (§ 312k (2) BGB): name,
- * email and the contract. A reason is asked only for an extraordinary
- * cancellation, and even then it is not required to be long.
+ * Read and check the confirmation page (§ 312k (2) BGB): name, the contract,
+ * and for a cancellation its type (with a reason when extraordinary) and the
+ * wished end. The address is not a field: it is the one the link was sent
+ * to, so it is passed in.
  */
 export function parseDeclarationForm(
   kind: DeclarationKind,
   form: { get(name: string): unknown },
   todayInBerlin: string,
+  email: string,
 ): { ok: true; input: DeclarationInput } | { ok: false; errors: Record<string, string>; input: DeclarationInput } {
   const errors: Record<string, string> = {}
   const name = field(form, 'name', 200)
-  const email = field(form, 'email', 254).toLowerCase()
   const contract = field(form, 'contract', 200)
   let cancelType: CancelType | null = null
   let reason: string | null = null
   let wishedEnd: string | null = null
 
   if (!name) errors['name'] = 'Please enter your name.'
-  if (!EMAIL_RE.test(email)) errors['email'] = 'Please enter the email address of your account.'
   if (!contract) errors['contract'] = 'Please say which contract you mean.'
 
   if (kind === 'cancel') {
@@ -273,9 +290,18 @@ function endParagraphs(d: Declaration, s: Seller, ctx: { trial: boolean; deadlin
   }
 }
 
-/** The immediate confirmation to the address given in the form (§ 312k (4), § 356a BGB). */
+/**
+ * The immediate confirmation (§ 312k (4), § 356a BGB), to the address the
+ * link went to — the account's own. When the plan is set to end later, it
+ * also says how to keep it after all.
+ */
 export function receiptEmail(d: Declaration, s: Seller, ctx: { trial: boolean; deadline?: number | null; refundText?: string | null }): Email {
   const what = d.kind === 'cancel' ? 'cancellation' : 'withdrawal'
+  const billing = `${s.baseUrl.replace(/\/$/, '')}/dashboard/settings/billing`
+  const undo =
+    d.outcome === 'scheduled' || d.outcome === 'already_scheduled' || d.outcome === 'late_withdrawal'
+      ? [`<p><strong>Changed your mind?</strong> Sign in and choose <strong>Keep my plan</strong> on your billing page before that day: <a href="${esc(billing)}">${esc(billing)}</a></p>`]
+      : []
   return email(`We received your ${what} — ${s.brandName}`, [
     `<p>${d.name ? `Hi ${esc(d.name)},` : 'Hi,'}</p>`,
     `<p>We received your ${what} on <strong>${esc(formatReceived(d.receivedAt))}</strong>. This email confirms what you sent us. Please keep it.</p>`,
@@ -283,29 +309,50 @@ export function receiptEmail(d: Declaration, s: Seller, ctx: { trial: boolean; d
     declarationRows(d),
     `<p><strong>When your contract ends</strong></p>`,
     ...endParagraphs(d, s, ctx),
+    ...undo,
     `<p>— ${esc(s.brandName)} · ${sellerLine(s)}</p>`,
   ])
 }
 
-/** To the account's own address when a matched plan was changed: what happened and how to undo it. */
-export function ownerNoticeEmail(d: Declaration, s: Seller, ctx: { trial: boolean }): Email {
-  const billing = `${s.baseUrl.replace(/\/$/, '')}/dashboard/settings/billing`
-  const via = d.kind === 'cancel' ? `${s.baseUrl.replace(/\/$/, '')}${CANCEL_PATH}` : `${s.baseUrl.replace(/\/$/, '')}${WITHDRAW_PATH}`
-  const end = d.endsAt ? formatLegalDay(d.endsAt) : null
-  const blocks = [`<p>Hi,</p>`]
-  if (d.outcome === 'withdrawn') {
-    blocks.push(
-      `<p>A withdrawal from your ${esc(s.brandName)} plan was sent through ${esc(via)} on ${esc(formatReceived(d.receivedAt))}, so <strong>your plan has ended</strong>.</p>`,
-      `<p>If this was not you, reply to this email or write to ${esc(s.supportEmail)} and we will set your plan up again.</p>`,
-    )
-  } else {
-    blocks.push(
-      `<p>A cancellation of your ${esc(s.brandName)} plan was sent through ${esc(via)} on ${esc(formatReceived(d.receivedAt))}. Your plan is now set to <strong>end on ${esc(end ?? 'the last day of the period you have paid for')}</strong>${ctx.trial ? ', when your free trial ends; you will not be charged' : ''}.</p>`,
-      `<p><strong>Changed your mind, or was this not you?</strong> Sign in and choose <strong>Keep my plan</strong> on your billing page before that day: <a href="${esc(billing)}">${esc(billing)}</a></p>`,
-    )
-  }
-  blocks.push(`<p>— ${esc(s.brandName)}</p>`)
-  return email(d.outcome === 'withdrawn' ? `Your ${s.brandName} plan has ended` : `Your ${s.brandName} plan ends on ${end ?? 'the end of this period'}`, blocks)
+/**
+ * Step 1's email, when the address has a plan: nothing has changed yet; one
+ * link to confirm (it opens the confirmation page with the button), one to
+ * keep the plan. Both open a page first, so a mail scanner that follows
+ * links cannot decide anything.
+ */
+export function requestLinkEmail(
+  kind: DeclarationKind,
+  s: Seller,
+  links: { confirm: string; keep: string },
+  requestedAt: number,
+  expiresAt: number,
+): Email {
+  const what = kind === 'cancel' ? 'cancel' : 'withdraw from'
+  const confirm = kind === 'cancel' ? 'Confirm cancellation' : 'Confirm withdrawal'
+  const btn = (href: string, label: string, primary: boolean) =>
+    `<a href="${esc(href)}" style="display:inline-block;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:bold;${primary ? 'background:#0E7C4C;color:#ffffff' : 'border:1px solid #0E7C4C;color:#0E7C4C'}">${esc(label)}</a>`
+  return email(`${confirm} — ${s.brandName}`, [
+    `<p>Hi,</p>`,
+    `<p>On ${esc(formatReceived(requestedAt))} someone asked on our website to ${what} the ${esc(s.brandName)} plan of this address. <strong>Nothing has changed yet.</strong></p>`,
+    `<p>${btn(links.confirm, confirm, true)}</p>`,
+    `<p>${confirm}: <a href="${esc(links.confirm)}">${esc(links.confirm)}</a></p>`,
+    `<p>${btn(links.keep, 'Keep my plan', false)}</p>`,
+    `<p>Keep my plan: <a href="${esc(links.keep)}">${esc(links.keep)}</a></p>`,
+    `<p>The link works once, until ${esc(formatReceived(expiresAt))}. If this was not you, you can ignore this email: your plan simply carries on.</p>`,
+    `<p>— ${esc(s.brandName)} · ${sellerLine(s)}</p>`,
+  ])
+}
+
+/** Step 1's email, when the address has no plan: say so, and where to turn. Nothing else happens. */
+export function noPlanEmail(kind: DeclarationKind, s: Seller, address: string, requestedAt: number): Email {
+  const what = kind === 'cancel' ? 'cancel' : 'withdraw from'
+  return email(`No ${s.brandName} plan found for this address`, [
+    `<p>Hi,</p>`,
+    `<p>On ${esc(formatReceived(requestedAt))} someone asked on our website to ${what} a ${esc(s.brandName)} plan for ${esc(address)}. We found no plan for this address, so nothing was changed.</p>`,
+    `<p>If your plan is under another email address, send the form again with that address. If you need help, write to <a href="mailto:${esc(s.supportEmail)}">${esc(s.supportEmail)}</a>.</p>`,
+    `<p>If this was not you, you can ignore this email.</p>`,
+    `<p>— ${esc(s.brandName)} · ${sellerLine(s)}</p>`,
+  ])
 }
 
 /** To SUPPORT_EMAIL: a declaration a person must handle (or should know about). */
