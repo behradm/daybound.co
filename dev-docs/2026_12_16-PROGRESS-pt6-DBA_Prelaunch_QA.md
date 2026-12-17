@@ -1,6 +1,6 @@
 ---
 date_created: 2026-12-16
-date_edited: 2026-12-17T14:00
+date_edited: 2026-12-17T14:30
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
 status: PROGRESS
 series: daybound-booking-app
@@ -66,6 +66,16 @@ pt3 (homepage) and pt5 (dashboard redesign) came from origin/feat/pt3-DBA_Homepa
 **Open:** Microsoft — Daybound connects Outlook / Microsoft 365 calendars, but has no "Microsoft Teams link" meeting location (only Google Meet, own link, phone, in person). Asked Behrad.
 
 ## Progress
+
+### 2026-12-17 — Claude (support email)
+
+- **State:** verified
+- **Changed:** Cloudflare Email Routing on daybound.co: destination `behrad@bonanza.design` (verified by Behrad); rules `support@daybound.co` → it (8389bbe1…) and `scheduling@daybound.co` → it (fff9ee00…); catch-all stays off (drop). Gmail "Send mail as" `support@daybound.co` through Cloudflare SMTP (`smtp.mx.cloudflare.net:465`, user `api_token`, account token with Email Sending: Edit, no expiration, created and pasted by Behrad). Behrad enabled "Allow per-user outbound gateways" in the bonanza.design Google Workspace admin to allow it.
+- **Decision (Behrad, 17.12.2026):** "forward to behrad@bonanza.design and reply go as support@? yes please" — Agentic Inbox not used.
+- **Proof:** `wrangler email routing rules list daybound.co` shows both rules; Gmail's confirmation link to support@ arrived through the forward and Behrad confirmed "success!".
+- **Owner:** Behrad
+- **Blocker:** none. Cloudflare SMTP sending is in beta (since 08.06.2026).
+- **Next:** first production publish — waiting on the admin account email address.
 
 ### 2026-12-17 — Claude (logo fix)
 
