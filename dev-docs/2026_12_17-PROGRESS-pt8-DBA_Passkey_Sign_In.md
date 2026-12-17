@@ -1,6 +1,6 @@
 ---
 date_created: 2026-12-17
-date_edited: 2026-12-17T12:00
+date_edited: 2026-12-17T12:45
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
 status: PROGRESS
 series: daybound-booking-app
@@ -11,7 +11,7 @@ progress:
   start_heading: "## Progress"
   updated_by: Claude
   summary: >
-    Build started 17.12.2026 by an agent in worktree pt8-DBA_Passkey_Sign_In. Not merged.
+    Built, Codex PASS, merged into local main (not pushed). Next: Behrad tries a real Face ID passkey on localhost.
 executive_summary: >
   Daybound signs people in only by email link or passkey (Face ID, fingerprint, device PIN).
   The "Continue with Google / Microsoft" sign-in buttons go; connecting a calendar stays.
@@ -68,6 +68,25 @@ See frontmatter `evidence`.
 - 17.12.2026, Behrad: "ok" to building passkeys now as a new pt.
 
 ## Progress
+
+### 2026-12-17 — Claude (merge)
+
+- **State:** merged into local main (not pushed, not deployed)
+- **Changed:** branch feat/pt8-DBA_Passkey_Sign_In (a6cd7fb, 757bc74, f8ba85e) merged after Codex PASS. Agent's own decisions (not in the spec): adding/removing a passkey needs a sign-in from the last 15 minutes (rename doesn't); max 10 passkeys per account; prompts valid 5 minutes; sign-in tries capped per network (30 prompts, 20 attempts per 10 minutes); old Google/Microsoft sign-in links show "no longer available"; export lists passkey names and dates only. Local database migrated (0023_passkeys).
+- **Proof:** typecheck 0; npm test 1473/1473; cli 43 + build; /login on localhost shows "Sign in with passkey" and no Google/Microsoft button. Codex verdict, verbatim:
+
+```
+=== CODEX VERDICT — ROUND 1 ===
+VERDICT: PASS
+OPEN ISSUES:
+  None found in the 3-commit diff.
+TEXT NOTES: None.
+CHAIN CHECK: Typecheck passed; 1473 app tests and 43 CLI tests passed. Migration 0023 preserved all 27 existing tables in an upgrade probe. Real browser/device acceptance and live calendar OAuth remain unverified. Tests lack direct tampered-signature, zero-counter and concurrent-request checks; the “bad signature” test actually checks a wrong origin (test/workers/passkeys.test.ts:367).
+=== END VERDICT ===
+```
+- **Owner:** Behrad
+- **Blocker:** none
+- **Next:** Behrad tries a real Face ID / Touch ID passkey on http://localhost:8787 (Settings → Account → Passkeys), then READY4QA.
 
 ### 2026-12-17 — Claude
 
