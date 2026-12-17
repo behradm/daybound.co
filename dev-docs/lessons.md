@@ -1,6 +1,9 @@
 # Lessons Learned — Daybound
 > Entries dated ≤ 2026-12-16 are compressed one-liners; full narratives in dev-docs/lessons-archive.md.
 
+### 2026-12-17 — A production-env preview reads .dev.vars.production, not .dev.vars
+`npx wrangler dev --env production` loaded only `.dev.vars.production` (pt9 Stripe preview). Put local overrides there, including `BASE_URL=http://localhost:<port>` (or the public-dev-key guard refuses to boot) and `EMAIL_PROVIDER=console`; the sign-in link is then in the dev terminal log, not at /dev/inbox.
+
 ### 2026-12-16 — Check section links beneath sticky navigation
 The old #appearance scroll margin pushed the Settings tabs under the mobile header. Keep scroll offsets on the shared section selector and check both a direct link and an in-page click at phone width.
 

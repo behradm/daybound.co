@@ -1,8 +1,8 @@
 ---
 date_created: 2026-12-17
-date_edited: 2026-12-17T15:10
+date_edited: 2026-12-17T16:00
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
-status: SCOPE
+status: PROGRESS
 series: daybound-booking-app
 part: 9
 lineage: ["DBA"]
@@ -11,8 +11,10 @@ progress:
   start_heading: "## Progress"
   updated_by: Claude
   summary: >
-    Scope opened from Behrad's decisions on 17.12.2026. Nothing built. Next: Behrad answers the open
-    questions one at a time (decided: per person, €4 a month or €3 a month billed yearly; failed payment keeps the page working with a banner; Behrad and Jarek free forever; Stripe account = Bonanza Design GmbH; VAT included for everyone. All questions closed; next: Behrad's go to build).
+    17.12.2026: Stripe payments built behind BILLING_ENABLED (off by default; live site unchanged),
+    commit c1c54c1 on feat/pt9-DBA_Stripe_Payments_And_Trial, not merged, not deployed. Tests 1546 passed.
+    Test-mode prices + portal created; a real test Checkout Session opened from the local preview.
+    Next: Behrad's answers to the open items, terms section, go-live checklist below.
 executive_summary: >
   Daybound takes payment through Behrad's Stripe account. A new customer gives card details at sign-up,
   gets 14 days free, is emailed 3 days before the trial ends, and is then charged automatically.
@@ -109,5 +111,15 @@ All open questions closed 17.12.2026.
 - **Blocker:** open questions above.
 - **Next:** Behrad says go to build (coming-soon page first, then Stripe).
 
+### 2026-12-17 — Claude (build, Stripe payments)
+
+- **State:** implemented + tested locally (not merged, not deployed)
+- **Changed:** commit c1c54c1 on `feat/pt9-DBA_Stripe_Payments_And_Trial`. Switch `BILLING_ENABLED` (off = site exactly as before). Checkout (subscription, per-person price, people adjustable, 14-day trial once per account, card always, automatic tax, billing address); `POST /webhooks/stripe` (own HMAC check, 5-min tolerance, once per event id, subscription re-read from Stripe); trial reminder email; dashboard plan gate; past-due banner; Settings → Billing + Customer Portal; closed booking page once Stripe cancels; `BILLING_EXEMPT_EMAILS`; seat job in the 5-minute cron; migration `0024_billing.sql`; `scripts/stripe-setup.mjs`; docs rows. Code: `src/core/domain/billing.ts`, `src/adapters/{stripe,billing-service,billing-env}.ts`, `src/adapters/d1/billing.ts`, `src/http/billing-routes.ts`, `src/http/pages/billing.ts`.
+- **Proof:** `npx tsc --noEmit -p .` clean; `npm test` → Tests 1546 passed (1546); cli suite 43 passed. Stripe test mode: product `daybound_person`, prices `daybound_person_monthly` (€4, month) and `daybound_person_yearly` (€36, year), both VAT inclusive, portal `bpc_1UngaDL5qpY9wco0BVMV6OuZ`; setup script re-run finds all four. Local preview (`wrangler dev --env production --port 8791`): sign-up → plan page → Stripe returned a `checkout.stripe.com` URL; session read back: subscription mode, card always, billing address required, automatic tax on, 2 people, €0 due today (trial). Portal sessions (plain and "update card") open for a test customer.
+- **Seat rule (built, Behrad to confirm):** a subscriber pays for themself + everyone in the teams they manage (owner/admin); those people need no plan; exempt people are not counted; the number follows the teams automatically (cron, within 5 minutes), so the number picked at Checkout is only the starting value.
+- **Owner:** Behrad (open items + go-live), Claude (merge after the security worktree lands; migration may be renumbered).
+- **Blocker:** terms paid-service section (scope item 7) before going live.
+- **Next:** Behrad answers the open items; go-live checklist: live keys, live prices via the setup script with `--live`, webhook endpoint + secret, `BILLING_EXEMPT_EMAILS`, open `SIGNUPS`, Stripe retry/cancel settings, then `BILLING_ENABLED=1`.
+
 ## Lessons
-None yet.
+- 2026-12-17: a `wrangler dev --env production` preview reads `.dev.vars.production`, not `.dev.vars` (see dev-docs/lessons.md).
