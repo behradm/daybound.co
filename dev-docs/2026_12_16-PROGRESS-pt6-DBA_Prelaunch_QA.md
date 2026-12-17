@@ -67,6 +67,14 @@ pt3 (homepage) and pt5 (dashboard redesign) came from origin/feat/pt3-DBA_Homepa
 
 ## Progress
 
+### 2026-12-17 — Claude (Microsoft app)
+
+- **State:** deployed (secrets live), not yet tested by Behrad
+- **Changed:** Entra app `Daybound` registered in Behrad's own directory "Default Directory" (behradbonanza.onmicrosoft.com) — NOT the Service Box or Contour client directories he is a guest in. Account types: Any Entra ID Tenant + Personal Microsoft accounts. Web redirect URIs `https://daybound.co/auth/microsoft/callback/calendar` and `http://localhost:8787/auth/microsoft/callback/calendar`. Delegated Graph permissions Calendars.ReadWrite, offline_access (+ default User.Read). Client secret `Daybound`, 730 days → expires around 17.12.2028; renew before then or Outlook connections stop. Values typed by Behrad into `~/.daybound-production-secrets.env`; first paste had Value and Secret ID swapped, fixed; pair verified with a client-credentials token request (HTTP 200, values never printed); uploaded with `wrangler secret bulk --env production` (8 secrets).
+- **Owner:** Behrad
+- **Blocker:** none. Publisher verification (Microsoft partner account) still to do before strangers see "unverified" on consent.
+- **Next:** Behrad connects an Outlook/Microsoft 365 calendar at Dashboard → Calendars.
+
 ### 2026-12-17 — Claude (Google Calendar app)
 
 - **State:** verified — Behrad connected his Google Calendar on daybound.co and booked a test: "done works like a charm" (17.12.2026)
