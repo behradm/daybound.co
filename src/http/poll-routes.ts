@@ -16,7 +16,7 @@ import { isValidEmail } from '../core/domain/booking-service.js'
 import { pollCodeEmail } from '../core/email-templates.js'
 import { bookingFootprint } from '../core/slots/engine.js'
 import { intervalToBuckets } from '../core/slots/intervals.js'
-import { isValidTimeZone, localDateString } from '../core/time/zone.js'
+import { isValidTimeZone, localDateString, parseLocalDate } from '../core/time/zone.js'
 import {
   MAX_POLL_OPTIONS,
   MAX_POLL_PARTICIPANTS,
@@ -38,7 +38,7 @@ import {
 import { errorPage, shellFoot, shellHead } from './pages/booking.js'
 import { hasPlan } from '../adapters/billing-service.js'
 import { bookingsClosedPage } from './pages/billing.js'
-import { hostPollPage, newPollPage, pollCodePage, pollPage, pollsPage, type NewPollData, type PollPageData } from './pages/polls.js'
+import { hostPollPage, newPollPage, pollCodePage, pollPage, pollsPage, pollTimes, type NewPollData, type PollPageData } from './pages/polls.js'
 
 type Env = Record<string, unknown>
 
@@ -227,17 +227,25 @@ export function mountPollDashboard(app: App, deps: PollDashboardDeps): void {
 
   async function newPollData(c: Ctx, get: (k: string) => string | undefined): Promise<NewPollData> {
     const user = c.get('user')
-    const now = ports.clock.now()
-    // A real calendar day only: 2026-02-30 parses, then breaks the day arithmetic.
-    const date = (v: string | undefined, fallback: number) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v) ? v : localDateString(fallback, user.tz))
+    const today = localDateString(ports.clock.now(), user.tz)
     const eventTypes = (await c.get('repos').eventTypes.listForUser(user.id)).filter((e) => e.active && e.ownerUserId === user.id)
-    const eventType = eventTypes.find((e) => e.id === get('et'))
-    const from = date(get('from'), now + 7 * DAY_MS)
-    const to = date(get('to'), now + 14 * DAY_MS)
-    const data: NewPollData = { ...chrome(c), eventTypes, from, to, ...(eventType ? { eventType } : {}) }
-    if (!eventType) return data
+    // Only the initial visit may default. A stale selection must never create a poll for another event type.
+    const et = get('et')
+    const eventType = et === undefined ? eventTypes[0] : eventTypes.find((e) => e.id === et)
+    // Count calendar dates, not elapsed hours. A week crossing a clock change may be 167 or 169 hours.
+    // dayRange also needs a four-digit year for the midnight just after the final day.
+    const valid = (date: string) => date >= '1000-01-01' && date < '9999-12-31' && parseLocalDate(date)
+    const start = get('from') ?? today
+    const from = valid(start) ? start : today
+    const end = get('to') ?? new Date(Date.parse(from) + 6 * DAY_MS).toISOString().slice(0, 10)
+    const to = valid(end) ? end : from
+    const data: NewPollData = { ...chrome(c), today, maxDays: MAX_RANGE_DAYS, eventTypes, from, to, eventType }
+    if (!eventType) return et === undefined ? data : { ...data, error: 'That event type is unavailable. Choose an active personal event type.' }
+    if (from !== start || to !== end) return { ...data, error: 'Choose valid dates to see your free times.' }
+    if (to < from || Date.parse(to) - Date.parse(from) >= MAX_RANGE_DAYS * DAY_MS) {
+      return { ...data, error: `Choose up to ${MAX_RANGE_DAYS} days, in order.` }
+    }
     const range = { start: dayRange(from, user.tz).start, end: dayRange(to, user.tz).end }
-    if (range.end <= range.start || range.end - range.start > (MAX_RANGE_DAYS + 1) * DAY_MS) return { ...data, error: `Choose up to ${MAX_RANGE_DAYS} days, in order.` }
     return { ...data, slots: await slots.forEventType({ eventType, hostUsers: [user], range, scope: { consistency: 'bookmark' } }) }
   }
 
@@ -264,7 +272,11 @@ export function mountPollDashboard(app: App, deps: PollDashboardDeps): void {
 
   app.get('/dashboard/polls', requireSession, async (c) => c.html(pollsPage({ ...chrome(c), polls: await c.get('repos').polls.listForHost(c.get('user').id) })))
 
-  app.get('/dashboard/polls/new', requireSession, async (c) => c.html(newPollPage(await newPollData(c, (k) => c.req.query(k)))))
+  app.get('/dashboard/polls/new', requireSession, async (c) => {
+    const data = await newPollData(c, (k) => c.req.query(k))
+    c.header('cache-control', 'private, no-store')
+    return c.html(c.req.header('X-Poll-Times') === '1' ? pollTimes(data) : newPollPage(data))
+  })
 
   app.post('/dashboard/polls', requireSession, async (c) => {
     const form = await c.req.formData()
@@ -280,10 +292,10 @@ export function mountPollDashboard(app: App, deps: PollDashboardDeps): void {
     const data = await newPollData(c, (k) => text(k, 100))
     const fail = (error: string) => c.html(newPollPage({ ...data, draft, error }), 400)
     const { eventType } = data
-    if (!eventType || !data.slots) return fail(data.error ?? 'Choose the meeting length first.')
+    if (!eventType || !data.slots) return fail(data.error ?? 'Choose an event type first.')
     if (draft.title === '') return fail('Give the meeting a name.')
-    if (draft.starts.length < 2) return fail('Tick at least two times.')
-    if (draft.starts.length > MAX_POLL_OPTIONS) return fail(`Tick ${MAX_POLL_OPTIONS} times at most.`)
+    if (draft.starts.length < 2) return fail('Choose at least two times.')
+    if (draft.starts.length > MAX_POLL_OPTIONS) return fail(`Choose up to ${MAX_POLL_OPTIONS} times.`)
     // The same check a booking would run, now rather than after the votes are in.
     const free = new Set(data.slots.map((s) => s.start))
     if (draft.starts.some((t) => !free.has(t))) return fail('One of those times is no longer free. The list below is up to date.')

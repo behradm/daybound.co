@@ -131,6 +131,115 @@ beforeAll(async () => {
   } as never)
 })
 
+describe('poll builder', () => {
+  const fragment = (query: string, session = cookie) => app.fetch(new Request(`${BASE}/dashboard/polls/new?${query}`, {
+    headers: { cookie: session, 'X-Poll-Times': '1' }, redirect: 'manual',
+  }))
+  const startsIn = (html: string) => [...html.matchAll(/<input\b(?=[^>]*name="start")[^>]*value="(\d+)"/g)].map((m) => Number(m[1]))
+  const plusDays = (date: string, n: number) => new Date(Date.parse(date) + n * 86_400_000).toISOString().slice(0, 10)
+
+  it('explains polls before the first one, then opens the real poll and puts sharing first', async () => {
+    const home = async () => (await get('/dashboard/polls', cookie)).text()
+    const intro = await home()
+    expect(intro).toContain('Find a time that works for everyone')
+    expect(intro).toContain('Only you see the votes')
+    expect(intro).toContain('href="/dashboard/polls/new"')
+
+    const id = await createPoll(await freeStarts(2))
+    const list = await home()
+    expect(list).not.toContain('Design review')
+    expect(list).toContain(`href="/dashboard/polls/${id}"`)
+    expect(list).toContain('Investor meeting')
+    const poll = await (await get(`/dashboard/polls/${id}`, cookie)).text()
+    expect(poll).toContain('Your poll is ready')
+    expect(poll).toContain('aria-label="Poll link"')
+    expect(poll.indexOf('aria-label="Poll link"')).toBeLessThan(poll.indexOf('Proposed times'))
+    expect(poll).not.toContain('0 of 0 answered')
+    expect(poll).not.toContain('Book and invite 0')
+  })
+
+  it('gives a host with no active event type a direct way to set one up', async () => {
+    await db.prepare('UPDATE event_types SET active = 0 WHERE id = ?').bind(ET).run()
+    try {
+      const html = await (await get('/dashboard/polls/new', cookie)).text()
+      expect(html).toContain('href="/dashboard/event-types/new"')
+      expect(html).not.toContain('Create poll link')
+    } finally {
+      await db.prepare('UPDATE event_types SET active = 1 WHERE id = ?').bind(ET).run()
+    }
+  })
+
+  it('opens on real availability for seven host-local dates, then refreshes just the times', async () => {
+    const today = day(Date.now())
+    const html = await (await get('/dashboard/polls/new', cookie)).text()
+    const first = startsIn(html)
+    expect(first.length).toBeGreaterThan(1)
+    expect([today, plusDays(today, 1)]).toContain(day(first[0]!))
+    expect(day(first.at(-1)!)).toBe(plusDays(today, 6))
+    const from = plusDays(today, 7)
+    const res = await fragment(`et=${ET}&from=${from}`)
+    expect(res.status).toBe(200)
+    expect(res.headers.get('cache-control')).toContain('no-store')
+    const times = await res.text()
+    expect(times).toContain('data-poll-times')
+    expect(times).not.toContain('name="csrf"')
+    const next = startsIn(times)
+    expect(day(next[0]!)).toBe(from)
+    expect(day(next.at(-1)!)).toBe(plusDays(from, 6))
+
+    // Both weeks' options go back through the same authoritative slot check.
+    const created = await hostPost('/dashboard/polls', [
+      ['title', 'Planning'], ['et', ET], ['from', today], ['to', plusDays(from, 6)],
+      ['start', String(first.at(-1))], ['start', String(next[0])],
+    ])
+    expect(created.status).toBe(302)
+    const id = created.headers.get('location')!.split('/').pop()!
+    const poll = await ports.repositories({ consistency: 'bookmark' }).polls.byId(id)
+    expect(poll?.options).toEqual([first.at(-1), next[0]])
+  })
+
+  it('requires a session and never falls back to another event when the selection becomes unavailable', async () => {
+    expect((await fragment('', '')).status).toBe(302)
+    const times = await (await fragment('et=missing')).text()
+    expect(times).toContain('That event type is unavailable')
+    expect(startsIn(times)).toEqual([])
+    const res = await hostPost('/dashboard/polls', [['title', 'Pick a time']])
+    expect(res.status).toBe(400)
+    expect(await res.text()).toContain('That event type is unavailable')
+  })
+
+  it('counts calendar days inclusively on both sides of daylight saving changes', async () => {
+    for (const from of ['2027-03-01', '2027-10-25']) {
+      const request = (n: number) => `from=${from}&to=${plusDays(from, n)}`
+      expect(await (await fragment(request(20))).text()).not.toContain('Choose up to 21 days')
+      expect(await (await fragment(request(21))).text()).toContain('Choose up to 21 days')
+      const res = await hostPost('/dashboard/polls', [['et', ET], ['from', from], ['to', plusDays(from, 21)]])
+      expect(res.status).toBe(400)
+      expect(await res.text()).toContain('Choose up to 21 days')
+    }
+    expect(await (await fragment('from=2027-02-31')).text()).toContain('Choose valid dates')
+  })
+
+  it('rechecks the selection and preserves the draft when the host needs to fix it', async () => {
+    const start = (await freeStarts(1))[0]!
+    const from = day(start)
+    const body: Body = [['et', ET], ['from', from], ['to', plusDays(from, 2)], ['title', 'Board & team'], ['start', String(start)]]
+    const submit = async (...extra: Body) => {
+      const res = await hostPost('/dashboard/polls', [...body, ...extra])
+      expect(res.status).toBe(400)
+      return res.text()
+    }
+    expect(await submit()).toContain('Choose at least two times')
+    const stale = await submit(['start', String(start + 1)])
+    expect(stale).toContain('no longer free')
+    expect(stale).toContain('Board &amp; team')
+    expect(startsIn(stale)).toContain(start)
+    expect(startsIn(stale)).not.toContain(start + 1)
+    const more = Array.from({ length: 40 }, (_, i): [string, string] => ['start', String(start + (i + 1) * 3_600_000)])
+    expect(await submit(...more)).toContain('Choose up to 40 times')
+  })
+})
+
 describe('meeting polls', () => {
   it('offers times, collects proven votes, books one meeting for everyone, and cancels it for everyone', async () => {
     const starts = await freeStarts(3)

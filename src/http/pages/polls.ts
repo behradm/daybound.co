@@ -2,16 +2,19 @@
  * Poll pages: the one a guest votes on, and the host's three.
  *
  * The guest page shows no other guest: no names, no counts, no tiers. Every
- * form works without script; the one script only corrects the time zone.
+ * form works without script. Host tools progressively enhance those forms.
  */
 
+import { appIcon } from './dashboard-icons.js'
+import { pollExtras } from './poll-extras.js'
+import { pollIntro } from './poll-intro.js'
 import type { DashboardChrome } from './dashboard.js'
 import { copyButton, csrfField, dashboardShell } from './dashboard.js'
 import { avatarHtml, escapeHtml, locationLabel, shellFoot, shellHead, timezoneOptionsHtml } from './booking.js'
 import type { EventType, Slot, User } from '../../core/domain/types.js'
 import type { Poll, PollParticipant, PollResponse, RankedOption } from '../../core/domain/polls.js'
 import { MAX_POLL_OPTIONS } from '../../core/domain/polls.js'
-import { formatInZone, localDateString, offsetLabel } from '../../core/time/zone.js'
+import { formatInZone, localDatesBetween, localDateString, offsetLabel, toWallClock } from '../../core/time/zone.js'
 
 const dayLabel = (t: number, tz: string) => formatInZone(t, tz, { weekday: 'long', month: 'long', day: 'numeric' })
 const shortDay = (t: number, tz: string) => formatInZone(t, tz, { weekday: 'short', month: 'short', day: 'numeric' })
@@ -21,7 +24,8 @@ function byDay(starts: number[], tz: string): number[][] {
   const days = new Map<string, number[]>()
   for (const t of starts) {
     const key = localDateString(t, tz)
-    days.set(key, [...(days.get(key) ?? []), t])
+    if (!days.has(key)) days.set(key, [])
+    days.get(key)!.push(t)
   }
   return [...days.values()]
 }
@@ -152,27 +156,31 @@ export function pollCodePage(d: PollPageData & { email: string; response: PollRe
 // Host
 // ---------------------------------------------------------------------------
 
+const pollStyle = '<link rel="stylesheet" href="/daybound/polls.css">'
+const pollBack = `<a class="pl-back" href="/dashboard/polls">${appIcon('next', 16)}Polls</a>`
+
 export function pollsPage(d: DashboardChrome & { polls: Poll[] }): string {
   const label = { open: 'Open', booking: 'Booking', booked: 'Booked', closed: 'Closed' }
-  return (
-    dashboardShell.top(d, 'Polls', 'polls') +
-    `<h1>Polls</h1>
-<p class="pu-muted">Offer several times, let everyone mark what suits them, then pick one.</p>
-<p><a class="pu-btn" href="/dashboard/polls/new">New poll</a></p>
-${
-  d.polls.length === 0
-    ? ''
-    : `<section class="pu-card"><table class="pu-dash-table" style="min-width:0"><tbody>${d.polls
-        .map((p) => `<tr><td><a href="/dashboard/polls/${p.id}">${escapeHtml(p.title)}</a></td><td>${p.options.length} times</td><td>${label[p.status]}</td></tr>`)
-        .join('')}</tbody></table></section>`
-}` +
-    dashboardShell.bottom(d.brandName)
-  )
+  const action = `<a class="pu-btn" href="/dashboard/polls/new">${appIcon('plus')}New poll</a>`
+  const list = d.polls.map((p) => {
+    const dates = byDay(p.options, d.user.tz)
+    return `<li><a href="/dashboard/polls/${escapeHtml(p.id)}">
+      <span class="pl-row-icon">${appIcon('polls', 21)}</span>
+      <span><strong>${escapeHtml(p.title)}</strong>
+        <small>${p.options.length} times · ${dates.length} ${dates.length === 1 ? 'day' : 'days'}</small></span>
+      <span class="pl-state" data-state="${p.status}">${label[p.status]}</span>${appIcon('next')}
+    </a></li>`
+  }).join('')
+  return dashboardShell.top(d, 'Polls', 'polls', true) + pollStyle +
+    `<div class="pl-home"><header><h1>Polls</h1>${list ? action : ''}</header>
+    ${list ? `<ul class="pl-list">${list}</ul>` : pollIntro()}</div>` + dashboardShell.bottom(d.brandName)
 }
 
 export interface NewPollData extends DashboardChrome {
   eventTypes: EventType[]
   eventType?: EventType
+  today: string
+  maxDays: number
   from: string
   to: string
   slots?: Slot[]
@@ -180,43 +188,154 @@ export interface NewPollData extends DashboardChrome {
   error?: string
 }
 
-export function newPollPage(d: NewPollData): string {
+const eventFacts = (e: EventType) => [`${e.durationMinutes} min`, escapeHtml(locationLabel(e))].filter(Boolean).join(' · ')
+
+function eventChoice(e: EventType, selected: boolean): string {
+  const facts = eventFacts(e)
+  const title = e.title.trim().toLowerCase().replace(/\s/g, '') === `${e.durationMinutes}min` ? '' : escapeHtml(e.title)
+  return `<option value="${escapeHtml(e.id)}" data-facts="${facts}"${selected ? ' selected' : ''}>${[title, facts].filter(Boolean).join(' · ')}</option>`
+}
+
+/** The exact same calendar is returned for a full page and for week navigation.
+ * Calendar keys are host-local dates. Values submitted for a vote are instants. */
+export function pollTimes(d: NewPollData): string {
   const tz = d.user.tz
+  const error = d.error ? `<p class="pu-err" role="alert">${escapeHtml(d.error)}</p>` : ''
+  if (!d.eventType || !d.slots) return `<div data-poll-times>${error}</div>`
+
+  const days = localDatesBetween(Date.parse(d.from), Date.parse(d.to), 'UTC')
+  const slots = new Map(byDay(d.slots.map((s) => s.start), tz).map((day) => [localDateString(day[0]!, tz), day]))
+  const stamp = (date: string, opts: Intl.DateTimeFormatOptions) => formatInZone(Date.parse(date), 'UTC', opts)
+  const dayButtons = days.map((date) => {
+    const free = slots.has(date)
+    const name = dayLabel(Date.parse(date), 'UTC')
+    return `<button type="button" data-day="${date}"${free ? ` aria-controls="day-${date}"` : ''} aria-pressed="false"
+      aria-label="${escapeHtml(name)}${free ? '' : ', no free times'}"${free ? '' : ' disabled'}>
+      <span>${stamp(date, { weekday: 'short' })}</span><b>${Number(date.slice(-2))}</b><i></i>
+    </button>`
+  }).join('')
+
+  const panels = days.map((date) => {
+    const starts = slots.get(date)
+    if (!starts) return ''
+    const groups = new Map<string, number[]>()
+    const times = new Map<number, string>()
+    const seen = new Set<string>()
+    const repeats = new Set<string>()
+    for (const t of starts) {
+      const hour = toWallClock(t, tz).hour
+      const part = hour < 12 ? 'Morning' : hour < 17 ? 'Afternoon' : 'Evening'
+      if (!groups.has(part)) groups.set(part, [])
+      groups.get(part)!.push(t)
+      const time = clock(t, tz)
+      if (seen.has(time)) repeats.add(time)
+      seen.add(time)
+      times.set(t, time)
+    }
+    const option = (t: number) => {
+      // The repeated hour when the clocks go back needs an explicit offset.
+      const time = times.get(t)!
+      const text = escapeHtml(repeats.has(time) ? `${time} ${offsetLabel(t, tz)}` : time)
+      return `<label><input class="pu-sr" type="checkbox" name="start" value="${t}"${d.draft?.starts.includes(t) ? ' checked' : ''}>
+        <span>${appIcon('tick', 14)}<span>${text}</span></span></label>`
+    }
+    return `<section class="pl-day" data-date="${date}" data-label="${escapeHtml(shortDay(starts[0]!, tz))}" id="day-${date}">
+      <h3>${escapeHtml(dayLabel(starts[0]!, tz))}</h3>
+      ${[...groups].map(([part, group]) => `<fieldset><legend>${part}</legend>
+        <div class="pl-hours">${group.map(option).join('')}</div></fieldset>`).join('')}
+    </section>`
+  }).join('')
+
+  const first = days[0]!
+  const last = days.at(-1)!
+  const month = (date: string) => stamp(date, { month: 'short' })
+  const caption = first.slice(0, 7) === last.slice(0, 7)
+    ? stamp(first, { month: 'long', year: 'numeric' })
+    : `${month(first)}${first.slice(0, 4) === last.slice(0, 4) ? '' : ' ' + first.slice(0, 4)} – ${month(last)} ${last.slice(0, 4)}`
+  return `<div data-poll-times data-from="${first}" data-to="${last}" data-event="${escapeHtml(d.eventType.id)}">
+    ${error}
+    <div class="pl-calendar-nav" hidden>
+      <button type="button" class="pl-month" aria-controls="pl-range" aria-expanded="false" title="Choose dates">
+        ${appIcon('bookings', 16)}${caption}
+      </button>
+      <button type="button" data-move="today">Today</button>
+      <button type="button" data-move="-7" aria-label="Previous week"${first <= d.today ? ' disabled' : ''}>${appIcon('next')}</button>
+      <button type="button" data-move="7" aria-label="Next week">${appIcon('next')}</button>
+    </div>
+    <div class="pl-dates" hidden>${dayButtons}</div>
+    ${d.slots.length ? panels : `<p class="pl-none">No free times here. Try another week or <a href="/dashboard/availability">check your availability</a>.</p>`}
+  </div>`
+}
+
+export function newPollPage(d: NewPollData): string {
   const v = d.draft ?? { title: '', message: '', places: '', invitees: '', starts: [] }
-  const picker =
-    d.eventTypes.length === 0
-      ? '<p>Create a personal event type first. The poll takes its length and location from it.</p>'
-      : `<form method="get" action="/dashboard/polls/new" class="pu-card">
-  <label for="et" style="margin-top:0">Meeting length and location</label>
-  <select id="et" name="et">${d.eventTypes.map((e) => `<option value="${escapeHtml(e.id)}"${e.id === d.eventType?.id ? ' selected' : ''}>${escapeHtml(e.title)}: ${e.durationMinutes} min, ${escapeHtml(locationLabel(e))}</option>`).join('')}</select>
-  <div style="display:flex;gap:1rem;flex-wrap:wrap"><div><label for="from">From</label><input id="from" type="date" name="from" value="${d.from}" required></div>
-  <div><label for="to">To</label><input id="to" type="date" name="to" value="${d.to}" required></div></div>
-  <p style="margin:1rem 0 0"><button class="pu-btn pu-btn-ghost" type="submit">Show my free times</button></p></form>`
-  const form =
-    d.eventType && d.slots
-      ? d.slots.length === 0
-        ? '<p class="pu-notice">No free times on these days. Try other dates, or check your availability.</p>'
-        : `<form method="post" action="/dashboard/polls" class="pu-card" style="margin-top:1.25rem">
-  ${csrfField(d.csrf)}<input type="hidden" name="et" value="${escapeHtml(d.eventType.id)}"><input type="hidden" name="from" value="${d.from}"><input type="hidden" name="to" value="${d.to}">
-  <h2 style="margin-top:0">Which times can you do?</h2>
-  <p class="pu-muted">Your time zone: ${escapeHtml(tz.replace(/_/g, ' '))} (${escapeHtml(offsetLabel(d.slots[0]!.start, tz))}). Up to ${MAX_POLL_OPTIONS}. They are held for this poll until you book or close it.</p>
-  ${byDay(d.slots.map((s) => s.start), tz)
-    .map((day) => `<h3 class="pu-poll-day">${escapeHtml(dayLabel(day[0]!, tz))}</h3><div class="pu-check-grid">${day
-      .map((t) => `<label class="pu-check"><input type="checkbox" name="start" value="${t}"${v.starts.includes(t) ? ' checked' : ''}> ${escapeHtml(clock(t, tz))}</label>`)
-      .join('')}</div>`)
-    .join('')}
-  <label for="title">Meeting name, as guests see it</label><input id="title" name="title" required maxlength="120" value="${escapeHtml(v.title)}">
-  <label for="message">Message (optional)</label><textarea id="message" name="message" maxlength="1000">${escapeHtml(v.message)}</textarea>
-  <label for="places">Places to vote on, one per line (optional)</label><textarea id="places" name="places" placeholder="Video call&#10;In person, Boca Raton">${escapeHtml(v.places)}</textarea>
-  <label for="invitees">Who you are inviting, one per line (optional)</label><textarea id="invitees" name="invitees" placeholder="* Anna Smith, anna@example.com&#10;Ben Lee, ben@example.com">${escapeHtml(v.invitees)}</textarea>
-  <p class="pu-muted" style="font-size:.8125rem">Put * before anyone the meeting cannot happen without. Guests never see this list. Nothing is sent from here: you share the link yourself.</p>
-  <p style="margin-top:1.25rem"><button class="pu-btn" type="submit">Create the link</button></p></form>`
-      : ''
-  return (
-    dashboardShell.top(d, 'New poll', 'polls') +
-    `<h1>New poll</h1>${d.error ? `<p class="pu-err" role="alert">${escapeHtml(d.error)}</p>` : ''}${picker}${form}` +
-    dashboardShell.bottom(d.brandName)
-  )
+  const head = dashboardShell.top(d, 'New poll', 'polls', true) + pollStyle +
+    `<link rel="stylesheet" href="/daybound/poll-extras.css">
+    <div class="pl-builder">${pollBack}<h1>New poll</h1>`
+  const foot = '</div>' + dashboardShell.bottom(d.brandName)
+  if (!d.eventTypes.length) {
+    return head + `<section class="pl-setup"><h2>Start with an event type</h2>
+      <p>Your poll uses a personal event type for its meeting length, location and free times.</p>
+      <a class="pu-btn" href="/dashboard/event-types/new">${appIcon('plus')}New event type</a></section>` + foot
+  }
+  const zone = escapeHtml(d.user.tz.replace(/_/g, ' '))
+  // The standalone GET form also lets a host fetch a different range without JS.
+  return head + `<form id="pl-search" method="get" action="/dashboard/polls/new"></form>
+    <form id="pl-form" method="post" action="/dashboard/polls" data-today="${d.today}" data-limit="${MAX_POLL_OPTIONS}" data-days="${d.maxDays}">
+      ${csrfField(d.csrf)}
+      <input type="hidden" name="et" value="${escapeHtml(d.eventType?.id ?? '')}">
+      <input type="hidden" name="from" value="${d.from}"><input type="hidden" name="to" value="${d.to}">
+      <div class="pl-editor">
+        <div class="pl-fields">
+          <div><label for="title">Meeting name</label>
+            <input id="title" name="title" required maxlength="120" placeholder="Design review" value="${escapeHtml(v.title)}"></div>
+          <div><label for="et">Event type</label>
+            <select id="et" form="pl-search" name="et" required>
+              ${!d.eventType ? '<option value="" disabled>Choose an event type</option>' : ''}
+              ${d.eventTypes.map((e) => eventChoice(e, e.id === d.eventType?.id)).join('')}
+            </select></div>
+        </div>
+        <div class="pl-picker">
+          <header><h2>Choose times</h2><span>${appIcon('globe', 15)}${zone}</span></header>
+          <div id="pl-range" class="pl-range">
+            <label>From<input type="date" form="pl-search" name="from" min="${d.today}" value="${d.from}" required></label>
+            <label>To<input type="date" form="pl-search" name="to" min="${d.today}" value="${d.to}" required></label>
+            <button type="submit" form="pl-search" class="pu-btn pu-btn-ghost">Show free times</button>
+            <button type="button" data-cancel-range hidden>Cancel</button>
+            <small>Choose a range of up to ${d.maxDays} days.</small>
+          </div>
+          <p data-feedback role="status"></p>
+          ${pollTimes(d)}
+        </div>
+        <div class="pl-options">
+          <h2>More options <span>Optional</span></h2>
+          <details class="pl-extra"${v.message ? ' open' : ''}>
+            <summary>${appIcon('message')}Message to guests</summary>
+            <label for="message" class="pu-sr">Message to guests</label>
+            <textarea id="message" name="message" rows="3" maxlength="1000" placeholder="What should everyone know before they vote?">${escapeHtml(v.message)}</textarea>
+          </details>
+          ${pollExtras(v)}
+        </div>
+      </div>
+      <aside class="pl-review" id="poll-summary" aria-label="Poll summary">
+        <div class="pl-cover" aria-hidden="true"></div>
+        <div class="pl-recap">
+          <h2 data-title>${escapeHtml(v.title || 'Your poll')}</h2>
+          <p data-summary-facts>${d.eventType ? eventFacts(d.eventType) : ''}</p>
+          <div class="pl-count" hidden>
+            <strong aria-live="polite"></strong><button type="button" data-clear>Clear all</button>
+          </div>
+          <div data-picks></div>
+          <p data-guide>Choose at least two times, up to ${MAX_POLL_OPTIONS} over ${d.maxDays} days.</p>
+          <p class="pl-hold">Creating a link holds these times until you book or close the poll.</p>
+          <button type="submit" class="pu-btn">${appIcon('connections')}Create poll link</button>
+          <p class="pl-note">You share the link. No emails are sent yet.</p>
+        </div>
+      </aside>
+      <a href="#poll-summary" class="pl-jump" hidden><span></span>Review poll ${appIcon('next', 16)}</a>
+    </form>
+    <script type="module" src="/daybound/poll-extras.js"></script>
+    <script type="module" src="/daybound/polls.js"></script>` + foot
 }
 
 export interface HostPollData extends DashboardChrome {
@@ -271,7 +390,7 @@ export function hostPollPage(d: HostPollData): string {
     `${minutes} min`,
     d.eventType ? escapeHtml(locationLabel(d.eventType)) : null,
     `${poll.options.length} times`,
-    `times in ${escapeHtml(tz.replace(/_/g, ' '))}`,
+    escapeHtml(tz.replace(/_/g, ' ')),
   ].filter(Boolean).join(' · ')
 
   const row = (t: number) => {
@@ -301,7 +420,7 @@ export function hostPollPage(d: HostPollData): string {
 
   const board = `<section class="pu-card pu-pl-board" aria-label="Times">
   <h2>Times</h2>
-  ${answered.length === 0 ? '<p class="pu-muted pu-pl-hint">No answers yet. Times fill in here as people answer; the best one rises to the top of the booking panel.</p>' : ''}
+  ${answered.length === 0 ? '<p class="pu-muted pu-pl-hint">Nobody voted in this poll.</p>' : ''}
   ${byDay(poll.options, tz).map((day) => `<h3 class="pu-pl-day">${escapeHtml(dayLabel(day[0]!, tz))}</h3>${day.map(row).join('')}`).join('')}
   ${
     poll.places.length > 0
@@ -311,24 +430,20 @@ export function hostPollPage(d: HostPollData): string {
 </section>`
 
   const share = open
-    ? `<section class="pu-card pu-pl-side">
-  <h2>Share</h2>
+    ? `<section class="pl-share">
+  <div><h2>${answered.length ? 'Share your poll' : 'Your poll is ready'}</h2>
+    <p>Send this link to your guests. <a href="${escapeHtml(url)}" target="_blank" rel="noopener">Preview poll ${appIcon('preview', 13)}</a></p></div>
   <div class="pu-url"><input class="pu-url-input" readonly value="${escapeHtml(url)}" aria-label="Poll link">${copyButton(url)}</div>
-  <p class="pu-pl-hint"><a href="${escapeHtml(url)}" target="_blank" rel="noopener">See it as a guest</a> · guests confirm their email with a code</p>
 </section>`
     : ''
 
-  const book = open
+  const book = open && best !== null
     ? `<form id="pu-book" method="post" action="/dashboard/polls/${poll.id}/book" class="pu-card pu-pl-side">${csrfField(d.csrf)}
-  <h2>Book it</h2>
-  ${
-    best !== null
-      ? `<p class="pu-pl-pick">Pick a time on the left. Best so far: <strong>${escapeHtml(shortDay(best, tz))}, ${escapeHtml(clock(best, tz))}</strong></p>`
-      : '<p class="pu-pl-pick pu-muted">Available once someone answers.</p>'
-  }
+  <h2>Book the meeting</h2>
+  <p class="pu-pl-pick">The best match is <strong>${escapeHtml(shortDay(best, tz))}, ${escapeHtml(clock(best, tz))}</strong>. You can select a different time.</p>
   <label for="address">Meeting in person? Address</label>
   <input id="address" name="address" maxlength="300" placeholder="Empty: ${escapeHtml(d.eventType ? locationLabel(d.eventType) : 'the usual place')}">
-  <button class="pu-btn pu-pl-go" type="submit"${answered.length === 0 ? ' disabled' : ''}>Book and invite ${total}</button>
+  <button class="pu-btn pu-pl-go" type="submit">Book and invite ${total}</button>
   <p class="pu-pl-hint">Everyone in People gets an invitation, answered or not. Nobody sees the others' addresses.</p>
 </form>`
     : ''
@@ -361,26 +476,31 @@ export function hostPollPage(d: HostPollData): string {
       ? ''
       : `<form method="post" action="/dashboard/polls/${poll.id}/people" class="pu-card pu-pl-people">${csrfField(d.csrf)}
   <h2>People</h2>
-  <p class="pu-pl-hint">Importance is yours alone: guests never see it. A personal link lets someone answer without the email code; send it only to them.</p>
+  <p class="pu-pl-hint">Only you can see these priorities. Personal links skip email verification. Share each one only with its recipient.</p>
   <ul>${participants.map(person).join('')}</ul>
   <noscript><button class="pu-btn pu-btn-ghost" type="submit">Save importance</button></noscript>
 </form>`
 
   return (
-    dashboardShell.top(d, poll.title, 'polls') +
-    `<p class="pu-muted" style="margin:0 0 .5rem;font-size:.875rem"><a href="/dashboard/polls">&larr; Polls</a></p>
+    dashboardShell.top(d, poll.title, 'polls') + pollStyle + pollBack +
+    `
 <header class="pu-pl-head">
   <div><h1>${escapeHtml(poll.title)}</h1><p class="pu-muted">${facts}</p></div>
   ${status}
 </header>
 ${d.error ? `<p class="pu-err" role="alert">${escapeHtml(d.error)}</p>` : ''}
-<div class="pu-pl-progress" aria-label="${answered.length} of ${total} answered"><span style="width:${pct(answered.length)}%"></span></div>
-<p class="pu-pl-hint">${answered.length} of ${total} answered</p>
-${booked}
-<div class="pu-pl-layout">
+${share}${booked}
+${total ? `<div class="pu-pl-progress" aria-label="${answered.length} of ${total} answered"><span style="width:${pct(answered.length)}%"></span></div>
+<p class="pu-pl-hint">${answered.length} of ${total} answered</p>` : ''}
+${open && !answered.length ? `<section class="pl-wait">
+  <h2>Proposed times</h2><p>Once a guest votes, you can compare replies and book the meeting.</p>
+  ${byDay(poll.options, tz).map((day) => `<div><h3>${escapeHtml(shortDay(day[0]!, tz))}</h3>
+    ${day.map((t) => `<span>${escapeHtml(clock(t, tz))}</span>`).join('')}</div>`).join('')}
+  ${poll.places.length ? `<p>Places to vote on · ${poll.places.map(escapeHtml).join(' · ')}</p>` : ''}
+</section>${people}` : `<div class="pu-pl-layout">
   <div class="pu-pl-main">${board}${people}</div>
-  <aside class="pu-pl-aside">${share}${book}</aside>
-</div>
+  ${book ? `<aside class="pu-pl-aside">${book}</aside>` : ''}
+</div>`}
 ${open ? `<form method="post" action="/dashboard/polls/${poll.id}/close" class="pu-pl-close">${csrfField(d.csrf)}<button class="pu-btn-plain" type="submit">Close the poll without booking</button></form>` : ''}` +
     dashboardShell.bottom(d.brandName)
   )
