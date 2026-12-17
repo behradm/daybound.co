@@ -26,7 +26,7 @@ solutions: >
   PROGRESS → agent walkthrough in Playwright (desktop + iPhone 15 profile), fixes with
   tests on feat/pt6-DBA_Prelaunch_QA; then Google/Microsoft keys; then go live.
 related_files:
-  - dev-docs/2026_12_16-PROGRESS-pt8-DBA_Passkey_Sign_In.md
+  - dev-docs/2026_12_17-PROGRESS-pt8-DBA_Passkey_Sign_In.md
   - dev-docs/2026_12_16-READY4QA-pt1-Daybound_Booking_App.md
   - dev-docs/2026_12_16-READY4QA-pt2-DBA_Looks_And_Embeds.md
   - dev-docs/2026_12_16-READY4QA-pt3-DBA_Homepage.md
