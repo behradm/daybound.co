@@ -7,7 +7,7 @@ series: daybound-booking-app
 part: 8
 lineage: ["DBA"]
 progress:
-  start_line: 70
+  start_line: 72
   start_heading: "## Progress"
   updated_by: Claude
   summary: >
@@ -35,6 +35,7 @@ related_files:
   - dev-docs/2026_12_16-READY4QA-pt5-DBA_App.md
   - dev-docs/2026_12_16-PROGRESS-pt6-DBA_Prelaunch_QA.md
   - dev-docs/2026_12_17-SCOPE-pt9-DBA_Stripe_Payments_And_Trial.md
+  - dev-docs/2026_12_17-PROGRESS-pt10-DBA_Sign_In.md
 claude_plans: []
 tags: [dev-docs, sign-in, passkeys, security]
 ---
