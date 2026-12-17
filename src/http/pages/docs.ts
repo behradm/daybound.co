@@ -197,6 +197,18 @@ ${pre(`npm run migrate\nnpm run deploy`)}
   <strong>your own</strong> OAuth application. That is more setup than a
   hosted service, and it is also why no one else can see your calendar
   data.</p>
+<p>Google and Microsoft are used <strong>only to connect calendars</strong>.
+  Nobody signs in through them: people sign in with an email link or a
+  passkey (Face ID, a fingerprint or the device PIN, added under Settings
+  &rarr; Account). If you set up an older version, the
+  <code>purpose=identity</code> and <code>/callback/identity</code> redirect
+  URIs and Microsoft's <code>xms_edov</code> claim are no longer used; you can
+  remove them.</p>
+<p class="pu-muted">Passkeys are tied to the host name in
+  <code>BASE_URL</code>. Move the instance to another domain and existing
+  passkeys stop working there: people sign in with the email link and add a
+  new one. A passkey made on <code>http://localhost</code> never works on your
+  real domain, by design.</p>
 
 <h3>Google</h3>
 <ol>
@@ -204,12 +216,10 @@ ${pre(`npm run migrate\nnpm run deploy`)}
     create a project and enable the Google Calendar API.</li>
   <li>Configure the OAuth consent screen. While it is unverified you can add
     up to 100 test users, which is plenty for a team.</li>
-  <li>Create an OAuth client ID of type <em>Web application</em> with both
-    redirect URIs below registered &mdash; sign-in and calendar connect are
-    deliberately separate flows, so a leaked code for one can never be
-    exchanged against the other's endpoint:</li>
+  <li>Create an OAuth client ID of type <em>Web application</em> with this
+    redirect URI registered:</li>
 </ol>
-${pre(`https://<your-worker-url>/auth/google/callback?purpose=identity\nhttps://<your-worker-url>/auth/google/callback?purpose=calendar`)}
+${pre(`https://<your-worker-url>/auth/google/callback?purpose=calendar`)}
 <ol start="4">
   <li>Set the credentials.</li>
 </ol>
@@ -230,12 +240,10 @@ ${pre(`npx wrangler secret put GOOGLE_CLIENT_ID\nnpx wrangler secret put GOOGLE_
   <li>Entra's registration screen only accepts one redirect URI and rejects
     one with a query string. Register with a bare placeholder URI first
     (<code>.../auth/microsoft/callback</code>), then on the
-    <strong>Authentication</strong> blade add both real URIs and remove the
+    <strong>Authentication</strong> blade add the real URI and remove the
     placeholder:</li>
 </ol>
-${pre(`https://<your-worker-url>/auth/microsoft/callback/identity\nhttps://<your-worker-url>/auth/microsoft/callback/calendar`)}
-<p class="pu-muted">Also on that blade, enable <strong>ID tokens</strong>
-  under "Implicit grant and hybrid flows" &mdash; the identity flow needs it.</p>
+${pre(`https://<your-worker-url>/auth/microsoft/callback/calendar`)}
 <ol start="3">
   <li>Grant delegated Graph permissions (<strong>API permissions</strong>
     &rarr; Add a permission &rarr; Microsoft Graph &rarr; Delegated):
@@ -387,7 +395,7 @@ ${pre(`git pull\nnpm run migrate\nnpm run deploy`)}
   calendar content.</p>
 
 <h2>Troubleshooting</h2>
-<p><strong>"unverified app" on Google sign-in.</strong> Expected until
+<p><strong>"unverified app" when connecting a Google calendar.</strong> Expected until
   Google finishes verification. Add yourself as a test user on the consent
   screen.</p>
 <p><strong>Emails are not arriving.</strong> With no

@@ -76,6 +76,15 @@ describe('docsSelfHostingPage', () => {
     expect(html).toContain('MICROSOFT_CLIENT_ID')
   })
 
+  it('registers only the calendar redirect URIs; sign-in is email link or passkey (pt8)', () => {
+    expect(html).toContain('https://&lt;your-worker-url&gt;/auth/google/callback?purpose=calendar')
+    expect(html).toContain('https://&lt;your-worker-url&gt;/auth/microsoft/callback/calendar')
+    // Named once, in prose, as an old URI to remove; never inside a code block to register.
+    expect(html).not.toMatch(/<code>https:[^<]*callback(\?purpose=|\/)identity/)
+    expect(html).toContain('only to connect calendars')
+    expect(html).toContain('passkey')
+  })
+
   it('renders code blocks with the .pu-pre class for code styling', () => {
     expect(html).toContain('<pre class="pu-pre">')
   })
