@@ -132,3 +132,57 @@ TELEMETRY_ENABLED = "0"
 #   MICROSOFT_CLIENT_ID / MICROSOFT_CLIENT_SECRET
 #   RESEND_API_KEY / BREVO_API_KEY   (either; Resend wins if both are set —
 #                                      leave both unset to log emails to console)
+
+# ─── Daybound production (daybound.co) ───────────────────────────────────────
+# Deploy: npx wrangler deploy --env production
+# Bindings and vars are not inherited by an environment, so each is repeated.
+# Secrets (never here, the repo is public): ENCRYPTION_KEY_V1, SIGNING_KEY,
+# ADMIN_EMAIL, SIGNUPS, GOOGLE_*, MICROSOFT_* — `wrangler secret put X --env production`.
+[env.production]
+name = "daybound"
+routes = [{ pattern = "daybound.co", custom_domain = true }]
+workers_dev = false
+
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "daybound"
+database_id = "46369cf6-243a-4a88-8266-7e5086844d1e"
+migrations_dir = "migrations"
+
+[[env.production.kv_namespaces]]
+binding = "CACHE"
+id = "3b1bc46af1df42a08f7f346bdc99ebeb"
+
+[[env.production.r2_buckets]]
+binding = "AVATARS"
+bucket_name = "daybound-avatars"
+
+[[env.production.durable_objects.bindings]]
+name = "HOST_CALENDAR"
+class_name = "HostCalendar"
+
+[[env.production.durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "RateLimiter"
+
+[[env.production.analytics_engine_datasets]]
+binding = "INSIGHTS"
+dataset = "daybound_insights"
+
+[[env.production.queues.producers]]
+binding = "TASKS"
+queue = "daybound-tasks"
+
+[[env.production.queues.consumers]]
+queue = "daybound-tasks"
+max_batch_size = 10
+max_batch_timeout = 5
+max_retries = 5
+dead_letter_queue = "daybound-tasks-dlq"
+
+[env.production.vars]
+BASE_URL = "https://daybound.co"
+BRAND_NAME = "Daybound"
+FROM_NAME = "Daybound"
+INSIGHTS_DATASET = "daybound_insights"
+TELEMETRY_ENABLED = "0"
