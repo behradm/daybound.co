@@ -41,6 +41,8 @@ export interface ContractRequest {
 }
 
 export interface ContractStore {
+  /** The Checkout Sessions this account opened since `since`, newest first: other payment tabs (pt9 duplicate guard). */
+  recentOrders(userId: string, since: number): Promise<string[]>
   createRequest(r: ContractRequest): Promise<void>
   request(id: string): Promise<ContractRequest | null>
   /**
@@ -130,6 +132,14 @@ function mapDeclaration(r: Row | null | undefined): Declaration | null {
 export function createD1ContractStore(db: D1Database): ContractStore {
   const q = (sql: string, ...binds: unknown[]) => db.prepare(sql).bind(...binds)
   return {
+    async recentOrders(userId, since) {
+      const r = await q(
+        'SELECT checkout_session_id FROM billing_orders WHERE user_id = ? AND created_at >= ? ORDER BY created_at DESC LIMIT 10',
+        userId,
+        since,
+      ).all<Row>()
+      return (r.results ?? []).map((x) => String(x['checkout_session_id']))
+    },
     async createRequest(r) {
       await q(
         `INSERT INTO contract_requests (id, kind, email, requested_at, expires_at, token_hash, status, matched_user_id)

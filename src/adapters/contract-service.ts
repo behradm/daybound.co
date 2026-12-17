@@ -20,7 +20,11 @@
 
 import { isEntitledStatus, formatMoney } from '../core/domain/billing.js'
 import {
+  addMonths,
   endOfDayBerlin,
+  partRefund as computePartRefund,
+  partRefundEmail,
+  type PartRefund,
   noPlanEmail,
   receiptEmail,
   requestLinkEmail,
@@ -37,7 +41,7 @@ import {
 } from '../core/domain/contracts.js'
 import type { EnginePorts } from '../ports.js'
 import { syncSubscription, type BillingPort } from './billing-service.js'
-import type { StripeSubscription } from './stripe.js'
+import type { PaidInvoice, StripeSubscription } from './stripe.js'
 
 export function sellerFrom(config: EnginePorts['config']): Seller {
   return {
@@ -54,17 +58,58 @@ function periodEnd(sub: StripeSubscription): number | null {
   return end ? end * 1000 : sub.trial_end ? sub.trial_end * 1000 : null
 }
 
-/** Set the plan to end: at the period end, or on a later wished day. Returns the end and whether anything changed. */
-async function scheduleEnd(billing: BillingPort, sub: StripeSubscription, wishedEnd: string | null): Promise<{ endsAt: number | null; changed: boolean }> {
+/**
+ * Set the plan to end: at the period end, or on a later wished day. With
+ * `notice` (a renewed yearly plan, see `renewedYearly`): one month after
+ * `notice.from`, or a later wished day — whichever is later — when that is
+ * before the period ends. Returns the end and whether anything changed.
+ */
+async function scheduleEnd(
+  billing: BillingPort,
+  sub: StripeSubscription,
+  wishedEnd: string | null,
+  notice?: { from: number } | null,
+): Promise<{ endsAt: number | null; changed: boolean }> {
   const pe = periodEnd(sub)
   const wished = wishedEnd && wishedEnd !== 'earliest' ? endOfDayBerlin(wishedEnd) : null
-  const target: 'period_end' | number = wished && pe && wished > pe ? Math.floor(wished / 1000) : 'period_end'
+  let target: 'period_end' | number = wished && pe && wished > pe ? Math.floor(wished / 1000) : 'period_end'
+  let early = false
+  if (notice && pe) {
+    const at = Math.max(addMonths(notice.from, 1), wished ?? 0)
+    if (at < pe) [target, early] = [Math.floor(at / 1000), true]
+  }
   const existing = sub.cancel_at ? sub.cancel_at * 1000 : null
-  if (existing != null && (target === 'period_end' ? pe != null && existing <= pe : existing === target * 1000)) {
+  // Already ending by then: nothing to change (an earlier end stays — it is the customer's).
+  const covered = target === 'period_end' ? pe != null && existing! <= pe : early ? existing! <= target * 1000 : existing === target * 1000
+  if (existing != null && covered) {
     return { endsAt: existing, changed: false }
   }
   const updated = await billing.stripe.scheduleCancel(sub.id, target)
   return { endsAt: updated.cancel_at ? updated.cancel_at * 1000 : target === 'period_end' ? pe : target * 1000, changed: true }
+}
+
+/**
+ * A yearly plan that has renewed at least once (the terms' one-month notice
+ * then applies): its current yearly period started after the first paid one
+ * — the trial's end, or the start — AND was paid by a renewal invoice
+ * (`subscription_cycle`, created in this period). Returns that invoice and
+ * the period, or null. Seat changes (`subscription_update`) never count.
+ */
+export async function renewedYearly(
+  billing: BillingPort,
+  sub: StripeSubscription,
+): Promise<{ invoice: PaidInvoice; periodStart: number; periodEnd: number } | null> {
+  const item = sub.items?.data?.[0]
+  if (item?.price?.recurring?.interval !== 'year') return null
+  const start = item.current_period_start
+  const end = item.current_period_end
+  if (!start || !end) return null
+  const firstPaid = Math.max(sub.start_date ?? sub.created ?? 0, sub.trial_end ?? 0)
+  if (start <= firstPaid + 86_400) return null
+  const invoice = (await billing.stripe.listPaidInvoices(sub.id)).find(
+    (i) => i.billing_reason === 'subscription_cycle' && i.amount_paid > 0 && i.created >= start - 86_400,
+  )
+  return invoice ? { invoice, periodStart: start * 1000, periodEnd: end * 1000 } : null
 }
 
 /** Where an address stands for these forms: its account, when that account pays for a plan of its own. */
@@ -158,6 +203,7 @@ export async function processDeclaration(
   let trial = false
   let deadline: number | null = null
   let refundText: string | null = null
+  let part: PartRefund | null = null
 
   try {
     const user = await ports.repositories({ consistency: 'bookmark' }).users.byEmail(input.email)
@@ -189,15 +235,30 @@ export async function processDeclaration(
       } else {
         if (input.kind === 'withdraw') deadline = sub.created ? withdrawalDeadline(madeAt) : null
         trial = sub.status === 'trialing'
-        const end = await scheduleEnd(billing, sub, input.kind === 'cancel' ? input.wishedEnd : 'earliest')
+        // A renewed yearly plan, cancelled the ordinary way (a late withdrawal is one): one month's notice.
+        const ordinary = input.kind === 'withdraw' || input.cancelType !== 'extraordinary'
+        const renewal = ordinary ? await renewedYearly(billing, sub) : null
+        const end = await scheduleEnd(billing, sub, input.kind === 'cancel' ? input.wishedEnd : 'earliest', renewal ? { from: now } : null)
         d.endsAt = end.endsAt
         d.outcome = input.kind === 'withdraw' ? 'late_withdrawal' : end.changed ? 'scheduled' : 'already_scheduled'
+        const item = sub.items?.data?.[0]
+        if (renewal && end.changed && d.endsAt && d.endsAt < renewal.periodEnd && item?.price?.unit_amount != null) {
+          part = computePartRefund({
+            invoiceId: renewal.invoice.id,
+            invoicePaidMinor: renewal.invoice.amount_paid,
+            currency: item.price.currency,
+            seats: item.quantity ?? 1,
+            unitMinor: item.price.unit_amount,
+            endsAt: d.endsAt,
+            periodEnd: renewal.periodEnd,
+          })
+        }
         if (trial && sub.trial_end && d.endsAt && d.endsAt > sub.trial_end * 1000) trial = false
         if (input.kind === 'cancel' && input.cancelType === 'extraordinary') {
           forward.push('extraordinary cancellation: check the reason; the plan is set to end at the end of the paid period as a safeguard, end it earlier and refund the rest if the reason holds')
         }
       }
-      await syncSubscription(billing, sub.id, ports.clock.now(), user.id).catch((err) =>
+      await syncSubscription(billing, sub.id, ports.clock.now(), user.id, ports).catch((err) =>
         console.error(`[daybound] declaration ${d.id}: could not re-read the subscription`, err),
       )
     }
@@ -226,7 +287,8 @@ export async function processDeclaration(
       console.error(`[daybound] declaration ${d.id}: email to ${to === seller.supportEmail ? 'support' : 'the customer'} failed`, err)
     }
   }
-  await send(d.email, receiptEmail(d, seller, { trial, deadline, refundText }), d.name)
+  await send(d.email, receiptEmail(d, seller, { trial, deadline, refundText, partRefund: part }), d.name)
+  if (part) await send(seller.supportEmail, partRefundEmail(d, part))
   if (forward.length) await send(seller.supportEmail, supportForwardEmail(d, seller, forward.join('; ')))
   return { declaration: d, emailsSent }
 }

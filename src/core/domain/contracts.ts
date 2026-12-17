@@ -22,6 +22,7 @@
  */
 
 import { localDateString, localTimeToInstant, parseLocalDate } from '../time/zone.js'
+import { formatMoney } from './billing.js'
 
 /** The time zone receipts are stated in: the seller's, Bonanza Design GmbH in Germany. */
 export const LEGAL_TIME_ZONE = 'Europe/Berlin'
@@ -212,6 +213,72 @@ export function htmlToText(html: string): string {
 }
 
 // ---------------------------------------------------------------------------
+// Renewed yearly plans: one month's notice, the unused part refunded by hand
+// (terms; § 309 No. 9 BGB; Behrad 17.12.2026: refunds "hand")
+// ---------------------------------------------------------------------------
+
+/** `ms` moved by `n` calendar months (UTC), the day clamped to the month's last day. */
+export function addMonths(ms: number, n: number): number {
+  const d = new Date(ms)
+  const y = d.getUTCFullYear()
+  const m = d.getUTCMonth() + n
+  const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate()
+  return Date.UTC(y, m, Math.min(d.getUTCDate(), last), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds())
+}
+
+/** What a person must refund by hand, and how it was worked out. */
+export interface PartRefund {
+  invoiceId: string
+  invoicePaidMinor: number
+  currency: string
+  seats: number
+  /** Per person and year, VAT included. */
+  unitMinor: number
+  yearlyMinor: number
+  monthlyMinor: number
+  /** When the plan now ends, and when the paid year would have. */
+  endsAt: number
+  periodEnd: number
+  wholeMonths: number
+  /** The part of the last, broken month left unused: days of that month. */
+  partialDays: number
+  partialMonthDays: number
+  /** wholeMonths + partialDays / partialMonthDays. */
+  months: number
+  refundMinor: number
+}
+
+/**
+ * The unused part of a renewed yearly plan: whole months from the end to
+ * the end of the paid year, plus the rest of a month counted in days, times
+ * a twelfth of the plan's yearly price. Rounded to the cent.
+ */
+export function partRefund(o: { invoiceId: string; invoicePaidMinor: number; currency: string; seats: number; unitMinor: number; endsAt: number; periodEnd: number }): PartRefund {
+  const yearlyMinor = o.unitMinor * o.seats
+  const monthlyMinor = yearlyMinor / 12
+  let cursor = o.endsAt
+  let wholeMonths = 0
+  while (addMonths(cursor, 1) <= o.periodEnd) {
+    cursor = addMonths(cursor, 1)
+    wholeMonths++
+  }
+  const DAY = 86_400_000
+  const partialMonthDays = Math.round((addMonths(cursor, 1) - cursor) / DAY)
+  const partialDays = Math.round((o.periodEnd - cursor) / DAY)
+  const months = wholeMonths + (partialMonthDays ? partialDays / partialMonthDays : 0)
+  return {
+    ...o,
+    yearlyMinor,
+    monthlyMinor: Math.round(monthlyMinor),
+    wholeMonths,
+    partialDays,
+    partialMonthDays,
+    months,
+    refundMinor: Math.round(monthlyMinor * months),
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Emails
 // ---------------------------------------------------------------------------
 
@@ -258,8 +325,15 @@ function declarationRows(d: Declaration): string {
 }
 
 /** What the receipt says about the end of the contract, by outcome. */
-function endParagraphs(d: Declaration, s: Seller, ctx: { trial: boolean; deadline?: number | null; refundText?: string | null }): string[] {
+type ReceiptContext = { trial: boolean; deadline?: number | null; refundText?: string | null; partRefund?: PartRefund | null }
+
+function endParagraphs(d: Declaration, s: Seller, ctx: ReceiptContext): string[] {
   const end = d.endsAt ? formatLegalDay(d.endsAt) : null
+  const part = ctx.partRefund
+    ? [
+        `<p>Your yearly plan has already renewed, so it ends one month after your cancellation, not at the end of the year you paid for. <strong>We will refund the unused part, ${esc(formatMoney(ctx.partRefund.refundMinor, ctx.partRefund.currency))}, to the card you paid with</strong>, after your plan has ended.</p>`,
+      ]
+    : []
   switch (d.outcome) {
     case 'scheduled':
     case 'already_scheduled': {
@@ -270,7 +344,7 @@ function endParagraphs(d: Declaration, s: Seller, ctx: { trial: boolean; deadlin
         d.kind === 'cancel' && d.cancelType === 'extraordinary'
           ? [`<p>You asked for an extraordinary cancellation. We will check your reason and reply within 14 days. If we agree, your contract ends earlier and we refund what you paid for the time after that. Either way it ends no later than ${esc(end!)}.</p>`]
           : []
-      return [first, ...extra]
+      return [first, ...part, ...extra]
     }
     case 'withdrawn':
       return [
@@ -281,6 +355,7 @@ function endParagraphs(d: Declaration, s: Seller, ctx: { trial: boolean; deadlin
       return [
         `<p>The 14-day withdrawal period for this contract ended on ${esc(ctx.deadline ? formatReceived(ctx.deadline - 1000) : 'an earlier date')}, so you can no longer withdraw from it.</p>`,
         `<p>We have treated your declaration as an ordinary cancellation instead: <strong>your contract ends on ${esc(end ?? 'the last day of the period you have paid for')}.</strong> Everything keeps working until then, and you will not be charged after that.</p>`,
+        ...part,
       ]
     default:
       return [
@@ -295,7 +370,7 @@ function endParagraphs(d: Declaration, s: Seller, ctx: { trial: boolean; deadlin
  * link went to — the account's own. When the plan is set to end later, it
  * also says how to keep it after all.
  */
-export function receiptEmail(d: Declaration, s: Seller, ctx: { trial: boolean; deadline?: number | null; refundText?: string | null }): Email {
+export function receiptEmail(d: Declaration, s: Seller, ctx: ReceiptContext): Email {
   const what = d.kind === 'cancel' ? 'cancellation' : 'withdrawal'
   const billing = `${s.baseUrl.replace(/\/$/, '')}/dashboard/settings/billing`
   const undo =
@@ -364,6 +439,24 @@ export function supportForwardEmail(d: Declaration, _s: Seller, why: string): Em
     declarationRows(d),
     `<p>Outcome so far: ${esc(d.outcome)}${d.endsAt ? `, ends ${esc(formatLegalDay(d.endsAt))}` : ''}${d.subscriptionId ? `, Stripe subscription ${esc(d.subscriptionId)}` : ''}.</p>`,
     `<p>The customer already got a receipt saying a person replies within 2 working days with the end date.</p>`,
+  ])
+}
+
+/** To SUPPORT_EMAIL: a renewed yearly plan was cancelled — refund the unused part by hand. */
+export function partRefundEmail(d: Declaration, r: PartRefund): Email {
+  const money = (minor: number) => formatMoney(minor, r.currency)
+  return email(`Refund by hand: ${money(r.refundMinor)} to ${d.email} (${d.id})`, [
+    `<p>A renewed yearly plan was cancelled on ${esc(formatReceived(d.receivedAt))}. By our terms it ends with one month's notice, and the unused part of the paid year is refunded. <strong>Refund ${esc(money(r.refundMinor))} by hand in Stripe</strong> (a credit note on invoice ${esc(r.invoiceId)}).</p>`,
+    `<p><strong>Calculation</strong></p>`,
+    `<ul>
+<li>Plan: ${r.seats} ${r.seats === 1 ? 'person' : 'people'} × ${esc(money(r.unitMinor))} a year = ${esc(money(r.yearlyMinor))} a year, so ${esc(money(r.monthlyMinor))} a month (a twelfth).</li>
+<li>Plan ends: ${esc(formatReceived(r.endsAt))}. Paid year would have ended: ${esc(formatReceived(r.periodEnd))}.</li>
+<li>Unused: ${r.wholeMonths} whole ${r.wholeMonths === 1 ? 'month' : 'months'} + ${r.partialDays} of ${r.partialMonthDays} days of a month = ${r.months.toFixed(4)} months.</li>
+<li>Refund: ${esc(money(r.yearlyMinor))} ÷ 12 × ${r.months.toFixed(4)} = <strong>${esc(money(r.refundMinor))}</strong>.</li>
+<li>Stripe invoice of this year: ${esc(r.invoiceId)}, paid ${esc(money(r.invoicePaidMinor))}${d.subscriptionId ? `; subscription ${esc(d.subscriptionId)}` : ''}.</li>
+</ul>`,
+    `<p>Refund once the plan has ended on ${esc(formatLegalDay(r.endsAt))}. Before you do, check it really ended: if the customer chose &ldquo;Keep my plan&rdquo; in the meantime, nothing is refunded. The customer's confirmation email already says this amount will be refunded to their card after the plan ends.</p>`,
+    declarationRows(d),
   ])
 }
 

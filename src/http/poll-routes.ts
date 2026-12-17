@@ -36,7 +36,7 @@ import {
   type PollTier,
 } from '../core/domain/polls.js'
 import { errorPage, shellFoot, shellHead } from './pages/booking.js'
-import { bookingsOpen } from '../adapters/billing-service.js'
+import { hasPlan } from '../adapters/billing-service.js'
 import { bookingsClosedPage } from './pages/billing.js'
 import { hostPollPage, newPollPage, pollCodePage, pollPage, pollsPage, type NewPollData, type PollPageData } from './pages/polls.js'
 
@@ -59,14 +59,13 @@ export function buildPollRoutes(ports: EnginePorts): Hono<{ Bindings: Env }> {
     c.html(shellHead({ title, brandName: ports.config.brandName }) + errorPage(title, text) + shellFoot(), status)
 
   /**
-   * pt9 (Behrad 17.12.2026): polls are behind the paywall too. A poll whose
-   * host (or, for a team meeting type, whose team's managers) has no working
-   * plan shows the same calm "not taking bookings" page as a booking page.
-   * Billing off: always open.
+   * pt9 (Behrad 17.12.2026): polls are behind the paywall too. A poll books
+   * its host alone, so it is open while that host may be booked — exempt,
+   * paying, or covered by a PAYING manager (`hostGate`); the same calm "not
+   * taking bookings" page as a booking page otherwise. Billing off: open.
    */
   async function closedPoll(c: C, d: PollPageData): Promise<Response | null> {
-    const team = d.eventType.ownerTeamId ? { id: d.eventType.ownerTeamId } : null
-    if (await bookingsOpen(ports.billing, d.host, team)) return null
+    if (await hasPlan(ports.billing, d.host)) return null
     return c.html(bookingsClosedPage(ports.config.brandName, d.host.name || d.host.slug), 200)
   }
 

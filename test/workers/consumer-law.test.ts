@@ -26,7 +26,8 @@ import { createSlotService } from '../../src/engine.js'
 import type { BillingPort } from '../../src/adapters/billing-service.js'
 import type { StripeSubscription } from '../../src/adapters/stripe.js'
 import { hmacSha256Hex, parseEmailList, type BillingSettings } from '../../src/core/domain/billing.js'
-import { withdrawalDeadline } from '../../src/core/domain/contracts.js'
+import { addMonths, endOfDayBerlin, partRefund, withdrawalDeadline } from '../../src/core/domain/contracts.js'
+import { formatMoney } from '../../src/core/domain/billing.js'
 import { SESSION_ABSOLUTE_TTL_MS, SESSION_COOKIE_NAME, SESSION_TTL_MS } from '../../src/core/domain/auth-service.js'
 import { createFakeEmailSender, createFakeRateLimiter, fakeConfig } from '../../src/testing/fakes.js'
 import type { BlobCache, CalendarProviders, EnginePorts, HostCoordinator, QueuePort } from '../../src/ports.js'
@@ -178,13 +179,17 @@ const EXTRA = { id: 'usr_cl_extra', email: 'cl-extra@example.test', name: 'Ed Ex
 const NOPLAN = { id: 'usr_cl_noplan', email: 'cl-noplan@example.test', name: 'Nils Noplan', slug: 'cl-noplan' }
 const WD_EDGE = { id: 'usr_cl_wde', email: 'cl-wde@example.test', name: 'Erin Edge', slug: 'cl-wde' }
 const KEEPER = { id: 'usr_cl_keep', email: 'cl-keep@example.test', name: 'Kim Keep', slug: 'cl-keep' }
+const RENEWED = { id: 'usr_cl_ren', email: 'cl-ren@example.test', name: 'Rita Renewed', slug: 'cl-ren' }
+const RENEWED_WISH = { id: 'usr_cl_renw', email: 'cl-renw@example.test', name: 'Will Wish', slug: 'cl-renw' }
+const FIRST_YEAR = { id: 'usr_cl_y1', email: 'cl-y1@example.test', name: 'Yara Year', slug: 'cl-y1' }
+const SEATS_ONLY = { id: 'usr_cl_seat', email: 'cl-seat@example.test', name: 'Sid Seats', slug: 'cl-seat' }
 const FREE = { id: 'usr_cl_free', email: 'cl-free@example.test', name: 'Free', slug: 'cl-free' }
 
 beforeAll(async () => {
   const user = 'INSERT INTO users (id,email,name,tz,slug,role,created_at) VALUES (?,?,?,?,?,?,?)'
   const et = `INSERT INTO event_types (id,owner_user_id,owner_team_id,scheduling_type,slug,title,duration_minutes,created_at) VALUES (?,?,?,?,?,?,?,?)`
   await db.batch([
-    ...[BUYER, BUYER2, RETURNING, TRIALER, WD_TRIAL, WD_PAID, WD_LATE, WD_EDGE, KEEPER, DATED, EXTRA, NOPLAN, FREE].map((u) =>
+    ...[BUYER, BUYER2, RETURNING, TRIALER, WD_TRIAL, WD_PAID, WD_LATE, WD_EDGE, KEEPER, RENEWED, RENEWED_WISH, FIRST_YEAR, SEATS_ONLY, DATED, EXTRA, NOPLAN, FREE].map((u) =>
       db.prepare(user).bind(u.id, u.email, u.name, 'Europe/Berlin', u.slug, 'member', clock),
     ),
     db.prepare(et).bind('et_cl_free', FREE.id, null, 'personal', 'chat', 'Chat', 30, clock),
@@ -198,6 +203,23 @@ beforeAll(async () => {
   await setRow(WD_LATE.id, stripe.sub('sub_cl_wdl', { user: WD_LATE.id, status: 'active', created: Math.floor((clock - 20 * DAY) / 1000) }))
   await setRow(WD_EDGE.id, stripe.sub('sub_cl_wde', { user: WD_EDGE.id, status: 'active', created: Math.floor((clock - 13 * DAY) / 1000) }))
   await setRow(KEEPER.id, stripe.sub('sub_cl_keep', { user: KEEPER.id, status: 'active' }))
+  // Yearly plans: two renewed (current year started 35 days ago, paid by a renewal invoice), one in its first
+  // year, one whose period moved without a renewal payment (only a seat-change invoice).
+  const sec = (days: number) => Math.floor((clock + days * DAY) / 1000)
+  const yearly = (id: string, user: string, qty: number, created: number, start: number) =>
+    stripe.sub(id, { user, status: 'active', interval: 'year', qty, created: sec(created), periodStart: sec(start), periodEnd: sec(start + 365) })
+  await setRow(RENEWED.id, yearly('sub_cl_ren', RENEWED.id, 2, -400, -35))
+  stripe.invoices.set('sub_cl_ren', [
+    { id: 'in_ren_seat', amount_paid: 600, currency: 'eur', billing_reason: 'subscription_update', created: sec(-10) },
+    { id: 'in_ren_cycle', amount_paid: 7200, currency: 'eur', billing_reason: 'subscription_cycle', created: sec(-35) },
+    { id: 'in_ren_first', amount_paid: 7200, currency: 'eur', billing_reason: 'subscription_create', created: sec(-400) },
+  ])
+  await setRow(RENEWED_WISH.id, yearly('sub_cl_renw', RENEWED_WISH.id, 1, -400, -35))
+  stripe.invoices.set('sub_cl_renw', [{ id: 'in_renw_cycle', amount_paid: 3600, currency: 'eur', billing_reason: 'subscription_cycle', created: sec(-35) }])
+  await setRow(FIRST_YEAR.id, yearly('sub_cl_y1', FIRST_YEAR.id, 1, -35, -35))
+  stripe.invoices.set('sub_cl_y1', [{ id: 'in_y1_first', amount_paid: 3600, currency: 'eur', billing_reason: 'subscription_create', created: sec(-35) }])
+  await setRow(SEATS_ONLY.id, yearly('sub_cl_seat', SEATS_ONLY.id, 1, -100, -20))
+  stripe.invoices.set('sub_cl_seat', [{ id: 'in_seat_upd', amount_paid: 900, currency: 'eur', billing_reason: 'subscription_update', created: sec(-20) }])
   await setRow(DATED.id, stripe.sub('sub_cl_dated', { user: DATED.id, status: 'active', periodEnd: trialEnd(5) }))
   await setRow(EXTRA.id, stripe.sub('sub_cl_extra', { user: EXTRA.id, status: 'active' }))
 })
@@ -695,6 +717,59 @@ describe('§ 356a: withdraw from contract here', () => {
   it('the 14 days end at the end of the 14th day after the order, Berlin time', () => {
     const made = Date.UTC(2026, 11, 17, 10, 0) // 17 Dec 2026, 11:00 in Berlin
     expect(new Date(withdrawalDeadline(made)).toISOString()).toBe('2026-12-31T23:00:00.000Z') // 1 Jan 2027 00:00 CET
+  })
+})
+
+// ===========================================================================
+// Renewed yearly plans: one month's notice, the unused part refunded by hand
+// ===========================================================================
+
+describe('a yearly plan that has renewed: one month\'s notice, the unused part refunded by hand', () => {
+  it('the refund is whole and partial months × a twelfth of the yearly price', () => {
+    const r = partRefund({ invoiceId: 'in_x', invoicePaidMinor: 3600, currency: 'eur', seats: 1, unitMinor: 3600, endsAt: Date.UTC(2027, 0, 17), periodEnd: Date.UTC(2027, 4, 31) })
+    expect(r).toMatchObject({ wholeMonths: 4, partialDays: 14, partialMonthDays: 31, yearlyMinor: 3600, monthlyMinor: 300 })
+    expect(r.refundMinor).toBe(Math.round(300 * (4 + 14 / 31))) // €13.35
+  })
+
+  it('ends one month after the confirmed cancellation; support gets the amount with the calculation and the invoice; the customer is told', async () => {
+    const from = emails.sent.length
+    const res = await declare('/cancel-contract', RENEWED.email, { name: 'Rita', cancel_type: 'ordinary', end: 'earliest' })
+    expect(res.status).toBe(200)
+    const at = Math.floor(addMonths(clock, 1) / 1000)
+    expect(stripe.last('scheduleCancel')).toEqual({ subscriptionId: 'sub_cl_ren', at })
+    const periodEnd = stripe.subs.get('sub_cl_ren')!.items.data[0]!.current_period_end! * 1000
+    const expected = partRefund({ invoiceId: 'in_ren_cycle', invoicePaidMinor: 7200, currency: 'eur', seats: 2, unitMinor: 3600, endsAt: at * 1000, periodEnd })
+    expect(expected.refundMinor).toBeGreaterThan(0)
+    const amount = formatMoney(expected.refundMinor, 'eur')
+    const support = mailsTo(SUPPORT, from)
+    expect(support).toHaveLength(1)
+    expect(support[0]!.subject).toBe(`Refund by hand: ${amount} to ${RENEWED.email} (${(await db.prepare('SELECT id FROM contract_declarations WHERE email = ?').bind(RENEWED.email).first<{ id: string }>())!.id})`)
+    for (const line of ['in_ren_cycle', '2 people × €36.00 a year = €72.00 a year', '€6.00 a month', `= ${amount}`, 'Keep my plan']) {
+      expect(support[0]!.text).toContain(line)
+    }
+    const receipt = mailsTo(RENEWED.email, from).find((m) => m.subject.startsWith('We received'))!
+    expect(receipt.text).toContain('ends one month after your cancellation')
+    expect(receipt.text).toContain(`We will refund the unused part, ${amount}, to the card you paid with`)
+    // Nothing is refunded automatically.
+    expect(stripe.calls.some((c) => c.fn === 'refundSubscription' && (c.args as { subscriptionId: string }).subscriptionId === 'sub_cl_ren')).toBe(false)
+  })
+
+  it('a later wished day within the paid year is kept; the refund counts from that day', async () => {
+    const day = new Date(clock + 100 * DAY).toISOString().slice(0, 10)
+    const from = emails.sent.length
+    await declare('/cancel-contract', RENEWED_WISH.email, { name: 'Will', end: 'date', end_date: day })
+    expect(stripe.last('scheduleCancel')).toEqual({ subscriptionId: 'sub_cl_renw', at: Math.floor(endOfDayBerlin(day) / 1000) })
+    expect(mailsTo(SUPPORT, from)[0]!.subject).toMatch(/^Refund by hand: /)
+  })
+
+  it('in its first year, or when the period moved without a renewal payment: the end of the paid period, nothing to refund', async () => {
+    for (const [who, sub] of [[FIRST_YEAR, 'sub_cl_y1'], [SEATS_ONLY, 'sub_cl_seat']] as const) {
+      const from = emails.sent.length
+      await declare('/cancel-contract', who.email, { name: who.name, end: 'earliest' })
+      expect(stripe.last('scheduleCancel'), who.email).toEqual({ subscriptionId: sub, at: 'period_end' })
+      expect(mailsTo(SUPPORT, from), who.email).toHaveLength(0)
+      expect(mailsTo(who.email, from).find((m) => m.subject.startsWith('We received'))!.text).not.toContain('refund the unused part')
+    }
   })
 })
 

@@ -26,6 +26,7 @@ import { buildAvatarRoutes } from './avatars/route.js'
 import { dpaPage, imprintPage, legalOptionsFrom, privacyPage, termsPage } from './pages/legal.js'
 import { comingSoonPage } from './pages/coming-soon.js'
 import { buildBillingPublicRoutes, closedBookingPage } from './billing-routes.js'
+import { hostGate } from '../adapters/billing-service.js'
 import { buildContractRoutes, consumerLinks } from './contract-routes.js'
 import { calendlyAlternativePage, featuresPage, landingPage } from './pages/landing.js'
 import { parseSignupPolicy } from '../core/domain/auth-flows.js'
@@ -414,8 +415,8 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     const ctx = await repos.eventTypes.bookingPageContext(userSlug, eventSlug)
     if (!ctx) return notFound(c, ports)
     const { host, eventType, team } = ctx
-    // pt9: an owner with no working plan takes no bookings (billing on only).
-    const closed = await closedBookingPage(c, ports, host, team)
+    // pt9: no host who may be booked → no bookings (billing on only).
+    const closed = await closedBookingPage(c, ports, repos, eventType, host, team)
     if (closed) return closed
     const embed = c.req.query('embed') === '1'
     const embedOptions = embed ? embedOptionsFromQuery(new URL(c.req.url).searchParams) : null
@@ -508,7 +509,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     // The corner launcher's panel opens on a teaser in the host's look, then
     // goes to the times (embed.ts, pages/embed-panel.ts). Embedded copy only.
     if (embed && c.req.query('view') === 'panel') {
-      const hosts = await resolveEventTypeHosts(repos, eventType, host)
+      const hosts = await resolveEventTypeHosts(repos, eventType, host, hostGate(ports.billing))
       const timesHref =
         `/${encodeURIComponent(userSlug)}/${encodeURIComponent(eventSlug)}` +
         `?tz=${encodeURIComponent(guestTimezone)}${embedQuery(headerData)}`
@@ -558,7 +559,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
       }) + eventHeader(headerData)
 
     return streamPage(head, async () => {
-      const resolved = await resolveEventTypeHosts(repos, eventType, host)
+      const resolved = await resolveEventTypeHosts(repos, eventType, host, hostGate(ports.billing))
       const hostUsers = hostUsers_(resolved)
 
       // Month view drives the calendar; a selected day narrows the slot list.
@@ -615,8 +616,8 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     const ctx = await repos.eventTypes.bookingPageContext(userSlug, eventSlug)
     if (!ctx) return notFound(c, ports)
     const { host, eventType, team } = ctx
-    // pt9: an owner with no working plan takes no bookings (billing on only).
-    const closed = await closedBookingPage(c, ports, host, team)
+    // pt9: no host who may be booked → no bookings (billing on only).
+    const closed = await closedBookingPage(c, ports, repos, eventType, host, team)
     if (closed) return closed
     const embed = c.req.query('embed') === '1'
     const embedOptions = embed ? embedOptionsFromQuery(new URL(c.req.url).searchParams) : null
@@ -631,7 +632,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
       host,
       team,
       brandName: ports.config.brandName,
-      hosts: await resolveEventTypeHosts(repos, eventType, host),
+      hosts: await resolveEventTypeHosts(repos, eventType, host, hostGate(ports.billing)),
       ownerSlug: userSlug,
       eventType,
       month: localDateString(start, host.tz).slice(0, 7),
@@ -685,8 +686,8 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     const ctx = await repos.eventTypes.bookingPageContext(userSlug, eventSlug)
     if (!ctx) return notFound(c, ports)
     const { host, eventType, team } = ctx
-    // pt9: an owner with no working plan takes no bookings (billing on only).
-    const closed = await closedBookingPage(c, ports, host, team)
+    // pt9: no host who may be booked → no bookings (billing on only).
+    const closed = await closedBookingPage(c, ports, repos, eventType, host, team)
     if (closed) return closed
 
     const form = await c.req.formData()
@@ -717,7 +718,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
       host,
       team,
       brandName: ports.config.brandName,
-      hosts: await resolveEventTypeHosts(repos, eventType, host),
+      hosts: await resolveEventTypeHosts(repos, eventType, host, hostGate(ports.billing)),
       ownerSlug: userSlug,
       eventType,
       month: localDateString(start, host.tz).slice(0, 7),

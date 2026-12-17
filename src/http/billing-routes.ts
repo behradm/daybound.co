@@ -30,6 +30,7 @@ import {
   type BillingStanding,
 } from '../core/domain/billing.js'
 import {
+  alreadySubscribed,
   bookingsOpen,
   desiredSeats,
   handleStripeEvent,
@@ -39,7 +40,7 @@ import {
   type StripeEvent,
 } from '../adapters/billing-service.js'
 import type { EnginePorts, Repositories } from '../ports.js'
-import type { Team, User } from '../core/domain/types.js'
+import type { EventType, Team, User } from '../core/domain/types.js'
 import { BILLING_TAB, billingSettingsPage, bookingsClosedPage, choosePlanPage, pastDueBanner, paymentPage } from './pages/billing.js'
 import { errorPage, shellFoot, shellHead } from './pages/booking.js'
 import { TERMS_VERSION } from '../core/domain/contracts.js'
@@ -135,11 +136,20 @@ export function buildBillingPublicRoutes(ports: EnginePorts): Hono<{ Bindings: E
 }
 
 /**
- * The calm page a public booking page shows when its owner has no working
- * plan, or null when the page takes bookings (always, with billing off).
+ * The calm page a public booking page shows when none of its hosts may be
+ * booked (for a collective event: when a required host may not — see
+ * `gateHosts`), or null when the page takes bookings (always, with billing
+ * off).
  */
-export async function closedBookingPage(c: AnyCtx, ports: EnginePorts, host: User, team: Team | null): Promise<Response | null> {
-  if (await bookingsOpen(ports.billing, host, team)) return null
+export async function closedBookingPage(
+  c: AnyCtx,
+  ports: EnginePorts,
+  repos: Repositories,
+  eventType: EventType,
+  host: User,
+  team: Team | null,
+): Promise<Response | null> {
+  if (await bookingsOpen(ports.billing, repos, eventType, host)) return null
   return c.html(bookingsClosedPage(ports.config.brandName, team ? team.name : host.name), 200)
 }
 
@@ -255,6 +265,8 @@ export function mountBillingRoutes(dashboardApp: Hono<any>, deps: BillingRouteDe
     const people = Number.isInteger(asked) && asked >= 1 && asked <= 999 ? asked : await desiredSeats(billing, user)
 
     try {
+      // pt9: never a second subscription — also not one paid a moment ago in another tab.
+      if (await alreadySubscribed(billing, user.id, ports.clock.now(), ports)) return c.redirect('/dashboard/settings/billing', 303)
       const price = await billing.stripe.getPrice(billing.settings.prices[period])
       if (!price || price.unit_amount == null || !billing.settings.publishableKey) {
         console.error(
@@ -343,6 +355,13 @@ export function mountBillingRoutes(dashboardApp: Hono<any>, deps: BillingRouteDe
     const user = c.get('user') as User
     const id = String(form.get('session') ?? '')
     if (!/^cs_[A-Za-z0-9_]+$/.test(id)) return c.json({ error: 'invalid_session' }, 400)
+    // pt9: a plan already running (or paid a moment ago in another tab) — this tab must not pay again.
+    try {
+      if (await alreadySubscribed(billing, user.id, ports.clock.now(), ports, id)) return c.json({ error: 'already_subscribed' }, 409)
+    } catch (err) {
+      console.error('[daybound] could not check for an existing plan before payment', err)
+      return c.json({ error: 'unavailable' }, 503)
+    }
     const ok = await billing.contracts.acceptTerms(id, user.id, TERMS_VERSION, ports.clock.now())
     return ok ? c.json({ ok: true }) : c.json({ error: 'unknown_order' }, 404)
   })
@@ -360,7 +379,7 @@ export function mountBillingRoutes(dashboardApp: Hono<any>, deps: BillingRouteDe
         const session = await billing.stripe.getCheckoutSession(id)
         const subId = typeof session.subscription === 'string' ? session.subscription : null
         if (session.client_reference_id === user.id && subId) {
-          await syncSubscription(billing, subId, ports.clock.now(), user.id)
+          await syncSubscription(billing, subId, ports.clock.now(), user.id, ports)
           // § 312f BGB, once: the webhook may have sent it already.
           await sendOrderConfirmation(ports, billing, id, subId).catch((err) =>
             console.error('[daybound] order confirmation not sent on return; the webhook retries it', err),
@@ -389,7 +408,7 @@ export function mountBillingRoutes(dashboardApp: Hono<any>, deps: BillingRouteDe
       if (isEntitledStatus(sub.status) && (sub.cancel_at_period_end || sub.cancel_at != null)) {
         await billing.stripe.resume(sub)
       }
-      await syncSubscription(billing, sub.id, ports.clock.now(), user.id)
+      await syncSubscription(billing, sub.id, ports.clock.now(), user.id, ports)
     } catch (err) {
       console.error('[daybound] could not resume the plan', err)
       return c.redirect('/dashboard/settings/billing?resume=failed', 303)

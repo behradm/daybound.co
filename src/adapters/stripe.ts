@@ -31,6 +31,8 @@ export interface StripeSubscription {
   customer: string
   /** When the subscription was created: the moment the contract was made (unix seconds). */
   created?: number
+  /** When the subscription started (unix seconds); differs from `created` only when backdated. */
+  start_date?: number
   cancel_at_period_end: boolean
   cancel_at: number | null
   trial_end: number | null
@@ -39,6 +41,7 @@ export interface StripeSubscription {
     data: Array<{
       id: string
       quantity: number | null
+      current_period_start?: number
       current_period_end?: number
       price: {
         id: string
@@ -95,6 +98,16 @@ export interface RefundResult {
   creditNotes: string[]
 }
 
+/** A paid invoice of a subscription, as `listPaidInvoices` returns it. */
+export interface PaidInvoice {
+  id: string
+  amount_paid: number
+  currency: string
+  /** e.g. subscription_create, subscription_cycle (a new period), subscription_update (a proration). */
+  billing_reason: string | null
+  created: number
+}
+
 export interface StripeApi {
   /** The active price for a lookup key, or for a `price_…` id; null when there is none. */
   getPrice(idOrLookupKey: string): Promise<StripePrice | null>
@@ -119,7 +132,9 @@ export interface StripeApi {
    * credit note (so the VAT on the invoice is corrected too, not only the
    * money). `idempotencyKey` makes a retry refund nothing twice.
    */
-  refundSubscription(subscriptionId: string, idempotencyKey: string): Promise<RefundResult>
+  refundSubscription(subscriptionId: string, idempotencyKey: string, memo?: string): Promise<RefundResult>
+  /** The subscription's paid invoices, newest first (up to 100). */
+  listPaidInvoices(subscriptionId: string): Promise<PaidInvoice[]>
   createPortalSession(input: { customerId: string; returnUrl: string; configuration?: string; flow?: 'payment_method_update' }): Promise<{ url: string }>
 }
 
@@ -246,7 +261,7 @@ export function createStripeApi(opts: { secretKey: string; fetch?: typeof fetch 
       )
     },
 
-    async refundSubscription(subscriptionId, idempotencyKey) {
+    async refundSubscription(subscriptionId, idempotencyKey, memo = 'Withdrawal from the contract') {
       const out: RefundResult = { refundedMinor: 0, currency: null, creditNotes: [] }
       const invoices = await call<{ data: Array<{ id: string; amount_paid: number; currency: string }> }>('GET', '/invoices', {
         subscription: subscriptionId,
@@ -258,7 +273,7 @@ export function createStripeApi(opts: { secretKey: string; fetch?: typeof fetch 
         const note = await call<{ id: string; total: number }>(
           'POST',
           '/credit_notes',
-          { invoice: inv.id, amount: inv.amount_paid, refund_amount: inv.amount_paid, reason: 'order_change', memo: 'Withdrawal from the contract' },
+          { invoice: inv.id, amount: inv.amount_paid, refund_amount: inv.amount_paid, reason: 'order_change', memo },
           `${idempotencyKey}:${inv.id}`,
         )
         out.refundedMinor += inv.amount_paid
@@ -266,6 +281,11 @@ export function createStripeApi(opts: { secretKey: string; fetch?: typeof fetch 
         out.creditNotes.push(note.id)
       }
       return out
+    },
+
+    async listPaidInvoices(subscriptionId) {
+      const invoices = await call<{ data: PaidInvoice[] }>('GET', '/invoices', { subscription: subscriptionId, status: 'paid', limit: 100 })
+      return invoices.data.map((i) => ({ id: i.id, amount_paid: i.amount_paid, currency: i.currency, billing_reason: i.billing_reason ?? null, created: i.created }))
     },
 
     async createPortalSession(i) {

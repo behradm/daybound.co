@@ -30,7 +30,7 @@
 import { Hono } from 'hono'
 import { isValidEmail } from '../../core/domain/booking-service.js'
 import { notifyBookingCancelled } from '../../adapters/notify.js'
-import { hasPlan, noPlanMessage } from '../../adapters/billing-service.js'
+import { hasPlan, hostGate, noPlanMessage } from '../../adapters/billing-service.js'
 import { dispatchConfirmation } from '../../adapters/queue/consumer.js'
 import { z } from 'zod'
 import type { EnginePorts, RequestScope } from '../../ports.js'
@@ -47,6 +47,7 @@ import {
   hasScope,
   ownsEventType,
   isHost,
+  NO_BOOKABLE_HOST,
   resolveHosts,
   toInstant,
 } from '../api/rest.js'
@@ -695,7 +696,8 @@ async function getAvailableSlots(
   if (to - from > MAX_SLOT_RANGE_MS) return toolError('Ask for at most 62 days at a time.')
 
   const timezone = input.timezone ?? user.tz
-  const hostUsers = await resolveHosts(repos, eventType, user)
+  const hostUsers = await resolveHosts(repos, eventType, user, hostGate(deps.ports.billing))
+  if (hostUsers.length === 0) return toolError(NO_BOOKABLE_HOST)
   const found = await deps.slots.forEventType({ eventType, hostUsers, range: { start: from, end: to }, scope })
 
   if (found.length === 0) {
@@ -753,7 +755,8 @@ async function createBooking(
     return toolError(`The intake answers are incomplete — ${detail}`)
   }
 
-  const hostUsers = await resolveHosts(repos, eventType, user)
+  const hostUsers = await resolveHosts(repos, eventType, user, hostGate(deps.ports.billing))
+  if (hostUsers.length === 0) return toolError(NO_BOOKABLE_HOST)
   const outcome = await deps.ports.coordinator.book(hostUsers[0]?.id ?? user.id, {
     eventTypeId: eventType.id,
     hostUserIds: hostUsers.map((u) => u.id),
@@ -802,7 +805,8 @@ async function rescheduleBooking(
   if (!eventType) return toolError('The event type for that booking no longer exists.')
 
   // Who the moved meeting is with — see `hostsForReschedule`.
-  const hostUsers = await hostsForReschedule(repos, eventType, original, user)
+  const hostUsers = await hostsForReschedule(repos, eventType, original, user, hostGate(deps.ports.billing))
+  if (hostUsers.length === 0) return toolError(NO_BOOKABLE_HOST)
   // New time first, old time released only once it succeeded — see the same
   // reasoning in the REST reschedule handler.
   const outcome = await deps.ports.coordinator.book(hostUsers[0]?.id ?? user.id, {

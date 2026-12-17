@@ -18,7 +18,9 @@ import { createR2BlobStorage } from '../../src/adapters/storage/r2-blob.js'
 import { createWebCrypto } from '../../src/adapters/crypto/webcrypto.js'
 import { createApiKey } from '../../src/core/domain/auth-flows.js'
 import { createSlotService } from '../../src/engine.js'
-import { reconcileBilling, type BillingPort } from '../../src/adapters/billing-service.js'
+import { hostGate, reconcileBilling, type BillingPort } from '../../src/adapters/billing-service.js'
+import { hostsForReschedule, resolveHosts } from '../../src/core/domain/hosts.js'
+import type { Booking } from '../../src/core/domain/types.js'
 import type { StripeSubscription } from '../../src/adapters/stripe.js'
 import { createD1ContractStore } from '../../src/adapters/d1/contracts.js'
 import { FakeStripe } from './fake-stripe.js'
@@ -642,5 +644,201 @@ describe('the API and the AI assistant connection (MCP) are behind the paywall t
     const key = await keyFor(ENDED.id)
     expect((await apiGet(switchedOff, key)).status).toBe(200)
     expect((await apiGet(off, key)).status).toBe(200)
+  })
+})
+
+// ===========================================================================
+// Who may be booked (pt9, Behrad's rule): exempt, paying, or covered by a
+// PAYING manager. Being exempt covers only that person, never teammates.
+// ===========================================================================
+
+describe('who may be booked: exempt covers only the person, a paying manager covers the team', () => {
+  const UNPAID = { id: 'usr_h3_unpaid', email: 'h3-unpaid@example.test', name: 'Uma Unpaid', slug: 'h3-unpaid' }
+  const BOSS = { id: 'usr_h3_boss', email: 'h3-boss@example.test', name: 'Bo Boss', slug: 'h3-boss' }
+  const STAFF = { id: 'usr_h3_staff', email: 'h3-staff@example.test', name: 'Sam Staff', slug: 'h3-staff' }
+  beforeAll(async () => {
+    const user = 'INSERT INTO users (id,email,name,tz,slug,role,created_at) VALUES (?,?,?,?,?,?,?)'
+    const team = 'INSERT INTO teams (id,name,slug,created_at) VALUES (?,?,?,?)'
+    const member = 'INSERT INTO team_members (team_id,user_id,role,rr_weight) VALUES (?,?,?,?)'
+    const et = `INSERT INTO event_types (id,owner_user_id,owner_team_id,scheduling_type,slug,title,duration_minutes,created_at) VALUES (?,?,?,?,?,?,?,?)`
+    const host = 'INSERT INTO event_type_hosts (event_type_id,user_id,required,position) VALUES (?,?,?,?)'
+    await db.batch([
+      ...[UNPAID, BOSS, STAFF].map((u) => db.prepare(user).bind(u.id, u.email, u.name, 'Europe/Berlin', u.slug, 'member', clock)),
+      // An exempt admin (FREE) with an unpaid teammate.
+      db.prepare(team).bind('team_h3_mixed', 'Mixed Crew', 'h3-mixed', clock),
+      db.prepare(member).bind('team_h3_mixed', FREE.id, 'admin', 1),
+      db.prepare(member).bind('team_h3_mixed', UNPAID.id, 'member', 1),
+      db.prepare(et).bind('et_h3_all', null, 'team_h3_mixed', 'collective', 'all', 'All hands', 30, clock),
+      db.prepare(et).bind('et_h3_rr', null, 'team_h3_mixed', 'round_robin', 'rr', 'Anyone', 30, clock),
+      db.prepare(et).bind('et_h3_opt', null, 'team_h3_mixed', 'collective', 'opt', 'Optional guest', 30, clock),
+      db.prepare(host).bind('et_h3_opt', FREE.id, 1, 0),
+      db.prepare(host).bind('et_h3_opt', UNPAID.id, 0, 1),
+      // Only exempt people (Behrad + Jarek's case).
+      db.prepare(team).bind('team_h3_duo', 'Duo', 'h3-duo', clock),
+      db.prepare(member).bind('team_h3_duo', FREE.id, 'owner', 1),
+      db.prepare(member).bind('team_h3_duo', FREE2.id, 'member', 1),
+      db.prepare(et).bind('et_h3_duo', null, 'team_h3_duo', 'collective', 'duo', 'Duo call', 30, clock),
+      // A paying admin covers the teammate.
+      db.prepare(team).bind('team_h3_paid', 'Paid Shop', 'h3-paid', clock),
+      db.prepare(member).bind('team_h3_paid', BOSS.id, 'admin', 1),
+      db.prepare(member).bind('team_h3_paid', STAFF.id, 'member', 1),
+      db.prepare(et).bind('et_h3_paid', null, 'team_h3_paid', 'collective', 'shop', 'Shop call', 30, clock),
+    ])
+    await setRow(BOSS.id, stripe.sub('sub_h3_boss', { user: BOSS.id, status: 'active', qty: 2 }))
+  })
+  const repos = () => onPorts.repositories({ consistency: 'bookmark' })
+  const etOf = async (id: string) => (await repos().eventTypes.byId(id))!
+  const userOf = async (id: string) => (await repos().users.byId(id))!
+  const ids = (users: Array<{ id: string } | { user: { id: string } }>) => users.map((u) => ('user' in u ? u.user.id : u.id))
+  const closedText = 'Not taking bookings right now'
+
+  it('the rule per person: exempt yes, unpaid teammate of an exempt admin no, teammate of a paying admin yes', async () => {
+    const gate = hostGate(billingOn)!
+    expect(await gate(await userOf(FREE.id))).toBe(true)
+    expect(await gate(await userOf(UNPAID.id))).toBe(false)
+    expect(await gate(await userOf(STAFF.id))).toBe(true)
+    expect(hostGate(undefined)).toBeUndefined()
+  })
+
+  it('round robin uses only people who may be booked; a collective event needing an unpaid host is closed; an unpaid OPTIONAL host is left out', async () => {
+    const gate = hostGate(billingOn)!
+    const free = await userOf(FREE.id)
+    expect(ids(await resolveHosts(repos(), await etOf('et_h3_rr'), free, gate))).toEqual([FREE.id])
+    expect(await resolveHosts(repos(), await etOf('et_h3_all'), free, gate)).toEqual([])
+    expect(ids(await resolveHosts(repos(), await etOf('et_h3_opt'), free, gate))).toEqual([FREE.id])
+    // Without the gate (billing off) everyone stays.
+    expect(ids(await resolveHosts(repos(), await etOf('et_h3_all'), free)).sort()).toEqual([FREE.id, UNPAID.id].sort())
+  })
+
+  it('public pages: closed for the collective event with an unpaid host (page, confirm and booking), open for round robin, the exempt-only team and the paying team', async () => {
+    expect(await (await get(on, '/h3-mixed/all')).text()).toContain(closedText)
+    expect(await (await get(on, `/h3-mixed/all/confirm?start=${clock + DAY}`)).text()).toContain(closedText)
+    expect(await (await post(on, '/h3-mixed/all/confirm', { start: String(clock + DAY), name: 'G', email: 'g@example.test' })).text()).toContain(closedText)
+    expect(await (await get(on, '/h3-mixed/rr')).text()).not.toContain(closedText)
+    expect(await (await get(on, '/h3-mixed/opt')).text()).not.toContain(closedText)
+    expect(await (await get(on, '/h3-duo/duo')).text()).not.toContain(closedText)
+    expect(await (await get(on, '/h3-paid/shop')).text()).not.toContain(closedText)
+    // Billing off: the site as before.
+    expect(await (await get(switchedOff, '/h3-mixed/all')).text()).not.toContain(closedText)
+  })
+
+  it('the API and MCP apply the same rule', async () => {
+    const { raw } = await createApiKey(
+      { repos: repos(), crypto: crypto_ },
+      { userId: FREE.id, name: 'host rule test', scopes: ['*'], now: clock },
+    )
+    const auth = { authorization: `Bearer ${raw}` }
+    const closed = await on.fetch(new Request(`${BASE}/api/v1/slots?eventTypeId=et_h3_all`, { headers: auth }))
+    expect(closed.status).toBe(409)
+    expect(await closed.text()).toContain('takes no bookings')
+    expect((await on.fetch(new Request(`${BASE}/api/v1/slots?eventTypeId=et_h3_rr`, { headers: auth }))).status).toBe(200)
+    const mcp = await on.fetch(
+      new Request(`${BASE}/mcp`, {
+        method: 'POST',
+        headers: { ...auth, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_available_slots', arguments: { eventTypeId: 'et_h3_all' } } }),
+      }),
+    )
+    const body = await mcp.text()
+    expect(body).toContain('"isError":true')
+    expect(body).toContain('takes no bookings')
+  })
+
+  it('reschedule follows the rule: a collective meeting with an unpaid host is not moved; a round robin re-picks among those who may be booked', async () => {
+    const gate = hostGate(billingOn)!
+    const free = await userOf(FREE.id)
+    const collective = { hostUserId: FREE.id, hostUserIds: [FREE.id, UNPAID.id] } as unknown as Booking
+    expect(await hostsForReschedule(repos(), await etOf('et_h3_all'), collective, free, gate)).toEqual([])
+    const handedOff = { hostUserId: UNPAID.id, hostUserIds: [UNPAID.id] } as unknown as Booking
+    expect(ids(await hostsForReschedule(repos(), await etOf('et_h3_rr'), handedOff, free, gate))).toEqual([FREE.id])
+  })
+})
+
+// ===========================================================================
+// One account never pays for two subscriptions (pt9, review item 1)
+// ===========================================================================
+
+describe('two payment tabs never leave an account paying twice', () => {
+  const TABS = { id: 'usr_dup_tabs', email: 'dup-tabs@example.test', name: 'Tab Twice', slug: 'dup-tabs' }
+  const HOOK = { id: 'usr_dup_hook', email: 'dup-hook@example.test', name: 'Hook Twice', slug: 'dup-hook' }
+  const LATE_EV = { id: 'usr_dup_late', email: 'dup-late@example.test', name: 'Late Event', slug: 'dup-late' }
+  const NOREF = { id: 'usr_dup_noref', email: 'dup-noref@example.test', name: 'No Refund', slug: 'dup-noref' }
+  const SUPPORT = 'help@punctual.test'
+  beforeAll(async () => {
+    const user = 'INSERT INTO users (id,email,name,tz,slug,role,created_at) VALUES (?,?,?,?,?,?,?)'
+    await db.batch([TABS, HOOK, LATE_EV, NOREF].map((u) => db.prepare(user).bind(u.id, u.email, u.name, 'Europe/Berlin', u.slug, 'member', clock)))
+  })
+  const t = (offsetDays: number) => Math.floor((clock + offsetDays * DAY) / 1000)
+
+  it('the second tab cannot pay once the first one has — even before Stripe\'s webhook arrives — and no new order starts', async () => {
+    const who = await as(TABS.id)
+    const tab = async () => (await post(on, '/dashboard/billing/checkout', { csrf: who.csrf, period: 'monthly', people: '1' }, who.cookie)).headers.get('location')!
+    const one = (await tab()).split('=')[1]!
+    const two = (await tab()).split('=')[1]!
+    expect(one).not.toBe(two)
+    // Tab 1 pays; Daybound has not heard yet.
+    stripe.sub('sub_dup_tab1', { user: TABS.id, status: 'trialing', trialEnd: t(14), customer: 'cus_dup_tabs' })
+    Object.assign(stripe.sessions.get(one)!, { status: 'complete', subscription: 'sub_dup_tab1', customer: 'cus_dup_tabs' })
+    expect(await row(TABS.id)).toBeNull()
+    // Tab 2's terms tick is refused, so its page never asks Stripe to charge.
+    const consent = await post(on, '/dashboard/billing/consent', { csrf: who.csrf, session: two, terms: 'accepted' }, who.cookie)
+    expect(consent.status).toBe(409)
+    expect(await consent.json()).toEqual({ error: 'already_subscribed' })
+    // ...and the plan paid in tab 1 is now recorded.
+    expect(await row(TABS.id)).toMatchObject({ stripe_subscription_id: 'sub_dup_tab1', status: 'trialing' })
+    // A new order is not even started.
+    const sessions = stripe.count('createCheckoutSession')
+    const again = await post(on, '/dashboard/billing/checkout', { csrf: who.csrf, period: 'monthly', people: '1' }, who.cookie)
+    expect(again.headers.get('location')).toBe('/dashboard/settings/billing')
+    expect(stripe.count('createCheckoutSession')).toBe(sessions)
+  })
+
+  it('if both tabs still pay, the newer subscription is refunded and cancelled at once, support is told, the record keeps the older one; a repeated event changes nothing', async () => {
+    await setRow(HOOK.id, stripe.sub('sub_dup_old', { user: HOOK.id, status: 'active', created: t(-1), customer: 'cus_dup_hook' }))
+    stripe.sub('sub_dup_new', { user: HOOK.id, status: 'active', created: t(0), customer: 'cus_dup_hook' })
+    stripe.paid.set('sub_dup_new', 400)
+    const from = emails.sent.length
+    expect((await webhook(on, event('customer.subscription.created', { id: 'sub_dup_new' }))).status).toBe(200)
+    expect(stripe.last('refundSubscription')).toEqual({ subscriptionId: 'sub_dup_new', idempotencyKey: 'daybound-duplicate:sub_dup_new' })
+    expect(stripe.last('cancelSubscription')).toBe('sub_dup_new')
+    expect(stripe.subs.get('sub_dup_new')!.status).toBe('canceled')
+    expect(stripe.subs.get('sub_dup_old')!.status).toBe('active')
+    expect(await row(HOOK.id)).toMatchObject({ stripe_subscription_id: 'sub_dup_old', status: 'active' })
+    const mail = emails.sent.slice(from).filter((m) => m.to === SUPPORT)
+    expect(mail).toHaveLength(1)
+    expect(mail[0]!.subject).toContain(HOOK.email)
+    expect(mail[0]!.text).toContain('Kept: sub_dup_old')
+    expect(mail[0]!.text).toContain('Cancelled now: sub_dup_new; refunded €4.00')
+    // Stripe sends more events about it (checkout completed, deleted): nothing more happens.
+    const cancels = stripe.count('cancelSubscription')
+    const refunds = stripe.count('refundSubscription')
+    await webhook(on, event('checkout.session.completed', { id: 'cs_dup_x', mode: 'subscription', subscription: 'sub_dup_new', client_reference_id: HOOK.id }))
+    await webhook(on, event('customer.subscription.deleted', { id: 'sub_dup_new' }))
+    expect(stripe.count('cancelSubscription')).toBe(cancels)
+    expect(stripe.count('refundSubscription')).toBe(refunds)
+    expect(await row(HOOK.id)).toMatchObject({ stripe_subscription_id: 'sub_dup_old', status: 'active' })
+  })
+
+  it('events out of order: the stored one is the newer — it is the one cancelled, and the record moves to the older', async () => {
+    await setRow(LATE_EV.id, stripe.sub('sub_dup_b', { user: LATE_EV.id, status: 'trialing', trialEnd: t(14), created: t(0) }))
+    stripe.sub('sub_dup_a', { user: LATE_EV.id, status: 'trialing', trialEnd: t(14), created: t(0) - 60 })
+    await webhook(on, event('customer.subscription.updated', { id: 'sub_dup_a' }))
+    expect(stripe.last('cancelSubscription')).toBe('sub_dup_b')
+    expect(await row(LATE_EV.id)).toMatchObject({ stripe_subscription_id: 'sub_dup_a', status: 'trialing' })
+  })
+
+  it('a refund that fails still cancels, and support is told to refund by hand', async () => {
+    await setRow(NOREF.id, stripe.sub('sub_dup_keep', { user: NOREF.id, status: 'active', created: t(-2) }))
+    stripe.sub('sub_dup_drop', { user: NOREF.id, status: 'active', created: t(0) })
+    stripe.failRefund = true
+    const from = emails.sent.length
+    try {
+      expect((await webhook(on, event('customer.subscription.created', { id: 'sub_dup_drop' }))).status).toBe(200)
+    } finally {
+      stripe.failRefund = false
+    }
+    expect(stripe.subs.get('sub_dup_drop')!.status).toBe('canceled')
+    const mail = emails.sent.slice(from).find((m) => m.to === SUPPORT)!
+    expect(mail.text).toContain('THE AUTOMATIC REFUND FAILED')
   })
 })

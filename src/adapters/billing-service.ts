@@ -10,6 +10,7 @@
  */
 
 import {
+  formatMoney,
   isEntitledStatus,
   isExempt,
   seatCount,
@@ -18,7 +19,9 @@ import {
   type BillingSettings,
   type BillingStanding,
 } from '../core/domain/billing.js'
-import type { EnginePorts } from '../ports.js'
+import { resolveHosts, type HostGate } from '../core/domain/hosts.js'
+import type { EventType, User } from '../core/domain/types.js'
+import type { EnginePorts, Repositories } from '../ports.js'
 import type { BillingStore } from './d1/billing.js'
 import type { ContractStore } from './d1/contracts.js'
 import type { StripeApi, StripeSubscription } from './stripe.js'
@@ -47,23 +50,39 @@ export async function standingFor(billing: BillingPort | undefined, person: Pers
 }
 
 /**
- * Whether a public booking page takes bookings. A personal page follows its
- * host; a team page stays open while any of the team's managers may use
- * Daybound. With billing off, always open.
+ * Who may be booked (pt9, Behrad's rule): a person who is exempt, pays, or
+ * is covered by a PAYING manager of one of their teams. Being exempt covers
+ * only that person, never their teammates. `undefined` with billing off:
+ * everyone may be booked. Answers are kept for the life of the gate (one
+ * request), so a page asking about the same person twice reads D1 once.
+ */
+export function hostGate(billing: BillingPort | undefined): HostGate | undefined {
+  if (!billing?.settings.enabled) return undefined
+  const seen = new Map<string, Promise<boolean>>()
+  return (user) => {
+    let answer = seen.get(user.id)
+    if (!answer) {
+      answer = standingFor(billing, { id: user.id, email: user.email }).then((s) => s.kind !== 'none')
+      seen.set(user.id, answer)
+    }
+    return answer
+  }
+}
+
+/**
+ * Whether an event type's public page takes bookings: at least one of its
+ * hosts may be booked — for a collective event, every required host
+ * (`gateHosts`). With billing off, always open.
  */
 export async function bookingsOpen(
   billing: BillingPort | undefined,
-  host: Person,
-  team: { id: string } | null | undefined,
+  repos: Repositories,
+  eventType: EventType,
+  host: User,
 ): Promise<boolean> {
-  if (!billing?.settings.enabled) return true
-  if (team) {
-    for (const m of await billing.store.teamManagers(team.id)) {
-      if ((await standingFor(billing, { id: m.userId, email: m.email })).kind !== 'none') return true
-    }
-    return false
-  }
-  return (await standingFor(billing, host)).kind !== 'none'
+  const gate = hostGate(billing)
+  if (!gate) return true
+  return (await resolveHosts(repos, eventType, host, gate)).length > 0
 }
 
 /**
@@ -129,12 +148,20 @@ export interface SyncResult {
  * checkout, else the account already holding this subscription or customer,
  * else the Checkout Session's reference (`hintUserId`). A late event about
  * an old, finished subscription never overwrites a newer working one.
+ *
+ * One account never pays twice (pt9): when a second subscription of the
+ * same account is working while the stored one still is too — two payment
+ * tabs, both confirmed — the NEWER one is refunded and cancelled in Stripe at
+ * once, support is emailed, and the record keeps pointing at the older one.
+ * Both are re-read from Stripe first; a retry finds the newer one cancelled
+ * and changes nothing.
  */
 export async function syncSubscription(
   billing: BillingPort,
   subscriptionId: string,
   now: number,
   hintUserId?: string | null,
+  ports?: AlertPorts,
 ): Promise<SyncResult | null> {
   const sub = await billing.stripe.getSubscription(subscriptionId)
   const customerId = idOf(sub.customer)
@@ -148,16 +175,102 @@ export async function syncSubscription(
     console.warn(`[daybound] Stripe subscription ${sub.id} has no Daybound account; ignored`)
     return null
   }
-  const record = recordFromSubscription(sub, userId, now)
   const existing = await billing.store.get(userId)
-  const olderLosing =
-    existing?.subscriptionId &&
-    existing.subscriptionId !== sub.id &&
-    isEntitledStatus(existing.status) &&
-    !isEntitledStatus(sub.status)
-  if (olderLosing) return { userId, subscription: sub, record: existing!, written: false }
+  const other = existing?.subscriptionId && existing.subscriptionId !== sub.id && isEntitledStatus(existing.status) ? existing : null
+  if (other && !isEntitledStatus(sub.status)) return { userId, subscription: sub, record: other, written: false }
+  if (other) {
+    const otherSub = await billing.stripe.getSubscription(other.subscriptionId!)
+    if (isEntitledStatus(otherSub.status)) {
+      const survivor = await resolveDuplicate(billing, userId, sub, otherSub, ports)
+      const record = recordFromSubscription(survivor, userId, now)
+      await billing.store.upsert(record)
+      return { userId, subscription: survivor, record, written: survivor.id === sub.id }
+    }
+  }
+  const record = recordFromSubscription(sub, userId, now)
   await billing.store.upsert(record)
   return { userId, subscription: sub, record, written: true }
+}
+
+/** What the duplicate guard needs to tell support. */
+export type AlertPorts = Pick<EnginePorts, 'email' | 'config' | 'repositories'>
+
+/** The newer of two working subscriptions of one account: later `created`, then the larger id. */
+function newerOf(a: StripeSubscription, b: StripeSubscription): StripeSubscription {
+  const ca = a.created ?? 0
+  const cb = b.created ?? 0
+  if (ca !== cb) return ca > cb ? a : b
+  return a.id > b.id ? a : b
+}
+
+/**
+ * Two working subscriptions for one account: refund and cancel the newer one
+ * now, keep the older. Refund before cancel, with a fixed idempotency key: a
+ * cancel that fails throws, Stripe retries the event, and the repeated refund
+ * returns the same credit notes instead of paying out twice. A refund that
+ * fails is left to a person (support is told); the cancel still happens.
+ * Returns the survivor.
+ */
+async function resolveDuplicate(
+  billing: BillingPort,
+  userId: string,
+  a: StripeSubscription,
+  b: StripeSubscription,
+  ports: AlertPorts | undefined,
+): Promise<StripeSubscription> {
+  const loser = newerOf(a, b)
+  const survivor = loser.id === a.id ? b : a
+  let refund: string
+  try {
+    const r = await billing.stripe.refundSubscription(loser.id, `daybound-duplicate:${loser.id}`, 'Duplicate subscription: only one plan per account')
+    refund = r.refundedMinor > 0 ? `refunded ${formatMoney(r.refundedMinor, r.currency ?? 'eur')} (credit notes ${r.creditNotes.join(', ')})` : 'nothing had been charged, nothing to refund'
+  } catch (err) {
+    console.error(`[daybound] duplicate subscription ${loser.id}: refund failed`, err)
+    refund = `THE AUTOMATIC REFUND FAILED — refund every paid invoice of ${loser.id} by hand`
+  }
+  await billing.stripe.cancelSubscription(loser.id)
+  console.warn(`[daybound] account ${userId} had two working subscriptions: kept ${survivor.id}, cancelled ${loser.id}; ${refund}`)
+  if (ports) {
+    try {
+      const user = await ports.repositories({ consistency: 'bookmark' }).users.byId(userId)
+      const text = [
+        `Account ${user?.email ?? userId} (${userId}) had two working Daybound subscriptions at once (two payment pages confirmed).`,
+        `Kept: ${survivor.id} (the older one).`,
+        `Cancelled now: ${loser.id}; ${refund}.`,
+        'Nothing else to do unless the refund failed. If the customer asks, they keep one plan.',
+      ].join('\n')
+      await ports.email.send({
+        to: ports.config.supportEmail,
+        subject: `Duplicate subscription cancelled: ${user?.email ?? userId}`,
+        text,
+        html: `<pre style="font-family:inherit;white-space:pre-wrap">${text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</pre>`,
+      })
+    } catch (err) {
+      console.error(`[daybound] duplicate subscription ${loser.id}: support email failed`, err)
+    }
+  }
+  return survivor
+}
+
+/**
+ * Whether this account already has a working plan in Stripe — including one
+ * paid a moment ago in another payment tab whose webhook has not arrived
+ * yet: the account's other recent Checkout Sessions are read back, and a
+ * finished one is recorded on the spot. `except` is the session being paid
+ * right now.
+ */
+export async function alreadySubscribed(billing: BillingPort, userId: string, now: number, ports: AlertPorts, except?: string): Promise<boolean> {
+  const record = await billing.store.get(userId)
+  if (record?.subscriptionId && isEntitledStatus(record.status)) return true
+  for (const id of await billing.contracts.recentOrders(userId, now - DAY)) {
+    if (id === except) continue
+    const session = await billing.stripe.getCheckoutSession(id)
+    const subId = idOf(session.subscription)
+    if (session.status !== 'complete' || !subId || session.client_reference_id !== userId) continue
+    const result = await syncSubscription(billing, subId, now, userId, ports)
+    if (result && isEntitledStatus(result.record.status)) return true
+  }
+  return false
 }
 
 // ---------------------------------------------------------------------------
@@ -196,27 +309,27 @@ export async function handleStripeEvent(ports: EnginePorts, billing: BillingPort
       const subId = idOf(obj['subscription'])
       if (!subId) return
       const ref = typeof obj['client_reference_id'] === 'string' ? obj['client_reference_id'] : null
-      await syncSubscription(billing, subId, now, ref)
+      await syncSubscription(billing, subId, now, ref, ports)
       return
     }
     case 'customer.subscription.created':
     case 'customer.subscription.updated':
     case 'customer.subscription.deleted': {
       const subId = idOf(obj['id'])
-      if (subId) await syncSubscription(billing, subId, now)
+      if (subId) await syncSubscription(billing, subId, now, null, ports)
       return
     }
     case 'customer.subscription.trial_will_end': {
       const subId = idOf(obj['id'])
       if (!subId) return
-      const result = await syncSubscription(billing, subId, now)
+      const result = await syncSubscription(billing, subId, now, null, ports)
       if (result) await sendTrialReminder(ports, result)
       return
     }
     case 'invoice.paid':
     case 'invoice.payment_failed': {
       const subId = invoiceSubscriptionId(obj)
-      if (subId) await syncSubscription(billing, subId, now)
+      if (subId) await syncSubscription(billing, subId, now, null, ports)
       return
     }
     default:
@@ -271,7 +384,7 @@ export async function reconcileBilling(ports: EnginePorts, billing: BillingPort,
     try {
       if (!userExists) {
         await billing.stripe.cancelSubscription(record.subscriptionId!)
-        await syncSubscription(billing, record.subscriptionId!, now, record.userId)
+        await syncSubscription(billing, record.subscriptionId!, now, record.userId, ports)
         continue
       }
       const user = await repos.users.byId(record.userId)

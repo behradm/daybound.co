@@ -114,6 +114,14 @@ All open questions closed 17.12.2026.
 
 ## Progress
 
+### 2026-12-17 — Claude (3 Codex review fixes)
+
+- **Two payment tabs → never two subscriptions.** Checkout and the terms tick (consent) refuse when the account already has a working plan, including one just paid in another tab whose webhook has not arrived (the account's other Checkout Sessions of the last 24 h are read back from Stripe; the paid one is recorded on the spot; the payment page then sends the customer to Billing instead of charging). Backstop in `syncSubscription`: when a second subscription of the same account is working while the stored one is too (both re-read from Stripe), the NEWER one is refunded (credit notes, idempotency key `daybound-duplicate:<sub>`) and cancelled at once, support is emailed, the record keeps the older one; retries and later events change nothing; a failed refund still cancels and tells support to refund by hand.
+- **Renewed yearly plans.** An ordinary cancellation (or late withdrawal) of a yearly plan that has renewed at least once now ends one month after the confirmation (or a later wished day), when that is before the paid year ends. "Renewed" = the current yearly period started after the first paid one (trial end or start) AND a paid `subscription_cycle` invoice was created in this period. Support gets "Refund by hand: €X" with the calculation (whole + partial months × a twelfth of the yearly price) and the Stripe invoice id; the customer's confirmation says the unused part (€X) is refunded to their card after the plan ends. No automatic refund.
+- **Who may be booked.** A person is bookable only when exempt, paying, or covered by a PAYING manager; exempt covers only that person. One resolver (`resolveHosts` with `hostGate`) used by the public booking page (page, confirm, booking), REST and MCP (slots, booking, reschedule), dashboard and guest reschedule. Round robin offers only bookable people; a collective event is closed when any REQUIRED host is not bookable (optional ones are left out); a page is open when at least one host is bookable. Polls book their host alone, so a poll is open when its host is bookable. A team of only exempt people (Behrad + Jarek) works.
+- Agent's choices, not yet Behrad's: refund counted per month (whole months + days of the broken month), from a twelfth of the yearly list price × people, not from the invoice total; support refunds after the plan has ended (the customer can still choose "Keep my plan" until then); the one-month notice runs to the same date next month; a collective meeting whose required host lost their plan cannot be moved (cancelling still works).
+- Checks: `npx tsc --noEmit -p .` OK; `npm test` → Tests 1689 passed (1689). Not deployed.
+
 ### 2026-12-17 — Claude (inbox-confirmed cancel and withdraw)
 
 - **State:** implemented + tested locally (commit 5f8f326; not deployed)

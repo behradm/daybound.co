@@ -37,14 +37,14 @@ import type {
 } from '../../core/domain/types.js'
 import { canManageTeam } from '../../core/domain/teams.js'
 import { currentHostIds, notifyNewHosts } from '../host-notifications.js'
-import { hostUsers, hostsForReschedule, resolveHosts as resolveEventTypeHosts, type ResolvedHost } from '../../core/domain/hosts.js'
+import { hostUsers, hostsForReschedule, resolveHosts as resolveEventTypeHosts, type HostGate, type ResolvedHost } from '../../core/domain/hosts.js'
 import type { EnginePorts, Repositories, RequestScope } from '../../ports.js'
 import type { SlotService } from '../../engine.js'
 import { authenticateApiKey } from '../../core/domain/auth-flows.js'
 import { parseApiKey } from '../../core/domain/auth-service.js'
 import { effectiveQuestions, isValidEmail, pickDeclaredAnswers, validateAnswers } from '../../core/domain/booking-service.js'
 import { notifyBookingCancelled } from '../../adapters/notify.js'
-import { hasPlan, noPlanMessage } from '../../adapters/billing-service.js'
+import { hasPlan, hostGate, noPlanMessage } from '../../adapters/billing-service.js'
 import { dispatchConfirmation } from '../../adapters/queue/consumer.js'
 import { formatInZone, isValidTimeZone, localDateString, parseLocalDate } from '../../core/time/zone.js'
 import { API_AUTH_FAILURE_IP_LIMIT, API_BOOKING_USER_LIMIT, MAX_WEBHOOKS_PER_USER, limitFor as sharedLimitFor, rateLimitIp } from '../abuse-limits.js'
@@ -986,7 +986,8 @@ export function buildApiRoutes(ports: EnginePorts, slots: SlotService): Hono<Api
     }
     const renderZone = tz ?? user.tz
 
-    const hostUsers = await resolveHosts(repos, eventType, user)
+    const hostUsers = await resolveHosts(repos, eventType, user, hostGate(ports.billing))
+    if (hostUsers.length === 0) return problem(409, 'Not taking bookings', NO_BOOKABLE_HOST)
     // The listing rides the same unconstrained session as the rest of this GET:
     // a slot list is advisory and the commit path arbitrates (ADR-0007 §2).
     const found = await slots.forEventType({ eventType, hostUsers, range: range.range, scope })
@@ -1079,7 +1080,8 @@ export function buildApiRoutes(ports: EnginePorts, slots: SlotService): Hono<Api
       })
     }
 
-    const hostUsers = await resolveHosts(repos, eventType, user)
+    const hostUsers = await resolveHosts(repos, eventType, user, hostGate(ports.billing))
+    if (hostUsers.length === 0) return problem(409, 'Not taking bookings', NO_BOOKABLE_HOST)
     const outcome = await ports.coordinator.book(hostUsers[0]?.id ?? user.id, {
       eventTypeId: eventType.id,
       hostUserIds: hostUsers.map((u) => u.id),
@@ -1171,7 +1173,8 @@ export function buildApiRoutes(ports: EnginePorts, slots: SlotService): Hono<Api
 
     // Who the moved meeting is with — see `hostsForReschedule`: a co-host
     // added after booking moves with it, a round robin re-picks.
-    const hostUsers = await hostsForReschedule(repos, eventType, original, user)
+    const hostUsers = await hostsForReschedule(repos, eventType, original, user, hostGate(ports.billing))
+    if (hostUsers.length === 0) return problem(409, 'Not taking bookings', NO_BOOKABLE_HOST)
     // Book the new time BEFORE releasing the old one. The invariant worth
     // protecting is that a confirmed booking always holds its `slot_locks`
     // rows; releasing first would open a window where the old meeting exists
@@ -1302,10 +1305,16 @@ export function buildApiRoutes(ports: EnginePorts, slots: SlotService): Hono<Api
 // Shared helpers — also used by the MCP server
 // ---------------------------------------------------------------------------
 
-/** Hosts for an event type — the shared resolver, as users (core/domain/hosts.ts). */
-export async function resolveHosts(repos: Repositories, eventType: EventType, fallback: User): Promise<User[]> {
-  return hostUsers(await resolveEventTypeHosts(repos, eventType, fallback))
+/**
+ * Hosts for an event type — the shared resolver, as users (core/domain/hosts.ts).
+ * With a gate (pt9), only those who may be booked; empty = takes no bookings.
+ */
+export async function resolveHosts(repos: Repositories, eventType: EventType, fallback: User, gate?: HostGate): Promise<User[]> {
+  return hostUsers(await resolveEventTypeHosts(repos, eventType, fallback, gate))
 }
+
+/** What an API or MCP caller hears when nobody on an event type may be booked (pt9). */
+export const NO_BOOKABLE_HOST = 'Nobody on this event type has an active Daybound plan, so it takes no bookings right now.'
 
 /**
  * Whether this key's user may act on this event type.

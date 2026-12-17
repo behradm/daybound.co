@@ -67,6 +67,11 @@ async function start() {
         credentials: 'same-origin',
         body: new URLSearchParams({ csrf: form.dataset.csrf, session: form.dataset.session, terms: 'accepted' }),
       })
+      if (consent.status === 409) {
+        // A plan already runs for this account (another tab, a moment ago): never pay twice.
+        window.location.assign('/dashboard/settings/billing')
+        return
+      }
       if (!consent.ok) throw new Error('consent')
     } catch {
       showError('We could not record your order. Please try again in a moment.')

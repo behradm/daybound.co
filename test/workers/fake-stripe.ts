@@ -4,7 +4,7 @@
  * consumer-law.test.ts.
  */
 
-import type { CheckoutInput, RefundResult, StripeApi, StripeCheckoutSession, StripePrice, StripeSubscription } from '../../src/adapters/stripe.js'
+import type { CheckoutInput, PaidInvoice, RefundResult, StripeApi, StripeCheckoutSession, StripePrice, StripeSubscription } from '../../src/adapters/stripe.js'
 
 const DAY = 86_400_000
 
@@ -13,6 +13,8 @@ export class FakeStripe implements StripeApi {
   sessions = new Map<string, StripeCheckoutSession>()
   /** Paid amount per subscription, refunded by `refundSubscription`. */
   paid = new Map<string, number>()
+  /** Paid invoices per subscription, newest first, for `listPaidInvoices`. */
+  invoices = new Map<string, PaidInvoice[]>()
   calls: Array<{ fn: string; args: unknown }> = []
   failNextGet = false
   failRefund = false
@@ -22,7 +24,7 @@ export class FakeStripe implements StripeApi {
 
   sub(
     id: string,
-    o: { user?: string; status: string; qty?: number; interval?: 'month' | 'year'; trialEnd?: number | null; cancelAtPeriodEnd?: boolean; customer?: string; created?: number; periodEnd?: number },
+    o: { user?: string; status: string; qty?: number; interval?: 'month' | 'year'; trialEnd?: number | null; cancelAtPeriodEnd?: boolean; customer?: string; created?: number; periodStart?: number; periodEnd?: number },
   ): StripeSubscription {
     const s: StripeSubscription = {
       id,
@@ -38,6 +40,7 @@ export class FakeStripe implements StripeApi {
           {
             id: `si_${id}`,
             quantity: o.qty ?? 1,
+            ...(o.periodStart ? { current_period_start: o.periodStart } : {}),
             current_period_end: o.periodEnd ?? Math.floor((this.now() + 30 * DAY) / 1000),
             price: {
               id: o.interval === 'year' ? 'price_yearly' : 'price_monthly',
@@ -129,6 +132,10 @@ export class FakeStripe implements StripeApi {
     if (this.failRefund) throw new Error('refund failed')
     const amount = this.paid.get(subscriptionId) ?? 0
     return { refundedMinor: amount, currency: amount ? 'eur' : null, creditNotes: amount ? ['cn_1'] : [] }
+  }
+  async listPaidInvoices(subscriptionId: string): Promise<PaidInvoice[]> {
+    this.calls.push({ fn: 'listPaidInvoices', args: subscriptionId })
+    return structuredClone(this.invoices.get(subscriptionId) ?? [])
   }
   async createPortalSession(input: { customerId: string; returnUrl: string; configuration?: string; flow?: string }) {
     this.calls.push({ fn: 'createPortalSession', args: input })
