@@ -479,6 +479,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     // The header is safe to emit early because it comes from the context read
     // we already have.
     const headerData: BookingPageData = {
+      design: look,
       host,
       team,
       brandName: ports.config.brandName,
@@ -569,8 +570,14 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
         scope: publicScope,
       })
 
-      const daySlots = selectedDate
-        ? monthSlots.filter((s) => localDateString(s.start, guestTimezone) === selectedDate)
+      // When a guest opens a meeting from the profile, start on the earliest
+      // bookable day in this grid. Never move an explicit date or month.
+      const available = daysWithSlots(monthSlots, guestTimezone)
+      const day = !dateParam && !monthParam && c.req.query('first') === '1'
+        ? [...available.keys()].filter(date => date.slice(0, 7) === month).sort()[0] ?? selectedDate
+        : selectedDate
+      const daySlots = day
+        ? monthSlots.filter((s) => localDateString(s.start, guestTimezone) === day)
         : undefined
 
       const data: BookingPageData = {
@@ -579,8 +586,8 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
         // Keyed on guestTimezone to match the day filter above — otherwise a
         // day the calendar marks bookable can filter to zero slots (or vice
         // versa) once the guest's local date diverges from the host's.
-        daysWithSlots: daysWithSlots(monthSlots, guestTimezone),
-        selectedDate,
+        daysWithSlots: available,
+        selectedDate: day,
         slots: daySlots,
       }
 

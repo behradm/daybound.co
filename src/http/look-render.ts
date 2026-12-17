@@ -18,7 +18,7 @@
  *     colour is computed from one;
  *   - a ready-made look and a font are looked up by id in fixed lists
  *     (core/domain/look-presets.ts) — the id itself is never printed;
- *   - image and video URLs are built from pattern-checked storage keys;
+ *   - image and video URLs come from checked storage keys or a fixed catalogue;
  *   - the headline and note are the only free text, and they are escaped
  *     and placed in HTML text content only — never in CSS or an attribute.
  * No look can add a request to another origin: fonts, images and video
@@ -51,6 +51,7 @@ import {
   rgba,
   type BookingLook,
 } from '../core/domain/booking-look.js'
+import { lookMedia } from '../core/domain/look-media.js'
 import { LOOK_KEYFRAMES, LOOK_PRESETS, lookArtCss, lookFont, lookPreset, type LookFont, type LookPreset } from '../core/domain/look-presets.js'
 
 const LATIN =
@@ -219,7 +220,7 @@ const INTRO_CSS =
  */
 export const LOOK_VIDEO_SCRIPT =
   '<script>(function(){var v=document.querySelector(".pu-look-video");if(!v)return;var c=navigator.connection||{};' +
-  'if(c.saveData||!window.matchMedia||matchMedia("(prefers-reduced-motion: reduce)").matches){v.parentNode.removeChild(v);return}' +
+  'if(c.saveData||!window.matchMedia||matchMedia("(prefers-reduced-motion: reduce)").matches||matchMedia("(prefers-reduced-data: reduce)").matches){v.parentNode.removeChild(v);return}' +
   'v.muted=true;v.addEventListener("playing",function(){v.className+=" pu-on"});v.src=v.getAttribute("data-src");' +
   'var p=v.play();if(p&&p.catch)p.catch(function(){})})()</script>'
 
@@ -245,8 +246,11 @@ export function renderBookingLook(look: BookingLook | null | undefined, opts: { 
   const font = lookFont(look.font) ?? (preset ? lookFont(preset.font) : null)
   const accent = parseHexColor(look.accent)
   const background = parseHexColor(look.background)
-  const image = backgroundImageUrl(look.backgroundImageKey)
-  const video = lookVideoUrl(look.videoKey)
+  // A library choice masks both uploaded layers, including during reduced
+  // motion or Save-Data. A photo must never expose a previous upload.
+  const media = lookMedia(look.media)
+  const image = media ? media.poster : backgroundImageUrl(look.backgroundImageKey)
+  const video = look.posterOnly ? null : media ? media.video : lookVideoUrl(look.videoKey)
   const logo = lookLogoUrl(look.logoKey)
   const headline = opts.welcome ? (look.headline ?? '') : ''
   const note = opts.welcome ? (look.note ?? '') : ''
@@ -337,7 +341,7 @@ export function renderBookingLook(look: BookingLook | null | undefined, opts: { 
     art || video
       ? `<div class="pu-look-bg" aria-hidden="true">${art ? '<i></i><i></i><i></i>' : ''}` +
         (video
-          ? `<video class="pu-look-video" muted loop playsinline autoplay preload="none" tabindex="-1" disablepictureinpicture disableremoteplayback data-src="${video}"></video>`
+          ? `<video class="pu-look-video" muted loop playsinline autoplay preload="none" tabindex="-1" disablepictureinpicture disableremoteplayback${media ? ` poster="${media.poster}"` : ''} data-src="${video}"></video>`
           : '') +
         `</div>${video ? LOOK_VIDEO_SCRIPT : ''}\n`
       : ''

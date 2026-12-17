@@ -128,9 +128,11 @@ describe('eventTypeForm — structure', () => {
   it('groups the fields into legended fieldsets, in reading order', () => {
     const html = eventTypeForm({ ...base, teams: [support] })
     const legends = [...html.matchAll(/<legend>([^<]+)<\/legend>/g)].map((m) => m[1])
-    expect(legends).toEqual(['Basics', 'Who hosts', 'When and how long', 'Where', 'Questions'])
-    // Description moved under the slug, into Basics.
-    expect(html.indexOf('id="description"')).toBeLessThan(html.indexOf('<legend>Who hosts</legend>'))
+    expect(legends).toEqual(['Basics', 'Duration', 'Where', 'Who hosts', 'Booking rules', 'Questions'])
+    const fields = ['title', 'durationMinutes', 'locationType', 'description', 'owner']
+    const positions = fields.map((id) => html.indexOf(`id="${id}"`))
+    expect(positions).not.toContain(-1)
+    expect(positions).toEqual([...positions].sort((a, b) => a - b))
   })
 
   it('omits "Who hosts" for a host with no team and only the default schedule', () => {
@@ -148,15 +150,43 @@ describe('eventTypeForm — structure', () => {
     expect(html).toContain('Round robin: one host takes each booking. Collective: every host attends.')
   })
 
-  it('lays the seven numbers out with a help line under every cell', () => {
+  it('keeps duration up front and six advanced timing controls under booking rules, all usable without scripts', () => {
     const html = eventTypeForm(base)
-    const grid = html.slice(html.indexOf('class="pu-num-grid"'), html.indexOf('<legend>Where</legend>'))
-    expect((grid.match(/type="number"/g) ?? []).length).toBe(7)
-    expect((grid.match(/class="pu-help"/g) ?? []).length).toBe(7)
-    expect(grid).toContain('Minimum notice (minutes, e.g. 1440 = 1 day)')
-    const order = ['durationMinutes', 'slotIntervalMinutes', 'bufferBeforeMinutes', 'bufferAfterMinutes', 'minNoticeMinutes', 'maxHorizonDays', 'maxPerDay']
+    const duration = html.slice(html.indexOf('<legend>Duration</legend>'), html.indexOf('<legend>Where</legend>'))
+    expect(control(duration, 'durationMinutes')).toContain('value="30"')
+    expect(control(duration, 'durationMinutes')).toContain('step="5"')
+    expect(duration).toContain('class="pu-help"')
+    const grid = html.slice(html.indexOf('class="ev-rule-grid"'), html.indexOf('<legend>Questions</legend>'))
+    expect(grid.match(/type="number"/g)).toHaveLength(6)
+    expect(grid.match(/class="pu-help"/g)).toHaveLength(6)
+    expect(control(grid, 'minNoticeMinutes')).toContain('value="60"')
+    const order = ['minNoticeMinutes', 'maxHorizonDays', 'bufferBeforeMinutes', 'bufferAfterMinutes', 'slotIntervalMinutes', 'maxPerDay']
     const positions = order.map((id) => grid.indexOf(`id="${id}"`))
+    expect(positions).not.toContain(-1)
     expect([...positions].sort((a, b) => a - b)).toEqual(positions)
+  })
+
+  it('keeps the preview local and provides a safely escaped identity for each selectable owner', () => {
+    const html = eventTypeForm({ ...base, user: { ...user, name: 'Grace <test>', avatarShape: 'arch' }, teams: [support] })
+    expect(html).toContain('data-preview-owner="" data-prefix="grace"')
+    expect(html).toContain('data-preview-owner="team_support" data-prefix="support"')
+    expect(html).toContain('Grace &lt;test&gt;')
+    expect(html).toContain('class="ev-host" data-shape="arch"')
+    expect(html).not.toContain('Grace <test>')
+    expect(html).toContain('<details class="ev-preview" open hidden>')
+    expect(html).toContain('type="submit" form="event-editor">Create event type')
+    expect(html).toContain('id="active" name="active" type="checkbox" value="1" checked')
+  })
+
+  it('keeps question editing optional and posts the same escaped text with or without the row editor', () => {
+    const questionsText = 'Topic | select | optional | A & B, C'
+    const html = eventTypeForm({ ...base, questionsText })
+    expect(html).toContain('data-questions>')
+    expect(html).toContain('data-builder hidden')
+    expect(html).toContain('data-add')
+    expect(html).toContain('data-choices')
+    expect(html).toContain('>Topic | select | optional | A &amp; B, C</textarea>')
+    expect(html.match(/name="questions"/g)).toHaveLength(1)
   })
 
   it('shows a worked example in the questions box', () => {
@@ -188,6 +218,19 @@ describe('eventTypeForm — errors', () => {
     expect(html).toContain('Fix the field marked below.')
     expect(control(html, 'slug')).toContain(' autofocus')
     expect(eventTypeForm({ ...base, eventType })).not.toContain('marked below')
+  })
+
+  it('opens the exact sections that need corrections and preserves malformed question drafts', () => {
+    const html = eventTypeForm({
+      ...base, teams: [support], questionsText: 'Topic | select | optional',
+      errors: { owner: 'Invalid owner', questions: 'Missing options' },
+    })
+    expect(html).toContain('data-hosts open>')
+    expect(control(html, 'owner')).toContain(' autofocus')
+    expect(html).toContain('data-questions open>')
+    expect(html).toContain('>Topic | select | optional</textarea>')
+    expect(html).not.toContain('data-timing open>')
+    expect(eventTypeForm({ ...base, errors: { maxPerDay: 'Invalid limit' } })).toContain('data-timing open>')
   })
 
   it('does not count the delete form’s own message', () => {
@@ -248,6 +291,11 @@ describe('eventTypeForm — hosts editor', () => {
   /** What the booking page would print for the same hosts — the sentence inside its row. */
   const bookingSentence = (et: EventType, hosts: ResolvedHost[]): string =>
     /<p class="pu-hosts-text">([\s\S]*?)<\/p>/.exec(hostsRow({ eventType: et, hosts, team: support }))?.[1] ?? ''
+
+  it('keeps the other scheduling mode inert until the host switches while editing', () => {
+    expect(render(teamEvent)).toContain('<template data-alternative-mode><span class="pu-host-weight">')
+    expect(render(roundRobin)).toContain(`<template data-alternative-mode><select name="host-${user.id}-mode"`)
+  })
 
   it('previews the collective sentence with the booking page\'s own wording', () => {
     const html = render(teamEvent)

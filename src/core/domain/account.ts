@@ -10,6 +10,7 @@
 
 import type { Poll, PollParticipant } from './polls.js'
 import type { NotificationChannel } from './chat-notify.js'
+import { PROFILE_DEFAULTS } from './profile-card.js'
 import type {
   ApiKey,
   Booking,
@@ -68,6 +69,9 @@ export function buildAccountExport(d: AccountExportInput): Record<string, unknow
       company: u.company,
       jobTitle: u.jobTitle,
       companyLink: u.companyUrl,
+      profileDescription: u.profileDescription ?? null,
+      profileCard: u.profileCard ?? PROFILE_DEFAULTS.profileCard,
+      avatarShape: u.avatarShape ?? PROFILE_DEFAULTS.avatarShape,
       role: u.role,
       morningDigestHour: u.digestHour ?? null,
       hasPhoto: u.avatarKey !== null,
@@ -76,6 +80,7 @@ export function buildAccountExport(d: AccountExportInput): Record<string, unknow
         backgroundColour: u.bookingBackground ?? null,
         hasBackgroundImage: (u.bookingBackgroundImageKey ?? null) !== null,
         readyMadeLook: u.bookingPreset ?? null,
+        libraryMedia: u.bookingMedia ?? null,
         font: u.bookingFont ?? null,
         hasLogo: (u.bookingLogoKey ?? null) !== null,
         hasBackgroundVideo: (u.bookingVideoKey ?? null) !== null,

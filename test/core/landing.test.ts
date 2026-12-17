@@ -326,7 +326,7 @@ describe('feature highlights and directory', async () => {
   })
   it('looks: the count is the preset count, with a preview', () => {
     expect(entry('looks')).toContain(`one of ${LOOK_PRESETS.length} designs`)
-    expect(LOOK_PRESETS).toHaveLength(10)
+    expect(LOOK_PRESETS).toHaveLength(20)
     expect(source('src/http/look-routes.ts')).toContain('app.get(`${base}/preview`')
   })
   it('brand: logo, the font count, colours and welcome line', () => {
@@ -401,7 +401,7 @@ describe('feature highlights and directory', async () => {
     entry('embed-code')
     expect(code.routes).toContain("app.get('/dashboard/embed'")
     expect(code.routes).toContain("app.get('/dashboard/event-types/:id/embed'")
-    expect(source('src/http/pages/embed-builder.ts')).toContain('>Copy code</button>')
+    expect(source('src/http/pages/embed-builder.ts')).toMatch(/data-embed-copy>[^\n]*<span>Copy code<\/span><\/button>/)
   })
 
   // Teams and groups

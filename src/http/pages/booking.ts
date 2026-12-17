@@ -26,7 +26,9 @@ import { embedPageScriptTag } from '../embed.js'
 import { embedCarry, embedCss, embedHiddenInputs, type EmbedOptions, type EmbedStep } from '../embed-options.js'
 import { pageCss } from '../styles.js'
 import { lookThemeColor, renderBookingLook } from '../look-render.js'
-import type { BookingLook } from '../../core/domain/booking-look.js'
+import { backgroundImageUrl, parseHexColor, type BookingLook } from '../../core/domain/booking-look.js'
+import { lookArtCss, lookFont, lookPreset } from '../../core/domain/look-presets.js'
+import { lookMedia } from '../../core/domain/look-media.js'
 
 /**
  * The wordmark in a public-facing footer always points here, not at `/` —
@@ -150,13 +152,14 @@ ${chrome.description ? `<meta name="twitter:description" content="${escapeHtml(c
 <link rel="preload" href="/fonts/ibmplexmono-600.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/ibmplexmono-700.woff2" as="font" type="font/woff2" crossorigin>
 ${look.preloads}<style>${pageCss()}</style>${lookCss ? `\n<style>${lookCss}</style>` : ''}${embedCss(chrome.embed ?? null) ? `\n<style>${embedCss(chrome.embed ?? null)}</style>` : ''}
+${chrome.welcome ? businessCardStyle(chrome.look) + '<link rel="stylesheet" href="/daybound/booking.css">' : ''}
 ${chrome.dashboard ? `<script>try{if(localStorage.getItem('daybound.theme')==='dark')document.documentElement.dataset.theme='dark'}catch{}</script>
 <link rel="stylesheet" href="/daybound/dashboard.css">
 <script type="module" src="/daybound/dashboard.js"></script>
 ${chrome.dashboard === 'settings' ? `<link rel="stylesheet" href="/daybound/settings.css">
 <script type="module" src="/daybound/settings.js"></script>` : ''}
 ` : ''}</head>
-<body>
+<body${chrome.welcome ? ` data-booking${chrome.embed ? ' data-embedded' : ''}${chrome.embed?.hideDetails ? ' data-calendar-only' : ''}${lookPreset(chrome.look?.preset) ? ' data-themed' : ''}${lookFont(chrome.look?.font) ? ' data-custom-font' : ''}` : ''}>
 ${look.backdrop}<div class="pu-wrap">${look.intro ? `\n${look.intro}` : ''}`
 }
 
@@ -215,6 +218,8 @@ export function slotsSkeleton(): string {
 }
 
 export interface BookingPageData {
+  /** Set only on the calendar step. Confirmation keeps its compact summary. */
+  design?: BookingLook | null
   host: User
   /**
    * The owning team, for a team-owned page. Its name (if it chose to show
@@ -332,7 +337,7 @@ export function displayCompany(d: Pick<BookingPageData, 'host' | 'eventType'>): 
  * absolute http(s) at save time (`isHttpUrl` in dashboard-routes.ts), so a
  * stored value can never be a javascript:/data: scheme.
  */
-function identityLineHtml(d: Pick<BookingPageData, 'host' | 'eventType'>): string | null {
+function identityLineHtml(d: { host: User; eventType: Pick<EventType, 'ownerTeamId'> }): string | null {
   if (d.eventType.ownerTeamId !== null) return null
   const companyHtml = d.host.company
     ? d.host.companyUrl
@@ -418,6 +423,47 @@ export function hostsRow(d: Pick<BookingPageData, 'eventType' | 'hosts' | 'team'
   </div>`
 }
 
+/** Use one identity block for the public page, the first booking step and Settings. */
+export function businessCard(user: User, look: BookingLook | null, mode: 'profile' | 'event' | 'settings', event?: EventType): string {
+  const name = mode === 'settings' ? user.name : user.name || user.slug
+  const tag = mode === 'profile' ? 'h1' : 'p'
+  const role = identityLineHtml({ host: user, eventType: { ownerTeamId: null } })
+  const preset = lookPreset(look?.preset)
+  const photo = lookMedia(look?.media)?.poster ?? backgroundImageUrl(look?.backgroundImageKey)
+  const colour = parseHexColor(look?.background)
+  const card = user.profileCard ?? 'studio'
+  const shape = event?.logoKey ? event.logoShape ?? 'circle' : user.avatarShape ?? 'circle'
+  const cover = photo
+    ? `<img src="${escapeHtml(photo)}" alt="">`
+    : colour
+      ? `<span style="background:${colour}"></span>`
+      : preset
+        ? `<span class="db-print"><i></i><i></i><i></i></span>`
+        : ''
+  const avatar = logoHtml({ key: event?.logoKey ?? user.avatarKey, shape: event?.logoKey ? event.logoShape : 'circle', name, size: 88, alt: '' })
+  const description = user.profileDescription ?? ''
+  return `<div class="db-person" data-card="${escapeHtml(card)}" data-shape="${escapeHtml(shape)}">
+    <div class="db-cover" aria-hidden="true">${cover}</div>
+    <div class="db-person-head">
+      <div class="db-avatar">${avatar}</div>
+      <div class="db-person-name">
+        <${tag} class="pu-host-name">${escapeHtml(name)}</${tag}>
+        ${role || mode === 'settings' ? `<p class="pu-host-org">${role ?? ''}</p>` : ''}
+      </div>
+    </div>
+    ${description || mode === 'settings' ? `<p class="db-bio">${escapeHtml(description)}</p>` : ''}
+  </div>`
+}
+
+/** The cover borrows the active art. It never needs a second playing video. */
+export function businessCardStyle(look?: BookingLook | null): string {
+  const p = lookPreset(look?.preset)
+  const font = lookFont(look?.font) ?? lookFont(p?.font)
+  const css = (p ? `.db-print{--k:${p.art.tileK}px}${lookArtCss(p, '.db-print')}` : '') +
+    (font ? `.db-person{--name-face:${font.display};--name-weight:${font.displayWeight};--name-tracking:${font.tracking || 'normal'}}` : '')
+  return `<link rel="stylesheet" href="/daybound/card.css">${css && !/[<>]/.test(css) ? `<style>${css}</style>` : ''}`
+}
+
 /**
  * The row above the title. A personal page is headed by the host — photo,
  * name, company and title — or by the event type's own logo in place of
@@ -431,7 +477,8 @@ export function hostsRow(d: Pick<BookingPageData, 'eventType' | 'hosts' | 'team'
  * The team's own look (its logo, colours) still applies via `look`.
  */
 function pageHead(d: BookingPageData): string {
-  if (!d.team) {
+  if (d.eventType.ownerTeamId === null && d.design !== undefined) return businessCard(d.host, d.design, 'event', d.eventType)
+  if (!d.team && d.eventType.ownerTeamId === null) {
     const name = d.host.name || d.host.slug
     const identity = identityLineHtml(d)
     return `<div class="pu-host">
@@ -621,8 +668,8 @@ export function monthGrid(d: BookingPageData): string {
        href="${escapeHtml(`${base}?month=${next}${tzq}`)}" aria-label="Next month">→</a>
   </div>
   <div class="pu-cal" role="grid">
-    ${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-      .map((x) => `<div class="pu-cal-head" role="columnheader" aria-label="${x}day">${x}</div>`)
+    ${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+      .map((x) => `<div class="pu-cal-head" role="columnheader" aria-label="${x}">${x.slice(0, 3)}</div>`)
       .join('')}
     ${cells.join('\n    ')}
   </div>

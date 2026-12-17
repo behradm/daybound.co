@@ -18,6 +18,13 @@
  */
 
 import { z } from 'zod'
+import {
+  AVATAR_SHAPES,
+  PROFILE_CARDS,
+  PROFILE_DEFAULTS,
+  PROFILE_DESCRIPTION_MAX,
+  profileCardChanges,
+} from '../../core/domain/profile-card.js'
 import type { EventType, EventTypeQuestion, Schedule, Team, User, WeeklySchedule } from '../../core/domain/types.js'
 import type { Repositories } from '../../ports.js'
 import { slugify } from '../../core/domain/booking-service.js'
@@ -30,6 +37,7 @@ import {
   parseHexColor,
   type LookFields,
 } from '../../core/domain/booking-look.js'
+import { LOOK_MEDIA, lookMedia, lookMediaFromForm } from '../../core/domain/look-media.js'
 import { LOOK_FONTS, LOOK_PRESETS, lookPreset } from '../../core/domain/look-presets.js'
 import { API_SCOPE_READ, API_SCOPE_WRITE, canEditEventType, ownsEventType } from '../api/rest.js'
 import { notifyNewHosts } from '../host-notifications.js'
@@ -119,6 +127,7 @@ function scheduleOut(s: Schedule): Record<string, unknown> {
 function lookOut(fields: LookFields): Record<string, unknown> {
   return {
     look: fields.bookingPreset ?? null,
+    media: lookMedia(fields.bookingMedia)?.id ?? null,
     accent: fields.bookingAccent ?? null,
     background: fields.bookingBackground ?? null,
     font: fields.bookingFont ?? null,
@@ -138,6 +147,9 @@ function profileOut(deps: ToolDeps, user: User): Record<string, unknown> {
     jobTitle: user.jobTitle,
     company: user.company,
     companyUrl: user.companyUrl,
+    profileDescription: user.profileDescription ?? null,
+    profileCard: user.profileCard ?? PROFILE_DEFAULTS.profileCard,
+    avatarShape: user.avatarShape ?? PROFILE_DEFAULTS.avatarShape,
     slug: user.slug,
     bookingPageUrl: `${trimSlash(deps.ports.config.baseUrl)}/${user.slug}`,
   }
@@ -690,7 +702,7 @@ const getLookTool = defineTool({
     name: 'get_booking_look',
     title: 'Get the booking page look',
     description:
-      'How your booking page looks — the ready-made look, accent and background colours, font, welcome headline and note — plus the same for each team you are an admin of, and every look and font you can choose from (use their `id`).',
+      'How your booking page looks — the ready-made look, accent and background colours, font, welcome headline and note — plus the same for each team you are an admin of, and every look, built-in background and font you can choose from (use their `id`).',
     inputSchema: { type: 'object', properties: {}, required: [], additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     scope: API_SCOPE_READ,
@@ -704,7 +716,8 @@ const getLookTool = defineTool({
       teams: teams.map((t) => ({ teamId: t.id, teamName: t.name, ...lookOut(t) })),
       looks: LOOK_PRESETS.map((p) => ({ id: p.id, name: p.name, description: p.tagline, scheme: p.scheme })),
       fonts: LOOK_FONTS.map((f) => ({ id: f.id, name: f.name, feel: f.feel })),
-      note: 'Images, logos and videos are uploaded in the dashboard (Settings → Booking page look); they cannot be changed here.',
+      media: LOOK_MEDIA.map(({ id, name, kind }) => ({ id, name, kind })),
+      note: 'Set media to a library ID to use it instead of your uploads. Clear media to reveal them. Manage your own uploads in the dashboard.',
     })
   },
 })
@@ -715,6 +728,7 @@ const updateLookArgs = z
   .object({
     teamId: z.string().min(1).max(64).optional(),
     look: z.string().max(64).nullable().optional(),
+    media: z.string().max(24).nullable().optional(),
     accent: z.string().max(32).nullable().optional(),
     background: z.string().max(32).nullable().optional(),
     font: z.string().max(64).nullable().optional(),
@@ -728,12 +742,13 @@ const updateLookTool = defineTool({
     name: 'update_booking_look',
     title: 'Change the booking page look',
     description:
-      'Change your booking page look, or a team\'s (pass teamId; team admins only). Only the fields you pass change. `look` applies one of the ready-made looks from get_booking_look (e.g. "midnight") and resets the two colours to the look\'s own; null removes the look. Colours are "#rrggbb", e.g. "#1a73e8"; null removes one. `font` is a font id (e.g. "fraunces"), null for the look\'s own. `headline` (up to 80 characters) and `note` (up to 280) greet guests; null removes them. Example: {"look":"sunrise","headline":"Let\'s talk"}.',
+      'Change your booking page look, or a team\'s (pass teamId; team admins only). Only the fields you pass change. `look` applies one of the ready-made looks from get_booking_look (e.g. "midnight") and resets the two colours to the look\'s own; null removes the look. Set `media` to a built-in photo or video id, or null to restore the previous upload or theme. Colours are "#rrggbb", e.g. "#1a73e8"; null removes one. `font` is a font id (e.g. "fraunces"), null for the look\'s own. `headline` (up to 80 characters) and `note` (up to 280) greet guests; null removes them. Example: {"look":"sunrise","headline":"Let\'s talk"}.',
     inputSchema: {
       type: 'object',
       properties: {
         teamId: { type: 'string', description: 'Change this team\'s look instead of yours.' },
         look: { type: ['string', 'null'], description: 'A look id from get_booking_look, or null to remove.' },
+        media: { type: ['string', 'null'], description: 'A media id from get_booking_look. Null restores your uploaded background or theme.' },
         accent: { type: ['string', 'null'], description: 'Buttons and links, "#rrggbb".' },
         background: { type: ['string', 'null'], description: 'Page background, "#rrggbb".' },
         font: { type: ['string', 'null'], description: 'A font id from get_booking_look.' },
@@ -760,7 +775,7 @@ const updateLookTool = defineTool({
       current = team
     }
     const { teamId: _teamId, ...changes } = input
-    if (Object.keys(changes).length === 0) return toolError('Nothing to change: pass look, accent, background, font, headline or note.')
+    if (Object.keys(changes).length === 0) return toolError('Nothing to change: pass look, media, accent, background, font, headline or note.')
 
     const errors: Record<string, string> = {}
     const patch: LookFields = {}
@@ -769,6 +784,11 @@ const updateLookTool = defineTool({
     if (input.look !== undefined) {
       const result = lookPresetFromForm(input.look ?? '')
       if (!result.ok) errors['look'] = `${result.error} Valid ids: ${LOOK_PRESETS.map((p) => p.id).join(', ')}.`
+      else Object.assign(patch, result.patch)
+    }
+    if (input.media !== undefined) {
+      const result = lookMediaFromForm(input.media ?? '')
+      if (!result.ok) errors['media'] = result.error
       else Object.assign(patch, result.patch)
     }
     // 2. Colours, with the dashboard's own colour check.
@@ -822,7 +842,7 @@ const getProfileTool = defineTool({
   def: {
     name: 'get_profile',
     title: 'Get your profile',
-    description: 'Your name, email, timezone, job title, company, booking page link, and the teams you belong to with your role and team id.',
+    description: 'Your name, email, timezone, job title, company, profile description, card and photo shape, booking page link, and the teams you belong to with your role and team id.',
     inputSchema: { type: 'object', properties: {}, required: [], additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     scope: API_SCOPE_READ,
@@ -845,6 +865,9 @@ const updateProfileArgs = z
     jobTitle: z.string().max(500).nullable().optional(),
     company: z.string().max(500).nullable().optional(),
     companyUrl: z.string().max(800).nullable().optional(),
+    profileDescription: z.string().max(1600).nullable().optional(),
+    profileCard: z.enum(PROFILE_CARDS).optional(),
+    avatarShape: z.enum(AVATAR_SHAPES).optional(),
     timezone: z.string().max(64).optional(),
   })
   .strict()
@@ -854,7 +877,7 @@ const updateProfileTool = defineTool({
     name: 'update_profile',
     title: 'Change your profile',
     description:
-      'Change your name, job title, company, company link or timezone; fields you leave out stay as they are, null clears an optional one. The timezone is your default working hours\' timezone and the one your booking page shows, e.g. "Europe/London". Example: {"company":"Acme Inc","companyUrl":"https://acme.com"}.',
+      'Change your name, job title, company, company link, profile description, card, photo shape or timezone. Omit fields to keep them. Pass null to clear optional text. The timezone is your default working hours\' timezone and the one your booking page shows, e.g. "Europe/London". Example: {"company":"Acme Inc","companyUrl":"https://acme.com"}.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -862,6 +885,9 @@ const updateProfileTool = defineTool({
         jobTitle: { type: ['string', 'null'], description: 'e.g. "Founder", up to 120 characters.' },
         company: { type: ['string', 'null'], description: 'Up to 120 characters.' },
         companyUrl: { type: ['string', 'null'], description: 'A full link starting with https://.' },
+        profileDescription: { type: ['string', 'null'], description: `Plain text on your public booking page, up to ${PROFILE_DESCRIPTION_MAX} characters.` },
+        profileCard: { type: 'string', enum: PROFILE_CARDS, description: 'Your public profile card layout.' },
+        avatarShape: { type: 'string', enum: AVATAR_SHAPES, description: 'The frame for your profile photo.' },
         timezone: { type: 'string', description: 'IANA zone, e.g. "Asia/Tokyo".' },
       },
       required: [],
@@ -874,16 +900,24 @@ const updateProfileTool = defineTool({
   schema: updateProfileArgs,
   async run(deps, input) {
     const { repos, user } = deps.auth
-    if (Object.keys(input).length === 0) return toolError('Nothing to change: pass name, jobTitle, company, companyUrl or timezone.')
+    if (Object.keys(input).length === 0) return toolError('Nothing to change: pass name, jobTitle, company, companyUrl, profileDescription, profileCard, avatarShape or timezone.')
     const next = {
       name: (input.name ?? user.name).trim(),
       jobTitle: (input.jobTitle !== undefined ? (input.jobTitle ?? '') : (user.jobTitle ?? '')).trim(),
       company: (input.company !== undefined ? (input.company ?? '') : (user.company ?? '')).trim(),
       companyUrl: (input.companyUrl !== undefined ? (input.companyUrl ?? '') : (user.companyUrl ?? '')).trim(),
     }
-    const formErrors = validateProfileFields(next)
+    const card = profileCardChanges({
+      profileDescription: input.profileDescription === null ? '' : input.profileDescription,
+      profileCard: input.profileCard,
+      avatarShape: input.avatarShape,
+    })
+    const formErrors = { ...validateProfileFields(next), ...card.errors }
     const errors: Record<string, string> = {}
-    const names: Record<string, string> = { name: 'name', job_title: 'jobTitle', company: 'company', company_url: 'companyUrl' }
+    const names: Record<string, string> = {
+      name: 'name', job_title: 'jobTitle', company: 'company', company_url: 'companyUrl',
+      profile_description: 'profileDescription', profile_card: 'profileCard', avatar_shape: 'avatarShape',
+    }
     for (const [key, message] of Object.entries(formErrors)) errors[names[key] ?? key] = message
     let timezone: string | null = null
     if (input.timezone !== undefined) {
@@ -898,6 +932,7 @@ const updateProfileTool = defineTool({
       jobTitle: next.jobTitle || null,
       company: next.company || null,
       companyUrl: next.companyUrl || null,
+      ...card.patch,
     }
     await repos.users.update(user.id, fields)
     let updated: User = { ...user, ...fields }

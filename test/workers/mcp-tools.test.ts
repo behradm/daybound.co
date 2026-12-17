@@ -15,6 +15,7 @@ import { createSlotService } from '../../src/engine.js'
 import { MCP_TOOL_CATALOGUE, buildMcpRoutes } from '../../src/http/mcp/server.js'
 import { MCP_TOOL_GROUPS, docsMcpPage } from '../../src/http/pages/docs.js'
 import { createApiKey } from '../../src/core/domain/auth-flows.js'
+import { LOOK_PRESET_IDS } from '../../src/core/domain/look-presets.js'
 import type { EnginePorts, Repositories } from '../../src/ports.js'
 import type { Booking, EventType, Team, User } from '../../src/core/domain/types.js'
 
@@ -473,13 +474,27 @@ describe('schedule tools', () => {
 // ---------------------------------------------------------------------------
 
 describe('booking look tools', () => {
-  it('lists the 10 looks, applies one, and sets colours, font and welcome text', async () => {
+  it('offers the media library and changes only the selected host or team', async () => {
+    const ports = testPorts()
+    const app = buildApp(ports)
+    const host = await seedHost(ports)
+    type State = { media: { id: string; kind: string }[]; yours: { media: string | null } }
+    const catalogue = await ok<State>(app, host.readKey, 'get_booking_look')
+    expect(catalogue.media).toHaveLength(15)
+    expect(catalogue.media).toContainEqual(expect.objectContaining({ id: 'video-05', kind: 'video' }))
+    const change = (media: string | null) => ok(app, host.apiKey, 'update_booking_look', { media })
+    expect(await change('photo-08')).toMatchObject({ media: 'photo-08' })
+    expect(await refused(app, host.apiKey, 'update_booking_look', { media: 'https://bad.test' })).toContain('library')
+    expect((await ok<State>(app, host.readKey, 'get_booking_look')).yours.media).toBe('photo-08')
+    expect(await change(null)).toMatchObject({ media: null })
+  })
+
+  it('lists every look, applies one, and sets colours, font and welcome text', async () => {
     const ports = testPorts()
     const app = buildApp(ports)
     const host = await seedHost(ports)
     const catalogue = await ok<{ looks: Array<{ id: string }>; fonts: Array<{ id: string }>; yours: { look: null } }>(app, host.readKey, 'get_booking_look')
-    expect(catalogue.looks).toHaveLength(10)
-    expect(catalogue.looks.map((l) => l.id)).toContain('midnight')
+    expect(catalogue.looks.map((l) => l.id)).toEqual(LOOK_PRESET_IDS)
     expect(catalogue.fonts.length).toBeGreaterThan(0)
     expect(catalogue.yours.look).toBeNull()
 
@@ -515,7 +530,8 @@ describe('booking look tools', () => {
     expect(await refused(app, admin.apiKey, 'update_booking_look', {})).toContain('Nothing to change')
     expect(await refused(app, member.apiKey, 'update_booking_look', { teamId: team.id, look: 'midnight' })).toContain('No team')
 
-    const teamLook = await ok<Record<string, unknown>>(app, admin.apiKey, 'update_booking_look', { teamId: team.id, look: 'midnight' })
+    const teamLook = await ok<Record<string, unknown>>(app, admin.apiKey, 'update_booking_look', { teamId: team.id, look: 'midnight', media: 'video-02' })
+    expect(teamLook.media).toBe('video-02')
     expect(teamLook).toMatchObject({ teamId: team.id, look: 'midnight' })
     // The admin's own look is untouched.
     expect((await ok<{ yours: { look: string | null }; teams: Array<{ teamId: string; look: string | null }> }>(app, admin.readKey, 'get_booking_look')).yours.look).toBeNull()
@@ -529,6 +545,19 @@ describe('booking look tools', () => {
 // ---------------------------------------------------------------------------
 
 describe('profile tools', () => {
+  it('shares profile cards with the dashboard and clears a description without resetting the design', async () => {
+    const ports = testPorts()
+    const app = buildApp(ports)
+    const host = await seedHost(ports)
+    const card = { profileCard: 'editorial', avatarShape: 'portrait', profileDescription: 'Design partner' }
+    await ok(app, host.apiKey, 'update_profile', card)
+    expect(await ok(app, host.readKey, 'get_profile')).toMatchObject(card)
+    expect(await refused(app, host.apiKey, 'update_profile', { profileDescription: 'x'.repeat(401) })).toContain('400 characters')
+    await ok(app, host.apiKey, 'update_profile', { profileDescription: null })
+    expect(await ok(app, host.readKey, 'get_profile')).toMatchObject({ ...card, profileDescription: null })
+  })
+
+
   it('reads and changes the profile basics with the dashboard\'s rules', async () => {
     const ports = testPorts()
     const app = buildApp(ports)

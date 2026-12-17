@@ -33,14 +33,17 @@ import type { EnginePorts, Repositories } from '../ports.js'
 import type { App, Vars } from './dashboard-routes.js'
 import type { EventType, Slot, Team, User } from '../core/domain/types.js'
 import {
+  LOOK_COLOR_ERROR,
   lookOf,
+  lookForRequest,
   lookPresetFromForm,
   lookTextFromForm,
   parseHexColor,
   type BookingLook,
   type LookFields,
 } from '../core/domain/booking-look.js'
-import { lookFont, lookPreset } from '../core/domain/look-presets.js'
+import { lookMedia, lookMediaFromForm } from '../core/domain/look-media.js'
+import { lookPreset } from '../core/domain/look-presets.js'
 import {
   MAX_VIDEO_BYTES,
   VIDEO_CONTENT_TYPE,
@@ -224,6 +227,20 @@ export function mountLookRoutes(app: App, deps: LookRouteDeps): void {
   ]
 
   for (const { base, resolve } of owners) {
+    // Save the same partial draft as the preview, in one update or none.
+    app.post(`${base}/design`, requireSession, async (c) => {
+      const form = await c.req.formData()
+      if (!(await csrfOk(c, form))) return csrfRejected(c)
+      const owner = await resolve(c)
+      if (!owner) return notFound(c)
+      const { patch, errors } = designChanges(form, owner.suffix)
+      if (Object.keys(errors).length) return owner.page({}, { errors }, 400)
+      if (!Object.keys(patch).length) return owner.page({}, { notice: `${owner.label}Nothing to change.` })
+      await owner.update(patch)
+      await advanceBookmark(c)
+      return owner.page(patch, { notice: `${owner.label}Appearance saved.` })
+    })
+
     // ---- a ready-made look: one click applies it; an empty id removes it ----
     app.post(`${base}/preset`, requireSession, async (c) => {
       const form = await c.req.formData()
@@ -237,6 +254,22 @@ export function mountLookRoutes(app: App, deps: LookRouteDeps): void {
       const preset = lookPreset(result.patch.bookingPreset)
       return owner.page(result.patch, {
         notice: `${owner.label}${preset ? `${preset.name} look applied.` : 'Ready-made look removed.'}`,
+      })
+    })
+
+    // A built-in background never rewrites or removes a customer's uploads.
+    app.post(`${base}/media`, requireSession, async (c) => {
+      const form = await c.req.formData()
+      if (!(await csrfOk(c, form))) return csrfRejected(c)
+      const owner = await resolve(c)
+      if (!owner) return notFound(c)
+      const result = lookMediaFromForm(form.get('media'))
+      if (!result.ok) return owner.page({}, { errors: { [`look-media${owner.suffix}`]: result.error } }, 400)
+      await owner.update(result.patch)
+      await advanceBookmark(c)
+      const media = lookMedia(result.patch.bookingMedia)
+      return owner.page(result.patch, {
+        notice: `${owner.label}${media ? `${media.name} background applied.` : 'Library background removed.'}`,
       })
     })
 
@@ -315,13 +348,13 @@ export function mountLookRoutes(app: App, deps: LookRouteDeps): void {
       const type = VIDEO_CONTENT_TYPE[sniffed.container]
       if ((await ports.blobStorage.size(key)) === null) await ports.blobStorage.put(key, bytes, type)
       const previous = owner.fields.bookingVideoKey
-      await owner.update({ bookingVideoKey: key })
+      await owner.update({ bookingVideoKey: key, bookingMedia: null })
       await advanceBookmark(c)
       // Someone else removing the same file could have deleted the object
       // between the check above and the row update; put it back if so.
       if ((await ports.blobStorage.size(key)) === null) await ports.blobStorage.put(key, bytes, type)
       if (previous !== key) await dropVideoIfUnused(c.get('repos'), previous)
-      return owner.page({ bookingVideoKey: key }, { notice: `${owner.label}Background video updated.` })
+      return owner.page({ bookingVideoKey: key, bookingMedia: null }, { notice: `${owner.label}Background video updated.` })
     })
 
     app.post(`${base}/video/delete`, requireSession, async (c) => {
@@ -342,7 +375,7 @@ export function mountLookRoutes(app: App, deps: LookRouteDeps): void {
       if (!owner) return notFound(c)
       const repos = c.get('repos')
       const own = owner.team ? await repos.eventTypes.listForTeam(owner.team.id) : await repos.eventTypes.listForUser(owner.host.id)
-      const look = previewLook(owner.fields, new URL(c.req.url).searchParams)
+      const look = lookForRequest(previewLook(owner.fields, new URL(c.req.url).searchParams), c.req.raw.headers)
       return c.html(lookPreviewPage({ look, host: owner.host, team: owner.team, eventType: own.find((e) => e.active) ?? null, brandName, baseUrl: ports.config.baseUrl, now: ports.clock.now() }), 200, {
         ...SAME_ORIGIN_FRAME_HEADERS,
         'cache-control': 'no-store',
@@ -352,20 +385,55 @@ export function mountLookRoutes(app: App, deps: LookRouteDeps): void {
 }
 
 /**
- * The stored look with any not-yet-saved choices from the picker laid over
- * it, so the preview follows a colour or a headline as it is edited. Each
- * override goes through the same validation as its form; one that fails is
- * ignored. Nothing here is stored.
+ * A draft only contains the fields the owner changed. Explicit empty values
+ * clear a choice. Validate each field independently so the preview can keep
+ * showing valid choices while another field is being edited.
  */
+function designChanges(input: URLSearchParams | FormData, suffix = '') {
+  const patch: LookFields = {}
+  const errors: Record<string, string> = {}
+  const error = (field: string, message: string) => {
+    errors[`look-${field}${suffix}`] = message
+  }
+
+  // A new preset resets both colours before any explicit overrides apply.
+  if (input.has('preset')) {
+    const preset = lookPresetFromForm(input.get('preset'))
+    if (preset.ok) Object.assign(patch, preset.patch)
+    else {
+      patch.bookingPreset = null
+      error('preset', preset.error)
+    }
+  }
+  // Unlike the standalone colour form, a submitted picker default is intentional.
+  for (const [field, key] of [['accent', 'bookingAccent'], ['background', 'bookingBackground']] as const) {
+    const value = input.get(field)
+    if (value === null) continue
+    const colour = parseHexColor(value)
+    if (value !== '' && !colour) error(field, LOOK_COLOR_ERROR)
+    else patch[key] = colour
+  }
+  if (input.has('media')) {
+    const media = lookMediaFromForm(input.get('media'))
+    if (media.ok) Object.assign(patch, media.patch)
+    else error('media', media.error)
+  }
+  for (const [field, key] of [['font', 'bookingFont'], ['headline', 'bookingHeadline'], ['note', 'bookingNote']] as const) {
+    const value = input.get(field)
+    if (value === null) continue
+    if (typeof value !== 'string') {
+      error(field, 'Use plain text.')
+      continue
+    }
+    const result = lookTextFromForm({ [field]: value })
+    if (!result.ok) error(field, result.errors[field] ?? 'Use plain text.')
+    patch[key] = result.ok ? result.patch[key] ?? null : null
+  }
+  return { patch, errors }
+}
+
 export function previewLook(fields: LookFields, query: URLSearchParams): BookingLook | null {
-  const draft: LookFields = { ...fields }
-  if (query.has('preset')) draft.bookingPreset = lookPreset(query.get('preset'))?.id ?? null
-  if (query.has('accent')) draft.bookingAccent = parseHexColor(query.get('accent')) ?? draft.bookingAccent ?? null
-  if (query.has('background')) draft.bookingBackground = parseHexColor(query.get('background')) ?? draft.bookingBackground ?? null
-  if (query.has('font')) draft.bookingFont = lookFont(query.get('font'))?.id ?? null
-  if (query.has('headline')) draft.bookingHeadline = query.get('headline')
-  if (query.has('note')) draft.bookingNote = query.get('note')
-  return lookOf(draft)
+  return lookOf({ ...fields, ...designChanges(query).patch })
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -422,6 +490,7 @@ export function lookPreviewPage(d: {
     return { start, end: start + eventType.durationMinutes * 60_000, eligibleHostIds: [d.host.id] }
   })
   const data: BookingPageData = {
+    design: d.look,
     host: d.host,
     team: d.team,
     brandName: d.brandName,

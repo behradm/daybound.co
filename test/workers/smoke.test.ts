@@ -289,6 +289,27 @@ describe('a fresh page load shows today, not "pick a day"', () => {
     ])
   })
 
+  it('opens the first offered guest date on a profile, respecting explicit choices', async () => {
+    const { default: worker } = await import('../../src/index.js')
+    const get = async (extra: string) => {
+      const result = await worker.fetch(new Request('https://punctual.sh/fresh-host/fresh-intro?first=1&tz=UTC' + extra), env, createExecutionContext())
+      expect(result.status).toBe(200)
+      return result.text()
+    }
+    const html = await get('')
+    // Near the end of the last day of the month the whole grid can be empty.
+    const first = html.match(/<a class="pu-day"[^>]+>/)?.[0]
+    if (first) {
+      expect(first).toContain('aria-selected="true"')
+      expect(html).toContain('/fresh-host/fresh-intro/confirm?start=')
+    } else expect(html).toContain('No times available on this day.')
+    const month = new Date(Date.now() + 32 * 86_400_000).toISOString().slice(0, 7)
+    expect(await get('&month=' + month)).toContain('Pick a day to see available times')
+    const chosen = await get('&date=' + month + '-03')
+    expect(chosen).toContain('name="date" value="' + month + '-03"')
+    expect(chosen).toContain('aria-label="Wednesday">Wed')
+  })
+
   it('defaults the day view to the guest\'s today', async () => {
     const { default: worker } = await import('../../src/index.js')
     const res = await worker.fetch(

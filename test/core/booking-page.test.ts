@@ -65,6 +65,26 @@ describe('eventHeader host identity', () => {
     expect(hostBlockText(html, 'pu-host-org')).toBeNull()
   })
 
+  it('keeps the event as the heading and gives a custom event logo priority over the profile photo', () => {
+    const withCard: User = {
+      ...host, avatarKey: `${'a'.repeat(64)}-thumb.webp`,
+      profileCard: 'folio', avatarShape: 'arch', profileDescription: 'Work & life',
+    }
+    const regular = eventHeader(pageData({ host: withCard, design: null }))
+    expect(regular).toContain('data-card="folio" data-shape="arch"')
+    expect(regular).toContain(`src="/avatars/${withCard.avatarKey}"`)
+    expect(regular).toContain('<p class="db-bio">Work &amp; life</p>')
+    expect(regular).toContain('<p class="pu-host-name">Grace Hopper</p>')
+    expect(regular.match(/<h1\b[^>]*>[^<]*<\/h1>/g)).toEqual(['<h1>Intro call</h1>'])
+
+    const logo = eventHeader(pageData({
+      host: withCard, design: null, eventType: { ...eventType, logoKey: `${'b'.repeat(64)}-thumb.webp`, logoShape: 'natural' },
+    }))
+    expect(logo).toContain('data-card="folio" data-shape="natural"')
+    expect(logo).toContain(`src="/avatars/${'b'.repeat(64)}-fit.webp"`)
+    expect(logo).not.toContain(withCard.avatarKey)
+  })
+
   it('shows the company as its own line under the name', () => {
     const html = eventHeader(pageData({ host: { ...host, company: 'Acme Inc' } }))
     expect(hostBlockText(html, 'pu-host-name')).toBe('Grace Hopper')
@@ -118,15 +138,19 @@ describe('eventHeader host identity', () => {
     expect(html).not.toContain('<script>')
   })
 
-  it('never shows a company on a team-owned event — "host" there is one representative member, not the team', () => {
+  it('keeps the representative’s personal card out of a team header even without a team display record', () => {
     const html = eventHeader(
       pageData({
-        host: { ...host, company: 'Acme Inc' },
+        host: { ...host, company: 'Acme Inc', profileDescription: 'My personal introduction' },
         eventType: { ...eventType, ownerUserId: null, ownerTeamId: 'team_1', schedulingType: 'round_robin' },
+        design: null,
       }),
     )
-    expect(hostBlockText(html, 'pu-host-name')).toBe('Grace Hopper')
+    expect(html).toContain('<h1>Intro call</h1>')
+    expect(html).not.toContain('class="db-person"')
+    expect(html).not.toContain('Grace Hopper')
     expect(html).not.toContain('Acme Inc')
+    expect(html).not.toContain('My personal introduction')
   })
 
   it("a team page is never headed by the instance's logo or brand — only the event type's own logo, no row without one", () => {

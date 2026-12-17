@@ -131,7 +131,7 @@ export function footer(githubUrl: string, operator: string | undefined, brandNam
 export function landingPage(opts: LandingPageOptions): string {
   return shell({
     title: `${opts.brandName} — Scheduling, as personal as you are.`,
-    description: 'Personalise your booking page with photos, video and 10 designs. Try five website embeds, connect Google Calendar or Outlook and see one simple price per person.',
+    description: 'Personalise your booking page with photos, video and 20 designs. Try five website embeds, connect Google Calendar or Outlook and see one simple price per person.',
     baseUrl: opts.baseUrl,
     path: '/',
     homepage: true,
