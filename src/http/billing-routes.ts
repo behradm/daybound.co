@@ -13,8 +13,9 @@
  *   POST /dashboard/billing/consent    records the ticked terms box
  *   GET  /dashboard/billing/done       back from the payment page
  *   POST /dashboard/billing/resume     "Keep my plan": undo a scheduled end
- *   POST /dashboard/billing/cancel     "Cancel plan" → the § 312k confirmation
- *                                      page (the same as the public form's)
+ *   POST /dashboard/billing/cancel     "Cancel plan": the public form's first
+ *                                      step for the account's own address
+ *                                      (a link to its inbox)
  *   POST /dashboard/billing/portal     → Stripe Customer Portal (card and
  *                                      invoices only; no cancelling there)
  *   GET  /dashboard/settings/billing   the billing section of Settings
@@ -48,8 +49,10 @@ import { BILLING_TAB, billingSettingsPage, bookingsClosedPage, choosePlanPage, p
 import { errorPage, shellFoot, shellHead } from './pages/booking.js'
 import { TERMS_VERSION } from '../core/domain/contracts.js'
 import { sendOrderConfirmation } from './order-confirmation.js'
-import { alertOutsideEnd, startOwnCancellation } from '../adapters/contract-service.js'
+import { alertOutsideEnd, requestDeclaration } from '../adapters/contract-service.js'
 import { PAYMENT_PAGE_POLICY_REPORT_ONLY } from './security-headers.js'
+import { DECLARATION_EMAIL_LIMIT } from './contract-routes.js'
+import { limitFor } from './abuse-limits.js'
 
 type Env = Record<string, unknown>
 // The dashboard app's types, loosely: this file must not import
@@ -176,6 +179,14 @@ export interface BillingRouteDeps {
 
 /** What an account without a plan may still open: billing, Settings (incl. delete account and export), team invitations. */
 const OPEN_WITHOUT_PLAN = [/^\/dashboard\/billing(\/|$)/, /^\/dashboard\/settings(\/|$)/, /^\/dashboard\/invite(\/|$)/]
+
+/** The notice after Settings → Billing → "Cancel plan". */
+function cancelNotice(state: string | undefined, email: string): { notice: string } | Record<string, never> {
+  if (state === 'sent') return { notice: `Check your inbox: we have sent a link to ${email}. Your plan changes only when you confirm there.` }
+  if (state === 'limited') return { notice: 'We have sent you several links already. Please use the newest one in your inbox, or try again in an hour.' }
+  if (state === 'failed') return { notice: 'We could not start the cancellation. Please try again in a minute, or use the link at the bottom of the page.' }
+  return {}
+}
 
 function isDashboardPath(path: string): boolean {
   return path === '/dashboard' || path.startsWith('/dashboard/')
@@ -401,9 +412,9 @@ export function mountBillingRoutes(dashboardApp: Hono<any>, deps: BillingRouteDe
     return c.redirect('/dashboard/settings/billing?started=1', 302)
   })
 
-  // "Cancel plan": the account's own cancellation, through the same
-  // confirmation page and button as the public form (§ 312k BGB). The
-  // session stands in for the trip to the inbox.
+  // "Cancel plan": the public form's first step for the account's own
+  // address (Behrad: "you insert your email, you go to your inbox, confirm or
+  // keep") — the link goes to that inbox; nothing changes until its button.
   app.post('/dashboard/billing/cancel', requireSession, async (c) => {
     const billing = ports.billing
     if (!billing?.settings.enabled) return disabled(c)
@@ -412,7 +423,18 @@ export function mountBillingRoutes(dashboardApp: Hono<any>, deps: BillingRouteDe
     const user = c.get('user') as User
     const record = await billing.store.get(user.id)
     if (!record?.subscriptionId || !isEntitledStatus(record.status)) return c.redirect('/dashboard/settings/billing', 303)
-    return c.redirect(await startOwnCancellation(ports, billing, user), 303)
+    // The same limit per address as the public form (3 an hour).
+    const limit = limitFor(ports.config, 'declaration:email', DECLARATION_EMAIL_LIMIT)
+    if (!(await ports.rateLimiter.check('declaration:email', user.email, limit.limit, limit.windowSeconds)).allowed) {
+      return c.redirect('/dashboard/settings/billing?cancel=limited', 303)
+    }
+    try {
+      await requestDeclaration(ports, billing, 'cancel', user.email)
+    } catch (err) {
+      console.error('[daybound] could not start a cancellation from Settings', err)
+      return c.redirect('/dashboard/settings/billing?cancel=failed', 303)
+    }
+    return c.redirect('/dashboard/settings/billing?cancel=sent', 303)
   })
 
   // "Keep my plan": undo a scheduled end, whether set by Daybound's own
@@ -483,7 +505,7 @@ export function mountBillingRoutes(dashboardApp: Hono<any>, deps: BillingRouteDe
             ? { notice: 'Your plan carries on. Nothing else changes.' }
             : c.req.query('resume') === 'failed'
               ? { notice: 'We could not reach our payment provider. Please try again in a minute.' }
-              : {}),
+              : cancelNotice(c.req.query('cancel'), user.email)),
       }),
     )
   })

@@ -132,13 +132,13 @@ ${d.notice ? `<p class="pu-notice" role="status">${escapeHtml(d.notice)}</p>` : 
 
 /**
  * Daybound's own cancellation (the only one: the Stripe portal has no cancel
- * button): opens the same § 312k confirmation page as the public form.
+ * button): the public form's first step for the account's own address.
  */
 function cancelButton(csrf: string): string {
   return `<form method="post" action="/dashboard/billing/cancel" style="margin-top:1.5rem" data-billing-cancel>
     ${csrfField(csrf)}
     <button class="pu-btn pu-btn-ghost" type="submit">Cancel plan</button>
-    <p class="pu-muted" style="font-size:.8125rem;margin:.35rem 0 0">Opens the cancellation page; nothing changes until you confirm there. You can also cancel without signing in at <a href="${CANCEL_PATH}">${CANCEL_PATH}</a>.</p>
+    <p class="pu-muted" style="font-size:.8125rem;margin:.35rem 0 0">We email a link to your address; nothing changes until you confirm there. You can also cancel without signing in at <a href="${CANCEL_PATH}">${CANCEL_PATH}</a>.</p>
   </form>`
 }
 

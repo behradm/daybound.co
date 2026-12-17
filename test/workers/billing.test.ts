@@ -848,10 +848,11 @@ describe('two payment tabs never leave an account paying twice', () => {
 describe('one billable subscription per account, under concurrency and as a safety net', () => {
   const RACE = Array.from({ length: 5 }, (_, i) => ({ id: `usr_race_${i}`, email: `race-${i}@example.test`, name: `Race ${i}`, slug: `race-${i}` }))
   const SWEPT = { id: 'usr_sweep', email: 'sweep@example.test', name: 'Swept', slug: 'sweep' }
+  const LOSTNOTE = { id: 'usr_lostnote', email: 'lostnote@example.test', name: 'Lost Note', slug: 'lostnote' }
   const SUPPORT = 'help@punctual.test'
   beforeAll(async () => {
     const user = 'INSERT INTO users (id,email,name,tz,slug,role,created_at) VALUES (?,?,?,?,?,?,?)'
-    await db.batch([...RACE, SWEPT].map((u) => db.prepare(user).bind(u.id, u.email, u.name, 'Europe/Berlin', u.slug, 'member', clock)))
+    await db.batch([...RACE, SWEPT, LOSTNOTE].map((u) => db.prepare(user).bind(u.id, u.email, u.name, 'Europe/Berlin', u.slug, 'member', clock)))
   })
   const t = (offsetSeconds: number) => Math.floor(clock / 1000) + offsetSeconds
   const working = (userId: string) => [...stripe.subs.values()].filter((x) => x.metadata['daybound_user_id'] === userId && ['active', 'trialing', 'past_due'].includes(x.status))
@@ -890,7 +891,9 @@ describe('one billable subscription per account, under concurrency and as a safe
       emails.send = send
     }
     expect(emails.sent.length).toBe(from)
-    expect(await db.prepare(`SELECT kind, sent_at FROM pending_emails WHERE id = 'duplicate:sub_sweep_2,sub_sweep_3'`).first()).toEqual({ kind: 'duplicate_subscription', sent_at: null })
+    for (const id of ['sub_sweep_2', 'sub_sweep_3']) {
+      expect(await db.prepare(`SELECT kind, sent_at FROM pending_emails WHERE id = ?`).bind(`duplicate:${id}`).first(), id).toEqual({ kind: 'duplicate_subscription', sent_at: null })
+    }
     expect(stripe.subs.get('sub_sweep_2')!.cancellation_details?.comment).toBe('daybound:duplicate')
     await reconcileBilling(onPorts, billingOn, clock) // the next run sends it
     expect(working(SWEPT.id).map((x) => x.id)).toEqual(['sub_sweep_1'])
@@ -900,13 +903,47 @@ describe('one billable subscription per account, under concurrency and as a safe
     ])
     expect(await row(SWEPT.id)).toMatchObject({ stripe_subscription_id: 'sub_sweep_1', status: 'trialing' })
     const mail = emails.sent.slice(from).filter((m) => m.to === SUPPORT)
-    expect(mail).toHaveLength(1)
-    expect(mail[0]!.text).toContain('Kept: sub_sweep_1 (the oldest)')
-    expect(mail[0]!.text).toContain('Cancelled now: sub_sweep_2; refunded €4.00')
-    expect(mail[0]!.text).toContain('Cancelled now: sub_sweep_3')
+    expect(mail).toHaveLength(2) // one note per cancelled subscription
+    for (const m of mail) expect(m.text).toContain('Kept: sub_sweep_1 (the oldest)')
+    expect(mail.map((m) => m.text).join('\n')).toContain('Cancelled now: sub_sweep_2; refunded €4.00')
+    expect(mail.map((m) => m.text).join('\n')).toContain('Cancelled now: sub_sweep_3')
     const cancels = stripe.count('cancelSubscription')
     await reconcileBilling(onPorts, billingOn, clock)
     expect(stripe.count('cancelSubscription')).toBe(cancels)
+    expect(emails.sent.slice(from).filter((m) => m.to === SUPPORT)).toHaveLength(2)
+  })
+
+  it('a refund that fails, then a note that cannot be stored: the duplicate is already cancelled, and the next cron run still tells support to refund by hand', async () => {
+    await billingOn.contracts.createOrder({ checkoutSessionId: 'cs_lost_1', userId: LOSTNOTE.id, period: 'monthly', seats: 1, unitAmount: 400, currency: 'eur', trialDays: 0, createdAt: clock })
+    stripe.sub('sub_lost_old', { user: LOSTNOTE.id, status: 'active', created: t(-300), customer: 'cus_lost_1' })
+    stripe.sub('sub_lost_new', { user: LOSTNOTE.id, status: 'active', created: t(-100), customer: 'cus_lost_2' })
+    stripe.paid.set('sub_lost_new', 400)
+    const queue = billingOn.contracts.queueEmail
+    stripe.failRefund = true
+    billingOn.contracts.queueEmail = async () => {
+      throw new Error('D1 unavailable')
+    }
+    const from = emails.sent.length
+    try {
+      await reconcileBilling(onPorts, billingOn, clock)
+    } finally {
+      stripe.failRefund = false
+      billingOn.contracts.queueEmail = queue
+    }
+    expect(stripe.subs.get('sub_lost_new')!.status).toBe('canceled')
+    expect(emails.sent.slice(from).filter((m) => m.to === SUPPORT)).toHaveLength(0)
+    expect(await db.prepare(`SELECT state, outcome FROM duplicate_subscriptions WHERE subscription_id = 'sub_lost_new'`).first()).toEqual({
+      state: 'settled',
+      outcome: 'THE AUTOMATIC REFUND FAILED — refund every paid invoice of sub_lost_new by hand',
+    })
+    const refunds = stripe.count('refundSubscription')
+    await reconcileBilling(onPorts, billingOn, clock) // the subscription is cancelled now: only the recorded duplicate leads back to it
+    const mail = emails.sent.slice(from).filter((m) => m.to === SUPPORT)
+    expect(mail).toHaveLength(1)
+    expect(mail[0]!.text).toContain('THE AUTOMATIC REFUND FAILED — refund every paid invoice of sub_lost_new by hand')
+    expect(stripe.count('refundSubscription')).toBe(refunds) // not refunded twice
+    expect((await db.prepare(`SELECT state FROM duplicate_subscriptions WHERE subscription_id = 'sub_lost_new'`).first())?.['state']).toBe('notified')
+    await reconcileBilling(onPorts, billingOn, clock)
     expect(emails.sent.slice(from).filter((m) => m.to === SUPPORT)).toHaveLength(1)
   })
 

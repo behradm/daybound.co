@@ -114,6 +114,13 @@ All open questions closed 17.12.2026.
 
 ## Progress
 
+### 2026-12-17 — Claude (Codex round 4: 3 new findings)
+
+- **"Cancel plan" goes through the inbox too** (Behrad's rule): the button sends the same single-use link as the public form to the account's own address (nothing to type), the page says "Check your inbox", nothing changes until the link's confirmation button. Same limit as the form (3 an hour per address). Terms updated. Replaces round 3's skip-the-inbox choice.
+- **Duplicate refunds can't lose their note:** each duplicate is recorded in D1 (`duplicate_subscriptions`, migration 0028) BEFORE its refund and cancel — pending → settled (refund result or "refund by hand", cancelled) → notified (note stored in the outbox). The 5-minute cron finishes any unfinished one, even once Stripe shows it cancelled; a recorded refund outcome is never refunded again. Support now gets one note per cancelled duplicate.
+- **Daybound's own scheduled end never alerts:** on `customer.subscription.deleted`, an end at or after the date in `metadata.daybound_cancel` is Daybound's (whenever it was set, however late Stripe ran it); an end before that date still alerts.
+- Checks: `npx tsc --noEmit -p .` OK; `npm test` → Tests 1710 passed (1710), Test Files 88. Not deployed.
+
 ### 2026-12-17 — Claude (Codex round 3: one cancellation path, alerts, durable emails)
 
 - **One way to cancel.** The Stripe customer portal no longer offers cancelling (`scripts/stripe-setup.mjs`: `subscription_cancel: { enabled: false }`; card update and invoices stay). Customers cancel only through Daybound's flow: `/cancel-contract` (inbox link) or the new **Settings → Billing → "Cancel plan"** button, which opens the same § 312k confirmation page (the session stands in for the inbox step). The webhook no longer changes any plan: `handleOutsideCancellation` and its `decl_stripe_*` declarations are removed.
@@ -122,7 +129,7 @@ All open questions closed 17.12.2026.
 - **Durable emails** (new migration `0028_pending_emails.sql`): declaration receipt, refund-by-hand note, support forward, outside-end alert, duplicate-subscription note, and "cancellation not finished automatically" are stored first (stable id), marked sent only after the provider accepts, retried by the 5-minute cron for a day (288 tries), then given up with an error log line; sent rows deleted after 30 days. A confirmed declaration still 'received' 15 minutes on (stopped mid-way) is reported to support once. Not durable on purpose: the inbox-link email (it carries the link's secret, which is never stored; the customer can ask again) and the § 312f order confirmation (already claim/release + webhook retry).
 - **Terms:** cancel via the footer link / page or Settings → Billing → "Cancel plan" (or email support); "Manage billing" is for card and invoices only, no cancelling there; the one-month rule for renewed yearly plans kept. Trial-reminder email link now reads "Settings → Billing".
 - **Stripe re-run needed (test mode, portal `bpc_1UngaDL5qpY9wco0BVMV6OuZ`):** `set -a; . ~/.daybound-stripe-test.env; set +a; node scripts/stripe-setup.mjs` (from the worktree; default base URL https://daybound.co matches the existing config).
-- Agent's choices, not yet Behrad's: the signed-in "Cancel plan" skips the inbox email (the session proves the address); emails retried for one day; emailing support stays a way to cancel in the terms; an outside end alerts even when nothing is left to refund (shows €0.00).
+- Agent's choices, not yet Behrad's: emails retried for one day; emailing support stays a way to cancel in the terms; an outside end alerts even when nothing is left to refund (shows €0.00).
 - Checks: `npx tsc --noEmit -p .` OK; `npm test` → Tests 1709 passed (1709), Test Files 88. Not deployed.
 
 ### 2026-12-17 — Claude (Codex round 2: the same 3 items, closed at the root)

@@ -19,7 +19,7 @@
  *
  * This is the ONLY way a customer cancels (pt9, Codex round 3): the Stripe
  * customer portal has no cancel button, and Settings → Billing → "Cancel
- * plan" opens the same confirmation page. An end set anywhere else (the
+ * plan" sends the same inbox link to the account's own address. An end set anywhere else (the
  * Stripe Dashboard, the API, an old portal page) is never changed by
  * Daybound: support gets an alert to check the refund (`alertOutsideEnd`).
  * Every email here is stored before it is sent and retried by the cron
@@ -201,16 +201,6 @@ export async function requestDeclaration(ports: EnginePorts, billing: BillingPor
   } catch (err) {
     console.error(`[daybound] contract request ${req.id}: email failed`, err)
   }
-}
-
-/**
- * Settings → Billing → "Cancel plan" (signed in): the same request as the
- * public form, for the account's own address, without the trip to the inbox
- * (the session already proves the address). Returns the confirmation page's
- * path — the same page and the same button as the emailed link.
- */
-export async function startOwnCancellation(ports: EnginePorts, billing: BillingPort, user: { id: string; email: string }): Promise<string> {
-  return (await newRequest(ports, billing, 'cancel', user.email, { id: user.id })).link
 }
 
 /** The request a link names, when the link's secret matches. Expiry and use are checked by the caller. */
@@ -402,10 +392,14 @@ export async function alertOutsideEnd(ports: EnginePorts, billing: BillingPort, 
     how = 'set'
   } else if (event.type === 'customer.subscription.deleted') {
     const details = sub.cancellation_details ?? null
-    if (details?.comment?.startsWith(DAYBOUND_CANCEL_COMMENT)) return false // Daybound's own
+    if (details?.comment?.startsWith(DAYBOUND_CANCEL_COMMENT)) return false // Daybound's own, cancelled at once
     if (details?.reason === 'payment_failed' || details?.reason === 'payment_disputed') return false // Stripe ended it for not being paid
     const ended = sub.ended_at ?? sub.canceled_at ?? null
     if (!ended) return false
+    // Daybound's own end date reached (its mark stays until "Keep my plan"), however long after it was set
+    // and however late Stripe ran it. Ending BEFORE that date was someone else's doing.
+    const mark = Number(sub.metadata?.['daybound_cancel'])
+    if (Number.isFinite(mark) && mark > 0 && ended >= mark - 60) return false
     // Reached a date set earlier: that end was alerted (or was Daybound's) when it was set.
     if (sub.canceled_at && ended - sub.canceled_at > 3600) return false
     endsAt = ended * 1000

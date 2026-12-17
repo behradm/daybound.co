@@ -156,6 +156,8 @@ async function requestLink(path: ContractPath, email: string, ip?: string): Prom
   const m = mail ? /confirm\?t=([^\s"&<)]+)/.exec(mail.text) : null
   return { res, link: m ? decodeURIComponent(m[1]!) : null }
 }
+/** The confirm link in the newest email to `addr` since `from`. */
+const linkIn = (addr: string, from: number) => decodeURIComponent(/confirm\?t=([^\s"&<)]+)/.exec(mailsTo(addr, from).at(-1)!.text)![1]!)
 /** Step 2: the button on the confirmation page the link opens. */
 async function confirm(path: ContractPath, link: string, fields: Record<string, string> = {}): Promise<Response> {
   return post(on, `${path}/confirm`, { t: link, contract: 'Daybound plan', ...fields })
@@ -818,23 +820,27 @@ describe('a yearly plan that has renewed: one month\'s notice, the unused part r
 })
 
 describe('one way to cancel: Daybound\'s own flow, also from Settings → Billing', () => {
-  it('Settings → Billing has "Cancel plan"; it opens the same confirmation page, and only its button acts', async () => {
+  it('Settings → Billing has "Cancel plan"; it sends the inbox link to the account\'s own address, and only the link\'s button acts', async () => {
     const who = await as(OWN_BUTTON.id)
     const page = await (await get(on, '/dashboard/settings/billing', who.cookie)).text()
     expect(page).toContain('action="/dashboard/billing/cancel"')
     expect(page).toContain('Cancel plan')
     expect(page).not.toMatch(/cancel,? on Stripe/i)
+    expect(page).not.toContain('name="email"') // nothing to type
     const writes = stripeWrites()
+    const sent = emails.sent.length
     const res = await post(on, '/dashboard/billing/cancel', { csrf: who.csrf }, { cookie: who.cookie })
     expect(res.status).toBe(303)
-    const to = res.headers.get('location')!
-    expect(to).toMatch(/^\/cancel-contract\/confirm\?t=req_/)
-    const confirmPage = await (await get(on, to)).text()
+    expect(res.headers.get('location')).toBe('/dashboard/settings/billing?cancel=sent')
+    expect(await (await get(on, res.headers.get('location')!, who.cookie)).text()).toContain(`Check your inbox: we have sent a link to ${OWN_BUTTON.email}`)
+    const link = linkIn(OWN_BUTTON.email, sent)
+    expect(link).toMatch(/^req_/)
+    expect(emails.sent.slice(sent).every((m) => m.to === OWN_BUTTON.email)).toBe(true)
+    const confirmPage = await (await get(on, `/cancel-contract/confirm?t=${encodeURIComponent(link)}`)).text()
     expect(confirmPage).toContain('Cancel now')
-    expect(confirmPage).toContain(OWN_BUTTON.email)
-    expect(stripeWrites()).toBe(writes) // opening changes nothing
+    expect(stripeWrites()).toBe(writes) // the button and the link change nothing
     const from = emails.sent.length
-    const done = await confirm('/cancel-contract', decodeURIComponent(to.split('t=')[1]!), { name: OWN_BUTTON.name, end: 'earliest' })
+    const done = await confirm('/cancel-contract', link, { name: OWN_BUTTON.name, end: 'earliest' })
     expect(done.status).toBe(200)
     expect(stripe.last('scheduleCancel')).toEqual({ subscriptionId: 'sub_cl_own', at: 'period_end' })
     expect(mailsTo(OWN_BUTTON.email, from).some((m) => m.subject.startsWith('We received'))).toBe(true)
@@ -856,8 +862,9 @@ describe('one way to cancel: Daybound\'s own flow, also from Settings → Billin
     const periodEnd = paidThrough('sub_cl_again', 'in_again_cycle')
     const who = await as(AGAIN.id)
     const cancelOnce = async () => {
-      const res = await post(on, '/dashboard/billing/cancel', { csrf: who.csrf }, { cookie: who.cookie })
-      const link = decodeURIComponent(res.headers.get('location')!.split('t=')[1]!)
+      const sent = emails.sent.length
+      await post(on, '/dashboard/billing/cancel', { csrf: who.csrf }, { cookie: who.cookie })
+      const link = linkIn(AGAIN.email, sent)
       const from = emails.sent.length
       expect((await confirm('/cancel-contract', link, { name: AGAIN.name, end: 'earliest' })).status).toBe(200)
       return from
@@ -977,7 +984,14 @@ describe('a plan ended outside Daybound: support is alerted, nothing is changed'
     await ended({ canceled_at: t, ended_at: t, cancellation_details: { comment: 'daybound:withdrawal', reason: 'cancellation_requested' } })
     await ended({ canceled_at: t - 30 * 86_400, ended_at: t, cancellation_details: { comment: null, reason: 'cancellation_requested' } })
     await ended({ canceled_at: t, ended_at: t, cancellation_details: { comment: null, reason: 'payment_failed' } })
+    // Its own date reached only 20 minutes after it was set (or run late by Stripe): still its own, by the mark.
+    const date = Number(own.metadata['daybound_cancel'])
+    await ended({ canceled_at: date - 20 * 60, ended_at: date, cancellation_details: { comment: null, reason: 'cancellation_requested' } })
+    await ended({ canceled_at: date + 600, ended_at: date + 600, cancellation_details: { comment: null, reason: 'cancellation_requested' } })
     expect(alerts(from)).toHaveLength(0)
+    // Ended BEFORE Daybound's date, by someone else: an alert.
+    await ended({ canceled_at: t, ended_at: t, cancellation_details: { comment: null, reason: 'cancellation_requested' } })
+    expect(alerts(from)).toHaveLength(1)
   })
 })
 
@@ -1070,7 +1084,7 @@ describe('the terms describe what was built', () => {
     expect(html).toContain('Nothing changes before you press that button.')
     expect(html).toContain('these terms in full and the withdrawal instructions')
     // One way to cancel: Daybound's page (or Settings → Billing → Cancel plan), never Stripe's portal.
-    expect(html).toContain('&ldquo;Cancel plan&rdquo; under Settings &rarr; Billing opens the same page')
+    expect(html).toContain('&ldquo;Cancel plan&rdquo; under Settings &rarr; Billing sends the same link to your account&rsquo;s address')
     expect(html).toContain('is only for your card and your invoices; you cannot cancel there')
     expect(html).not.toContain('including under Manage billing')
     expect(html).toContain('one month&rsquo;s notice; we then refund the part of the year you have paid for but not used')

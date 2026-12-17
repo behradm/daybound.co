@@ -30,3 +30,20 @@ CREATE TABLE IF NOT EXISTS pending_emails (
   gave_up_at   INTEGER
 );
 CREATE INDEX IF NOT EXISTS pending_emails_open_idx ON pending_emails (sent_at, gave_up_at, created_at);
+
+-- A duplicate subscription Daybound is ending (two payment pages confirmed
+-- for one account). Recorded BEFORE it is refunded or cancelled, so a retry
+-- or the cron can always finish it — even once Stripe shows it cancelled:
+--   pending   recorded; the refund and the cancel may or may not have happened
+--   settled   refunded (or the refund failed: `outcome` says so) and cancelled
+--   notified  support's note is stored in pending_emails (which sends it)
+CREATE TABLE IF NOT EXISTS duplicate_subscriptions (
+  subscription_id       TEXT PRIMARY KEY,
+  user_id               TEXT NOT NULL,
+  kept_subscription_id  TEXT NOT NULL,
+  state                 TEXT NOT NULL CHECK (state IN ('pending', 'settled', 'notified')),
+  outcome               TEXT,
+  created_at            INTEGER NOT NULL,
+  updated_at            INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS duplicate_subscriptions_open_idx ON duplicate_subscriptions (state, created_at);

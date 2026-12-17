@@ -24,7 +24,7 @@ import type { EnginePorts, Repositories } from '../ports.js'
 import type { BillingStore } from './d1/billing.js'
 import type { ContractStore } from './d1/contracts.js'
 import type { StripeApi, StripeSubscription } from './stripe.js'
-import { deliverPending, sendDurably } from './outbox.js'
+import { deliver, deliverPending, queueEmail } from './outbox.js'
 
 export interface BillingPort {
   settings: BillingSettings
@@ -185,7 +185,10 @@ function byAge(a: StripeSubscription, b: StripeSubscription): number {
  * fails throws, the caller (webhook or cron) tries again, and the repeated
  * refund returns the same credit notes instead of paying out twice. A
  * refund that fails is left to a person (support is told); the cancel
- * still happens. Returns the survivor.
+ * still happens. Each duplicate is recorded in D1 BEFORE its refund and
+ * cancel (`recordDuplicate`), so an interrupted run — even after Stripe
+ * already shows it cancelled — is finished by the cron, support's note
+ * included. Returns the survivor.
  */
 export async function keepOldest(
   billing: BillingPort,
@@ -195,48 +198,76 @@ export async function keepOldest(
 ): Promise<StripeSubscription> {
   const sorted = [...new Map(subs.map((x) => [x.id, x])).values()].sort(byAge)
   const survivor = sorted[0]!
-  const lines: string[] = []
   for (const candidate of sorted.slice(1)) {
     const loser = await billing.stripe.getSubscription(candidate.id)
     if (!isEntitledStatus(loser.status)) continue
-    let refund: string
-    try {
-      const r = await billing.stripe.refundSubscription(loser.id, `daybound-duplicate:${loser.id}`, 'Duplicate subscription: only one plan per account')
-      refund = r.refundedMinor > 0 ? `refunded ${formatMoney(r.refundedMinor, r.currency ?? 'eur')} (credit notes ${r.creditNotes.join(', ')})` : 'nothing had been charged, nothing to refund'
-    } catch (err) {
-      console.error(`[daybound] duplicate subscription ${loser.id}: refund failed`, err)
-      refund = `THE AUTOMATIC REFUND FAILED — refund every paid invoice of ${loser.id} by hand`
-    }
-    try {
-      await billing.stripe.cancelSubscription(loser.id, 'duplicate')
-    } catch (err) {
-      // Cancelled meanwhile by a concurrent run is fine; anything else is retried by the caller.
-      if (isEntitledStatus((await billing.stripe.getSubscription(loser.id)).status)) throw err
-    }
-    console.warn(`[daybound] account ${userId}: kept ${survivor.id}, cancelled duplicate ${loser.id}; ${refund}`)
-    lines.push(`Cancelled now: ${loser.id}; ${refund}.`)
-  }
-  if (ports && lines.length) {
-    // Stored before it is sent, retried by the cron (outbox.ts); the id is the cancelled subscriptions.
-    const user = await ports.repositories({ consistency: 'bookmark' }).users.byId(userId).catch(() => null)
-    const text = [
-      `Account ${user?.email ?? userId} (${userId}) had ${lines.length + 1} working Daybound subscriptions at once (e.g. two payment pages confirmed).`,
-      `Kept: ${survivor.id} (the oldest).`,
-      ...lines,
-      'Nothing else to do unless a refund failed. If the customer asks, they keep one plan.',
-    ].join('\n')
-    await sendDurably(ports, billing, {
-      id: `duplicate:${sorted.slice(1).map((x) => x.id).join(',')}`,
-      kind: 'duplicate_subscription',
-      to: ports.config.supportEmail,
-      content: {
-        subject: `Duplicate subscription cancelled: ${user?.email ?? userId}`,
-        text,
-        html: `<pre style="font-family:inherit;white-space:pre-wrap">${text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</pre>`,
-      },
-    }).catch((err) => console.error(`[daybound] duplicate subscriptions of ${userId}: support email could not be stored`, err))
+    // The obligation first, before anything irreversible: whatever fails from
+    // here on, a retry or the cron (`settleDuplicates`) finds it and finishes.
+    await billing.store.recordDuplicate({ subscriptionId: loser.id, userId, keptSubscriptionId: survivor.id }, ports?.clock.now() ?? Date.now())
+    await settleDuplicate(billing, loser.id, ports)
   }
   return survivor
+}
+
+/**
+ * Finish one recorded duplicate, from wherever it stopped: refund it (the
+ * idempotency key makes a repeat refund nothing twice) and cancel it, then
+ * store support's note in the outbox, which sends it. A failed refund is
+ * not retried: the note tells support to refund by hand. Without `ports`
+ * (no email) it stops before the note; the cron finishes it. Throws on a
+ * failure that must be retried.
+ */
+async function settleDuplicate(billing: BillingPort, subscriptionId: string, ports: AlertPorts | undefined): Promise<void> {
+  let row = await billing.store.duplicate(subscriptionId)
+  if (!row || row.state === 'notified') return
+  const now = () => ports?.clock.now() ?? Date.now()
+  if (row.state === 'pending') {
+    let outcome: string
+    try {
+      const r = await billing.stripe.refundSubscription(subscriptionId, `daybound-duplicate:${subscriptionId}`, 'Duplicate subscription: only one plan per account')
+      outcome = r.refundedMinor > 0 ? `refunded ${formatMoney(r.refundedMinor, r.currency ?? 'eur')} (credit notes ${r.creditNotes.join(', ')})` : 'nothing had been charged, nothing to refund'
+    } catch (err) {
+      console.error(`[daybound] duplicate subscription ${subscriptionId}: refund failed`, err)
+      outcome = `THE AUTOMATIC REFUND FAILED — refund every paid invoice of ${subscriptionId} by hand`
+    }
+    try {
+      await billing.stripe.cancelSubscription(subscriptionId, 'duplicate')
+    } catch (err) {
+      // Cancelled already (an earlier try, or a concurrent run) is fine; anything else is retried.
+      if (isEntitledStatus((await billing.stripe.getSubscription(subscriptionId)).status)) throw err
+    }
+    console.warn(`[daybound] account ${row.userId}: kept ${row.keptSubscriptionId}, cancelled duplicate ${subscriptionId}; ${outcome}`)
+    await billing.store.settleDuplicate(subscriptionId, outcome, now())
+    row = { ...row, state: 'settled', outcome }
+  }
+  if (!ports) return
+  const user = await ports.repositories({ consistency: 'bookmark' }).users.byId(row.userId).catch(() => null)
+  const text = [
+    `Account ${user?.email ?? row.userId} (${row.userId}) had two working Daybound subscriptions at once (e.g. two payment pages confirmed).`,
+    `Kept: ${row.keptSubscriptionId} (the oldest).`,
+    `Cancelled now: ${subscriptionId}; ${row.outcome ?? 'see Stripe'}.`,
+    'Nothing else to do unless a refund failed. If the customer asks, they keep one plan.',
+  ].join('\n')
+  const id = `duplicate:${subscriptionId}`
+  await queueEmail(ports, billing, {
+    id,
+    kind: 'duplicate_subscription',
+    to: ports.config.supportEmail,
+    content: {
+      subject: `Duplicate subscription cancelled: ${user?.email ?? row.userId} (${subscriptionId})`,
+      text,
+      html: `<pre style="font-family:inherit;white-space:pre-wrap">${text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</pre>`,
+    },
+  })
+  await billing.store.duplicateNotified(subscriptionId, now())
+  await deliver(ports, billing, id)
+}
+
+/** The cron: finish every duplicate a run left unfinished (refund, cancel, or support's note). */
+export async function settleDuplicates(ports: EnginePorts, billing: BillingPort): Promise<void> {
+  for (const id of await billing.store.openDuplicates(50)) {
+    await settleDuplicate(billing, id, ports).catch((err) => console.error(`[daybound] duplicate subscription ${id}: could not be finished; next run retries`, err))
+  }
 }
 
 /**
@@ -407,6 +438,7 @@ export async function reconcileBilling(ports: EnginePorts, billing: BillingPort,
   }
   await sweepDuplicates(ports, billing, now)
   await billing.store.pruneEvents(now - 30 * DAY)
+  await settleDuplicates(ports, billing)
   // Cancellation, refund and alert emails that could not go out yet (outbox.ts).
   await deliverPending(ports, billing, now)
 }

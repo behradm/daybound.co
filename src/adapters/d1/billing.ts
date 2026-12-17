@@ -41,6 +41,24 @@ export interface BillingStore {
   /** Undo a claim whose processing failed, so Stripe's retry is processed. */
   releaseEvent(id: string): Promise<void>
   pruneEvents(before: number): Promise<void>
+
+  /** Record a duplicate subscription to end (migration 0028), before anything is done to it. Once only. */
+  recordDuplicate(d: { subscriptionId: string; userId: string; keptSubscriptionId: string }, at: number): Promise<void>
+  duplicate(subscriptionId: string): Promise<DuplicateRecord | null>
+  /** Refunded (or the refund failed — `outcome` says which) and cancelled. */
+  settleDuplicate(subscriptionId: string, outcome: string, at: number): Promise<void>
+  /** Support's note is stored (the outbox sends it). */
+  duplicateNotified(subscriptionId: string, at: number): Promise<void>
+  /** Duplicates not yet notified, oldest first. */
+  openDuplicates(limit: number): Promise<string[]>
+}
+
+export interface DuplicateRecord {
+  subscriptionId: string
+  userId: string
+  keptSubscriptionId: string
+  state: 'pending' | 'settled' | 'notified'
+  outcome: string | null
 }
 
 function mapRecord(r: Row | null | undefined): BillingRecord | null {
@@ -161,6 +179,34 @@ export function createD1BillingStore(db: D1Database): BillingStore {
     },
     async pruneEvents(before) {
       await q('DELETE FROM stripe_events WHERE received_at < ?', before).run()
+    },
+    async recordDuplicate(d, at) {
+      await q(
+        `INSERT OR IGNORE INTO duplicate_subscriptions (subscription_id, user_id, kept_subscription_id, state, created_at, updated_at)
+         VALUES (?, ?, ?, 'pending', ?, ?)`,
+        d.subscriptionId, d.userId, d.keptSubscriptionId, at, at,
+      ).run()
+    },
+    async duplicate(id) {
+      const r = await q('SELECT * FROM duplicate_subscriptions WHERE subscription_id = ?', id).first<Row>()
+      if (!r) return null
+      return {
+        subscriptionId: String(r['subscription_id']),
+        userId: String(r['user_id']),
+        keptSubscriptionId: String(r['kept_subscription_id']),
+        state: String(r['state']) as DuplicateRecord['state'],
+        outcome: r['outcome'] == null ? null : String(r['outcome']),
+      }
+    },
+    async settleDuplicate(id, outcome, at) {
+      await q(`UPDATE duplicate_subscriptions SET state = 'settled', outcome = ?, updated_at = ? WHERE subscription_id = ? AND state = 'pending'`, outcome, at, id).run()
+    },
+    async duplicateNotified(id, at) {
+      await q(`UPDATE duplicate_subscriptions SET state = 'notified', updated_at = ? WHERE subscription_id = ? AND state = 'settled'`, at, id).run()
+    },
+    async openDuplicates(limit) {
+      const r = await q(`SELECT subscription_id FROM duplicate_subscriptions WHERE state != 'notified' ORDER BY created_at LIMIT ?`, limit).all<Row>()
+      return (r.results ?? []).map((x) => String(x['subscription_id']))
     },
   }
 }
