@@ -81,6 +81,8 @@ See frontmatter `evidence`.
 
 ### Decisions
 
+- 17.12.2026, Behrad: price changes announced by email at least 30 days ahead ("30 day fine"); yearly consumer plans cancelled after auto-renewal (§ 309 No. 9 BGB, 1 month's notice) are refunded by hand in Stripe, no automation ("hand"). Closes the 2 open assumptions from the paid-service terms.
+
 - 17.12.2026, Behrad: cancel and withdraw forms work by inbox confirmation — "you insert your email, you go to your inbox, confirm or keep. build it like this." Nothing changes on a plan until the account's own inbox confirms. Supersedes the agent's choice that the form alone ends or schedules the end of a plan. (Sign-in stays not required, per § 312k BGB reading; whether the confirm click is allowed is on the lawyer's list.)
 
 - 17.12.2026, Behrad: sell to everyone incl. consumers and build the 4 consumer-law items before go-live (option A): § 312k cancel button, § 312j order button ("zahlungspflichtig bestellen", own payment page), § 356a withdrawal button, § 312f order confirmation email; plus the terms checkbox. Answer: "a". Still unconfirmed (assumptions): 30-day price-change notice; manual pro-rata refund for consumer yearly plans after renewal.
