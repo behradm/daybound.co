@@ -54,6 +54,16 @@ Branch `feat/pt11-DBA_Booking_Studio` is in `.claude/worktrees/pt11-DBA_Booking_
 
 ## Progress
 
+### 2026-12-17 — Claude (merge into main + asset decision)
+
+- **State:** merged into local main (6dfc27d pt10, cd1dbd9 pt11, 26b83ff migrations renumbered to 0026/0027); not pushed, not deployed.
+- **Proof:** tsc OK; Tests 1563 passed on main; 1676 passed on the pt9 branch with main merged in (0d5ff2d).
+- **Decision (Behrad, 17.12.2026):** the 5 background videos and the `alpenglow` sign-in background are Bonanza's own and may be published in the public repository — "publish them. it's ours". The 10 library photos carry an Unsplash licence record.
+- **Housekeeping:** `generated_images/` added to .gitignore (local AI source images, never committed).
+- **Owner:** Claude
+- **Blocker:** none
+- **Next:** live database update (0026, 0027) before the deploy; then deploy with Behrad's go.
+
 - 17 December. Pushed [feat/pt11-DBA_Booking_Studio](https://github.com/behradm/daybound.co/tree/feat/pt11-DBA_Booking_Studio) and verified that the remote branch points to `7f6bfab`. Remote `main` stayed at `84d07ee`.
 - 17 December. Committed locally as `7f6bfab`. App typecheck and 1,561 tests passed. CLI typecheck, 43 tests and build passed.
 - Checked guest, event, embed and settings layouts on desktop and phone. Verified styling and profile changes persist, previews update, times open confirmation and Back restores the selected meeting. No live booking was submitted.
