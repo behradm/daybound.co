@@ -81,6 +81,8 @@ See frontmatter `evidence`.
 
 ### Decisions
 
+- 17.12.2026, Behrad: cancel and withdraw forms work by inbox confirmation — "you insert your email, you go to your inbox, confirm or keep. build it like this." Nothing changes on a plan until the account's own inbox confirms. Supersedes the agent's choice that the form alone ends or schedules the end of a plan. (Sign-in stays not required, per § 312k BGB reading; whether the confirm click is allowed is on the lawyer's list.)
+
 - 17.12.2026, Behrad: sell to everyone incl. consumers and build the 4 consumer-law items before go-live (option A): § 312k cancel button, § 312j order button ("zahlungspflichtig bestellen", own payment page), § 356a withdrawal button, § 312f order confirmation email; plus the terms checkbox. Answer: "a". Still unconfirmed (assumptions): 30-day price-change notice; manual pro-rata refund for consumer yearly plans after renewal.
 
 - 17.12.2026, Behrad approved the build agent's 6 remaining choices ("all ok"): (1) the subscriber pays for everyone in the teams they manage, count follows the teams automatically; (2) free forever covers only Behrad and Jarek, not their team members; (3) 1 free trial per account, a returning customer pays from the start; (4) an account that never started a plan takes no bookings; (5) a person added mid-period is charged pro rata (Stripe default); (6) cancelling takes effect at the end of the paid period, no self-service switch between monthly and yearly.
