@@ -63,6 +63,21 @@ export async function bookingsOpen(
   return (await standingFor(billing, host)).kind !== 'none'
 }
 
+/**
+ * Whether this person may use the API and MCP connections (pt9, Behrad
+ * 17.12.2026: "both should be behind the paywall"). Same rule as the
+ * dashboard: exempt, paying or covered by a team payer. With billing off,
+ * always yes.
+ */
+export async function hasPlan(billing: BillingPort | undefined, person: Person): Promise<boolean> {
+  return (await standingFor(billing, person)).kind !== 'none'
+}
+
+/** The message an API or MCP caller without a plan sees. */
+export function noPlanMessage(baseUrl: string): string {
+  return `This Daybound account has no active plan. Choose a plan at ${baseUrl.replace(/\/$/, '')}/dashboard/billing to use the API and AI assistant connections.`
+}
+
 /** How many people this subscriber should be paying for right now. */
 export async function desiredSeats(billing: BillingPort, subscriber: Person): Promise<number> {
   const people = await billing.store.peopleManagedBy(subscriber.id)

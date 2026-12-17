@@ -44,6 +44,7 @@ import { authenticateApiKey } from '../../core/domain/auth-flows.js'
 import { parseApiKey } from '../../core/domain/auth-service.js'
 import { effectiveQuestions, isValidEmail, pickDeclaredAnswers, validateAnswers } from '../../core/domain/booking-service.js'
 import { notifyBookingCancelled } from '../../adapters/notify.js'
+import { hasPlan, noPlanMessage } from '../../adapters/billing-service.js'
 import { dispatchConfirmation } from '../../adapters/queue/consumer.js'
 import { formatInZone, isValidTimeZone, localDateString, parseLocalDate } from '../../core/time/zone.js'
 import { API_AUTH_FAILURE_IP_LIMIT, API_BOOKING_USER_LIMIT, MAX_WEBHOOKS_PER_USER, limitFor as sharedLimitFor, rateLimitIp } from '../abuse-limits.js'
@@ -502,6 +503,10 @@ export function buildApiRoutes(ports: EnginePorts, slots: SlotService): Hono<Api
     const scopeNeeded = safe ? API_SCOPE_READ : API_SCOPE_WRITE
     const denied = requireScope(result.auth.key, scopeNeeded)
     if (denied) return denied
+    // pt9: the API is behind the paywall, like the dashboard (billing on only).
+    if (!(await hasPlan(ports.billing, result.auth.user))) {
+      return problem(402, 'Payment required', noPlanMessage(ports.config.baseUrl))
+    }
     c.set('auth', result.auth)
     await next()
   })

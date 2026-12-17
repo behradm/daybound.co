@@ -30,6 +30,7 @@
 import { Hono } from 'hono'
 import { isValidEmail } from '../../core/domain/booking-service.js'
 import { notifyBookingCancelled } from '../../adapters/notify.js'
+import { hasPlan, noPlanMessage } from '../../adapters/billing-service.js'
 import { dispatchConfirmation } from '../../adapters/queue/consumer.js'
 import { z } from 'zod'
 import type { EnginePorts, RequestScope } from '../../ports.js'
@@ -471,6 +472,12 @@ export function buildMcpRoutes(ports: EnginePorts, slots: SlotService): Hono<{ B
         })
 
       case 'tools/call':
+        // pt9: every tool is behind the paywall (billing on only). A tool
+        // error, not a protocol error, so the assistant reads the message
+        // and tells its user what to do.
+        if (!(await hasPlan(ports.billing, auth.user))) {
+          return rpcResult(id, toolError(noPlanMessage(ports.config.baseUrl)))
+        }
         return await handleToolCall(id, message.params, { ports, slots, auth })
 
       default:

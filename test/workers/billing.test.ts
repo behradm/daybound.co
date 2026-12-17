@@ -16,6 +16,7 @@ import { createD1Repositories } from '../../src/adapters/d1/repositories.js'
 import { createD1BillingStore } from '../../src/adapters/d1/billing.js'
 import { createR2BlobStorage } from '../../src/adapters/storage/r2-blob.js'
 import { createWebCrypto } from '../../src/adapters/crypto/webcrypto.js'
+import { createApiKey } from '../../src/core/domain/auth-flows.js'
 import { createSlotService } from '../../src/engine.js'
 import { reconcileBilling, type BillingPort } from '../../src/adapters/billing-service.js'
 import type { CheckoutInput, StripeApi, StripeCheckoutSession, StripeSubscription } from '../../src/adapters/stripe.js'
@@ -636,5 +637,73 @@ describe('the seat job (cron)', () => {
     await reconcileBilling(onPorts, billingOn, clock)
     expect(stripe.last('cancelSubscription')).toBe('sub_deleted')
     expect((await row('usr_bill_deleted'))?.['status']).toBe('canceled')
+  })
+})
+
+describe('the API and the AI assistant connection (MCP) are behind the paywall too (Behrad, 17.12.2026)', () => {
+  // Own people, so earlier tests that change plans cannot leak in.
+  const NOPLAN = { id: 'usr_pw_none', email: 'pw-none@example.test', name: 'No Plan', slug: 'pw-none' }
+  const PAYS = { id: 'usr_pw_pays', email: 'pw-pays@example.test', name: 'Pays', slug: 'pw-pays' }
+  const OWES = { id: 'usr_pw_owes', email: 'pw-owes@example.test', name: 'Owes', slug: 'pw-owes' }
+  const COVERED = { id: 'usr_pw_covered', email: 'pw-covered@example.test', name: 'Covered', slug: 'pw-covered' }
+  const ENDED = { id: 'usr_pw_ended', email: 'pw-ended@example.test', name: 'Ended', slug: 'pw-ended' }
+  beforeAll(async () => {
+    const user = 'INSERT INTO users (id,email,name,tz,slug,role,created_at) VALUES (?,?,?,?,?,?,?)'
+    await db.batch([
+      ...[NOPLAN, PAYS, OWES, COVERED, ENDED].map((u) => db.prepare(user).bind(u.id, u.email, u.name, 'Europe/Berlin', u.slug, 'member', clock)),
+      db.prepare('INSERT INTO teams (id,name,slug,created_at) VALUES (?,?,?,?)').bind('team_pw', 'Paywall Crew', 'pw-crew', clock),
+      db.prepare('INSERT INTO team_members (team_id,user_id,role,rr_weight) VALUES (?,?,?,?)').bind('team_pw', PAYS.id, 'admin', 1),
+      db.prepare('INSERT INTO team_members (team_id,user_id,role,rr_weight) VALUES (?,?,?,?)').bind('team_pw', COVERED.id, 'member', 1),
+    ])
+    await setRow(PAYS.id, stripe.sub('sub_pw_pays', { user: PAYS.id, status: 'active', qty: 2 }))
+    await setRow(OWES.id, stripe.sub('sub_pw_owes', { user: OWES.id, status: 'past_due', qty: 1 }))
+    await setRow(ENDED.id, stripe.sub('sub_pw_ended', { user: ENDED.id, status: 'canceled', qty: 1 }))
+  })
+  async function keyFor(userId: string): Promise<string> {
+    const { raw } = await createApiKey(
+      { repos: onPorts.repositories({ consistency: 'bookmark' }), crypto: crypto_ },
+      { userId, name: 'paywall test', scopes: ['*'], now: clock },
+    )
+    return raw
+  }
+  const apiGet = (app: App, key: string) =>
+    app.fetch(new Request(`${BASE}/api/v1/event-types`, { headers: { authorization: `Bearer ${key}` } }))
+  const mcpCall = (app: App, key: string) =>
+    app.fetch(
+      new Request(`${BASE}/mcp`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_event_types', arguments: {} } }),
+      }),
+    )
+
+  it('an account whose plan was cancelled gets 402 from the API and a readable refusal from every MCP tool', async () => {
+    const key = await keyFor(ENDED.id)
+    const api = await apiGet(on, key)
+    expect(api.status).toBe(402)
+    expect(await api.text()).toContain('/dashboard/billing')
+    const mcp = (await (await mcpCall(on, key)).json()) as { result?: { isError?: boolean; content?: Array<{ text: string }> } }
+    expect(mcp.result?.isError).toBe(true)
+    expect(mcp.result?.content?.[0]?.text).toContain('no active plan')
+  })
+
+  it('an account that never started a plan is refused the same way', async () => {
+    const key = await keyFor(NOPLAN.id)
+    expect((await apiGet(on, key)).status).toBe(402)
+  })
+
+  it('paying, past-due, covered and free-forever accounts keep both connections', async () => {
+    for (const who of [PAYS, OWES, COVERED, FREE]) {
+      const key = await keyFor(who.id)
+      expect((await apiGet(on, key)).status, who.email).toBe(200)
+      const mcp = (await (await mcpCall(on, key)).json()) as { result?: { isError?: boolean } }
+      expect(mcp.result?.isError ?? false, who.email).toBe(false)
+    }
+  })
+
+  it('with billing switched off or absent, nobody is refused', async () => {
+    const key = await keyFor(ENDED.id)
+    expect((await apiGet(switchedOff, key)).status).toBe(200)
+    expect((await apiGet(off, key)).status).toBe(200)
   })
 })

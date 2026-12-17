@@ -80,6 +80,8 @@ tags: [dev-docs, daybound, payments, stripe, trial, pricing]
 See frontmatter `evidence`.
 
 ### Decisions
+
+- 17.12.2026, Behrad: the API and the AI assistant connection (MCP) are behind the paywall too, not only the dashboard and booking pages. Answer: "both should be behind the paywall. lots of folks these days specially work with mcp". Supersedes the build agent's choice to leave them open. Built: API answers 402 with a link to the plan page; every MCP tool returns a readable "no active plan" message; exempt, paying, past-due and covered accounts unaffected; billing off = nobody refused.
 - 17.12.2026, Behrad: payments go through Stripe ("Probably I have a Stripe account, so we can put up the Stripe").
 - 17.12.2026, Behrad: card details at sign-up, 14-day trial on Stripe, reminder 3 days before the trial ends, then automatic charge ("we get their payment information. It's 14 days trial on Stripe… 3 days before that your trial ends, you go automatically to paid").
 - 17.12.2026, Behrad: monthly billing too, at €4 (Solo) and €8 (Team) a month; yearly stays €36 and €72 (yearly saves 25%). Answer to "€3.50/€7 or €4/€8": "4 and 8."
