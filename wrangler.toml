@@ -180,8 +180,14 @@ max_batch_timeout = 5
 max_retries = 5
 dead_letter_queue = "daybound-tasks-dlq"
 
+[[env.production.send_email]]
+name = "EMAIL"
+
 [env.production.vars]
 BASE_URL = "https://daybound.co"
+EMAIL_PROVIDER = "cloudflare"
+FROM_EMAIL = "scheduling@daybound.co"
+SUPPORT_EMAIL = "support@daybound.co"
 BRAND_NAME = "Daybound"
 FROM_NAME = "Daybound"
 INSIGHTS_DATASET = "daybound_insights"
