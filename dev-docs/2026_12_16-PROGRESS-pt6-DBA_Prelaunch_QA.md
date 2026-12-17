@@ -33,6 +33,7 @@ related_files:
   - dev-docs/2026_12_16-READY4QA-pt3-DBA_Homepage.md
   - dev-docs/2026_12_16-READY4QA-pt4-DBA_MCP_Settings_And_Bookings.md
   - dev-docs/2026_12_16-READY4QA-pt5-DBA_App.md
+  - dev-docs/2026_12_17-SCOPE-pt9-DBA_Stripe_Payments_And_Trial.md
 claude_plans: []
 tags: [dev-docs, qa, launch]
 ---

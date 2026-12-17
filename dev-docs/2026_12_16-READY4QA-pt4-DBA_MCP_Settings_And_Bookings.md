@@ -39,6 +39,7 @@ related_files:
   - dev-docs/2026_12_16-READY4QA-pt3-DBA_Homepage.md
   - dev-docs/transcripts/2026_12_16-READY4QA-pt4-DBA_MCP_Settings_And_Bookings-transcrpt.md
   - dev-docs/evidence/pt4-DBA_MCP_Settings_And_Bookings/2026_12_16-MCP_Local_Calls.md
+  - dev-docs/2026_12_17-SCOPE-pt9-DBA_Stripe_Payments_And_Trial.md
 claude_plans:
   - ~/.claude/plans/daybound-pt4-mcp-review.md
 tags: [dev-docs, mcp, ai, bookings, settings]

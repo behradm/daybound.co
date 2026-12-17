@@ -1,0 +1,103 @@
+---
+date_created: 2026-12-17
+date_edited: 2026-12-17T15:10
+last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
+status: SCOPE
+series: daybound-booking-app
+part: 9
+lineage: ["DBA"]
+progress:
+  start_line: 91
+  start_heading: "## Progress"
+  updated_by: Claude
+  summary: >
+    Scope opened from Behrad's decisions on 17.12.2026. Nothing built. Next: Behrad answers the open
+    questions one at a time (first: yearly only, or monthly too).
+executive_summary: >
+  Daybound takes payment through Behrad's Stripe account. A new customer gives card details at sign-up,
+  gets 14 days free, is emailed 3 days before the trial ends, and is then charged automatically.
+  Until payments are ready, every pricing button leads to a short "coming soon" page.
+problem: >
+  The homepage advertises Solo (€3 a month, €36 billed yearly) and Team (€6 a month, €72 billed yearly,
+  up to 6 people) with "Start 14-day trial" buttons, but Daybound has no payment code at all and
+  sign-up is limited to an allow-list.
+evidence: >
+  Live homepage pricing section read 17.12.2026 (curl https://daybound.co/). grep for
+  stripe/subscription/trial in src: only the homepage copy ("Start 14-day trial" in
+  src/http/pages/homepage/content.ts:64 and :74) and src/http/pages/homepage/pricing.ts; no billing
+  code. Production SIGNUPS = behrad@bonanza.design, jarek@bonanza.design. Stripe docs (Context7,
+  docs.stripe.com/api/events/types): customer.subscription.trial_will_end fires 3 days before a trial
+  ends (Dashboard setting "Trial ending events", default 3 days); Stripe's own hosted reminder email
+  goes 7 days before; Stripe advises checking subscription status and latest invoice before sending a
+  reminder from that event. Terms published 17.12.2026 say the service is free of charge and the
+  liability clause relies on that.
+solutions: >
+  SCOPE — Stripe Checkout in subscription mode with a 14-day trial and card collected up front;
+  Stripe webhook to Daybound keeps each account's plan and status; on trial_will_end Daybound sends
+  its own "your trial ends in 3 days, you will be charged" email; Stripe Customer Portal for card
+  changes and cancelling. Interim: pricing buttons and "Start 14-day trial" link to a /coming-soon
+  page. Terms get a paid-service section (price, trial, automatic renewal, cancellation, German
+  consumer rules for subscriptions) before payments go live.
+related_files:
+  - dev-docs/2026_12_16-READY4QA-pt1-Daybound_Booking_App.md
+  - dev-docs/2026_12_16-READY4QA-pt2-DBA_Looks_And_Embeds.md
+  - dev-docs/2026_12_16-READY4QA-pt3-DBA_Homepage.md
+  - dev-docs/2026_12_16-READY4QA-pt4-DBA_MCP_Settings_And_Bookings.md
+  - dev-docs/2026_12_16-READY4QA-pt5-DBA_App.md
+  - dev-docs/2026_12_16-PROGRESS-pt6-DBA_Prelaunch_QA.md
+  - dev-docs/2026_12_16-READY4QA-pt7-DBA_Homepage_Features.md
+  - dev-docs/2026_12_17-PROGRESS-pt8-DBA_Passkey_Sign_In.md
+claude_plans: []
+tags: [dev-docs, daybound, payments, stripe, trial, pricing]
+---
+
+# pt9: DBA_Stripe_Payments_And_Trial
+
+> Daybound takes payment through Behrad's Stripe account. A new customer gives card details at sign-up, gets 14 days free, is emailed 3 days before the trial ends, and is then charged automatically. Until payments are ready, every pricing button leads to a short "coming soon" page.
+
+## Scope
+
+**In scope**
+1. Interim "coming soon" page: every pricing button and every "Start 14-day trial" button goes to it. Ships first, on its own.
+2. Stripe connection: Checkout (subscription mode, 14-day trial, card collected at sign-up), webhook endpoint, Customer Portal for card changes and cancelling.
+3. Each account stores its plan (Solo or Team) and Stripe status (trialing, active, past due, cancelled).
+4. Daybound's own reminder email 3 days before the trial ends, sent from the `customer.subscription.trial_will_end` webhook after checking the subscription status.
+5. Automatic charge when the trial ends (Stripe does this).
+6. Terms: a paid-service section before payments go live.
+
+**Not in scope (until decided)**
+- Coupons, discounts, invoices with custom fields, tax handling beyond Stripe's defaults.
+
+**Acceptance**
+- With a Stripe test card: sign up → card taken → trial shows in dashboard → test clock moved to 3 days before end → reminder email arrives → moved past end → first charge succeeds → status active.
+
+## Context
+
+### Evidence
+See frontmatter `evidence`.
+
+### Decisions
+- 17.12.2026, Behrad: payments go through Stripe ("Probably I have a Stripe account, so we can put up the Stripe").
+- 17.12.2026, Behrad: card details at sign-up, 14-day trial on Stripe, reminder 3 days before the trial ends, then automatic charge ("we get their payment information. It's 14 days trial on Stripe… 3 days before that your trial ends, you go automatically to paid").
+- 17.12.2026, Behrad: soft launch, no advertising; for now pricing buttons go to a small "we are working on it" page instead of a sign-up.
+
+### Open questions (Behrad's calls, one at a time)
+1. Billing period: yearly only (as the homepage shows: €36 and €72 billed yearly), or monthly too?
+2. Team plan: one subscription for the team owner covering up to 6 people — what happens at a 7th?
+3. Failed payment after the trial: what happens to the booking page?
+4. Existing accounts (Behrad, Jarek): exempt from payment?
+5. Stripe account: which Stripe account and company (Bonanza Design GmbH?) receives the money.
+
+## Progress
+
+### 2026-12-17 — Claude
+
+- **State:** proposed
+- **Changed:** scope doc created from Behrad's decisions.
+- **Proof:** see Evidence.
+- **Owner:** Behrad
+- **Blocker:** open questions above.
+- **Next:** Behrad answers open question 1.
+
+## Lessons
+None yet.

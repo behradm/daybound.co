@@ -48,6 +48,7 @@ related_files:
   - dev-docs/transcripts/2026_12_16-PROGRESS-pt1-Daybound_Booking_App-transcrpt.md
   - dev-docs/2026_12_16-READY4QA-pt2-DBA_Looks_And_Embeds.md
   - /Users/abm/CascadeProjects/claude_brain/dev-docs/evidence/what_to_build/README.md
+  - dev-docs/2026_12_17-SCOPE-pt9-DBA_Stripe_Payments_And_Trial.md
 claude_plans:
   - ~/.claude/plans/daybound-pt1-build-review.md
 tags: [dev-docs, booking, calendly-alternative, punctual, christmas-2026]

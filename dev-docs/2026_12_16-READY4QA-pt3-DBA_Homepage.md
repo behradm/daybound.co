@@ -30,6 +30,7 @@ related_files:
   - dev-docs/2026_12_16-READY4QA-pt1-Daybound_Booking_App.md
   - dev-docs/2026_12_16-READY4QA-pt2-DBA_Looks_And_Embeds.md
   - dev-docs/lessons.md
+  - dev-docs/2026_12_17-SCOPE-pt9-DBA_Stripe_Payments_And_Trial.md
 claude_plans: []
 tags: [dev-docs, daybound, homepage, design]
 ---
