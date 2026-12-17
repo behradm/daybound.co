@@ -119,6 +119,7 @@ export function footer(githubUrl: string, operator: string | undefined, brandNam
     <a href="/calendly-alternative">vs. Calendly</a>
     <a href="/privacy">Privacy</a>
     <a href="/terms">Terms</a>
+    <a href="/imprint">Imprint</a>
   </nav>
   <p class="pu-muted" style="text-align:center;margin:0">
     <a class="pu-mark" href="/">${brandMark(brandName)}</a>
@@ -187,7 +188,7 @@ export function calendlyAlternativePage(opts: CalendlyAlternativePageOptions): s
     </main>
     <footer><a class="pu-mark" href="/">${brandMark(opts.brandName)}</a>
       ${opts.operator ? `<p>${escapeHtml(opts.operator)}</p>` : ''}
-      <nav aria-label="Footer"><a href="/">Home</a><a href="/docs">Docs</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
+      <nav aria-label="Footer"><a href="/">Home</a><a href="/docs">Docs</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/imprint">Imprint</a></nav>
     </footer>
   </div>`)
 }

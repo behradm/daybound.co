@@ -227,6 +227,7 @@ function shellBottom(brandName: string): string {
     <a href="/docs/mcp">MCP</a>
     <a href="/privacy">Privacy</a>
     <a href="/terms">Terms</a>
+    <a href="/imprint">Imprint</a>
   </nav>
 </footer>
 </div></div>

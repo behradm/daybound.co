@@ -369,6 +369,8 @@ ${pre(`git pull\nnpm run migrate\nnpm run deploy`)}
 <tr><td class="pu-time">BASE_URL</td><td>[vars]</td><td>Public origin; used in links and emails</td></tr>
 <tr><td class="pu-time">BRAND_NAME</td><td>[vars]</td><td>Shown in the footer and emails</td></tr>
 <tr><td class="pu-time">LEGAL_OPERATOR</td><td>[vars]</td><td>Data controller named on /privacy and /terms; defaults to BRAND_NAME</td></tr>
+<tr><td class="pu-time">LEGAL_ADDRESS, LEGAL_REPRESENTATIVE, LEGAL_REGISTER, LEGAL_VAT_ID, LEGAL_PHONE</td><td>[vars]</td><td>Operator details on /imprint and /privacy; address lines separated by <code>\\n</code></td></tr>
+<tr><td class="pu-time">LEGAL_SUPERVISORY_AUTHORITY, LEGAL_GOVERNING_LAW</td><td>[vars]</td><td>Named on /privacy (where to complain) and /terms (which law applies)</td></tr>
 <tr><td class="pu-time">FROM_EMAIL / FROM_NAME</td><td>[vars]</td><td>Sender identity</td></tr>
 <tr><td class="pu-time">SUPPORT_EMAIL</td><td>[vars]</td><td>Reply-to on outbound mail</td></tr>
 <tr><td class="pu-time">TELEMETRY_ENABLED</td><td>[vars]</td><td>0 by default &mdash; see below</td></tr>

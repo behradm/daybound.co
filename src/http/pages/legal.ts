@@ -12,6 +12,9 @@
  */
 
 import { escapeHtml } from './booking.js'
+import type { EngineConfig } from '../../ports.js'
+
+type EngineConfigLegal = EngineConfig['legalDetails']
 
 export interface LegalPageOptions {
   brandName: string
@@ -19,8 +22,22 @@ export interface LegalPageOptions {
   baseUrl: string
   /** Company or individual acting as data controller for the hosted service. */
   operator?: string
+  /** Postal address of the operator, one line per entry. */
+  address?: string[]
+  /** Person legally representing the operator, e.g. "Jane Doe (Managing Director)". */
+  representative?: string
+  /** Commercial register entry, e.g. "District Court of Berlin (Charlottenburg), HRB 123456 B". */
+  register?: string
+  vatId?: string
+  phone?: string
+  /** Data protection authority responsible for the operator. */
+  supervisoryAuthority?: string
+  /** Governing law and court clause for the terms. */
+  governingLaw?: string
   lastUpdated?: string
 }
+
+const LAST_UPDATED = '2026-12-17'
 
 function shell(body: string): string {
   return `<article class="pu-card" style="max-width:44rem;margin:0 auto">
@@ -28,24 +45,48 @@ function shell(body: string): string {
 </article>`
 }
 
+function mailto(email: string): string {
+  return `<a href="mailto:${escapeHtml(email)}">${escapeHtml(email)}</a>`
+}
+
+/** Operator name, address and contact lines, shared by /privacy and /imprint. */
+function operatorBlock(o: LegalPageOptions): string {
+  const lines = [
+    `<strong>${escapeHtml(o.operator ?? o.brandName)}</strong>`,
+    ...(o.address ?? []).map(escapeHtml),
+    `Email: ${mailto(o.supportEmail)}`,
+    ...(o.phone ? [`Phone: ${escapeHtml(o.phone)}`] : []),
+  ]
+  return `<p>${lines.join('<br>')}</p>`
+}
+
 export function privacyPage(o: LegalPageOptions): string {
-  const updated = o.lastUpdated ?? '2026-08-15'
+  const updated = o.lastUpdated ?? LAST_UPDATED
   const operator = o.operator ?? o.brandName
+  const b = escapeHtml(o.brandName)
   return shell(
     `<h1>Privacy policy</h1>
 <p class="pu-muted">Last updated ${escapeHtml(updated)}</p>
 
-<p>${escapeHtml(o.brandName)} is a scheduling service. This policy describes what
+<p>${b} is a scheduling service. This policy describes what
 ${escapeHtml(operator)} collects when you use the hosted service at
-${escapeHtml(o.baseUrl)}, and why.</p>
+${escapeHtml(o.baseUrl)}, why, and what you can do about it.</p>
+
+<h2>Who is responsible</h2>
+<p>The controller of your personal data under the EU General Data Protection
+Regulation (GDPR) is:</p>
+${operatorBlock(o)}
 
 <h2>What we collect</h2>
 
 <h3>If you are a host (you have an account)</h3>
 <ul>
   <li><strong>Your email address and name</strong> — to identify your account and send you booking notifications.</li>
+  <li><strong>Sign-in data</strong> — a one-time sign-in link sent to your email, stored only as a hash and valid for 15 minutes; and, if you add a passkey, its public key and identifier. Your fingerprint, face or device PIN never leaves your device and is never sent to us.</li>
   <li><strong>Your timezone and availability</strong> — to calculate which times you can be booked.</li>
+  <li><strong>Your booking page content</strong> — meeting types, descriptions, questions, and any logo, photo or video you upload. These are stored with our hosting provider and shown publicly on your booking page.</li>
   <li><strong>Calendar connection tokens</strong> — encrypted at rest with AES-GCM, used only to read your busy times and write bookings you receive.</li>
+  <li><strong>Apps you connect</strong> — if you create an API key or connect an AI assistant, that app can read and change your bookings and settings within the access you approve. API keys are stored only as hashes, and you can revoke access at any time under API keys.</li>
 </ul>
 
 <h3>If you are a guest (you booked a meeting)</h3>
@@ -53,6 +94,12 @@ ${escapeHtml(o.baseUrl)}, and why.</p>
   <li><strong>Your name and email address</strong> — to identify the booking and send you the confirmation and calendar invitation.</li>
   <li><strong>Answers to questions the host asked</strong> — passed to the host, and included in the calendar event.</li>
   <li><strong>Your timezone</strong> — to show you times in your own timezone. Detected from your browser or your network location, and you can change it.</li>
+</ul>
+
+<h3>When you visit any page</h3>
+<ul>
+  <li><strong>Technical data</strong> — your IP address and browser details are processed by our hosting provider to deliver pages and to block abuse and attacks.</li>
+  <li><strong>Booking page views</strong> — we count views of booking pages so hosts can see how their pages perform. A view records the page, the referring website, any campaign tags in the link, and whether the page was embedded. It records no IP address and sets no cookie.</li>
 </ul>
 
 <p>We do not use cookies for advertising or analytics. The booking page sets no
@@ -65,7 +112,7 @@ product work:</p>
 
 <ul>
   <li><strong>Free/busy times</strong> — we read <em>when</em> you are busy. We do not read the titles, descriptions, attendees or locations of your existing events.</li>
-  <li><strong>Events</strong> — we create, update and delete only the events that ${escapeHtml(o.brandName)} itself books. We do not modify events created elsewhere.</li>
+  <li><strong>Events</strong> — we create, update and delete only the events that ${b} itself books. We do not modify events created elsewhere.</li>
   <li><strong>Calendar list</strong> — read-only, so you can choose which calendars to check and which one to write to.</li>
 </ul>
 
@@ -73,7 +120,7 @@ product work:</p>
 page is rendered, cached for at most 60 seconds to avoid hammering the
 provider, and never written to our database.</p>
 
-<p>${escapeHtml(o.brandName)}'s use of information received from Google APIs
+<p>${b}'s use of information received from Google APIs
 adheres to the
 <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>,
 including the Limited Use requirements. We do not transfer this data to others
@@ -81,17 +128,35 @@ except as needed to provide the service, do not use it for advertising, and do
 not allow humans to read it except with your explicit consent, for security
 purposes, or where required by law.</p>
 
+<h2>Why we are allowed to use it</h2>
+<ul>
+  <li><strong>To provide the service you asked for</strong> (GDPR Article 6(1)(b)) — your account, your booking page, the bookings you make or receive, calendar connections and the related emails.</li>
+  <li><strong>Our legitimate interest</strong> (GDPR Article 6(1)(f)) — keeping the service secure, preventing abuse, counting booking page views for hosts, and answering support requests.</li>
+  <li><strong>Legal obligations</strong> (GDPR Article 6(1)(c)) — for example keeping business records for as long as the law requires.</li>
+</ul>
+
 <h2>Who we share with</h2>
 
 <p>We do not sell personal data. We share only with processors required to run
-the service: our hosting provider (Cloudflare) and our transactional email
-provider. Booking details are shared with the other party to the meeting —
-which is the point of a booking.</p>
+the service:</p>
+<ul>
+  <li><strong>Cloudflare, Inc.</strong> — hosting, database, file storage, and sending and receiving email.</li>
+  <li><strong>Google LLC</strong> — the mailbox where emails to our support address are answered.</li>
+</ul>
+<p>Booking details are shared with the other party to the meeting — which is the
+point of a booking — and written to the calendar a host has connected.</p>
+
+<h2>Transfers outside the EU</h2>
+<p>Cloudflare and Google are based in the United States, and Cloudflare serves
+pages from data centres around the world. Both are certified under the
+EU-U.S. Data Privacy Framework, and transfers are additionally covered by the
+European Commission's Standard Contractual Clauses.</p>
 
 <h2>How long we keep it</h2>
 
 <ul>
   <li>Bookings are kept while your account exists, so you have a record of your meetings.</li>
+  <li>Sign-in links expire after 15 minutes. A sign-in session ends after 30 days without use, and after 90 days at most.</li>
   <li>Calendar tokens are deleted immediately when you disconnect a calendar.</li>
   <li>Deleting your account cancels your upcoming bookings (each guest is emailed) and deletes
     your profile, availability, event types, calendar connections, API keys, webhooks,
@@ -99,15 +164,16 @@ which is the point of a booking.</p>
     hosted alone. A booking you shared
     with other hosts stays with them, without you on it. A team where you are the only member
     is deleted; you are removed from your other teams.</li>
-  <li>When you delete your account we ask Google to revoke ${escapeHtml(o.brandName)}'s access to
+  <li>When you delete your account we ask Google to revoke ${b}'s access to
     your Google calendar. Microsoft offers no way for us to revoke a single grant, so remove
-    ${escapeHtml(o.brandName)} from your Microsoft account's app permissions yourself if you
+    ${b} from your Microsoft account's app permissions yourself if you
     connected Outlook.</li>
+  <li>Support emails are kept as long as needed to answer them, and longer only where the law requires.</li>
 </ul>
 
 <h2>Your rights</h2>
 
-<p>From your ${escapeHtml(o.brandName)} settings you can download your data as a
+<p>From your ${b} settings you can download your data as a
 JSON file and delete your account. You can disconnect a calendar at any time
 from the Calendars page, which deletes its tokens, and revoke access
 independently from your
@@ -115,37 +181,74 @@ independently from your
 page. If you are a guest and want your booking data removed, email us and we
 will remove it.</p>
 
-<p>Under GDPR you have the right of access, rectification, erasure, restriction,
-portability and objection. Contact
-<a href="mailto:${escapeHtml(o.supportEmail)}">${escapeHtml(o.supportEmail)}</a>.</p>
+<p>Under the GDPR you have the right of access, rectification, erasure,
+restriction, portability and objection. To use any of them, email
+${mailto(o.supportEmail)}.</p>
+
+<p>You also have the right to complain to a data protection authority, in
+particular the one where you live or work${o.supervisoryAuthority ? `, or the one responsible for us: ${escapeHtml(o.supervisoryAuthority)}` : ''}.</p>
 
 <h2>Security</h2>
 
 <p>Calendar refresh tokens are encrypted with AES-GCM before storage. Session
-identifiers and API keys are stored only as hashes. Links in emails that let a
-guest reschedule or cancel are signed and expire.</p>
+identifiers, sign-in links and API keys are stored only as hashes. Links in
+emails that let a guest reschedule or cancel are signed and expire.</p>
+
+<h2>Children</h2>
+<p>${b} is not meant for children under 16, and we do not knowingly
+collect their data.</p>
 
 <h2>Self-hosting</h2>
 
-<p>${escapeHtml(o.brandName)} is open source. If you run your own instance, you
+<p>${b} is open source. If you run your own instance, you
 are the data controller for it: your data stays in your own infrastructure and
 this policy does not apply to it.</p>
 
+<h2>Changes</h2>
+<p>If we change this policy, we update the date at the top. If a change
+affects how we use data you already gave us, we tell account holders by email
+first.</p>
+
 <h2>Contact</h2>
-<p><a href="mailto:${escapeHtml(o.supportEmail)}">${escapeHtml(o.supportEmail)}</a></p>`,
+<p>${mailto(o.supportEmail)}</p>`,
+  )
+}
+
+/** Legal notice: who runs this deployment and how to reach them. */
+export function imprintPage(o: LegalPageOptions): string {
+  const rows: Array<[string, string | undefined]> = [
+    ['Represented by', o.representative],
+    ['Register', o.register],
+    ['VAT ID', o.vatId],
+  ]
+  return shell(
+    `<h1>Imprint</h1>
+<p>${escapeHtml(o.brandName)} is operated by:</p>
+${operatorBlock(o)}
+${rows
+  .filter((r): r is [string, string] => Boolean(r[1]))
+  .map(([k, v]) => `<p><strong>${k}:</strong> ${escapeHtml(v)}</p>`)
+  .join('\n')}
+
+<h2>Consumer dispute resolution</h2>
+<p>We are neither willing nor obliged to take part in dispute resolution
+proceedings before a consumer arbitration board.</p>
+
+<p class="pu-muted">See also our <a href="/privacy">privacy policy</a> and
+<a href="/terms">terms of service</a>.</p>`,
   )
 }
 
 export function termsPage(o: LegalPageOptions): string {
-  const updated = o.lastUpdated ?? '2026-08-15'
+  const updated = o.lastUpdated ?? LAST_UPDATED
   const operator = o.operator ?? o.brandName
   return shell(
     `<h1>Terms of service</h1>
 <p class="pu-muted">Last updated ${escapeHtml(updated)}</p>
 
 <p>These terms cover the hosted ${escapeHtml(o.brandName)} service at
-${escapeHtml(o.baseUrl)}, operated by ${escapeHtml(operator)}. Using the service
-means you accept them.</p>
+${escapeHtml(o.baseUrl)}, operated by ${escapeHtml(operator)}${o.address?.length ? ` (${o.address.map(escapeHtml).join(', ')})` : ''}.
+Using the service means you accept them.</p>
 
 <h2>The service</h2>
 <p>${escapeHtml(o.brandName)} lets you publish a booking page, and lets other
@@ -180,11 +283,39 @@ will say why when we do.</p>
 you are free to run it yourself. These terms apply only to the hosted service —
 not to your own deployment.</p>
 
-<h2>Changes</h2>
+${o.governingLaw ? `<h2>Governing law</h2>
+<p>${escapeHtml(o.governingLaw)}</p>
+
+` : ''}<h2>Changes</h2>
 <p>If we change these terms materially, we will say so before the change takes
 effect.</p>
 
 <h2>Contact</h2>
 <p><a href="mailto:${escapeHtml(o.supportEmail)}">${escapeHtml(o.supportEmail)}</a></p>`,
   )
+}
+
+/** Reads the optional LEGAL_* operator details; blank values count as unset. */
+export function legalDetailsFromEnv(env: Partial<Record<string, unknown>>): NonNullable<EngineConfigLegal> {
+  const get = (k: string): string | undefined => {
+    const v = env[k]
+    return typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined
+  }
+  const address = get('LEGAL_ADDRESS')
+    // A real newline (TOML "\n") or a typed backslash-n both separate lines.
+    ?.split(/\n|\\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+  const pairs: Array<[keyof NonNullable<EngineConfigLegal>, string | undefined]> = [
+    ['representative', get('LEGAL_REPRESENTATIVE')],
+    ['register', get('LEGAL_REGISTER')],
+    ['vatId', get('LEGAL_VAT_ID')],
+    ['phone', get('LEGAL_PHONE')],
+    ['supervisoryAuthority', get('LEGAL_SUPERVISORY_AUTHORITY')],
+    ['governingLaw', get('LEGAL_GOVERNING_LAW')],
+  ]
+  const out: NonNullable<EngineConfigLegal> = {}
+  if (address?.length) out.address = address
+  for (const [k, v] of pairs) if (v) (out as Record<string, string>)[k] = v
+  return out
 }

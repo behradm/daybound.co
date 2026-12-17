@@ -47,7 +47,7 @@ export function marketingFooter(opts: LandingPageOptions, directory = false) {
       <div class="signature"><a class="pu-mark" href="/">${brandMark(opts.brandName)}</a>
         ${directory ? '' : '<span id="pu-hero-clock" aria-hidden="true"></span>'}</div>
       ${opts.operator ? `<p>${escapeHtml(opts.operator)}</p>` : ''}
-      <nav aria-label="Footer">${directory ? '<a href="/">Home</a>' : `<a href="${escapeHtml(opts.featuresPath ?? '/features')}">All features</a>`}<a href="/docs">Docs</a><a href="/calendly-alternative">vs. Calendly</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
+      <nav aria-label="Footer">${directory ? '<a href="/">Home</a>' : `<a href="${escapeHtml(opts.featuresPath ?? '/features')}">All features</a>`}<a href="/docs">Docs</a><a href="/calendly-alternative">vs. Calendly</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/imprint">Imprint</a></nav>
     </footer>`
 }
 

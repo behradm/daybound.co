@@ -23,7 +23,7 @@ import { buildDashboardRoutes } from './dashboard-routes.js'
 import { buildPollRoutes } from './poll-routes.js'
 import { buildOgRoutes } from './og/route.js'
 import { buildAvatarRoutes } from './avatars/route.js'
-import { privacyPage, termsPage } from './pages/legal.js'
+import { imprintPage, privacyPage, termsPage } from './pages/legal.js'
 import { calendlyAlternativePage, featuresPage, landingPage } from './pages/landing.js'
 import { parseSignupPolicy } from '../core/domain/auth-flows.js'
 import { instanceHomePage } from './pages/home.js'
@@ -273,6 +273,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     // one company's name here would put it on every deployment's own
     // privacy policy regardless of who actually operates it.
     ...(ports.config.legalOperator ? { operator: ports.config.legalOperator } : {}),
+    ...ports.config.legalDetails,
   })
   app.get('/privacy', (c) =>
     c.html(
@@ -282,6 +283,17 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
         canonical: `${ports.config.baseUrl.replace(/\/$/, '')}/privacy`,
       }) +
         privacyPage(legal()) +
+        shellFoot(),
+    ),
+  )
+  app.get('/imprint', (c) =>
+    c.html(
+      shellHead({
+        title: `Imprint · ${ports.config.brandName}`,
+        brandName: ports.config.brandName,
+        canonical: `${ports.config.baseUrl.replace(/\/$/, '')}/imprint`,
+      }) +
+        imprintPage(legal()) +
         shellFoot(),
     ),
   )

@@ -1232,6 +1232,21 @@ export interface EngineConfig {
    */
   legalOperator?: string
   /**
+   * Operator details for /imprint and /privacy (LEGAL_ADDRESS lines split on
+   * "\n", LEGAL_REPRESENTATIVE, LEGAL_REGISTER, LEGAL_VAT_ID, LEGAL_PHONE,
+   * LEGAL_SUPERVISORY_AUTHORITY, LEGAL_GOVERNING_LAW). All optional and unset
+   * by default, for the same reason as legalOperator.
+   */
+  legalDetails?: {
+    address?: string[]
+    representative?: string
+    register?: string
+    vatId?: string
+    phone?: string
+    supervisoryAuthority?: string
+    governingLaw?: string
+  }
+  /**
    * A real, live booking page on THIS deployment, e.g. `/serge/30min` —
    * shown on the landing page as "see a booking page" and embedded live in
    * the hero. Unset by default: a fresh deployment (self-hosted or a first

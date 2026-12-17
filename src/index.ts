@@ -29,6 +29,7 @@ import { handleOne, handleQueueBatch } from './adapters/queue/consumer.js'
 import { runScheduledTasks } from './adapters/scheduled.js'
 import { parseSignupPolicy } from './core/domain/auth-flows.js'
 import type { EnginePorts, RequestScope } from './ports.js'
+import { legalDetailsFromEnv } from './http/pages/legal.js'
 
 export { HostCalendar } from './do/host-calendar.js'
 export { RateLimiter } from './do/rate-limiter.js'
@@ -44,6 +45,13 @@ export interface Env {
   BASE_URL: string
   BRAND_NAME?: string
   LEGAL_OPERATOR?: string
+  LEGAL_ADDRESS?: string
+  LEGAL_REPRESENTATIVE?: string
+  LEGAL_REGISTER?: string
+  LEGAL_VAT_ID?: string
+  LEGAL_PHONE?: string
+  LEGAL_SUPERVISORY_AUTHORITY?: string
+  LEGAL_GOVERNING_LAW?: string
   DEMO_BOOKING_PATH?: string
   /** GA4 measurement id for the marketing/docs pages only — see EngineConfig.analyticsId in ports.ts. */
   GA_MEASUREMENT_ID?: string
@@ -220,6 +228,7 @@ export function buildPorts(env: Env): EnginePorts {
       baseUrl,
       brandName: env.BRAND_NAME ?? 'Daybound',
       ...(env.LEGAL_OPERATOR ? { legalOperator: env.LEGAL_OPERATOR } : {}),
+      legalDetails: legalDetailsFromEnv(env as unknown as Record<string, unknown>),
       ...(env.DEMO_BOOKING_PATH ? { demoBookingPath: env.DEMO_BOOKING_PATH } : {}),
       ...(env.GA_MEASUREMENT_ID ? { analyticsId: env.GA_MEASUREMENT_ID } : {}),
       ...(env.SIGNUPS ? { signupPolicy: parseSignupPolicy(env.SIGNUPS) } : {}),
@@ -320,3 +329,4 @@ export default {
     }
   },
 }
+

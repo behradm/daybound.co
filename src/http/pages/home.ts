@@ -164,6 +164,7 @@ export function instanceHomePage(d: InstanceHomeData): string {
     ...contacts,
     '<a href="/privacy">Privacy</a>',
     '<a href="/terms">Terms</a>',
+    '<a href="/imprint">Imprint</a>',
   ]
     .filter(Boolean)
     .join(' <span aria-hidden="true">·</span> ')}</p>
