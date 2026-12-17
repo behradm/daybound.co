@@ -12,7 +12,7 @@ progress:
   updated_by: Claude
   summary: >
     Scope opened from Behrad's decisions on 17.12.2026. Nothing built. Next: Behrad answers the open
-    questions one at a time (decided: per person, €4 a month or €3 a month billed yearly; failed payment keeps the page working with a banner; next: are existing accounts exempt).
+    questions one at a time (decided: per person, €4 a month or €3 a month billed yearly; failed payment keeps the page working with a banner; Behrad and Jarek free forever; next: which Stripe account).
 executive_summary: >
   Daybound takes payment through Behrad's Stripe account. A new customer gives card details at sign-up,
   gets 14 days free, is emailed 3 days before the trial ends, and is then charged automatically.
@@ -83,13 +83,14 @@ See frontmatter `evidence`.
 - 17.12.2026, Behrad: monthly billing too, at €4 (Solo) and €8 (Team) a month; yearly stays €36 and €72 (yearly saves 25%). Answer to "€3.50/€7 or €4/€8": "4 and 8."
 - 17.12.2026, Behrad: price per person, not per team: €4 per person a month, or €3 per person a month billed yearly (€36 a year). Supersedes the €8 / €72 Team plan above; one Stripe per-seat price per billing period, quantity = number of people. Answer: "per person, €4 monthly and €3 yearly". Homepage pricing section must be updated to match.
 - 17.12.2026, Behrad: failed payment after the trial → booking page keeps working, dashboard shows a "please update your card" banner while Stripe retries; bookings stop only if Stripe finally cancels the subscription. Answer: "keep working with a banner".
+- 17.12.2026, Behrad: behrad@bonanza.design and jarek@bonanza.design are free forever (no trial, no payment). Answer: "free forever for both of us".
 - 17.12.2026, Behrad: soft launch, no advertising; for now pricing buttons go to a small "we are working on it" page instead of a sign-up.
 
 ### Open questions (Behrad's calls, one at a time)
 1. ~~Billing period~~ — decided 17.12.2026: monthly €4 / €8 and yearly €36 / €72.
 2. ~~Team plan size~~ — resolved 17.12.2026 by per-person pricing (no team limit).
 3. ~~Failed payment~~ — decided 17.12.2026: keep working with a banner until Stripe gives up.
-4. Existing accounts (Behrad, Jarek): exempt from payment?
+4. ~~Existing accounts~~ — decided 17.12.2026: Behrad and Jarek free forever.
 5. Stripe account: which Stripe account and company (Bonanza Design GmbH?) receives the money.
 
 ## Progress
@@ -101,7 +102,7 @@ See frontmatter `evidence`.
 - **Proof:** see Evidence.
 - **Owner:** Behrad
 - **Blocker:** open questions above.
-- **Next:** Behrad answers open question 4 (existing accounts exempt?).
+- **Next:** Behrad answers open question 5 (which Stripe account receives the money).
 
 ## Lessons
 None yet.
