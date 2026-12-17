@@ -57,7 +57,7 @@ Branch `feat/pt11-DBA_Booking_Studio` is in `.claude/worktrees/pt11-DBA_Booking_
 - 17 December. Pushed [feat/pt11-DBA_Booking_Studio](https://github.com/behradm/daybound.co/tree/feat/pt11-DBA_Booking_Studio) and verified that the remote branch points to `7f6bfab`. Remote `main` stayed at `84d07ee`.
 - 17 December. Committed locally as `7f6bfab`. App typecheck and 1,561 tests passed. CLI typecheck, 43 tests and build passed.
 - Checked guest, event, embed and settings layouts on desktop and phone. Verified styling and profile changes persist, previews update, times open confirmation and Back restores the selected meeting. No live booking was submitted.
-- Applied migrations `0025_profile_cards.sql` and `0026_booking_media.sql` locally. Apply pending D1 migrations before deploying the worker. Coordinate migration numbers with part 9.
+- Applied migrations `0026_profile_cards.sql` and `0027_booking_media.sql` locally. Apply pending D1 migrations before deploying the worker. Renumbered from 0025/0026 on merge to main, because part 9 already uses 0024_billing and 0025_consumer_contracts.
 - Personalisation controls also work with the existing upload routes. Selecting library art leaves original uploads intact. Clearing the library choice restores an upload, if present. Uploads and deletes save separately from the design draft.
 
 ## Lessons
