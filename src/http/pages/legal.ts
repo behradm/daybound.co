@@ -95,11 +95,15 @@ ${operatorBlock(o)}
   <li><strong>Answers to questions the host asked</strong> — passed to the host, and included in the calendar event.</li>
   <li><strong>Your timezone</strong> — to show you times in your own timezone. Detected from your browser or your network location, and you can change it.</li>
 </ul>
+<p>The host you book with decides what is asked and is responsible for your
+booking data; we process it on the host's behalf under our
+<a href="/dpa">data processing agreement</a>. Send requests about your booking to
+the host. If you write to us, we forward them.</p>
 
 <h3>When you visit any page</h3>
 <ul>
   <li><strong>Technical data</strong> — your IP address and browser details are processed by our hosting provider to deliver pages and to block abuse and attacks.</li>
-  <li><strong>Booking page views</strong> — we count views of booking pages so hosts can see how their pages perform. A view records the page, the referring website, any campaign tags in the link, and whether the page was embedded. It records no IP address and sets no cookie.</li>
+  <li><strong>Booking page views</strong> — we count views of booking pages so hosts can see how their pages perform. A view records the page, the referring website, any campaign tags in the link, and whether the page was embedded. It records no IP address and sets no cookie, and it is deleted automatically after 3 months.</li>
 </ul>
 
 <p>We do not use cookies for advertising or analytics. The booking page sets no
@@ -134,6 +138,10 @@ purposes, or where required by law.</p>
   <li><strong>Our legitimate interest</strong> (GDPR Article 6(1)(f)) — keeping the service secure, preventing abuse, counting booking page views for hosts, and answering support requests.</li>
   <li><strong>Legal obligations</strong> (GDPR Article 6(1)(c)) — for example keeping business records for as long as the law requires.</li>
 </ul>
+<p>Your name and email address are required to book a meeting or hold an
+account; without them we cannot provide the service. Everything else is
+optional. We make no automated decisions about you within the meaning of GDPR
+Article 22.</p>
 
 <h2>Who we share with</h2>
 
@@ -183,6 +191,11 @@ will remove it.</p>
 
 <p>Under the GDPR you have the right of access, rectification, erasure,
 restriction, portability and objection. To use any of them, email
+${mailto(o.supportEmail)}.</p>
+
+<p style="border-left:3px solid currentColor;padding-left:.75rem"><strong>Your right to object:</strong>
+where we rely on our legitimate interest (GDPR Article 6(1)(f)), you may object
+at any time on grounds relating to your particular situation. Email
 ${mailto(o.supportEmail)}.</p>
 
 <p>You also have the right to complain to a data protection authority, in
@@ -248,7 +261,7 @@ export function termsPage(o: LegalPageOptions): string {
 
 <p>These terms cover the hosted ${escapeHtml(o.brandName)} service at
 ${escapeHtml(o.baseUrl)}, operated by ${escapeHtml(operator)}${o.address?.length ? ` (${o.address.map(escapeHtml).join(', ')})` : ''}.
-Using the service means you accept them.</p>
+You accept them when you create an account.</p>
 
 <h2>The service</h2>
 <p>${escapeHtml(o.brandName)} lets you publish a booking page, and lets other
@@ -264,14 +277,24 @@ busy and to record the meetings you accept.</p>
 
 <h2>Availability</h2>
 <p>We aim to keep the service running and will not pretend otherwise when it
-breaks. It is provided as is, without warranty. We are not liable for meetings
-missed, bookings lost, or business consequences arising from downtime or error,
-to the extent the law allows.</p>
+breaks, but we do not promise uninterrupted availability.</p>
+
+<h2>Liability</h2>
+<p>We are liable without limit for intent and gross negligence, for injury to
+life, body or health, under the German Product Liability Act, and under any
+guarantee we give. While the service is provided free of charge, we are not
+liable beyond that.</p>
 
 <h2>Your content</h2>
 <p>Your bookings, availability and event descriptions remain yours. You grant us
 only the permission needed to operate the service — to store that data, show it
 to the people you are meeting, and send it to your calendar provider.</p>
+
+<h2>Your guests' data</h2>
+<p>Where you process your guests' personal data through the service, you are
+the controller of that data and our
+<a href="/dpa">data processing agreement</a> (GDPR Article 28) forms part of
+these terms.</p>
 
 <h2>Cancellation</h2>
 <p>You can stop using the service and delete your account at any time. We may
@@ -284,7 +307,8 @@ you are free to run it yourself. These terms apply only to the hosted service �
 not to your own deployment.</p>
 
 ${o.governingLaw ? `<h2>Governing law</h2>
-<p>${escapeHtml(o.governingLaw)}</p>
+<p>${escapeHtml(o.governingLaw)} If you are a consumer in the EU, you keep the
+protection of the mandatory laws of the country where you live.</p>
 
 ` : ''}<h2>Changes</h2>
 <p>If we change these terms materially, we will say so before the change takes
@@ -292,6 +316,97 @@ effect.</p>
 
 <h2>Contact</h2>
 <p><a href="mailto:${escapeHtml(o.supportEmail)}">${escapeHtml(o.supportEmail)}</a></p>`,
+  )
+}
+
+
+/** GDPR Article 28 agreement between a host (controller) and the operator (processor). */
+export function dpaPage(o: LegalPageOptions): string {
+  const updated = o.lastUpdated ?? LAST_UPDATED
+  const operator = escapeHtml(o.operator ?? o.brandName)
+  const b = escapeHtml(o.brandName)
+  return shell(
+    `<h1>Data processing agreement</h1>
+<p class="pu-muted">Last updated ${escapeHtml(updated)}</p>
+
+<p>This agreement under GDPR Article 28 is between you, the account holder
+(<strong>controller</strong>), and ${operator}${o.address?.length ? `, ${o.address.map(escapeHtml).join(', ')}` : ''}
+(<strong>processor</strong>). It forms part of the ${b}
+<a href="/terms">terms of service</a> and applies whenever we process personal
+data on your behalf.</p>
+
+<h2>1. Subject, duration and purpose</h2>
+<p>We process personal data only to provide ${b} to you: publishing your booking
+pages, taking and managing bookings, sending booking emails, and writing
+bookings to the calendars you connect. The agreement runs as long as you have
+an account.</p>
+
+<h2>2. Data and people concerned</h2>
+<ul>
+  <li><strong>People:</strong> your guests, your team members, and anyone you invite.</li>
+  <li><strong>Data:</strong> names, email addresses, timezones, booking times, answers to the questions you set, and any other content you or your guests enter.</li>
+</ul>
+<p>Do not ask guests for special categories of data (such as health data) unless
+you have a lawful basis for it.</p>
+
+<h2>3. Your instructions</h2>
+<p>We process the data only on your documented instructions. Your use and
+settings of the service are those instructions. If we believe an instruction
+breaks data protection law, we will tell you. Where EU or member state law
+requires us to process data otherwise, we tell you first unless that law
+forbids it.</p>
+
+<h2>4. Confidentiality</h2>
+<p>Everyone at ${operator} with access to the data is bound to confidentiality.</p>
+
+<h2>5. Security</h2>
+<p>We take appropriate technical and organisational measures under GDPR
+Article 32, including: encryption in transit (TLS) for all traffic; calendar
+tokens encrypted at rest with AES-GCM; session identifiers, sign-in links and
+API keys stored only as hashes; signed, expiring links for guests; access to
+production systems limited to the people who run the service; and hosting on
+infrastructure certified under ISO 27001 and SOC 2.</p>
+
+<h2>6. Subprocessors</h2>
+<p>You authorise these subprocessors:</p>
+<ul>
+  <li><strong>Cloudflare, Inc.</strong> (United States) — hosting, database, file storage, and sending and receiving email.</li>
+  <li><strong>Google LLC</strong> (United States) — our support mailbox, only for data you or your guests send to us by email.</li>
+</ul>
+<p>We will announce a new or replaced subprocessor by email at least 30 days
+before it starts. You may object on reasonable data protection grounds; if we
+cannot resolve the objection, you may close your account. We impose the same
+data protection obligations on every subprocessor.</p>
+
+<h2>7. Transfers outside the EU</h2>
+<p>Both subprocessors are certified under the EU-U.S. Data Privacy Framework.
+Transfers are additionally covered by the European Commission's Standard
+Contractual Clauses.</p>
+
+<h2>8. Helping you</h2>
+<p>We help you, as far as we reasonably can, to answer requests from the people
+concerned, and with security, breach notification, data protection impact
+assessments and consultations with authorities (GDPR Articles 32–36). Requests
+from your guests that reach us are forwarded to you.</p>
+
+<h2>9. Personal data breaches</h2>
+<p>We notify you without undue delay, and where possible within 48 hours, after
+becoming aware of a breach affecting your data, with the information you need
+to meet your own obligations.</p>
+
+<h2>10. Deletion at the end</h2>
+<p>You can export your data at any time from your settings. When you delete
+your account, we delete the personal data we process for you, as described in
+our <a href="/privacy">privacy policy</a>, unless the law requires us to keep it.</p>
+
+<h2>11. Audits</h2>
+<p>We make available the information needed to show compliance with this
+agreement and allow audits by you or an auditor you appoint, on reasonable
+notice, during business hours and at your cost, at most once a year unless a
+breach or an authority requires more.</p>
+
+<h2>12. Contact</h2>
+<p>${mailto(o.supportEmail)}</p>`,
   )
 }
 

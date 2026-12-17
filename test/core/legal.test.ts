@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { imprintPage, legalDetailsFromEnv, privacyPage, termsPage } from '../../src/http/pages/legal.js'
+import { dpaPage, imprintPage, legalDetailsFromEnv, privacyPage, termsPage } from '../../src/http/pages/legal.js'
+import { shellFoot } from '../../src/http/pages/booking.js'
 
 const base = { brandName: 'Daybound', supportEmail: 'support@daybound.test', baseUrl: 'https://daybound.test' }
 const full = {
@@ -51,5 +52,29 @@ describe('legal pages', () => {
   })
   it('escapes operator text', () => {
     expect(imprintPage({ ...base, operator: '<b>x</b>' })).toContain('&lt;b&gt;x&lt;/b&gt;')
+  })
+  it('data processing agreement names both parties, subprocessors and breach notice', () => {
+    const html = dpaPage(full)
+    for (const s of ['Article 28', 'Example GmbH', 'Example Street 1', 'Cloudflare, Inc.', 'Google LLC', '30 days', '48 hours', 'Contractual Clauses'])
+      expect(html).toContain(s)
+  })
+  it('terms bind hosts to the DPA, keep consumer law and drop the void blanket disclaimer', () => {
+    const html = termsPage(full)
+    expect(html).toContain('href="/dpa"')
+    expect(html).toContain('mandatory laws of the country where you live')
+    expect(html).toContain('gross negligence')
+    expect(html).not.toContain('without warranty')
+  })
+  it('privacy shows the right to object, guest controller note and page-view retention', () => {
+    const html = privacyPage(full)
+    for (const s of ['Your right to object', 'responsible for your', '3 months', 'Article 22']) expect(html).toContain(s)
+  })
+})
+
+describe('booking page footer', () => {
+  it('links privacy and imprint even with branding off', () => {
+    const html = shellFoot(false)
+    expect(html).toContain('href="/privacy"')
+    expect(html).toContain('href="/imprint"')
   })
 })

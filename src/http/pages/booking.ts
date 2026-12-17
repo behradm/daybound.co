@@ -196,8 +196,12 @@ export function shellFoot(poweredBy = true, embed = false, operator?: string | n
   const foot = operator
     ? `<p class="pu-foot">${escapeHtml(operator)} · scheduling by ${mark}</p>`
     : `<p class="pu-foot">Scheduling by ${mark}</p>`
+  // Always shown, even with branding off: the privacy notice and imprint must be
+  // reachable from every page that collects personal data (GDPR Art. 13, DDG § 5).
+  const legal = `<p class="pu-foot pu-foot-legal"><a href="/privacy" target="_blank" rel="noopener">Privacy</a> · <a href="/imprint" target="_blank" rel="noopener">Imprint</a></p>`
   return `</div>
 ${poweredBy ? foot : ''}
+${legal}
 ${embed ? embedPageScriptTag(step) : ''}
 </body></html>`
 }
@@ -745,6 +749,7 @@ export function confirmForm(
            ${errors['email'] ? 'aria-describedby="err-email"' : ''}>
     ${errors['email'] ? `<p class="pu-err" id="err-email">${escapeHtml(errors['email'])}</p>` : ''}
     ${questions}
+    <p class="pu-muted" style="margin-top:1rem;font-size:.85rem">Your details go to the host of this meeting, who decides what is asked. See the <a href="/privacy" target="_blank" rel="noopener">privacy policy</a>.</p>
     <div style="margin-top:1.25rem;display:flex;gap:.75rem;flex-wrap:wrap">
       <button class="pu-btn" type="submit">Confirm booking</button>
       <a class="pu-btn pu-btn-ghost" href="${escapeHtml(bookingPath(d))}?date=${escapeHtml(localDateString(start, d.guestTimezone))}${escapeHtml(embedQuery(d))}">Back</a>

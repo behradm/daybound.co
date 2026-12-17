@@ -23,7 +23,7 @@ import { buildDashboardRoutes } from './dashboard-routes.js'
 import { buildPollRoutes } from './poll-routes.js'
 import { buildOgRoutes } from './og/route.js'
 import { buildAvatarRoutes } from './avatars/route.js'
-import { imprintPage, privacyPage, termsPage } from './pages/legal.js'
+import { dpaPage, imprintPage, privacyPage, termsPage } from './pages/legal.js'
 import { calendlyAlternativePage, featuresPage, landingPage } from './pages/landing.js'
 import { parseSignupPolicy } from '../core/domain/auth-flows.js'
 import { instanceHomePage } from './pages/home.js'
@@ -294,6 +294,17 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
         canonical: `${ports.config.baseUrl.replace(/\/$/, '')}/imprint`,
       }) +
         imprintPage(legal()) +
+        shellFoot(),
+    ),
+  )
+  app.get('/dpa', (c) =>
+    c.html(
+      shellHead({
+        title: `Data processing agreement · ${ports.config.brandName}`,
+        brandName: ports.config.brandName,
+        canonical: `${ports.config.baseUrl.replace(/\/$/, '')}/dpa`,
+      }) +
+        dpaPage(legal()) +
         shellFoot(),
     ),
   )

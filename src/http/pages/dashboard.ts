@@ -324,6 +324,7 @@ export function loginPage(d: LoginPageData): string {
     <input type="hidden" name="tz" id="login-tz" value="">
     <script>try{document.getElementById('login-tz').value=Intl.DateTimeFormat().resolvedOptions().timeZone||''}catch(e){}</script>
     <div style="margin-top:1.25rem"><button class="pu-btn" type="submit">Email me a link</button></div>
+    <p class="pu-muted" style="margin-top:.75rem;font-size:.85rem">By continuing you agree to the <a href="/terms">terms of service</a> and the <a href="/dpa">data processing agreement</a>. See our <a href="/privacy">privacy policy</a>.</p>
   </form>
   ${passkeySignInSection(d.passkeyError)}`
 
