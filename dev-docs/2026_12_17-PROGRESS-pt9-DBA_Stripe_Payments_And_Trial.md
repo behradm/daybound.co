@@ -81,6 +81,8 @@ See frontmatter `evidence`.
 
 ### Decisions
 
+- 17.12.2026, Behrad approved the build agent's 3 choices from the Codex review rounds. Answer: "agree". (1) Saved emails (receipts, refund-by-hand and support notes, outside-end alerts) are retried every 5 minutes for 1 day, then dropped with an error log line. (2) Emailing support@daybound.co stays in the terms as a way to cancel, next to the "Cancel contracts here" link and the "Cancel plan" button (§ 309 No. 13 BGB: a consumer's cancellation in text form cannot be refused anyway). (3) The "Plan ended outside Daybound — check refund" alert is sent even when the refund is €0.00.
+
 - 17.12.2026, Behrad: price changes announced by email at least 30 days ahead ("30 day fine"); yearly consumer plans cancelled after auto-renewal (§ 309 No. 9 BGB, 1 month's notice) are refunded by hand in Stripe, no automation ("hand"). Closes the 2 open assumptions from the paid-service terms.
 
 - 17.12.2026, Behrad: cancel and withdraw forms work by inbox confirmation — "you insert your email, you go to your inbox, confirm or keep. build it like this." Nothing changes on a plan until the account's own inbox confirms. Supersedes the agent's choice that the form alone ends or schedules the end of a plan. (Sign-in stays not required, per § 312k BGB reading; whether the confirm click is allowed is on the lawyer's list.)
@@ -119,7 +121,7 @@ All open questions closed 17.12.2026.
 - **State:** Codex review PASS (round 5); deployed to staging.daybound.co only.
 - **Changed:** Codex review of the whole build (main + pt9). Round 1 FAIL: double subscriptions from 2 payment tabs; renewed-yearly cancellation ignored the 1-month notice; exempt managers opened bookings for unpaid teammates. Fixed in cabdeb9, 95fe5d1, c52318a, 6c7c1e2: compare-and-set plan record + 5-minute reconciler (duplicates refunded and cancelled, recorded before acting); one customer cancellation path (Daybound form / "Cancel plan" button via inbox link; cancel removed from the Stripe portal, config bpc_1UngaDL5qpY9wco0BVMV6OuZ refreshed: cancel False, card True, invoices True); ends from outside Daybound raise a durable support alert with the refund basis; durable email outbox (0028); host entitlement checked at both booking-host write points. Redesign, security and data checks: no findings.
 - **Proof:** Tests 1710 passed (re-run by Claude); no Stripe key in commits; Codex round 5 verbatim "VERDICT: PASS". Staging: migrations 0025–0028 applied; STRIPE_PUBLISHABLE_KEY (test, public) set in [env.staging.vars]; deployed; /, /login, /terms, /cancel-contract, /withdraw-contract, /imprint, booking page 200; footer links present; production home 200.
-- **Open choices (agent's, not Behrad's):** failed emails retried 1 day then dropped with a log line; emailing support stays a way to cancel (lawyer); outside-end alert even at €0.
+- **Open choices:** the 3 review-round choices were approved by Behrad ("agree", see Decisions).
 - **Owner:** Behrad
 - **Blocker:** none
 - **Next:** Behrad runs the new payment page and the inbox cancel on staging; then go-live steps.
