@@ -11,6 +11,7 @@ import type { Passkey } from '../../ports.js'
 import { formatInZone } from '../../core/time/zone.js'
 import { MAX_PASSKEYS_PER_USER, PASSKEY_FRESH_SESSION_MS, PASSKEY_NAME_MAX } from '../../core/domain/passkeys.js'
 import { escapeHtml } from './booking.js'
+import { appIcon } from './dashboard-icons.js'
 
 /** `errors[...]` key the passkey card shows its message under (same as passkey-routes.ts). */
 const PASSKEY_ERROR_KEY = 'passkey'
@@ -30,11 +31,10 @@ export interface PasskeyPanelData {
 
 /** "Sign in with passkey" under the email form. Errors from a passkey attempt show here, not under the email field. */
 export function passkeySignInSection(error?: string): string {
-  return `<form method="post" action="/auth/passkey" data-passkey-signin${error ? '' : ' hidden'}
-        style="margin-top:1.5rem;border-top:1px solid var(--pu-line);padding-top:1.25rem">
+  return `<form method="post" action="/auth/passkey" data-passkey-signin${error ? '' : ' hidden'} aria-label="Passkey sign-in">
     <input type="hidden" name="response" value="">
-    <button class="pu-btn pu-btn-ghost" type="button" data-passkey-start style="display:block;width:100%">Sign in with passkey</button>
-    <p class="pu-muted" style="font-size:.8125rem;margin-top:.5rem">Face ID, fingerprint or your device PIN. Add a passkey in Settings after you sign in with your email link.</p>
+    <div class="divider">or</div>
+    <button class="secondary" type="button" data-passkey-start>${appIcon('fingerprint', 21)} Sign in with passkey</button>
     <p class="pu-err" role="alert" data-passkey-error${error ? '' : ' hidden'}>${error ? escapeHtml(error) : ''}</p>
   </form>
   ${PASSKEY_SCRIPTS}`

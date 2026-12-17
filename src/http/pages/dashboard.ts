@@ -58,6 +58,7 @@ import type { ResolvedHost } from '../../core/domain/hosts.js'
 import { accountDataSection, DELETE_ERROR_KEY } from './account.js'
 import { passkeySignInSection, passkeysSection, type PasskeyPanelData } from './passkeys.js'
 import { appIcon } from './dashboard-icons.js'
+import { signInShell } from './sign-in.js'
 import { publicMeetingTypes } from './profile.js'
 import { avatarHtml, escapeHtml, hostsSentence, joinNames, logoHtml, shellFoot, shellHead } from './booking.js'
 import { HEADLINE_MAX, LOOK_PICKER_DEFAULTS, NOTE_MAX, lookLogoUrl, lookOf, lookVideoUrl, parseHexColor, type BookingLook, type LookFields } from '../../core/domain/booking-look.js'
@@ -315,45 +316,37 @@ function reauthCallout(target: 'account' | 'api-keys', what: string): string {
  * carries `webauthn` so the browser can offer saved passkeys as autofill.
  */
 export function loginPage(d: LoginPageData): string {
-  const mark = `<a class="pu-mark" href="/" style="display:inline-block;margin-bottom:1rem">${escapeHtml(d.brandName.toLowerCase())}<span>:</span></a>`
+  if (d.sent) {
+    return signInShell(d.brandName, `<h1>Check your inbox</h1>
+      <p>If that address can sign in, a link is on its way. It works once and expires in 15 minutes.</p>${
+        d.localInbox
+          ? '<p>Running locally. Your link is in the <a href="/dev/inbox">local inbox</a>.</p>'
+          : ''
+      }
+      <a class="secondary" href="/login">Back to sign in</a>`)
+  }
+
   const heading = d.again
     ? `<h1>Confirm it&rsquo;s you</h1>
-  <p class="pu-muted" data-again>For your safety, this step needs a sign-in from the last 15 minutes. Sign in again with your email link or a passkey and you come straight back to finish it.</p>`
+      <p data-again>This step needs a sign-in from the last 15 minutes. Sign in again and you&rsquo;ll come straight back to finish.</p>`
     : `<h1>${d.signupsOpen ? 'Sign in or create an account' : 'Sign in'}</h1>
-  <p class="pu-muted">${
-    d.signupsOpen
-      ? 'No password. Enter your email and we send a link that works once &mdash; the same link creates your account if you are new.'
-      : 'No password. We email you a link that works once.'
-  }</p>`
-  const body = d.sent
-    ? `${mark}
-  <h1>Check your inbox</h1>
-  <p class="pu-muted">If that address can sign in, a link is on its way. It works once and expires in 15 minutes.</p>${
-    d.localInbox
-      ? `
-  <p class="pu-muted" style="margin-top:1rem">Running locally: emails are not sent. Your link is in the <a href="/dev/inbox">local inbox</a>.</p>`
-      : ''
-  }
-  <p style="margin-top:1.25rem"><a class="pu-btn pu-btn-ghost" href="/login">Back to sign in</a></p>`
-    : `${mark}
-  ${heading}
+      <p>${d.signupsOpen
+        ? 'We&rsquo;ll email you a one-time link to sign in, and the same link creates your account if you are new.'
+        : 'We&rsquo;ll email you a one-time sign-in link.'
+      }</p>`
+
+  return signInShell(d.brandName, `${heading}
   <form method="post" action="/login">
     <label for="email">Email</label>
     <input id="email" name="email" type="email" required aria-required="true" autocomplete="email webauthn"
-           inputmode="email" value="${escapeHtml(d.email ?? '')}"${describedBy('email', d.error ? { email: d.error } : {})}>
-    ${d.error ? `<p class="pu-err" id="err-email">${escapeHtml(d.error)}</p>` : ''}
+           inputmode="email" placeholder="you@example.com" value="${escapeHtml(d.email ?? '')}"${d.error ? ' aria-invalid="true" aria-describedby="err-email"' : ''}>
+    ${d.error ? `<p class="pu-err" role="alert" id="err-email">${escapeHtml(d.error)}</p>` : ''}
     <input type="hidden" name="tz" id="login-tz" value="">
     <script>try{document.getElementById('login-tz').value=Intl.DateTimeFormat().resolvedOptions().timeZone||''}catch(e){}</script>
-    <div style="margin-top:1.25rem"><button class="pu-btn" type="submit">Email me a link</button></div>
-    <p class="pu-muted" style="margin-top:.75rem;font-size:.85rem">By continuing you agree to the <a href="/terms">terms of service</a> and the <a href="/dpa">data processing agreement</a>. See our <a href="/privacy">privacy policy</a>.</p>
+    <button class="primary" type="submit">Email me a link</button>
   </form>
-  ${passkeySignInSection(d.passkeyError)}`
-
-  return (
-    shellHead({ title: `Sign in · ${d.brandName}`, brandName: d.brandName }) +
-    `<section class="pu-card" style="max-width:26rem;margin:3rem auto">${body}</section>` +
-    shellFoot()
-  )
+  ${passkeySignInSection(d.passkeyError)}
+  <p class="legal">By continuing, you agree to the <a href="/terms">terms of service</a> and the <a href="/dpa">data processing agreement</a>. See our <a href="/privacy">privacy policy</a>.</p>`)
 }
 
 export interface ConfirmSignInPageData {
@@ -375,20 +368,13 @@ export interface ConfirmSignInPageData {
  * is before anything happens.
  */
 export function confirmSignInPage(d: ConfirmSignInPageData): string {
-  const mark = `<a class="pu-mark" href="/" style="display:inline-block;margin-bottom:1rem">${escapeHtml(d.brandName.toLowerCase())}<span>:</span></a>`
-  return (
-    shellHead({ title: `Sign in · ${d.brandName}`, brandName: d.brandName }) +
-    `<section class="pu-card" style="max-width:26rem;margin:3rem auto">${mark}
-  <h1>Sign in as ${escapeHtml(d.email)}?</h1>
-  <p class="pu-muted">If you did not ask for this link, close this page &mdash; nothing happens until you continue.</p>
+  return signInShell(d.brandName, `<h1>Sign in as ${escapeHtml(d.email)}?</h1>
+  <p>If you did not ask for this link, close this page. Nothing happens until you continue.</p>
   <form method="post" action="${d.action}">
     <input type="hidden" name="token" value="${escapeHtml(d.token)}">
     <input type="hidden" name="nonce" value="${escapeHtml(d.nonce)}">
-    <div style="margin-top:1.25rem"><button class="pu-btn" type="submit">Continue</button></div>
-  </form>
-</section>` +
-    shellFoot()
-  )
+    <button class="primary" type="submit">Continue</button>
+  </form>`)
 }
 
 function providerLabel(p: CalendarProviderName): string {
