@@ -81,6 +81,8 @@ See frontmatter `evidence`.
 
 ### Decisions
 
+- 17.12.2026, Behrad: polls behind the paywall too. Answer: "yes". Built: the public poll page (/p/:id) shows the calm "not taking bookings" page and refuses votes when the poll's host (or a team meeting type's managers) has no working plan; the host's poll dashboard was already behind the dashboard gate (test proves it). Billing off: unchanged.
+
 - 17.12.2026, Behrad: the API and the AI assistant connection (MCP) are behind the paywall too, not only the dashboard and booking pages. Answer: "both should be behind the paywall. lots of folks these days specially work with mcp". Supersedes the build agent's choice to leave them open. Built: API answers 402 with a link to the plan page; every MCP tool returns a readable "no active plan" message; exempt, paying, past-due and covered accounts unaffected; billing off = nobody refused.
 - 17.12.2026, Behrad: payments go through Stripe ("Probably I have a Stripe account, so we can put up the Stripe").
 - 17.12.2026, Behrad: card details at sign-up, 14-day trial on Stripe, reminder 3 days before the trial ends, then automatic charge ("we get their payment information. It's 14 days trial on Stripe… 3 days before that your trial ends, you go automatically to paid").

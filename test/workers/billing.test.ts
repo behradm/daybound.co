@@ -701,6 +701,27 @@ describe('the API and the AI assistant connection (MCP) are behind the paywall t
     }
   })
 
+  it('polls too: a lapsed host\'s poll page is closed for voting, a paying host\'s stays open; the host\'s poll dashboard is gated', async () => {
+    const et = `INSERT INTO event_types (id,owner_user_id,owner_team_id,scheduling_type,slug,title,duration_minutes,created_at) VALUES (?,?,?,?,?,?,?,?)`
+    const poll = 'INSERT INTO polls (id,host_user_id,event_type_id,title,options_json,created_at) VALUES (?,?,?,?,?,?)'
+    await db.batch([
+      db.prepare(et).bind('et_pw_ended', ENDED.id, null, 'personal', 'chat', 'Chat', 30, clock),
+      db.prepare(et).bind('et_pw_pays', PAYS.id, null, 'personal', 'chat', 'Chat', 30, clock),
+      db.prepare(poll).bind('poll_pw_ended', ENDED.id, 'et_pw_ended', 'Kick-off', JSON.stringify([clock + 10 * DAY]), clock),
+      db.prepare(poll).bind('poll_pw_pays', PAYS.id, 'et_pw_pays', 'Kick-off', JSON.stringify([clock + 10 * DAY]), clock),
+    ])
+    const closed = await (await get(on, '/p/poll_pw_ended')).text()
+    expect(closed).toContain('Not taking bookings right now')
+    const vote = await post(on, '/p/poll_pw_ended', { name: 'G', email: 'g@example.test' })
+    expect(await vote.text()).toContain('Not taking bookings right now')
+    expect(await (await get(on, '/p/poll_pw_pays')).text()).not.toContain('Not taking bookings right now')
+    expect(await (await get(switchedOff, '/p/poll_pw_ended')).text()).not.toContain('Not taking bookings right now')
+    const host = await as(ENDED.id)
+    const dash = await get(on, '/dashboard/polls', host.cookie)
+    expect(dash.status).toBe(302)
+    expect(dash.headers.get('location') ?? '').toContain('/dashboard/billing')
+  })
+
   it('with billing switched off or absent, nobody is refused', async () => {
     const key = await keyFor(ENDED.id)
     expect((await apiGet(switchedOff, key)).status).toBe(200)
