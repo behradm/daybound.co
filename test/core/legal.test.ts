@@ -78,3 +78,11 @@ describe('booking page footer', () => {
     expect(html).toContain('href="/imprint"')
   })
 })
+
+describe('coming-soon page (pt9)', () => {
+  it('shows the decided prices and the support address', async () => {
+    const { comingSoonPage } = await import('../../src/http/pages/coming-soon.js')
+    const html = comingSoonPage({ brandName: 'Daybound', supportEmail: 'support@daybound.test' })
+    for (const s of ['€4 per person', '€3', 'VAT included', '14-day free trial', 'support@daybound.test']) expect(html).toContain(s)
+  })
+})

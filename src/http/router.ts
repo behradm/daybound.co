@@ -24,6 +24,7 @@ import { buildPollRoutes } from './poll-routes.js'
 import { buildOgRoutes } from './og/route.js'
 import { buildAvatarRoutes } from './avatars/route.js'
 import { dpaPage, imprintPage, privacyPage, termsPage } from './pages/legal.js'
+import { comingSoonPage } from './pages/coming-soon.js'
 import { calendlyAlternativePage, featuresPage, landingPage } from './pages/landing.js'
 import { parseSignupPolicy } from '../core/domain/auth-flows.js'
 import { instanceHomePage } from './pages/home.js'
@@ -294,6 +295,17 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
         canonical: `${ports.config.baseUrl.replace(/\/$/, '')}/imprint`,
       }) +
         imprintPage(legal()) +
+        shellFoot(),
+    ),
+  )
+  app.get('/coming-soon', (c) =>
+    c.html(
+      shellHead({
+        title: `Sign-up opens soon · ${ports.config.brandName}`,
+        brandName: ports.config.brandName,
+        canonical: `${ports.config.baseUrl.replace(/\/$/, '')}/coming-soon`,
+      }) +
+        comingSoonPage({ brandName: ports.config.brandName, supportEmail: ports.config.supportEmail }) +
         shellFoot(),
     ),
   )

@@ -49,7 +49,7 @@ export function directory(opts: LandingPageOptions) {
       <div class="ft-mast">
         <div>
           <h1>All features</h1>
-          <p>Solo and Team both include all ${featureCount} features.</p>
+          <p>Every plan includes all ${featureCount} features.</p>
         </div>
         <div class="ft-collection">
           ${featureGroups.map(g => `<a href="#${g.id}" aria-label="${g.title}" data-caption="${g.title}">${featurePrint(g.id, 'mast')}</a>`).join('')}

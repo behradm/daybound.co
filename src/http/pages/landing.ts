@@ -131,7 +131,7 @@ export function footer(githubUrl: string, operator: string | undefined, brandNam
 export function landingPage(opts: LandingPageOptions): string {
   return shell({
     title: `${opts.brandName} — Scheduling, as personal as you are.`,
-    description: 'Personalise your booking page with photos, video and 10 designs. Try five website embeds, connect Google Calendar or Outlook and compare Solo and Team pricing.',
+    description: 'Personalise your booking page with photos, video and 10 designs. Try five website embeds, connect Google Calendar or Outlook and see one simple price per person.',
     baseUrl: opts.baseUrl,
     path: '/',
     homepage: true,
@@ -157,7 +157,7 @@ export function featuresPage(opts: LandingPageOptions): string {
 export function calendlyAlternativePage(opts: CalendlyAlternativePageOptions): string {
   const brand = escapeHtml(opts.brandName)
   const rows = [
-    ['Hosted pricing', 'Solo or one flat fee for up to six people', 'Seat-based subscription for paid plans'],
+    ['Hosted pricing', '€4 per person a month, or €3 a month billed yearly, VAT included', 'Seat-based subscription for paid plans'],
     ['Branding', 'Logo, fonts, colour, photo and video', 'Logo, profile picture and embed colours'],
     ['On your site', 'Inline, pop-ups, floating button and corner panel', 'Inline, pop-ups and floating button'],
     ['License', 'MIT, open source', 'Proprietary'],

@@ -2,7 +2,7 @@ import { brandMark, escapeHtml } from '../booking.js'
 import type { LandingPageOptions } from '../landing.js'
 import { google, icon, outlook, sun } from './art.js'
 import { embedding, preview } from './demos.js'
-import { plans } from './pricing.js'
+import { prices, TRIAL_PATH } from './pricing.js'
 import { story } from './story.js'
 
 function liveDemo(path?: string): string {
@@ -15,6 +15,11 @@ function liveDemo(path?: string): string {
     <a href="${match[0]}">See a booking page</a>
     <script src="/embed.js" data-user="${match[1]}" data-event="${match[2]}" data-height="560"></script>
   </section>`
+}
+
+/** "Start 14-day trial" — goes to the coming-soon page until payments are live. */
+function trialCta() {
+  return `<a class="button" href="${TRIAL_PATH}">Start 14-day trial${icon('arrow', 19)}</a>`
 }
 
 function cta(opts: LandingPageOptions, text: string) {
@@ -61,8 +66,8 @@ export function homepageContent(opts: LandingPageOptions) {
           <h1 id="headline">Scheduling,<br>as personal<br>as you are.${sun}</h1>
           <p>Design your booking page with photos, video and your own branding. Share a link or let clients book on your site.</p>
           <div class="calls">
-            ${cta(opts, 'Start 14-day trial')}
-            <a class="learn" href="#pricing">From €${plans.solo.monthly}/month ${icon('down', 17)}</a>
+            ${trialCta()}
+            <a class="learn" href="#pricing">From €${prices.yearlyPerMonth}/month ${icon('down', 17)}</a>
           </div>
           <div class="sync">Works with <span>${google}Google Calendar</span><span>${outlook}Outlook</span></div>
         </div>
@@ -71,7 +76,7 @@ export function homepageContent(opts: LandingPageOptions) {
       ${embedding()}
       ${liveDemo(opts.demoPath)}
       ${story(brand, opts.signupsOpen !== false, escapeHtml(opts.featuresPath ?? '/features'))}
-      <section class="end"><h2>Make it yours.</h2>${cta(opts, 'Start 14-day trial')}</section>
+      <section class="end"><h2>Make it yours.</h2>${trialCta()}</section>
     </main>
     ${marketingFooter(opts)}
   </div>

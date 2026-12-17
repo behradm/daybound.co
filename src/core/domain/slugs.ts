@@ -27,7 +27,7 @@ export const RESERVED_SLUGS = new Set([
   // Near-misses and likely future routes
   'admin', 'settings', 'account', 'billing', 'pricing', 'signup', 'signin',
   'register', 'app', 'www', 'static', 'assets', 'public', 'docs', 'help',
-  'support', 'status', 'blog', 'about', 'terms', 'privacy', 'legal', 'imprint', 'dpa',
+  'support', 'status', 'blog', 'about', 'terms', 'privacy', 'legal', 'imprint', 'dpa', 'coming-soon',
   // Infrastructure hostnames under punctual.sh (ADR-0008).
   'mail', 'smtp', 'mx', 'ns', 'cdn',
   'security', 'webhooks', 'oauth', 'callback', 'verify', 'reset',

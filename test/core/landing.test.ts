@@ -11,10 +11,13 @@ describe('Daybound marketing page', () => {
     expect(html).not.toMatch(/self-host(?:ing| for \$0| on the free tier)|Star on GitHub/i)
   })
 
-  it('shows only sign-in calls to action when public registration is closed', () => {
+  it('keeps sign-in for existing accounts and sends every trial button to the coming-soon page (pt9)', () => {
     const html = landingPage({ ...opts, signupsOpen: false })
     expect(html).toContain('href="/login">Sign in')
-    expect(html).not.toMatch(/Try Daybound|Start 14-day trial|Create your page/)
+    expect(html).not.toMatch(/Try Daybound|Create your page/)
+    const trials = html.match(/<a class="button" href="[^"]*">Start 14-day trial/g) ?? []
+    expect(trials.length).toBeGreaterThanOrEqual(4)
+    for (const a of trials) expect(a).toContain('href="/coming-soon"')
   })
 
   it('gives the preview a still image and defers the video request to the motion preference check', () => {
@@ -29,15 +32,15 @@ describe('Daybound marketing page', () => {
     expect(docsIndexPage(opts)).not.toContain('/daybound/')
   })
 
-  it('states both annual totals, the trial and the six-person cap consistently', () => {
+  it('states the per-person prices, VAT and the trial consistently (pt9)', () => {
     const html = landingPage(opts)
     expect(html).toContain('Start 14-day trial')
-    expect(html).toContain('For up to 6 people')
-    for (const [plan, month, year] of [['Solo', 3, 36], ['Team', 6, 72]]) {
-      expect(html).toContain(`<strong>€${month}</strong> / month`)
-      expect(html).toContain(`€${year} billed yearly`)
-      expect(html).toContain(`€${year}<small>${plan}</small>`)
-    }
+    expect(html).toContain('<strong>€4</strong> / month')
+    expect(html).toContain('<strong>€3</strong> / month')
+    expect(html).toContain('€36 billed yearly, VAT included')
+    expect(html).toContain('€36<small>Yearly</small>')
+    expect(html).toContain('€216<small>Yearly</small>')
+    expect(html).not.toMatch(/For up to 6 people|€72/)
     expect(html).toContain('Trial only')
     expect(html).toContain('https://calendly.com/pricing')
     expect(html).toContain('https://timetuna.com/')

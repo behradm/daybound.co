@@ -1,24 +1,24 @@
 import { icon, print } from './art.js'
 
-// Monthly equivalents in euros. Daybound bills once a year.
-function plan(name: string, monthly: number, people: number) {
-  return { name, monthly, annual: monthly * 12, people }
+// Per-person prices in euros, VAT included (decided 17.12.2026, pt9).
+export const prices = {
+  monthly: 4,
+  yearlyPerMonth: 3,
+  yearly: 36,
 }
 
-export const plans = {
-  solo: plan('Solo', 3, 1),
-  team: plan('Team', 6, 6),
-}
+/** Where every trial button points until Stripe payments go live (pt9). */
+export const TRIAL_PATH = '/coming-soon'
 
-function priceCard(rate: ReturnType<typeof plan>, signupsOpen: boolean) {
-  const solo = rate.people === 1
+function priceCard(kind: 'monthly' | 'yearly') {
+  const monthly = kind === 'monthly'
   return `<article class="db-plan">
-    <h3>${rate.name}</h3>
-    <p>${solo ? 'For one person' : `For up to ${rate.people} people`}</p>
-    <img alt="" src="${print(solo ? 'ribbon' : 'tide')}" loading="lazy" width="180" height="180">
-    <p class="db-amount"><strong>€${rate.monthly}</strong> / month</p>
-    <p>€${rate.annual} billed yearly${solo ? '' : ' for the whole team'}</p>
-    <a class="button" href="/login">${signupsOpen ? 'Start 14-day trial' : 'Sign in'}${icon('arrow', 18)}</a>
+    <h3>${monthly ? 'Monthly' : 'Yearly'}</h3>
+    <p>Per person${monthly ? '' : ', save 25%'}</p>
+    <img alt="" src="${print(monthly ? 'ribbon' : 'tide')}" loading="lazy" width="180" height="180">
+    <p class="db-amount"><strong>€${monthly ? prices.monthly : prices.yearlyPerMonth}</strong> / month</p>
+    <p>${monthly ? 'Billed monthly' : `€${prices.yearly} billed yearly`}, VAT included</p>
+    <a class="button" href="${TRIAL_PATH}">Start 14-day trial${icon('arrow', 18)}</a>
   </article>`
 }
 
@@ -27,8 +27,8 @@ const unknown = '<span role="img" aria-label="Unverified">—</span>'
 
 export function comparison(): string {
   const rows = [
-    ['One person / year', `€${plans.solo.annual}<small>Solo</small>`, '$120<small>Standard</small>', '€60<small>Pro</small>'],
-    ['6 people / year', `€${plans.team.annual}<small>Team</small>`, '$1,152<small>Teams</small>', '€120<small>Executive</small>'],
+    ['One person / year', `€${prices.yearly}<small>Yearly</small>`, '$120<small>Standard</small>', '€60<small>Pro</small>'],
+    ['6 people / year', `€${prices.yearly * 6}<small>Yearly</small>`, '$1,152<small>Teams</small>', '€120<small>Executive</small>'],
     ['Free plan', 'Trial only', yes, yes],
     ['Custom branding', yes, yes, yes],
     ['Photo &amp; video backgrounds', yes, unknown, yes],
@@ -63,13 +63,13 @@ export function comparison(): string {
   </section>`
 }
 
-export function pricing(signupsOpen: boolean): string {
+export function pricing(_signupsOpen: boolean): string {
   return `<section class="db-story db-pricing" id="pricing" aria-labelledby="pricing-title">
     <h2 id="pricing-title">Simple pricing</h2>
-    <p>Both plans include every feature.${signupsOpen ? ' Try it for 14 days without a card.' : ''}</p>
+    <p>One price per person, every feature included. Try it free for 14 days.</p>
     <div class="db-plans">
-      ${priceCard(plans.solo, signupsOpen)}
-      ${priceCard(plans.team, signupsOpen)}
+      ${priceCard('monthly')}
+      ${priceCard('yearly')}
     </div>
   </section>
   ${comparison()}`
