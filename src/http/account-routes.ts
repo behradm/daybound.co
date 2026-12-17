@@ -92,7 +92,7 @@ export function mountAccountRoutes(app: App, deps: AccountRouteDeps): void {
       )
     }
 
-    const [schedules, eventTypes, bookings, memberships, connections, apiKeys, webhooks, channels, polls] = await Promise.all([
+    const [schedules, eventTypes, bookings, memberships, connections, apiKeys, webhooks, channels, polls, passkeys] = await Promise.all([
       repos.availability.listForUser(user.id),
       repos.eventTypes.listForUser(user.id),
       repos.bookings.listAllForHost(user.id),
@@ -102,6 +102,7 @@ export function mountAccountRoutes(app: App, deps: AccountRouteDeps): void {
       repos.webhooks.listForUser(user.id),
       repos.channels.listForOwner('user', user.id),
       repos.polls.listForHost(user.id),
+      repos.passkeys.listForUser(user.id),
     ])
 
     const eventTypeTitles: Record<string, string> = {}
@@ -138,7 +139,7 @@ export function mountAccountRoutes(app: App, deps: AccountRouteDeps): void {
     }
 
     const body = buildAccountExport({
-      user, schedules, eventTypes, bookings, eventTypeTitles, teams, connections, apiKeys, webhooks, channels,
+      user, schedules, eventTypes, bookings, eventTypeTitles, teams, connections, apiKeys, passkeys, webhooks, channels,
       polls: pollsWithPeople, invitations: { received, sent }, teamNames, now,
     })
     return new Response(JSON.stringify(body, null, 2), {

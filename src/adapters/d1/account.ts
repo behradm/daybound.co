@@ -16,6 +16,8 @@
  *
  *   users                  the row is deleted (last)
  *   sessions               deleted — every device is signed out
+ *   passkeys               deleted — none of them signs in again
+ *   webauthn_challenges    the user's passkey registrations in progress, deleted
  *   magic_link_tokens      deleted (matched by the user's email)
  *   api_keys, webhooks     deleted
  *   oauth_grants, oauth_codes  deleted — every connected app loses access
@@ -184,6 +186,8 @@ export function createAccountRepository(session: D1DatabaseSession): AccountRepo
         q(`DELETE FROM oauth_codes WHERE user_id = ?1`, userId),
         q(`DELETE FROM webhooks WHERE user_id = ?1`, userId),
         q(`DELETE FROM magic_link_tokens WHERE email = (SELECT email FROM users WHERE id = ?1)`, userId),
+        q(`DELETE FROM passkeys WHERE user_id = ?1`, userId),
+        q(`DELETE FROM webauthn_challenges WHERE user_id = ?1`, userId),
         q(`DELETE FROM sessions WHERE user_id = ?1`, userId),
         q(`DELETE FROM users WHERE id = ?1`, userId),
       ]

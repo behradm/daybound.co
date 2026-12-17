@@ -23,6 +23,7 @@ import type {
   Webhook,
 } from './types.js'
 import { backgroundKeyFor, fitKeyFor, originalKeyCandidates } from './media.js'
+import type { Passkey } from '../../ports.js'
 
 export const ACCOUNT_EXPORT_FORMAT = 'daybound-account-export/1'
 
@@ -39,6 +40,7 @@ export interface AccountExportInput {
   teams: Array<{ team: Team; membership: TeamMember }>
   connections: CalendarConnection[]
   apiKeys: ApiKey[]
+  passkeys: Passkey[]
   webhooks: Webhook[]
   channels: NotificationChannel[]
   polls: Array<{ poll: Poll; participants: PollParticipant[] }>
@@ -153,6 +155,15 @@ export function buildAccountExport(d: AccountExportInput): Record<string, unknow
       scopes: k.scopes,
       lastUsedAt: iso(k.lastUsedAt),
       createdAt: iso(k.createdAt),
+    })),
+    // Names and dates only. Never the public key, the credential id or the
+    // counter: they are sign-in material, and nobody needs them in a download.
+    passkeys: d.passkeys.map((p) => ({
+      id: p.id,
+      name: p.name,
+      syncedToCloud: p.backedUp,
+      createdAt: iso(p.createdAt),
+      lastUsedAt: iso(p.lastUsedAt),
     })),
     webhooks: d.webhooks.map((w) => ({
       id: w.id,

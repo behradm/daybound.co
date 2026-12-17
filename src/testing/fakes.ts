@@ -403,6 +403,7 @@ export function createFakeRepositories(): FakeRepositories {
       return { users: users.size, eventTypes: 0, bookings: bookings.size }
     },
     oauth: unimplemented('oauth'),
+    passkeys: unimplemented('passkeys'),
     eventTypes: unimplemented('eventTypes'),
     // No explicit host sets in the core fakes: every team event type is
     // "all members, required, default schedules", which is what an empty
