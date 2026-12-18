@@ -1,7 +1,8 @@
 import type { EventType, Team, User } from '../../core/domain/types.js'
+import { tintedPreset } from '../../core/domain/art-tint.js'
 import { backgroundImageUrl, lookOf } from '../../core/domain/booking-look.js'
 import { lookMedia } from '../../core/domain/look-media.js'
-import { lookArtCss, lookFont, lookPreset } from '../../core/domain/look-presets.js'
+import { lookArtCss, lookFont } from '../../core/domain/look-presets.js'
 import { lookFontFaces } from '../look-render.js'
 import { avatarHtml, escapeHtml, logoHtml } from './booking.js'
 import { appIcon } from './dashboard-icons.js'
@@ -14,7 +15,7 @@ export function eventPreview(user: User, teams: Team[], event?: EventType): stri
   const identity = (team: Team | null) => {
     const look = lookOf(team ?? user)
     const image = lookMedia(look?.media)?.poster ?? backgroundImageUrl(look?.backgroundImageKey)
-    const preset = lookPreset(look?.preset)
+    const preset = tintedPreset(look)
     const font = lookFont(look?.font) ?? lookFont(preset?.font)
     // Only catalogue values, checked colours and validated local URLs enter CSS.
     const art = image ? `.ev-art{background:url("${image}") center/cover}`

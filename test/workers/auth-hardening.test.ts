@@ -149,9 +149,10 @@ function idToken(claims: Record<string, unknown>): string {
 /** Signed in: /start?purpose=calendar, then the provider's redirect back, with the token endpoint stubbed. */
 async function calendarRoundTrip(
   provider: 'google' | 'microsoft',
+  then = '',
 ): Promise<{ start: Response; callback: Response; tokenRequest: URLSearchParams }> {
   const session = `${SESSION_COOKIE_NAME}=${await seedSession('usr_link')}`
-  const start = await httpsApp.fetch(new Request(`${HTTPS}/auth/${provider}/start?purpose=calendar`, { headers: { cookie: session } }))
+  const start = await httpsApp.fetch(new Request(`${HTTPS}/auth/${provider}/start?purpose=calendar${then}`, { headers: { cookie: session } }))
   const location = new URL(start.headers.get('location') ?? '')
   const stateCookie = (setCookies(start)[0] ?? '').split(';')[0] ?? ''
 
@@ -252,6 +253,13 @@ describe('5 — PKCE (S256) on the calendar flow', () => {
     }
   })
 
+  it('started from onboarding, lands back on its calendar step; any other return is ignored', async () => {
+    const { callback } = await calendarRoundTrip('google', '&then=welcome')
+    expect(callback.headers.get('location')).toBe('/dashboard/welcome?step=3')
+    const { callback: elsewhere } = await calendarRoundTrip('google', '&then=https://evil.example')
+    expect(elsewhere.headers.get('location')).toBe('/dashboard/connections?connected=1')
+  })
+
   it('pkceChallengeS256 matches the RFC 7636 appendix B example', async () => {
     expect(await pkceChallengeS256('dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk')).toBe(
       'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
@@ -284,7 +292,7 @@ describe('4 — magic link GET shows a confirm page; POST redeems', () => {
       const res = await httpsApp.fetch(new Request(`${HTTPS}${path}?token=${encodeURIComponent(token)}`))
       expect(res.status).toBe(200)
       const html = await res.text()
-      expect(html).toContain('Sign in as link@example.test?')
+      expect(html).toContain('Sign in as <span>link<wbr>@example.test?</span>')
       expect(html).toContain(`action="${path}"`)
       expect(setCookies(res).some((c) => c.startsWith(SESSION_COOKIE_NAME))).toBe(false)
       expect(res.headers.get('cache-control')).toBe('no-store')
@@ -297,7 +305,8 @@ describe('4 — magic link GET shows a confirm page; POST redeems', () => {
       const token = await seedLink('link@example.test')
       const res = await redeemLink(httpsApp, HTTPS, token, path)
       expect(res.status).toBe(302)
-      expect(res.headers.get('location')).toBe('/dashboard')
+      // Not onboarded yet, so onboarding first (onboarding.test.ts).
+      expect(res.headers.get('location')).toBe('/dashboard/welcome')
       expect(setCookies(res).some((c) => c.startsWith(`${SESSION_COOKIE_NAME}=`))).toBe(true)
       expect(await linkRows(token)).toBe(0)
       // Replay: the confirm page now refuses with the existing error page.

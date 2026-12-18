@@ -11,7 +11,7 @@
   src: url(/fonts/unbounded-variable.woff2) format("woff2");
 }
 :root {
-  --paper: #faf9f6; --ink: #141412; --muted: #605f5a; --edge: clamp(32px, 4vw, 88px);
+  --paper: #faf9f6; --ink: #141412; --muted: #605f5a; --edge: clamp(40px, 6.5vw, 128px);
   font-family: Inter, "Helvetica Neue", Arial, sans-serif;
   letter-spacing: -.025em; color: var(--ink); background: var(--paper);
   -webkit-font-smoothing: antialiased;
@@ -21,7 +21,7 @@ body, h1, p { margin: 0 }
 [hidden] { display: none !important }
 body {
   min-height: 100vh; min-height: 100svh;
-  display: grid; grid-template-columns: 46% 1fr;
+  display: grid; grid-template-columns: 1fr 1fr;
   grid-template-areas: "brand clock" "form clock" "legal clock";
   grid-template-rows: auto 1fr auto;
 }
@@ -47,10 +47,12 @@ footer a { text-decoration: none }
 footer a:hover { text-decoration: underline }
 
 main {
-  grid-area: form; place-self: center; width: min(100% - var(--edge) * 2, 388px);
-  margin: 18px 0 30px; overflow-wrap: anywhere;
+  grid-area: form; align-self: center; justify-self: start; width: min(100% - var(--edge) * 2, 480px);
+  margin: 18px var(--edge) 30px; overflow-wrap: anywhere;
 }
 h1 { font-size: clamp(40px, 4vw, 56px); line-height: 1.04; letter-spacing: -.065em; font-weight: 540; text-wrap: balance }
+h1.pu-who { font-size: clamp(30px, 2.7vw, 40px); line-height: 1.12; letter-spacing: -.055em }
+.pu-who span { display: block }
 p { font-size: 16px; line-height: 1.5; color: var(--muted); margin-top: 14px }
 p a:hover { color: var(--ink) }
 main > form:first-of-type, main > a { margin-top: 34px }
@@ -150,10 +152,13 @@ body.expanded { display: block }
 .expanded > :not(.clock) { display: none }
 .expanded .clock { margin: 0; border-radius: 0; height: 100vh; height: 100dvh }
 
+@media (min-width: 801px) {
+  .clock .expand { display: none }
+}
 @media (min-width: 801px) and (max-height: 790px) {
   header, footer { padding-block: 24px }
-  main { margin: 12px 0 20px }
-  h1 { font-size: 46px }
+  main { margin-block: 12px 20px }
+  h1:not(.pu-who) { font-size: 46px }
   main > form:first-of-type, main > a { margin-top: 24px }
   .divider { margin-block: 16px }
   .legal { margin-top: 18px }
@@ -184,7 +189,7 @@ body.expanded { display: block }
   body:not(.expanded) [data-art=alpenglow] .clock-ui::before {
     background: linear-gradient(#1d105b61, #2712473d 36%, transparent 56%);
   }
-  main { margin: 28px 0; width: min(100% - 2 * var(--edge), 440px) }
+  main { margin-block: 28px; width: min(100% - 2 * var(--edge), 440px) }
   main > form:first-of-type, main > a { margin-top: 22px }
   p { margin-top: 10px }
   .legal { margin-top: 18px }

@@ -14,7 +14,7 @@ body .pu-wrap {
 }
 body:not([data-themed]) .pu-wrap {
   background: var(--pu-surface-raised); border: 1px solid var(--pu-line);
-  border-radius: 26px; box-shadow: 0 14px 52px #2520160c,0 3px 8px #25201605;
+  border-radius: var(--pu-corner-card, 26px); box-shadow: 0 14px 52px #2520160c,0 3px 8px #25201605;
 }
 .pu-wrap > * { min-width: 0; overflow-wrap: anywhere }
 .pu-wrap > .pu-event-header, .pu-wrap > .db-meetings {
@@ -38,7 +38,7 @@ body:not([data-themed]) .pu-wrap {
 .pu-home-list li { min-width: 0 }
 .db-meetings .pu-home-item {
   display: flex; flex-direction: column; position: relative; line-height: 1.4; height: auto;
-  padding: 14px 34px 14px 16px; border: 1px solid var(--pu-line); border-radius: 14px;
+  padding: 14px 34px 14px 16px; border: 1px solid var(--pu-line); border-radius: var(--pu-corner-lg, 14px);
   background: transparent; gap: 3px; text-decoration: none; color: inherit;
   box-shadow: none; transition: background .2s, border-color .2s;
 }
@@ -81,7 +81,7 @@ body:not([data-themed]) .pu-wrap {
 .pu-grid .pu-card h2 { font-size: 17px; line-height: 1.35; letter-spacing: -.025em; margin: 0 }
 .pu-grid .pu-card > .pu-muted { margin-top: 10px; line-height: 1.45; font-size: 14px }
 .pu-grid .pu-card > .pu-slots { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(88px,100%),1fr)); gap: 8px; max-height: 375px; margin-top: 18px; overflow-y: auto; padding: 3px }
-.pu-slots .pu-slot { display: grid; align-content: center; min-height: 46px; padding: 8px 3px; font: 530 14px var(--pu-font-ui); border-radius: 10px }
+.pu-slots .pu-slot { display: grid; align-content: center; min-height: 46px; padding: 8px 3px; font: 530 14px var(--pu-font-ui); border-radius: var(--pu-corner, 10px) }
 .pu-grid .pu-btn { min-width: 36px; min-height: 36px; border-radius: 50%; display: grid; place-items: center }
 .pu-grid .pu-cal { gap: clamp(3px,.5vw,7px); margin-top: 20px; grid-template-columns: repeat(7,minmax(0,1fr)) }
 .pu-cal .pu-cal-head { font: 490 12px var(--pu-font-ui); letter-spacing: -.015em }

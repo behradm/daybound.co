@@ -65,7 +65,7 @@ import { AVATAR_SHAPES, PROFILE_CARDS, PROFILE_DESCRIPTION_MAX } from '../../cor
 import { LOOK_MEDIA } from '../../core/domain/look-media.js'
 import { avatarHtml, businessCard, businessCardStyle, escapeHtml, hostsSentence, joinNames, logoHtml, shellFoot, shellHead } from './booking.js'
 import { HEADLINE_MAX, LOOK_PICKER_DEFAULTS, NOTE_MAX, lookLogoUrl, lookOf, lookVideoUrl, parseHexColor, type BookingLook, type LookFields } from '../../core/domain/booking-look.js'
-import { LOOK_FONTS, LOOK_PRESETS, lookFont, lookPreset } from '../../core/domain/look-presets.js'
+import { LOOK_CORNERS, LOOK_FONTS, LOOK_PRESETS, lookFont, lookPreset } from '../../core/domain/look-presets.js'
 import { lookTilesCss } from '../look-render.js'
 
 // ---------------------------------------------------------------------------
@@ -371,7 +371,9 @@ export interface ConfirmSignInPageData {
  * is before anything happens.
  */
 export function confirmSignInPage(d: ConfirmSignInPageData): string {
-  return signInShell(d.brandName, `<h1>Sign in as ${escapeHtml(d.email)}?</h1>
+  // The address on a line of its own, broken only before the @ when it cannot fit.
+  const [local, domain] = [d.email.slice(0, d.email.lastIndexOf('@')), d.email.slice(d.email.lastIndexOf('@'))]
+  return signInShell(d.brandName, `<h1 class="pu-who">Sign in as <span>${escapeHtml(local)}<wbr>${escapeHtml(domain)}?</span></h1>
   <p>If you did not ask for this link, close this page. Nothing happens until you continue.</p>
   <form method="post" action="${d.action}">
     <input type="hidden" name="token" value="${escapeHtml(d.token)}">
@@ -2760,6 +2762,8 @@ export function lookPanel(o: {
   const videoId = `look-video${o.suffix}`
   const logoId = `look-logo${o.suffix}`
   const fontFieldId = `look-font${o.suffix}`
+  const cornersId = `look-corners${o.suffix}`
+  const schemeId = `look-scheme${o.suffix}`
   const headlineId = `look-headline${o.suffix}`
   const noteId = `look-note${o.suffix}`
 
@@ -2939,6 +2943,21 @@ export function lookPanel(o: {
         </select>
         <p class="pu-muted" style="${hint}">Headings and names. All fonts are served from this site.</p>
         ${fieldError(fontFieldId, o.errors)}
+        <label for="${escapeHtml(cornersId)}" style="margin-top:1rem">Corners</label>
+        <select id="${escapeHtml(cornersId)}" name="corners" data-look-live${describedBy(cornersId, o.errors)}>
+          <option value=""${look?.corners ? '' : ' selected'}>${preset ? 'From the look' : 'Standard'}</option>
+          ${LOOK_CORNERS.map((c) => `<option value="${c.id}"${look?.corners === c.id ? ' selected' : ''}>${c.name}</option>`).join('\n          ')}
+        </select>
+        <p class="pu-muted" style="${hint}">Buttons, times and the booking card.</p>
+        ${fieldError(cornersId, o.errors)}
+        <label for="${escapeHtml(schemeId)}" style="margin-top:1rem">Style</label>
+        <select id="${escapeHtml(schemeId)}" name="scheme" data-look-live${describedBy(schemeId, o.errors)}>
+          <option value=""${look?.scheme ? '' : ' selected'}>Automatic</option>
+          <option value="light"${look?.scheme === 'light' ? ' selected' : ''}>Light</option>
+          <option value="dark"${look?.scheme === 'dark' ? ' selected' : ''}>Dark</option>
+        </select>
+        <p class="pu-muted" style="${hint}">${preset ? 'Ready-made looks keep their own style.' : 'Automatic follows each guest’s own light or dark setting.'}</p>
+        ${fieldError(schemeId, o.errors)}
       </div>
       <div style="min-width:0">
         <label for="${escapeHtml(headlineId)}">Welcome headline</label>
@@ -2958,7 +2977,7 @@ export function lookPanel(o: {
   // A team may have several panels on the page. Only open its own errors.
   const errorFields: Record<LookGroup, string[]> = {
     preset: [presetId], colours: [`look-accent${o.suffix}`, `look-background${o.suffix}`],
-    media: [imageId, videoId, `look-media${o.suffix}`], logo: [logoId], text: [fontFieldId, headlineId, noteId],
+    media: [imageId, videoId, `look-media${o.suffix}`], logo: [logoId], text: [fontFieldId, cornersId, schemeId, headlineId, noteId],
   }
   const expanded = o.editor ?? (Object.keys(errorFields) as LookGroup[]).find(id => errorFields[id].some(key => o.errors[key]))
   const group = (id: LookGroup, title: string, controls: string) => `
@@ -2972,7 +2991,7 @@ export function lookPanel(o: {
           ${group('colours', 'Colours', colours)}
           ${group('media', 'Photo &amp; video', media)}
           ${group('logo', 'Logo', logo)}
-          ${group('text', 'Font &amp; welcome', text)}
+          ${group('text', 'Font, style &amp; welcome', text)}
         </div>
         <div class="db-preview">${preview}</div>
       </div>`

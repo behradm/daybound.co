@@ -1306,7 +1306,7 @@ describe('signup policy', () => {
     const token = await seedLink(HOST_EMAIL)
     const res = await redeemLink(closedApp, BASE, token)
     expect(res.status).toBe(302)
-    expect(res.headers.get('location')).toBe('/dashboard')
+    expect(res.headers.get('location')).toBe('/dashboard/welcome')
   })
 
   it('an allowlist admits a matching domain and refuses everyone else', async () => {

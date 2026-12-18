@@ -40,6 +40,7 @@ import {
   type RegistrationResponseJSON,
 } from '@simplewebauthn/server'
 import type { EnginePorts } from '../ports.js'
+import type { User } from '../core/domain/types.js'
 import type { App, Vars } from './dashboard-routes.js'
 import { flowCookie, flowCookieName, readCookie } from './dashboard-routes.js'
 import type { SettingsPageData } from './pages/dashboard.js'
@@ -82,7 +83,7 @@ export interface PasskeyRouteDeps {
   csrfOk(c: Ctx, form: FormData): Promise<boolean>
   csrfRejected(c: Ctx): Response | Promise<Response>
   /** Set the session cookie and redirect, as every sign-in does. */
-  startSession(c: Ctx, sessionToken: string): Response
+  startSession(c: Ctx, sessionToken: string, user: User): Response
   /** The sign-in page with an error. */
   loginWithError(c: Ctx, message: string, status: 400 | 429): Promise<Response>
   /** The settings page, Account section. */
@@ -219,7 +220,7 @@ export function mountPasskeyRoutes(app: App, deps: PasskeyRouteDeps): void {
     if (!user) return deps.loginWithError(c, PASSKEY_SIGNIN_FAILED, 400)
 
     const created = await createSession({ repos, crypto: ports.crypto }, user.id, now)
-    return deps.startSession(c, created.token)
+    return deps.startSession(c, created.token, user)
   })
 
   // ===========================================================================

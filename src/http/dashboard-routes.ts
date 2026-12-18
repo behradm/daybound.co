@@ -124,6 +124,7 @@ import { resizeToBackground, resizeToFitThumbnail, resizeToSquareThumbnail } fro
 import { bookingLookFor, lookColorsFromForm, lookForRequest, type LookFields } from '../core/domain/booking-look.js'
 import { MAX_UPLOAD_REQUEST_BYTES, MAX_VIDEO_REQUEST_BYTES, rateLimitIp } from './abuse-limits.js'
 import { IMAGE_TOO_LARGE_PAGE, VIDEO_TOO_LARGE_PAGE, capUndeclaredImageBody, mountLookRoutes } from './look-routes.js'
+import { mountOnboardingRoutes } from './onboarding-routes.js'
 import { errorPage, shellFoot, shellHead } from './pages/booking.js'
 import {
   CSRF_FIELD,
@@ -541,7 +542,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     )
     if (!result.ok) return magicLinkFailed(c, result.reason)
     c.header('set-cookie', flowCookie(signinCookie, '', 0, secureCookies), { append: true })
-    return startSession(c, result.sessionToken)
+    return startSession(c, result.sessionToken, result.user)
   }
 
   async function magicLinkFailed(c: Ctx, reason: 'invalid_or_expired' | 'signups_closed'): Promise<Response> {
@@ -584,7 +585,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     return c.redirect('/login', 302)
   })
 
-  function startSession(c: Ctx, sessionToken: string): Response {
+  function startSession(c: Ctx, sessionToken: string, user: User): Response {
     c.header('set-cookie', serializeSessionCookie(sessionToken, sessionCookieOptions(secureCookies)), { append: true })
     const cookies = c.req.header('cookie')
     // Sign-in started by an app's "Connect" (/oauth/authorize): back to its
@@ -597,7 +598,8 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     if (target) c.header('set-cookie', flowCookie(reauthReturnCookie, '', 0, secureCookies), { append: true })
     if (back) return c.redirect(back, 302)
     if (target) return c.redirect(REAUTH_TARGETS[target], 302)
-    return c.redirect('/dashboard', 302)
+    // Until it is finished or skipped, onboarding comes first (onboarding-routes.ts).
+    return c.redirect(user.onboardedAt == null ? '/dashboard/welcome' : '/dashboard', 302)
   }
 
   /**
@@ -644,9 +646,11 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const verifier = ports.crypto.randomToken(32)
     const exp = ports.clock.now() + OAUTH_STATE_TTL_MS
     const state = await signState(provider, purpose, exp, nonce)
+    // Started from onboarding: back there once connected. A fixed word, never a URL.
+    const then = c.req.query('then') === 'welcome' ? '.welcome' : ''
     c.header(
       'set-cookie',
-      flowCookie(oauthStateCookie, `${nonce}.${verifier}`, OAUTH_STATE_TTL_MS / 1000, secureCookies),
+      flowCookie(oauthStateCookie, `${nonce}.${verifier}${then}`, OAUTH_STATE_TTL_MS / 1000, secureCookies),
     )
 
     const url = new URL(OAUTH_ENDPOINTS[provider].authorize)
@@ -686,8 +690,8 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     if (c.req.query('error')) return oauthError(c, 'The permission request was declined.')
 
     const state = c.req.query('state') ?? ''
-    // `<nonce>.<PKCE verifier>`, both base64url (no dots), set at /start.
-    const [nonce, verifier] = (readCookie(c.req.header('cookie'), oauthStateCookie) ?? '').split('.')
+    // `<nonce>.<PKCE verifier>[.welcome]`, both base64url (no dots), set at /start.
+    const [nonce, verifier, then] = (readCookie(c.req.header('cookie'), oauthStateCookie) ?? '').split('.')
     if (!verifier || !(await verifyState(provider, purpose, state, nonce ?? null))) {
       return oauthError(c, 'This sign-in attempt could not be verified. Start again.')
     }
@@ -700,7 +704,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const tokens = await exchangeCode(provider, purpose, code, verifier)
     if (!tokens) return oauthError(c, 'The provider rejected the sign-in. Please try again.')
 
-    return completeCalendarConnect(c, provider, tokens)
+    return completeCalendarConnect(c, provider, tokens, then === 'welcome' ? '/dashboard/welcome?step=3' : '/dashboard/connections?connected=1')
   }
   app.get('/auth/:provider/callback', oauthCallback)
   app.get('/auth/:provider/callback/:purpose', oauthCallback)
@@ -724,6 +728,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     c: Ctx,
     provider: CalendarProviderName,
     tokens: TokenResponse,
+    done: string,
   ): Promise<Response> {
     const auth = await currentSession(c)
     if (!auth) return c.redirect('/login', 302)
@@ -743,7 +748,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       { ...tokens, accountEmail: emailFromIdToken(tokens.idToken, provider) ?? '' },
     )
     await repos.sessions.touch(auth.session.idHash, auth.session.expiresAt, repos.bookmark())
-    return c.redirect('/dashboard/connections?connected=1', 302)
+    return c.redirect(done, 302)
   }
 
   // ===========================================================================
@@ -3187,6 +3192,14 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     storeUploadedImage: (file) => storeUploadedImage(file),
     settingsPage: (c, user, extra, status) => renderSettings(c, user, { ...extra, lookFocus: true }, status),
     teamPage: (c, team, extra, status) => teamLookPage(c, team, extra, status),
+  })
+
+  // Onboarding: a new account's profile and brand, beside a live preview (onboarding-routes.ts).
+  mountOnboardingRoutes(app, {
+    ports, requireSession, csrfOk, csrfRejected, advanceBookmark,
+    storeUploadedImage: (file) => storeUploadedImage(file),
+    validateProfileFields,
+    reservedEventSlugs: RESERVED_SLUGS,
   })
 
   // ===========================================================================

@@ -53,6 +53,8 @@ export interface User extends ProfileCardFields {
   digestHour?: number | null
   /** Host-local date (YYYY-MM-DD) the digest last went out on. */
   digestSentOn?: string | null
+  /** When onboarding was finished or skipped (migration 0030); null sends the next sign-in there. */
+  onboardedAt?: number | null
   /**
    * The host's own look on their personal booking pages
    * (core/domain/booking-look.ts): accent and background colour as
@@ -70,6 +72,11 @@ export interface User extends ProfileCardFields {
    */
   bookingPreset?: string | null
   bookingFont?: string | null
+  /** 'sharp' | 'soft' | 'round' (migration 0029); null keeps the look's own corners. */
+  bookingCorners?: string | null
+  /** 'light' | 'dark' (migration 0030); null follows the guest's own setting. */
+  bookingScheme?: string | null
+  bookingTint?: string | null
   bookingLogoKey?: string | null
   bookingVideoKey?: string | null
   /** A built-in photo or video id from look-media.ts, if selected. */
@@ -102,6 +109,11 @@ export interface Team {
   bookingBackgroundImageKey?: string | null
   bookingPreset?: string | null
   bookingFont?: string | null
+  /** 'sharp' | 'soft' | 'round' (migration 0029); null keeps the look's own corners. */
+  bookingCorners?: string | null
+  /** 'light' | 'dark' (migration 0030); null follows the guest's own setting. */
+  bookingScheme?: string | null
+  bookingTint?: string | null
   bookingLogoKey?: string | null
   bookingVideoKey?: string | null
   /** A built-in photo or video id from look-media.ts, if selected. */

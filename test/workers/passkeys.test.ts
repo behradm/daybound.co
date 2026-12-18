@@ -202,7 +202,8 @@ describe('adding a passkey and signing in with it', () => {
 
     const { res } = await signInWith(key)
     expect(res.status).toBe(302)
-    expect(res.headers.get('location')).toBe('/dashboard')
+    // Not onboarded yet, so onboarding first (onboarding.test.ts).
+    expect(res.headers.get('location')).toBe('/dashboard/welcome')
     expect(startedSession(res)).toBe(true)
     const [after] = await passkeyRows(user.id)
     expect(after?.['counter']).toBe(1)

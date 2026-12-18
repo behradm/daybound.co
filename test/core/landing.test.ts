@@ -335,7 +335,7 @@ describe('feature highlights and directory', async () => {
     expect(code.dashboard).toContain("colour('accent', 'Accent colour'")
     const look = source('src/http/look-routes.ts')
     expect(look).toContain('app.post(`${base}/logo`')
-    expect(look).toContain("Font and welcome text saved.")
+    expect(look).toContain("Font, style and welcome text saved.")
   })
   it('background: photo upload and video upload exist', () => {
     entry('background')

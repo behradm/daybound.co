@@ -79,7 +79,8 @@ function miniature(style: EmbedStyle): string {
   </svg>`
 }
 
-const install: Record<EmbedStyle, string> = {
+/** Where each style's code goes on a site; onboarding's last page says the same. */
+export const EMBED_INSTALL_ADVICE: Record<EmbedStyle, string> = {
   inline: 'Add a custom HTML block where you want guests to book. Give it the full width of the section.',
   button: 'Add a custom HTML block where the button should sit, for example below a service description.',
   text: 'Open the HTML editor where your link belongs. The code creates the link and its text.',
@@ -124,7 +125,7 @@ export function embedBuilderPage(d: EmbedBuilderData): string {
     `<span id="eb-help-${style}" ${showIn(style)}>${escapeHtml(EMBED_STYLE_LABELS[style].help)}</span>`,
   ).join('')
   const installation = EMBED_STYLES.map((style) =>
-    `<span ${showIn(style)}>${escapeHtml(install[style])}</span>`,
+    `<span ${showIn(style)}>${escapeHtml(EMBED_INSTALL_ADVICE[style])}</span>`,
   ).join('')
   const preview = escapeHtml(`${d.base}/preview?${d.query}`)
 

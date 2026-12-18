@@ -21,7 +21,7 @@
  */
 
 import { THUMB_KEY_PATTERN, VIDEO_KEY_PATTERN, backgroundKeyFor, fitKeyFor } from './media.js'
-import { lookFont, lookPreset } from './look-presets.js'
+import { lookCorners, lookFont, lookPreset } from './look-presets.js'
 import { lookMedia } from './look-media.js'
 import type { EventType } from './types.js'
 
@@ -43,6 +43,12 @@ export interface LookFields {
   bookingPreset?: string | null
   /** A font pairing's id; overrides the look's own. */
   bookingFont?: string | null
+  /** A corner style's id (`LOOK_CORNERS`); overrides the look's own. */
+  bookingCorners?: string | null
+  /** 'light' or 'dark'; a page without a ready-made look then ignores the guest's own setting. */
+  bookingScheme?: string | null
+  /** The colour a ready-made look's artwork is redrawn in (core/domain/art-tint.ts). */
+  bookingTint?: string | null
   /** The owner's logo: an uploaded image's thumbnail key. */
   bookingLogoKey?: string | null
   /** The background video's key (`VIDEO_KEY_PATTERN`). */
@@ -68,6 +74,11 @@ export interface BookingLook {
   preset?: string
   /** A font pairing's id — one of `LOOK_FONTS`. */
   font?: string
+  /** A corner style's id — one of `LOOK_CORNERS`. */
+  corners?: string
+  scheme?: LookScheme
+  /** The ready-made look's artwork in this colour; only with `preset`. */
+  tint?: string
   /** The logo's THUMBNAIL key; the page shows its uncropped `-fit.webp` sibling. */
   logoKey?: string
   videoKey?: string
@@ -76,6 +87,13 @@ export interface BookingLook {
   posterOnly?: true
   headline?: string
   note?: string
+}
+
+export const LOOK_SCHEMES = ['light', 'dark'] as const
+export type LookScheme = (typeof LOOK_SCHEMES)[number]
+
+export function lookScheme(value: unknown): LookScheme | null {
+  return LOOK_SCHEMES.find((s) => s === value) ?? null
 }
 
 export const HEADLINE_MAX = 80
@@ -117,19 +135,25 @@ export function lookOf(fields: LookFields | null | undefined): BookingLook | nul
   const media = lookMedia(fields.bookingMedia)?.id
   const preset = lookPreset(fields.bookingPreset)?.id
   const font = lookFont(fields.bookingFont)?.id
+  const corners = lookCorners(fields.bookingCorners)?.id
+  const scheme = lookScheme(fields.bookingScheme)
+  const tint = preset ? parseHexColor(fields.bookingTint) : null
   const logo = fields.bookingLogoKey
   const logoKey = typeof logo === 'string' && THUMB_KEY_PATTERN.test(logo) ? logo : undefined
   const video = fields.bookingVideoKey
   const videoKey = typeof video === 'string' && VIDEO_KEY_PATTERN.test(video) ? video : undefined
   const headline = cleanLookText(fields.bookingHeadline, HEADLINE_MAX, false) ?? undefined
   const note = cleanLookText(fields.bookingNote, NOTE_MAX, true) ?? undefined
-  if (!accent && !background && !backgroundImageKey && !preset && !font && !logoKey && !videoKey && !media && !headline && !note) return null
+  if (!accent && !background && !backgroundImageKey && !preset && !font && !corners && !scheme && !logoKey && !videoKey && !media && !headline && !note) return null
   return {
     accent,
     background,
     backgroundImageKey,
     ...(preset ? { preset } : {}),
     ...(font ? { font } : {}),
+    ...(corners ? { corners } : {}),
+    ...(scheme ? { scheme } : {}),
+    ...(tint ? { tint } : {}),
     ...(logoKey ? { logoKey } : {}),
     ...(videoKey ? { videoKey } : {}),
     ...(media ? { media } : {}),
@@ -384,6 +408,8 @@ export function lookColorsFromForm(
 
 export const LOOK_PRESET_ERROR = 'Pick one of the looks shown.'
 export const LOOK_FONT_ERROR = 'Pick one of the fonts listed.'
+export const LOOK_CORNERS_ERROR = 'Pick one of the corner styles listed.'
+export const LOOK_SCHEME_ERROR = 'Pick light, dark or automatic.'
 export const LOOK_HEADLINE_ERROR = `Keep the headline to ${HEADLINE_MAX} characters.`
 export const LOOK_NOTE_ERROR = `Keep the note to ${NOTE_MAX} characters.`
 
@@ -396,33 +422,51 @@ export const LOOK_NOTE_ERROR = `Keep the note to ${NOTE_MAX} characters.`
  */
 export function lookPresetFromForm(
   value: unknown,
-): { ok: true; patch: Pick<LookFields, 'bookingPreset' | 'bookingAccent' | 'bookingBackground'> } | { ok: false; error: string } {
+): { ok: true; patch: Pick<LookFields, 'bookingPreset' | 'bookingAccent' | 'bookingBackground' | 'bookingTint'> } | { ok: false; error: string } {
   if (value === '' || value === null || value === undefined) return { ok: true, patch: { bookingPreset: null } }
   const preset = lookPreset(value)
   if (!preset) return { ok: false, error: LOOK_PRESET_ERROR }
-  return { ok: true, patch: { bookingPreset: preset.id, bookingAccent: null, bookingBackground: null } }
+  return { ok: true, patch: { bookingPreset: preset.id, bookingAccent: null, bookingBackground: null, bookingTint: null } }
 }
 
-export type LookTextField = 'font' | 'headline' | 'note'
+export type LookTextField = 'font' | 'corners' | 'scheme' | 'headline' | 'note'
 
 /**
- * The font and welcome text a submitted form asks for. An empty field
- * clears it. One bad value rejects the whole submit — nothing is half-saved.
+ * The font, corners, style and welcome text a submitted form asks for. An
+ * empty field clears it; corners and style left out of the submit (an older
+ * client, the MCP tool) are left alone. One bad value rejects the whole submit — nothing is
+ * half-saved.
  */
 export function lookTextFromForm(input: {
   font?: string | null
+  corners?: string | null
+  scheme?: string | null
   headline?: string | null
   note?: string | null
 }):
-  | { ok: true; patch: Pick<LookFields, 'bookingFont' | 'bookingHeadline' | 'bookingNote'> }
+  | { ok: true; patch: Pick<LookFields, 'bookingFont' | 'bookingCorners' | 'bookingScheme' | 'bookingHeadline' | 'bookingNote'> }
   | { ok: false; errors: Partial<Record<LookTextField, string>> } {
   const errors: Partial<Record<LookTextField, string>> = {}
-  const patch: Pick<LookFields, 'bookingFont' | 'bookingHeadline' | 'bookingNote'> = {}
+  const patch: Pick<LookFields, 'bookingFont' | 'bookingCorners' | 'bookingScheme' | 'bookingHeadline' | 'bookingNote'> = {}
 
   const font = (input.font ?? '').trim()
   if (font === '') patch.bookingFont = null
   else if (lookFont(font)) patch.bookingFont = font
   else errors.font = LOOK_FONT_ERROR
+
+  if (input.corners !== undefined && input.corners !== null) {
+    const corners = input.corners.trim()
+    if (corners === '') patch.bookingCorners = null
+    else if (lookCorners(corners)) patch.bookingCorners = corners
+    else errors.corners = LOOK_CORNERS_ERROR
+  }
+
+  if (input.scheme !== undefined && input.scheme !== null) {
+    const scheme = input.scheme.trim()
+    if (scheme === '') patch.bookingScheme = null
+    else if (lookScheme(scheme)) patch.bookingScheme = scheme
+    else errors.scheme = LOOK_SCHEME_ERROR
+  }
 
   const text = (raw: string | null | undefined, max: number, multiline: boolean, field: 'headline' | 'note', key: 'bookingHeadline' | 'bookingNote', error: string) => {
     if (raw === undefined || raw === null || raw.trim() === '') {

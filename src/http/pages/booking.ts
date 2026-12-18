@@ -15,6 +15,7 @@
  * while the page is still useless (ADR-0007 §3).
  */
 
+import { tintedPreset } from '../../core/domain/art-tint.js'
 import type { ResolvedHost } from '../../core/domain/hosts.js'
 import { fitKeyFor, type LogoShape } from '../../core/domain/media.js'
 import type {
@@ -26,7 +27,7 @@ import { embedPageScriptTag } from '../embed.js'
 import { embedCarry, embedCss, embedHiddenInputs, type EmbedOptions, type EmbedStep } from '../embed-options.js'
 import { pageCss } from '../styles.js'
 import { lookThemeColor, renderBookingLook } from '../look-render.js'
-import { backgroundImageUrl, parseHexColor, type BookingLook } from '../../core/domain/booking-look.js'
+import { backgroundImageUrl, lookScheme, parseHexColor, type BookingLook } from '../../core/domain/booking-look.js'
 import { lookArtCss, lookFont, lookPreset } from '../../core/domain/look-presets.js'
 import { lookMedia } from '../../core/domain/look-media.js'
 
@@ -112,7 +113,7 @@ export function shellHead(chrome: PageChrome): string {
   // The browser's own bar takes the accent, when the page has one.
   const themeColor = chrome.themeColor ?? lookThemeColor(chrome.look) ?? '#0E7C4C'
   return `<!doctype html>
-<html lang="en"${chrome.dashboard ? ' data-theme="light"' : chrome.embed?.theme ? ` data-theme="${chrome.embed.theme}"` : ''}>
+<html lang="en"${chrome.dashboard ? ' data-theme="light"' : chrome.embed?.theme ? ` data-theme="${chrome.embed.theme}"` : lookScheme(chrome.look?.scheme) && !lookPreset(chrome.look?.preset) ? ` data-theme="${lookScheme(chrome.look?.scheme)}"` : ''}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -457,7 +458,7 @@ export function businessCard(user: User, look: BookingLook | null, mode: 'profil
 
 /** The cover borrows the active art. It never needs a second playing video. */
 export function businessCardStyle(look?: BookingLook | null): string {
-  const p = lookPreset(look?.preset)
+  const p = tintedPreset(look)
   const font = lookFont(look?.font) ?? lookFont(p?.font)
   const css = (p ? `.db-print{--k:${p.art.tileK}px}${lookArtCss(p, '.db-print')}` : '') +
     (font ? `.db-person{--name-face:${font.display};--name-weight:${font.displayWeight};--name-tracking:${font.tracking || 'normal'}}` : '')

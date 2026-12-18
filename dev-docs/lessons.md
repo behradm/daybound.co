@@ -1,6 +1,9 @@
 # Lessons Learned — Daybound
 > Entries dated ≤ 2026-12-16 are compressed one-liners; full narratives in dev-docs/lessons-archive.md.
 
+### 2026-12-18 — booking.css has its own radii; a look token alone does not reach them
+Onboarding's "Round" corners set `--pu-radius` to 22px, yet the preview's time slots stayed at 10px: pt11's `assets/daybound/booking.css` hard-codes slot, list and card radii. They now read `--pu-corner`, `--pu-corner-lg` and `--pu-corner-card` (today's values as fallbacks). Check a look change with `getComputedStyle` on a real slot, not only the token's value.
+
 ### 2026-12-17 — Push to GitHub before every Cloudflare deploy; never deploy unpushed code
 `wrangler deploy` sends local files straight to Cloudflare, so daybound.co ran merged pt9–pt12 code while origin/main was still 84d07ee, 89 commits behind, and the only copy of the live code was on one laptop. Order is local commit → `git push origin` → check HEAD equals origin → migrate → deploy (CLAUDE.md "Deploy").
 
