@@ -202,6 +202,17 @@ Not gaps: Calendly also has no email alert when a calendar disconnects, no iClou
   - Migration 0031 gained `detected_checked_at` (edited in place: 0031 has not left this branch).
 - **Proof:** root typecheck clean, 1,763 tests pass (+8: 2 core, 6 Workers); cli typecheck clean, 43 pass, build OK; local D1 re-migrated.
 
+### 2026-12-21 — Claude (merge with Jarek's pt13 + trial sign-in)
+
+- **State:** merged and fixed, local only (not pushed, not deployed)
+- **Changed:**
+  - `ff46475` merges `origin/feat/pt13-DBA_App_UX_Fixes` (4 commits, dashboard redesign, sign-in layout, onboarding at `/dashboard/welcome`, insights fix, migrations 0029 + 0030). No conflicts: git merged every file on its own; our hooks (holiday card on the Calendars page, holiday routes, detection on connect/save/disconnect, why-not-offered link) are intact.
+  - `5b000dc` trial sign-in: "Start 14-day trial" → `/signup` → `/login?trial=1`. Signed out: heading "Start your 14-day trial", the email link creates the account (sign-ups closed: "New accounts are by invitation at the moment"), a card comes next, nothing is charged for 14 days. Signed in: straight to the plan page. The chosen plan stays in its cookie.
+- **Proof:** root typecheck clean, 1,932 tests pass (96 files); cli typecheck clean, 43 pass, build OK. Fresh local D1 applies 0029 → 0030 → 0031 in order. Staging dry-run bundle 2,666 KB gzip. Dev server checked with curl after an email sign-in: `/login`, `/dashboard`, `/dashboard/welcome`, Calendars page with the holiday card ("Detected from the time zone of your working hours (Europe/London)"), `/dashboard/why-not-offered` (28.12.2026: 0 of 16, Boxing Day substitute; 29.12: 16 of 16), the public booking page (28.12 closed, 29.12 open), every dashboard link from the overview → 200.
+- **Trial path (tested end to end):** button → trial sign-in page → email link → `/dashboard/welcome` → the plan gate sends a host with no plan to `/dashboard/billing/plan` → the homepage's plan is preselected. The trial is not lost.
+- **Open for Behrad (found, not changed):** with payments on, a new host meets the plan page BEFORE onboarding (the plan gate blocks `/dashboard/welcome` until there is a plan), and after the card `/dashboard/billing/done` goes to Settings → Billing, not onboarding. Onboarding then only appears at the next sign-in. Which comes first, onboarding or the card, is a product call.
+- **Next:** Behrad's call above; push and staging when he says go.
+
 ## Lessons
 
 None yet.
