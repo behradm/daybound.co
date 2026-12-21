@@ -349,7 +349,7 @@ export function loginPage(d: LoginPageData): string {
       <p data-trial>${d.signupsOpen
         ? 'We&rsquo;ll email you a one-time link. It creates your account, or signs you in if you already have one.'
         : 'New accounts are by invitation at the moment. If you have an account, we&rsquo;ll email you a one-time sign-in link.'
-      } Next you add a card. Your first plan starts with 14 days free; nothing is charged before they end.</p>`
+      } First you design your booking page, then you pick a plan. Your first plan starts with 14 days free; nothing is charged before they end.</p>`
     : d.again
     ? `<h1>Confirm it&rsquo;s you</h1>
       <p data-again>This step needs a sign-in from the last 15 minutes. Sign in again and you&rsquo;ll come straight back to finish.</p>`

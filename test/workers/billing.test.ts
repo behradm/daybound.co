@@ -246,17 +246,21 @@ describe('the homepage and /signup with billing on', () => {
     expect((await get(on, '/dashboard/billing/plan?plan=yearly')).headers.get('location')).toBe('/login')
   })
 
-  it('signed out, the sign-in page speaks of the trial; signed in, it goes straight to the plan (pt14)', async () => {
+  it('signed out, the sign-in page speaks of the trial; signed in, onboarding first, then the plan (pt14)', async () => {
     const page = await (await get(on, '/login?trial=1&plan=yearly')).text()
     expect(page).toContain('<h1>Start your 14-day trial</h1>')
     expect(page).toContain('It creates your account, or signs you in if you already have one.')
-    expect(page).toContain('Next you add a card. Your first plan starts with 14 days free; nothing is charged before they end.')
+    expect(page).toContain('First you design your booking page, then you pick a plan. Your first plan starts with 14 days free; nothing is charged before they end.')
     expect(page).not.toContain('<h1>Sign in')
     // A plain /login is unchanged.
     expect(await (await get(on, '/login')).text()).not.toContain('Start your 14-day trial')
-    const who = await as(NEWBIE.id)
-    const res = await get(on, '/login?trial=1&plan=yearly', who.cookie)
-    expect(res.headers.get('location')).toBe('/dashboard/billing/plan?plan=yearly')
+    // Not onboarded yet: onboarding first.
+    const fresh = await as(NEWBIE.id)
+    expect((await get(on, '/login?trial=1&plan=yearly', fresh.cookie)).headers.get('location')).toBe('/dashboard/welcome')
+    // Onboarded: straight on to the plan.
+    await db.prepare('UPDATE users SET onboarded_at = ? WHERE id = ?').bind(clock, TRIAL.id).run()
+    const done = await as(TRIAL.id)
+    expect((await get(on, '/login?trial=1&plan=yearly', done.cookie)).headers.get('location')).toBe('/dashboard/billing/plan?plan=yearly')
   })
 
   it('with sign-ups closed the trial page stays honest', async () => {
@@ -268,36 +272,102 @@ describe('the homepage and /signup with billing on', () => {
     expect(page).not.toContain('It creates your account')
   })
 
-  it('the whole trial path: button, email link, onboarding, and the chosen plan is still there (pt14)', async () => {
-    const address = 'trial-path@example.test'
-    // 1. "Start 14-day trial" (yearly) on the homepage.
+})
+
+describe('a new account: design the page, then pick the plan, then in (pt14, Behrad 21.12.2026)', () => {
+  const profile = { name: 'Nora Newcomer', job_title: 'Founder', company: 'Nora Studio', company_url: '', profile_description: '', accent: '#e4572e', preset: 'dune', tint: '#e4572e' }
+
+  /** "Start 14-day trial" (yearly) to a signed-in browser: the session and plan cookies together. */
+  async function signUp(address: string): Promise<{ browser: string; csrf: string; userId: string }> {
     const signup = await get(on, '/signup?plan=yearly')
     const planCookie = (signup.headers.get('set-cookie') ?? '').split(';')[0]!
     expect(planCookie).toBe('daybound_plan=yearly')
     expect(signup.headers.get('location')).toBe('/login?trial=1&plan=yearly')
-    // 2. The trial sign-in page; the email link is asked for.
-    expect(await (await get(on, '/login?trial=1&plan=yearly', planCookie)).text()).toContain('Start your 14-day trial')
-    const sent = await post(on, '/login', { email: address, tz: 'Europe/Berlin' }, planCookie)
-    expect(await sent.text()).toContain('Check your inbox')
+    expect(await (await post(on, '/login', { email: address, tz: 'Europe/Berlin' }, planCookie)).text()).toContain('Check your inbox')
     const mail = emails.sent.filter((m) => m.to === address).at(-1)!
     const token = decodeURIComponent(/\/auth\/callback\?token=([^"\s<&]+)/.exec(mail.text ?? mail.html)![1]!)
-    // 3. The link creates the account and signs in; a new account goes to onboarding first.
     const signedIn = await redeemLink(on, BASE, token)
-    expect(signedIn.status).toBe(302)
+    // A new account goes to onboarding first.
     expect(signedIn.headers.get('location')).toBe('/dashboard/welcome')
     const session = (signedIn.headers.getSetCookie?.() ?? [signedIn.headers.get('set-cookie') ?? ''])
       .map((c) => c.split(';')[0]!)
       .find((c) => c.startsWith(SESSION_COOKIE_NAME))!
-    expect(session).toBeTruthy()
     const browser = `${session}; ${planCookie}`
-    // 4. Onboarding does not swallow the trial: with no plan yet, the plan page comes first ...
     const welcome = await get(on, '/dashboard/welcome', browser)
-    expect(welcome.status).toBe(302)
-    expect(welcome.headers.get('location')).toBe('/dashboard/billing/plan')
-    // ... and it still has the yearly plan chosen on the homepage, from the cookie.
-    const plan = await get(on, '/dashboard/billing/plan', browser)
-    expect(plan.status).toBe(200)
-    expect(await plan.text()).toContain(`<section class="pu-card" data-preferred aria-labelledby="plan-yearly">`)
+    expect(welcome.status).toBe(200)
+    const html = await welcome.text()
+    const csrf = /name="csrf" value="([^"]+)"/.exec(html)![1]!
+    const userId = (await db.prepare('SELECT id FROM users WHERE email = ?').bind(address).first<{ id: string }>())!.id
+    return { browser, csrf, userId }
+  }
+
+  const planPreselected = (html: string) => html.includes('<section class="pu-card" data-preferred aria-labelledby="plan-yearly">')
+
+  it('full path: onboarding (all of it, previews included), then the plan with the homepage choice, then Checkout, then the dashboard', async () => {
+    const { browser, csrf, userId } = await signUp('nora@example.test')
+    // Every onboarding step works before there is a plan.
+    expect((await get(on, '/dashboard/welcome/preview', browser)).status).toBe(200)
+    expect((await get(on, '/dashboard/welcome/backdrops.css', browser)).status).toBe(200)
+    // Before finishing, the rest of the dashboard still waits for the plan.
+    expect((await get(on, '/dashboard', browser)).headers.get('location')).toBe('/dashboard/billing/plan')
+    // Finish onboarding: the success page is replaced by the plan page.
+    const finished = await post(on, '/dashboard/welcome', { csrf, ...profile, how: 'link' }, browser)
+    expect(finished.status).toBe(303)
+    const next = await get(on, finished.headers.get('location')!, browser)
+    expect(next.headers.get('location')).toBe('/dashboard/billing/plan')
+    // Onboarding is closed now; the plan page shows the trial promise and the homepage's plan.
+    expect((await get(on, '/dashboard/welcome', browser)).headers.get('location')).toBe('/dashboard/billing/plan')
+    const plan = await (await get(on, '/dashboard/billing/plan', browser)).text()
+    expect(planPreselected(plan)).toBe(true)
+    expect(plan).toContain('Start 14-day free trial')
+    expect(plan).toContain('<strong>14 days free.</strong> You can cancel at any time')
+    expect(plan).toContain('Cancel during the 14 free days and nothing is charged.')
+    // Checkout, back from Stripe: into the dashboard overview.
+    stripe.sub('sub_nora', { user: userId, status: 'trialing', qty: 1, interval: 'year', trialEnd: Math.floor((clock + 14 * DAY) / 1000) })
+    stripe.sessions.set('cs_test_nora', { id: 'cs_test_nora', url: null, client_reference_id: userId, customer: 'cus_sub_nora', subscription: 'sub_nora', status: 'complete', mode: 'subscription' })
+    const back = await get(on, '/dashboard/billing/done?session_id=cs_test_nora', browser)
+    expect(back.headers.get('location')).toBe('/dashboard?started=1')
+    const overview = await get(on, '/dashboard?started=1', browser)
+    expect(overview.status).toBe(200)
+    expect(await overview.text()).toContain('Thank you — your plan is set up.')
+  })
+
+  it('"Skip for now" lands on the plan page, not past it, with the plan still chosen', async () => {
+    const { browser, csrf } = await signUp('sam-skip@example.test')
+    const skipped = await post(on, '/dashboard/welcome/skip', { csrf }, browser)
+    expect(skipped.headers.get('location')).toBe('/dashboard')
+    expect((await get(on, '/dashboard', browser)).headers.get('location')).toBe('/dashboard/billing/plan')
+    expect(planPreselected(await (await get(on, '/dashboard/billing/plan', browser)).text())).toBe(true)
+  })
+
+  it('an account that had a plan before: no free-days promise on the plan page', async () => {
+    const who = await as(LAPSED.id)
+    const plan = await (await get(on, '/dashboard/billing/plan', who.cookie)).text()
+    expect(plan).toContain('Continue to payment')
+    expect(plan).not.toContain('days free')
+    expect(plan).not.toContain('free trial')
+    expect(plan).not.toContain('data-trial-promise')
+  })
+
+  it('an exempt account (free forever) gets onboarding as built, and never the plan page', async () => {
+    await db.prepare('UPDATE users SET onboarded_at = NULL WHERE id = ?').bind(FREE.id).run()
+    const who = await as(FREE.id)
+    expect((await get(on, '/dashboard/welcome', who.cookie)).status).toBe(200)
+    const skipped = await post(on, '/dashboard/welcome/skip', { csrf: who.csrf }, who.cookie)
+    expect(skipped.headers.get('location')).toBe('/dashboard')
+    expect((await get(on, '/dashboard', who.cookie)).status).toBe(200)
+    expect((await get(on, '/dashboard/welcome/done', who.cookie)).status).toBe(200)
+  })
+
+  it('billing off (production today): onboarding as built, success page included, no plan page', async () => {
+    const who = await as(NEWBIE.id)
+    await db.prepare('UPDATE users SET onboarded_at = NULL WHERE id = ?').bind(NEWBIE.id).run()
+    for (const app of [off, switchedOff]) {
+      expect((await get(app, '/dashboard/welcome', who.cookie)).status).toBe(200)
+      expect((await get(app, '/dashboard/welcome/done', who.cookie)).status).toBe(200)
+      expect((await get(app, '/dashboard', who.cookie)).status).toBe(200)
+      expect((await get(app, '/dashboard/billing/plan', who.cookie)).headers.get('location')).toBe('/dashboard')
+    }
   })
 })
 
@@ -472,8 +542,9 @@ describe('the plan gate', () => {
     stripe.sub('sub_gated', { user: 'usr_bill_gated', status: 'trialing', qty: 3, interval: 'year', trialEnd: Math.floor((clock + 14 * DAY) / 1000) })
     stripe.sessions.set('cs_test_done', { id: 'cs_test_done', url: null, client_reference_id: 'usr_bill_gated', customer: 'cus_sub_gated', subscription: 'sub_gated', status: 'complete', mode: 'subscription' })
     const res = await get(on, '/dashboard/billing/done?session_id=cs_test_done', who.cookie)
-    expect(res.headers.get('location')).toBe('/dashboard/settings/billing?started=1')
+    expect(res.headers.get('location')).toBe('/dashboard?started=1')
     expect((await get(on, '/dashboard', who.cookie)).status).toBe(200)
+    expect(await (await get(on, '/dashboard?started=1', who.cookie)).text()).toContain('Thank you — your plan is set up.')
     const billing = await (await get(on, '/dashboard/settings/billing?started=1', who.cookie)).text()
     expect(billing).toContain('Thank you — your plan is set up.')
     expect(billing).toContain('Yearly')

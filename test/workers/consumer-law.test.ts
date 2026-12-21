@@ -434,7 +434,7 @@ describe('§ 312f: the order confirmation email', () => {
     expect((await webhook(on, 'checkout.session.completed', { id: session, mode: 'subscription', subscription: 'sub_cl_buyer', client_reference_id: BUYER.id })).status).toBe(200)
     // The customer comes back from the payment page afterwards: no second email.
     const who = await as(BUYER.id)
-    expect((await get(on, `/dashboard/billing/done?session_id=${session}`, who.cookie)).headers.get('location')).toBe('/dashboard/settings/billing?started=1')
+    expect((await get(on, `/dashboard/billing/done?session_id=${session}`, who.cookie)).headers.get('location')).toBe('/dashboard?started=1')
     // And a replayed webhook with a new event id: still no second email.
     await webhook(on, 'checkout.session.completed', { id: session, mode: 'subscription', subscription: 'sub_cl_buyer', client_reference_id: BUYER.id })
     const mails = mailsTo(BUYER.email, from)

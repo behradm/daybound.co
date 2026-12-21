@@ -183,6 +183,20 @@ export interface BillingRouteDeps {
 /** What an account without a plan may still open: billing, Settings (incl. delete account and export), team invitations. */
 const OPEN_WITHOUT_PLAN = [/^\/dashboard\/billing(\/|$)/, /^\/dashboard\/settings(\/|$)/, /^\/dashboard\/invite(\/|$)/]
 
+/**
+ * Onboarding comes BEFORE the plan for a new account (pt14, Behrad
+ * 21.12.2026: "We get them to design their calendar. Then we ask them to
+ * pick their plan."). Open while the account has not finished or skipped
+ * it; finishing or skipping (onboarded_at set) closes these and the plan
+ * page comes next. The success page (/dashboard/welcome/done) is not here:
+ * with no plan the booking link it shows is not taking bookings yet, so the
+ * plan page replaces it.
+ */
+const ONBOARDING_BEFORE_PLAN = /^\/dashboard\/welcome(\/(?:skip|image|brand|preview|site|backdrops\.css))?$/
+
+/** The overview's note after Checkout (the Settings page shows its own). */
+const STARTED_NOTICE = 'Thank you — your plan is set up. We have emailed you the order confirmation with the terms.'
+
 /** The notice after Settings → Billing → "Cancel plan". */
 function cancelNotice(state: string | undefined, email: string): { notice: string } | Record<string, never> {
   if (state === 'sent') return { notice: `Check your inbox: we have sent a link to ${email}. Your plan changes only when you confirm there.` }
@@ -232,11 +246,15 @@ export function mountBillingRoutes(dashboardApp: Hono<any>, deps: BillingRouteDe
     if (!auth) return next() // requireSession sends them to /login
     const standing = await standingFor(billing, auth.user)
 
-    if (standing.kind === 'none' && !OPEN_WITHOUT_PLAN.some((re) => re.test(path))) {
+    const onboarding = auth.user.onboardedAt == null && ONBOARDING_BEFORE_PLAN.test(path)
+    if (standing.kind === 'none' && !onboarding && !OPEN_WITHOUT_PLAN.some((re) => re.test(path))) {
       return c.redirect('/dashboard/billing/plan', c.req.method === 'GET' ? 302 : 303)
     }
     await next()
     if (c.req.method !== 'GET') return
+    if (path === '/dashboard' && c.req.query('started') === '1' && standing.kind === 'paying') {
+      await injectAfter(c, '<main id="workspace" tabindex="-1">', `<div role="status" class="pu-notice" style="margin:0 0 1.25rem" data-billing-started><p style="margin:0">${STARTED_NOTICE}</p></div>`)
+    }
     if (standing.kind === 'paying' && standing.record.status === 'past_due') {
       await injectAfter(c, '<main id="workspace" tabindex="-1">', pastDueBanner(auth.csrf))
     }
@@ -412,7 +430,8 @@ export function mountBillingRoutes(dashboardApp: Hono<any>, deps: BillingRouteDe
       }
     }
     c.header('set-cookie', `${PLAN_COOKIE}=; Path=/; Max-Age=0`)
-    return c.redirect('/dashboard/settings/billing?started=1', 302)
+    // Into the dashboard (pt14, Behrad: "we get their payment, then they go in").
+    return c.redirect('/dashboard?started=1', 302)
   })
 
   // "Cancel plan": the public form's first step for the account's own
@@ -503,7 +522,7 @@ export function mountBillingRoutes(dashboardApp: Hono<any>, deps: BillingRouteDe
         standing,
         record,
         ...(c.req.query('started') === '1' && standing.kind === 'paying'
-          ? { notice: 'Thank you — your plan is set up. We have emailed you the order confirmation with the terms.' }
+          ? { notice: STARTED_NOTICE }
           : c.req.query('resumed') === '1' && standing.kind === 'paying' && !standing.record.cancelAtPeriodEnd
             ? { notice: 'Your plan carries on. Nothing else changes.' }
             : c.req.query('resume') === 'failed'

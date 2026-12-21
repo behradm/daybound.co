@@ -44,8 +44,21 @@ function planCard(d: ChoosePlanData, period: BillingPeriod): string {
       <input id="people-${period}" name="people" type="number" min="1" max="999" step="1" placeholder=" " value="${d.people}" inputmode="numeric" style="max-width:7rem">
       <p class="pu-muted" style="font-size:.8125rem">You see everything again, with the price, before you order on the next page.</p>
       <button class="pu-btn" type="submit">${d.trial ? `Start ${TRIAL_DAYS}-day free trial` : 'Continue to payment'}</button>
+      ${d.trial ? trialPromise() : ''}
     </form>
   </section>`
+}
+
+/**
+ * Beside the trial button (pt14, Behrad: "it says 14 days for free. You can
+ * cancel at any time"). True to how cancelling works here: "Cancel plan" in
+ * Settings → Billing (or the public cancel page) sends a link to confirm by
+ * email; the plan then runs to the end of the current period, which during
+ * the trial is the trial's last day, so nothing is charged. Only for an
+ * account that gets the trial: no free-days promise to anyone else.
+ */
+function trialPromise(): string {
+  return `<p class="pu-muted" style="font-size:.8125rem;margin:.5rem 0 0" data-trial-promise><strong>${TRIAL_DAYS} days free.</strong> You can cancel at any time: choose &ldquo;Cancel plan&rdquo; in Settings &rarr; Billing and confirm in the email we send. Cancel during the ${TRIAL_DAYS} free days and nothing is charged.</p>`
 }
 
 export function choosePlanPage(d: ChoosePlanData): string {

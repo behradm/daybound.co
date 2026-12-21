@@ -414,11 +414,14 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       flowCookie(reauthReturnCookie, target ?? '', target ? REAUTH_RETURN_TTL_S : 0, secureCookies),
     )
     // pt14: "Start 14-day trial" (/signup) comes through here. Signed in
-    // already, straight on to the plan page; signed out, the page says the
-    // link leads to the trial. The chosen plan waits in its cookie (set at
+    // already, on to onboarding (if not done) or the plan page; signed out,
+    // the page says the link leads to the trial. The chosen plan waits in its cookie (set at
     // /signup) through the email sign-in and any onboarding.
     if (!again && c.req.query('trial') === '1') {
-      if (await currentSession(c)) {
+      const auth = await currentSession(c)
+      if (auth) {
+        // Onboarding first, then the plan (pt14, Behrad 21.12.2026).
+        if (auth.user.onboardedAt == null) return c.redirect('/dashboard/welcome', 302)
         const plan = c.req.query('plan')
         return c.redirect(`/dashboard/billing/plan${plan === 'monthly' || plan === 'yearly' ? `?plan=${plan}` : ''}`, 302)
       }
