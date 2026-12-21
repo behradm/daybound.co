@@ -100,6 +100,7 @@ import { changeBookingHosts } from '../core/domain/booking-hosts.js'
 import { saveCalendarConnection } from './calendar-connect.js'
 import { insightsPage } from './pages/insights.js'
 import { mountPollDashboard } from './poll-routes.js'
+import { holidaySectionFor, mountHolidayDashboard } from './holiday-routes.js'
 import { mountAccountRoutes } from './account-routes.js'
 import { mountPasskeyRoutes } from './passkey-routes.js'
 import { accessWords, sendAccountChangeAlert } from './security-alerts.js'
@@ -2499,6 +2500,9 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       const { calendars, problem } = await listCalendarsSafely(connection)
       views.push({ connection, calendars, ...(problem ? { problem } : {}) })
     }
+    const holidaySection = await holidaySectionFor(
+      ports, c.get('repos'), user, c.get('csrf'), views.map((v) => v.calendars), c.req.query('holidays') === 'saved',
+    )
 
     return c.html(
       connectionsPage({
@@ -2508,6 +2512,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         emailDelivery,
         ...(emailProblem ? { emailProblem } : {}),
         connections: views,
+        holidaySection,
         availableProviders: ports.calendars.available(),
         ...(c.req.query('connected') ? { notice: 'Calendar connected.' } : {}),
       }),
@@ -3495,6 +3500,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
    * Bookings come from D1; views from the insights port when it can read.
    */
   mountPollDashboard(app, { ports, slots, requireSession, csrfOk, csrfRejected, advanceBookmark, notFound })
+  mountHolidayDashboard(app, { ports, requireSession, csrfOk, csrfRejected, advanceBookmark })
 
   app.get('/dashboard/insights', requireSession, async (c) => {
     const repos = c.get('repos')

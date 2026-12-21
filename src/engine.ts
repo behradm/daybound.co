@@ -9,12 +9,13 @@
 
 import type { EnginePorts, Repositories, RequestScope } from './ports.js'
 import { buildRouter } from './http/router.js'
-import { bookingFootprint, computeSlots, type HostAvailabilityInput } from './core/slots/engine.js'
-import type { EventType, Interval, Schedule, Slot, User } from './core/domain/types.js'
+import { bookingFootprint, computeSlots, explainDay, type DayExplanation, type HostAvailabilityInput } from './core/slots/engine.js'
+import type { CalendarConnection, EventType, Interval, Schedule, Slot, User } from './core/domain/types.js'
 import { combineBusy, partitionConnections } from './core/domain/booking-service.js'
 import { hostSettings } from './core/domain/hosts.js'
 import { localDateString, localTimeToInstant } from './core/time/zone.js'
 import { needsReconnect } from './adapters/oauth.js'
+import { closedHolidayDates, DEFAULT_HOLIDAY_SETTINGS, type HolidaySettings } from './core/holidays/holidays.js'
 
 export interface Engine {
   fetch(request: Request, env: unknown, ctx: ExecutionContext): Promise<Response>
@@ -66,11 +67,38 @@ export async function resolveSchedule(
   repos: Repositories,
   userId: string,
   scheduleId: string | null,
+  /** The clock, for which years of public holidays to attach. */
+  now: number,
 ): Promise<Schedule | null> {
-  if (!scheduleId) return repos.availability.forUser(userId)
-  const assigned = await repos.availability.byId(userId, scheduleId)
-  return assigned ?? repos.availability.forUser(userId)
+  const [schedule, holidaySettings] = await Promise.all([
+    (async () => {
+      if (!scheduleId) return repos.availability.forUser(userId)
+      const assigned = await repos.availability.byId(userId, scheduleId)
+      return assigned ?? repos.availability.forUser(userId)
+    })(),
+    repos.holidays.forUser(userId),
+  ])
+  if (!schedule) return null
+  return withHolidays(schedule, holidaySettings ?? DEFAULT_HOLIDAY_SETTINGS, now)
 }
+
+/**
+ * Attach the host's public holidays (pt13) to the schedule the slot engine
+ * reads. Here, and only here, because both the listing and the commit-time
+ * re-check resolve availability through `resolveSchedule` — a holiday can
+ * never be hidden from the page yet still bookable through the API, or the
+ * other way round. Covers the furthest a booking horizon can reach
+ * (`maxHorizonDays` is capped at 730) plus a margin on each side.
+ */
+export function withHolidays(schedule: Schedule, settings: HolidaySettings, now: number): Schedule {
+  const from = localDateString(now - 2 * DAY, schedule.timezone)
+  const to = localDateString(now + HOLIDAY_REACH_DAYS * DAY, schedule.timezone)
+  const holidays = closedHolidayDates(settings, schedule.timezone, from, to)
+  return holidays.length === 0 ? schedule : { ...schedule, holidays }
+}
+
+const DAY = 86_400_000
+const HOLIDAY_REACH_DAYS = 735
 
 /**
  * Assembling a host's availability picture.
@@ -115,35 +143,120 @@ export function createSlotService(ports: EnginePorts): SlotService {
       // hosts the sequential version costs N x (availability + connections)
       // round trips, and round-trip count is what the latency budget is spent
       // on (ADR-0007, and the measurement in EventTypeRepository).
-      const built: Array<HostAvailabilityInput | null> = await Promise.all(
-        hostUsers.map(async (user) => {
-          // A team host's per-event schedule (event_type_hosts) wins over
-          // the event type's own scheduleId, which is only ever set for a
-          // personal event type anyway; both fall through to the default.
-          const own = settings.get(user.id)
-          const [availability, external] = await Promise.all([
-            resolveSchedule(repos, user.id, own?.scheduleId ?? eventType.scheduleId),
-            externalBusyFor(ports, repos, user.id, busyRange),
-          ])
-          if (!availability) return null
-          const perDay = await perDayCounts(repos, user, range, eventType, availability.timezone)
-          return {
-            hostUserId: user.id,
-            required: own?.required ?? true,
-            availability,
-            busy: combineBusy(
-              busyByHost.get(user.id) ?? [],
-              holdsByHost.get(user.id) ?? [],
-              external,
-            ),
-            bookingsPerLocalDate: perDay,
-          }
-        }),
+      const built = await Promise.all(
+        hostUsers.map((user) =>
+          assembleHostInput(ports, repos, {
+            eventType, user, range, busyRange, settings,
+            bookings: busyByHost.get(user.id) ?? [],
+            holds: holdsByHost.get(user.id) ?? [],
+          }),
+        ),
       )
-      const hosts = built.filter((h): h is HostAvailabilityInput => h !== null)
+      const hosts = built.flatMap((b) => (b ? [b.input] : []))
 
       return computeSlots({ eventType, hosts, range, now: ports.clock.now() })
     },
+  }
+}
+
+/** The external part of a host's busy time, one entry per calendar read. */
+export interface CalendarBusy {
+  connection: CalendarConnection
+  busy: Interval[]
+  /** Set when the calendar could not be read this time. */
+  unreachable?: true
+}
+
+/**
+ * One host's slot-engine input for one event type — the ONLY place it is
+ * built, for the booking page, the API, the MCP tools, polls, and the
+ * "why isn't this time offered?" view alike. Returns the busy time split by
+ * where it came from as well, so the explanation can name the cause without a
+ * second, drift-prone assembly.
+ */
+async function assembleHostInput(
+  ports: EnginePorts,
+  repos: Repositories,
+  a: {
+    eventType: EventType
+    user: User
+    range: Interval
+    busyRange: Interval
+    settings: Awaited<ReturnType<typeof hostSettings>>
+    /** Daybound's own booked 5-minute buckets (slot_locks), buffers included. */
+    bookings: number[]
+    /** Buckets other guests are holding while they fill in the form. */
+    holds: number[]
+  },
+): Promise<{ input: HostAvailabilityInput; calendars: CalendarBusy[]; bookings: Interval[]; holds: Interval[] } | null> {
+  const { eventType, user } = a
+  // A team host's per-event schedule (event_type_hosts) wins over
+  // the event type's own scheduleId, which is only ever set for a
+  // personal event type anyway; both fall through to the default.
+  const own = a.settings.get(user.id)
+  const [availability, calendars] = await Promise.all([
+    resolveSchedule(repos, user.id, own?.scheduleId ?? eventType.scheduleId, ports.clock.now()),
+    externalBusyByCalendar(ports, repos, user.id, a.busyRange),
+  ])
+  if (!availability) return null
+  const perDay = await perDayCounts(repos, user, a.range, eventType, availability.timezone)
+  return {
+    input: {
+      hostUserId: user.id,
+      required: own?.required ?? true,
+      availability,
+      busy: combineBusy(a.bookings, a.holds, calendars.flatMap((c) => c.busy)),
+      bookingsPerLocalDate: perDay,
+    },
+    calendars,
+    bookings: combineBusy(a.bookings, [], []),
+    holds: combineBusy([], a.holds, []),
+  }
+}
+
+/** Everything the explanation view needs for one host on one host-local date. */
+export interface HostDayExplanation {
+  explanation: DayExplanation
+  calendars: CalendarBusy[]
+  bookings: Interval[]
+  holds: Interval[]
+  timezone: string
+}
+
+/**
+ * "Why isn't this time offered?" (pt13) for the signed-in host on one date of
+ * one event type they host. Reads exactly what the booking page reads (same
+ * assembly, same busy range rule, same cache) and explains with the engine's
+ * own per-candidate checks (`explainDay`).
+ */
+export async function explainHostDay(
+  ports: EnginePorts,
+  input: { eventType: EventType; user: User; date: string; scope?: RequestScope },
+): Promise<HostDayExplanation | null> {
+  const repos = ports.repositories(input.scope ?? { consistency: 'unconstrained' })
+  const { eventType, user } = input
+  const settings = await hostSettings(repos, eventType)
+  // The day is in the HOST's zone: resolve the schedule first for it.
+  const schedule = await resolveSchedule(repos, user.id, settings.get(user.id)?.scheduleId ?? eventType.scheduleId, ports.clock.now())
+  if (!schedule) return null
+  const range = dayRange(input.date, schedule.timezone)
+  const busyRange = bookingFootprint(range.start, range.end + eventType.durationMinutes * 60_000, eventType)
+  const [busyByHost, holdsByHost] = await Promise.all([
+    repos.slotLocks.busyBuckets([user.id], busyRange),
+    repos.slotLocks.activeHolds([user.id], busyRange, ports.clock.now()),
+  ])
+  const built = await assembleHostInput(ports, repos, {
+    eventType, user, range, busyRange, settings,
+    bookings: busyByHost.get(user.id) ?? [],
+    holds: holdsByHost.get(user.id) ?? [],
+  })
+  if (!built) return null
+  return {
+    explanation: explainDay({ eventType, host: built.input, date: input.date, now: ports.clock.now() }),
+    calendars: built.calendars,
+    bookings: built.bookings,
+    holds: built.holds,
+    timezone: built.input.availability.timezone,
   }
 }
 
@@ -156,22 +269,22 @@ export function createSlotService(ports: EnginePorts): SlotService {
  * it, so the failure mode is a rare 409 rather than a booking page that breaks
  * whenever Google has a bad minute.
  */
-async function externalBusyFor(
+async function externalBusyByCalendar(
   ports: EnginePorts,
   repos: ReturnType<EnginePorts['repositories']>,
   userId: string,
   range: Interval,
-): Promise<Interval[]> {
+): Promise<CalendarBusy[]> {
   const connections = await repos.connections.listForUser(userId)
   const { read } = partitionConnections(connections)
   if (read.length === 0) return []
 
-  const out: Interval[] = []
+  const out: CalendarBusy[] = []
   for (const conn of read) {
     const key = `fb:${conn.id}:${range.start}:${range.end}`
     const cached = await ports.cache.get<Interval[]>(key)
     if (cached) {
-      out.push(...cached)
+      out.push({ connection: conn, busy: cached })
       continue
     }
     try {
@@ -179,7 +292,7 @@ async function externalBusyFor(
       const busy = await provider.getBusy(conn, range)
       // 60 s TTL — the spec's number, and also KV's own minimum.
       await ports.cache.put(key, busy, 60)
-      out.push(...busy)
+      out.push({ connection: conn, busy })
     } catch (err) {
       // Degrade to "no known busy time" rather than failing the page — but a
       // REVOKED grant must be recorded, or conflict checking silently switches
@@ -188,6 +301,7 @@ async function externalBusyFor(
       if (needsReconnect(err)) {
         await repos.connections.updateSyncStatus(conn.id, 'needs_reconnect').catch(() => {})
       }
+      out.push({ connection: conn, busy: [], unreachable: true })
     }
   }
   return out

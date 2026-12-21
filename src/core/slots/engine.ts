@@ -95,29 +95,54 @@ export function freeIntervalsForHost(
 ): Interval[] {
   const { availability } = host
   const tz = availability.timezone
-  const overrides = new Map(availability.overrides.map((o) => [o.date, o.windows]))
+  const plan = dayPlanner(availability)
 
   // Widen by a day on each side: a host-local day can start before the range
   // begins (or end after it finishes) and still contribute overlapping time.
   const dates = localDatesBetween(range.start - DAY, range.end + DAY, tz)
 
   const windows: Interval[] = []
-  for (const date of dates) {
-    // A date override replaces the whole day, including replacing it with none.
-    const dayWindows: DayWindow[] = overrides.has(date)
-      ? overrides.get(date)!
-      : (availability.weekly[dayOfWeek(date)] ?? [])
-
-    for (const w of dayWindows) {
-      if (w.endMinute <= w.startMinute) continue
-      const start = localTimeToInstant(date, w.startMinute, tz)
-      const end = localTimeToInstant(date, w.endMinute, tz)
-      // Clamping a gap can collapse a window to nothing (ADR-0004 §2).
-      if (end > start) windows.push({ start, end })
-    }
-  }
+  for (const date of dates) windows.push(...dayWindowsToIntervals(date, plan(date).windows, tz))
 
   return mergeIntervals(windows)
+}
+
+/** Why a host-local date has the hours it has. */
+export type DaySource =
+  | { kind: 'weekly' }
+  | { kind: 'override' }
+  | { kind: 'holiday'; name: string }
+
+/**
+ * The ONE rule for which hours a host-local date has, shared by the slot
+ * generator above and the "why isn't this time offered?" explanation below,
+ * so the two can never disagree:
+ *   1. a date override replaces the whole day (including with none) — the
+ *      host set those hours for that exact date on purpose;
+ *   2. otherwise a public holiday (pt13) closes the day;
+ *   3. otherwise the weekly hours for that weekday.
+ */
+export function dayPlanner(availability: Availability): (date: string) => { windows: DayWindow[]; source: DaySource } {
+  const overrides = new Map(availability.overrides.map((o) => [o.date, o.windows]))
+  const holidays = new Map((availability.holidays ?? []).map((h) => [h.date, h.name]))
+  return (date) => {
+    if (overrides.has(date)) return { windows: overrides.get(date)!, source: { kind: 'override' } }
+    const holiday = holidays.get(date)
+    if (holiday !== undefined) return { windows: [], source: { kind: 'holiday', name: holiday } }
+    return { windows: availability.weekly[dayOfWeek(date)] ?? [], source: { kind: 'weekly' } }
+  }
+}
+
+function dayWindowsToIntervals(date: string, dayWindows: DayWindow[], tz: string): Interval[] {
+  const out: Interval[] = []
+  for (const w of dayWindows) {
+    if (w.endMinute <= w.startMinute) continue
+    const start = localTimeToInstant(date, w.startMinute, tz)
+    const end = localTimeToInstant(date, w.endMinute, tz)
+    // Clamping a gap can collapse a window to nothing (ADR-0004 §2).
+    if (end > start) out.push({ start, end })
+  }
+  return out
 }
 
 /**
@@ -231,24 +256,13 @@ export function computeSlots(query: SlotQuery): Slot[] {
   const byStart = new Map<number, Slot>()
   for (const host of query.hosts) {
     const windows = free.get(host.hostUserId) ?? []
-    const capMap = host.bookingsPerLocalDate
-    const tz = host.availability.timezone
     for (const window of windows) {
       for (const start of candidatesInWindow(window, durationMs, stepMs, bufferBeforeMs, bufferAfterMs)) {
         // Same rule as the collective branch: filter by range after
         // gridding the natural, busy-agnostic window, never before.
         if (start < range.start || start >= range.end) continue
-        if (start < earliest || start > latest) continue
-        if (et.maxPerDay != null && capMap) {
-          const used = capMap.get(localDateString(start, tz)) ?? 0
-          if (used >= et.maxPerDay) continue
-        }
+        if (hostCandidateBlock(host, et, start, now) !== null) continue
         const end = start + durationMs
-        // Busy time is a per-candidate filter, checked against this host's
-        // own busy set and this candidate's own buffered footprint — never
-        // an input to how the window was split or where the grid anchored.
-        const footprint = bookingFootprint(start, end, et)
-        if (overlapsAny(footprint, host.busy)) continue
         const existing = byStart.get(start)
         if (existing) {
           if (!existing.eligibleHostIds.includes(host.hostUserId)) {
@@ -266,6 +280,126 @@ export function computeSlots(query: SlotQuery): Slot[] {
   }
 
   return Array.from(byStart.values()).sort((a, b) => a.start - b.start)
+}
+
+/** Why one host cannot take one generated candidate, or null when they can. */
+export type CandidateBlock = 'min_notice' | 'beyond_horizon' | 'max_per_day' | 'busy'
+
+/**
+ * The per-candidate checks for one host, in the engine's order (ADR-0004 §3.6
+ * policy bounds, then the per-day cap, then busy time against the buffered
+ * footprint). `computeSlots` (personal and round-robin) uses exactly this, and
+ * so does the explanation view, so a reason shown to the host is the reason
+ * the engine applied — never a second copy of the rules.
+ */
+export function hostCandidateBlock(
+  host: HostAvailabilityInput,
+  et: EventType,
+  start: number,
+  now: number,
+): CandidateBlock | null {
+  if (start < now + et.minNoticeMinutes * MINUTE) return 'min_notice'
+  if (start > now + et.maxHorizonDays * DAY) return 'beyond_horizon'
+  if (et.maxPerDay != null && host.bookingsPerLocalDate) {
+    const used = host.bookingsPerLocalDate.get(localDateString(start, host.availability.timezone)) ?? 0
+    if (used >= et.maxPerDay) return 'max_per_day'
+  }
+  // Busy time is a per-candidate filter, checked against this host's own busy
+  // set and this candidate's own buffered footprint — never an input to how
+  // the window was split or where the grid anchored.
+  const footprint = bookingFootprint(start, start + et.durationMinutes * MINUTE, et)
+  if (overlapsAny(footprint, host.busy)) return 'busy'
+  return null
+}
+
+/** One candidate time of a host-local day, and whether the engine offers it. */
+export interface ExplainedCandidate {
+  start: number
+  end: number
+  /** Null = offered. */
+  block:
+    | CandidateBlock
+    | 'holiday'
+    | 'override'
+    | null
+  /** For `holiday`: the holiday's name. */
+  holidayName?: string
+}
+
+export interface DayExplanation {
+  date: string
+  source: DaySource
+  /** True when the weekly hours have no time on this weekday. */
+  notWorkingDay: boolean
+  candidates: ExplainedCandidate[]
+}
+
+/**
+ * "Why isn't this time offered?" for ONE host on ONE host-local date.
+ *
+ * Built from the same pieces as `computeSlots`: the same windows
+ * (`freeIntervalsForHost`, via `dayPlanner`), the same grid
+ * (`candidatesInWindow`), the same per-candidate checks
+ * (`hostCandidateBlock`). The times a normal weekday would have but a date
+ * override or a public holiday removed are listed too, labelled with that
+ * cause, so the host sees what they lost and why. A test pins the offered set
+ * to `computeSlots` for the same day.
+ */
+export function explainDay(input: {
+  eventType: EventType
+  host: HostAvailabilityInput
+  date: string
+  now: number
+}): DayExplanation {
+  const { eventType: et, host, date, now } = input
+  const tz = host.availability.timezone
+  const plan = dayPlanner(host.availability)(date)
+  const durationMs = et.durationMinutes * MINUTE
+  const stepMs = (et.slotIntervalMinutes ?? et.durationMinutes) * MINUTE
+  const bufferBeforeMs = et.bufferBeforeMinutes * MINUTE
+  const bufferAfterMs = et.bufferAfterMinutes * MINUTE
+  const day = { start: localTimeToInstant(date, 0, tz), end: localTimeToInstant(nextDate(date), 0, tz) }
+  const weeklyWindows = host.availability.weekly[dayOfWeek(date)] ?? []
+  const notWorkingDay = !weeklyWindows.some((w) => w.endMinute > w.startMinute)
+
+  const out = new Map<number, ExplainedCandidate>()
+  if (!et.active || durationMs <= 0 || stepMs <= 0) {
+    return { date, source: plan.source, notWorkingDay, candidates: [] }
+  }
+
+  // What the engine actually grids: the real windows around this day.
+  for (const window of freeIntervalsForHost(host, day)) {
+    for (const start of candidatesInWindow(window, durationMs, stepMs, bufferBeforeMs, bufferAfterMs)) {
+      if (start < day.start || start >= day.end) continue
+      out.set(start, { start, end: start + durationMs, block: hostCandidateBlock(host, et, start, now) })
+    }
+  }
+
+  // What a plain weekday would have had, when an override or holiday changed it.
+  if (plan.source.kind !== 'weekly') {
+    const usual = mergeIntervals(dayWindowsToIntervals(date, weeklyWindows, tz))
+    for (const window of usual) {
+      for (const start of candidatesInWindow(window, durationMs, stepMs, bufferBeforeMs, bufferAfterMs)) {
+        if (start < day.start || start >= day.end || out.has(start)) continue
+        out.set(start, plan.source.kind === 'holiday'
+          ? { start, end: start + durationMs, block: 'holiday', holidayName: plan.source.name }
+          : { start, end: start + durationMs, block: 'override' })
+      }
+    }
+  }
+
+  return {
+    date,
+    source: plan.source,
+    notWorkingDay,
+    candidates: Array.from(out.values()).sort((a, b) => a.start - b.start),
+  }
+}
+
+function nextDate(date: string): string {
+  const [y, m, d] = date.split('-').map(Number) as [number, number, number]
+  const t = new Date(Date.UTC(y, m - 1, d + 1))
+  return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(t.getUTCDate()).padStart(2, '0')}`
 }
 
 /** Collective: the cap applies to every participating host. */

@@ -2245,6 +2245,8 @@ export interface ConnectionView {
 
 export interface ConnectionsPageData extends DashboardChrome {
   connections: ConnectionView[]
+  /** The "Public holidays" card (pt13, pages/holidays.ts), already rendered. */
+  holidaySection?: string
   /** Providers with credentials configured in this deployment. */
   availableProviders: CalendarProviderName[]
   notice?: string
@@ -2276,6 +2278,7 @@ export function connectionsPage(d: ConnectionsPageData): string {
   <h1>Calendars</h1>
   <p class="pu-muted">Calendars you read are checked for conflicts. The calendar you write to receives the booking.</p>
   <div style="display:grid;gap:1rem">${cards}</div>
+  ${d.holidaySection ?? ''}
   <div class="pu-card" style="margin-top:1.5rem">
     <h2>${d.connections.length === 0 ? 'Connect a calendar' : 'Connect another calendar'}</h2>
     <p class="pu-muted" style="font-size:.8125rem">

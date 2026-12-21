@@ -28,6 +28,7 @@
     "@cf-wasm/photon": "^0.4.0",
     "@resvg/resvg-wasm": "^2.6.2",
     "@simplewebauthn/server": "^14.2.1",
+    "date-holidays": "4.0.1",
     "drizzle-orm": "^0.45.2",
     "hono": "^4.13.27",
     "satori": "^0.29.0",

@@ -454,7 +454,7 @@ async function buildHostInputs(
       // validate against the SAME schedule the guest was shown, or a real
       // listed slot on an assigned schedule 409s while a slot the assigned
       // schedule never offered can still commit.
-      resolveSchedule(repos, id, settings.get(id)?.scheduleId ?? eventType?.scheduleId ?? null),
+      resolveSchedule(repos, id, settings.get(id)?.scheduleId ?? eventType?.scheduleId ?? null, now),
       repos.connections.listForUser(id),
     ])
     if (!user || !availability) continue

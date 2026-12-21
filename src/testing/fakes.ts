@@ -28,6 +28,7 @@ import type { InsightsPort,
   ApiKeyRepository,
   AvailabilityRepository,
   EventTypeHostRepository,
+  HolidaySettingsRepository,
   TeamRepository,
   TeamInviteRepository,
   BlobStorage,
@@ -405,6 +406,15 @@ export function createFakeRepositories(): FakeRepositories {
     },
     oauth: unimplemented('oauth'),
     passkeys: unimplemented('passkeys'),
+    // No holiday rows in the core fakes: every host has the defaults.
+    holidays: unimplemented<HolidaySettingsRepository>('holidays', {
+      async forUser() {
+        return null
+      },
+      async forUsers() {
+        return new Map()
+      },
+    }),
     eventTypes: unimplemented('eventTypes'),
     // No explicit host sets in the core fakes: every team event type is
     // "all members, required, default schedules", which is what an empty

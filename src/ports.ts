@@ -16,6 +16,7 @@
 import type { Poll, PollParticipant, PollResponse, PollTier } from './core/domain/polls.js'
 import type { GroupMeeting } from './core/domain/types.js'
 import type { HomeOwner } from './core/domain/home.js'
+import type { HolidaySettings } from './core/holidays/holidays.js'
 import type { BookingDayStats, InsightEvent, InsightsPeriod, InsightsViews } from './core/domain/insights.js'
 import type { ChannelOwnerKind, NotificationChannel } from './core/domain/chat-notify.js'
 import type { WebhookEvent,
@@ -70,6 +71,7 @@ export interface Repositories {
   account: AccountRepository
   oauth: OAuthRepository
   passkeys: PasskeyRepository
+  holidays: HolidaySettingsRepository
 
   /** Counts for the opt-in telemetry ping (ADR-0006 §5). Nothing identifying. */
   telemetryCounts(): Promise<{ users: number; eventTypes: number; bookings: number }>
@@ -193,6 +195,17 @@ export interface WebAuthnChallenge {
   sessionHash: string | null
   expiresAt: number
   createdAt: number
+}
+
+/** Public-holiday settings per host (migration 0031, pt13). Null = defaults. */
+export interface HolidaySettingsRepository {
+  forUser(userId: string): Promise<HolidaySettings | null>
+  /** Only the hosts that have a row; a missing host means the defaults. */
+  forUsers(userIds: string[]): Promise<Map<string, HolidaySettings>>
+  /** The host's own choices. Never touches the detected country. */
+  save(userId: string, settings: Pick<HolidaySettings, 'enabled' | 'country' | 'region' | 'keepOpen'>, now: number): Promise<void>
+  /** What the Calendars page found in the host's calendar list. */
+  saveDetected(userId: string, country: string | null, from: string | null, now: number): Promise<void>
 }
 
 /** Passkey storage (migration 0023). */
