@@ -1,20 +1,20 @@
 ---
 date_created: 2026-12-21
-date_edited: 2026-12-21T15:30
+date_edited: 2026-12-21T17:40
 last_session_id: 8e629006-76ee-4021-a78a-4be6a310520c
 status: PROGRESS
 series: daybound-booking-app
 part: 14
 lineage: ["DBA"]
 progress:
-  start_line: 158
+  start_line: 160
   start_heading: "## Progress"
   updated_by: Claude
   summary: >
-    Scope only, nothing built. Behrad decided: close public holidays automatically by
-    country, read the country from the person's calendar, and add a public-holiday
-    option on the Calendars tab that also says every out-of-office event counts.
-    Open: which country wins when the calendar and the working hours disagree.
+    Built, Codex PASS (round 4), deployed to staging with Jarek's pt13 merged and the
+    onboarding-then-plan order. Staging email now goes through Resend (domain verified).
+    Next: Behrad checks the test email lands in his inbox and tests the new-account path;
+    then merge to main and production on his go.
 executive_summary: >
   Daybound should close the booking page on public holidays without the host doing
   anything. It finds the host's country from their calendar, and the Calendars tab
@@ -128,6 +128,8 @@ Behrad, 21.12.2026, verbatim (new-account order): "We get them to design their c
 6. With payments on, a new account goes: sign-in → onboarding (all steps; "Skip for now" too) → plan page → Stripe Checkout → dashboard overview. Supersedes the plan-first order found in the merge entry below.
 7. The plan page says "14 days free. You can cancel at any time" next to the button, only for accounts that get the trial.
 
+- **Email sender → Resend (Behrad, 21.12.2026).** A Daybound sign-in email to a Gmail address landed in spam; daybound.co already had SPF, DKIM and DMARC, so the likely cause is a brand-new sending domain on Cloudflare's sender. Behrad, verbatim: "switch to Resend". daybound.co verified in Resend 21.12.2026 17:34 (DKIM `resend._domainkey`, CNAME `rsend`, CNAME `send`). Staging switched; production switches only on Behrad's go.
+
 ### Open items (my assumptions, not decided)
 
 1. **Which country wins** when the calendar's holiday subscription and the working-hours time zone disagree (Behrad: Germany vs United Kingdom). Proposal: the subscribed holiday calendar first, shown on the tab so the host can fix it.
@@ -156,6 +158,15 @@ Source: 25 Calendly help articles, fetched 21.12.2026, in `dev-docs/evidence/pt1
 Not gaps: Calendly also has no email alert when a calendar disconnects, no iCloud, and no stated sync speed. Daybound already shows a broken connection on the Calendars tab.
 
 ## Progress
+
+### 2026-12-21 — Claude (email: sign-up list + Resend)
+
+- **State:** deployed (staging)
+- **Changed:** (1) No sign-in email reached Behrad's new test addresses: staging only lets listed addresses create an account and silently skips the rest. Staging `SIGNUPS` secret set to `@bonanza.design,behrad.mirafshar@gmail.com`. (2) Email sender on staging moved from Cloudflare to Resend: `RESEND_API_KEY` secret uploaded from a file Behrad filled in (key not seen), `EMAIL_PROVIDER = "resend"` in `[env.staging.vars]` (commit "chore(staging): send email through Resend"), worker version 5d441b2d.
+- **Proof:** /health → `"emailDelivery":"resend","warnings":[]`. First send attempt before verification failed with Resend 403 "The daybound.co domain is not verified" (worker log). After verification, a sign-in to behrad.mirafshar@gmail.com returned 200 with no errors in the worker log.
+- **Owner:** Behrad
+- **Blocker:** none
+- **Next:** Behrad confirms the test email landed in the inbox, not spam; then production: upload the Resend key to the production environment, set `EMAIL_PROVIDER = "resend"` in `[env.production.vars]`, ship with the pt14 merge on his go.
 
 ### 2026-12-21 — Claude (merge review + staging)
 
