@@ -166,7 +166,8 @@ Not gaps: Calendly also has no email alert when a calendar disconnects, no iClou
 - **Proof:** /health → `"emailDelivery":"resend","warnings":[]`. First send attempt before verification failed with Resend 403 "The daybound.co domain is not verified" (worker log). After verification, a sign-in to behrad.mirafshar@gmail.com returned 200 with no errors in the worker log.
 - **Owner:** Behrad
 - **Blocker:** none
-- **Next:** Behrad confirms the test email landed in the inbox, not spam; then production: upload the Resend key to the production environment, set `EMAIL_PROVIDER = "resend"` in `[env.production.vars]`, ship with the pt14 merge on his go.
+- **Result:** Behrad, 21.12.2026, after the Resend test email: "works".
+- **Next:** production: upload the Resend key to the production environment, set `EMAIL_PROVIDER = "resend"` in `[env.production.vars]`, ship with the pt14 merge on his go.
 
 ### 2026-12-21 — Claude (merge review + staging)
 
