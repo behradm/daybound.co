@@ -13,9 +13,8 @@ import type { User } from '../../core/domain/types.js'
 import type { CalendarProviderName } from '../../ports.js'
 import { lookFontFaces } from '../look-render.js'
 import { brandMark, escapeHtml } from './booking.js'
-import { csrfField } from './dashboard.js'
+import { csrfField, saveBar, snack } from './dashboard.js'
 import { appIcon } from './dashboard-icons.js'
-import { EMBED_INSTALL_ADVICE } from './embed-builder.js'
 
 type WelcomeField =
   | 'name' | 'job_title' | 'company' | 'company_url' | 'profile_description'
@@ -273,14 +272,14 @@ function editors(): string {
   }).join('')
   return `
   <div class="ob-pop" role="dialog" aria-label="Edit" hidden></div>
-  <template data-editor="name"><label class="ob-pop-q">Your name<input data-bind="name" maxlength="120"></label></template>
-  <template data-editor="org"><label class="ob-pop-q">Your role<input data-bind="job_title" maxlength="120" placeholder="Founder"></label><label class="ob-pop-q">Company<input data-bind="company" maxlength="120"></label></template>
-  <template data-editor="meeting"><label class="ob-pop-q">Meeting name<input data-bind="meeting_title" maxlength="${MEETING_TITLE_MAX}" required></label><label class="ob-pop-q">Description<textarea data-bind="meeting_description" maxlength="${MEETING_DESCRIPTION_MAX}" rows="4"></textarea></label></template>
-  <template data-editor="bio"><label class="ob-pop-q">About you<textarea data-bind="profile_description" maxlength="${PROFILE_DESCRIPTION_MAX}" rows="4"></textarea></label></template>
+  <template data-editor="name"><div class="ob-q"><label for="pop-name">Your name</label><input id="pop-name" data-bind="name" maxlength="120" placeholder=" "></div></template>
+  <template data-editor="org"><div class="ob-q"><label for="pop-job">Your role</label><input id="pop-job" data-bind="job_title" maxlength="120" placeholder="Founder"></div><div class="ob-q"><label for="pop-company">Company</label><input id="pop-company" data-bind="company" maxlength="120" placeholder=" "></div></template>
+  <template data-editor="meeting"><div class="ob-q"><label for="pop-meeting">Meeting name</label><input id="pop-meeting" data-bind="meeting_title" maxlength="${MEETING_TITLE_MAX}" required placeholder=" "></div><div class="ob-q"><label for="pop-meeting-about">Description</label><textarea id="pop-meeting-about" data-bind="meeting_description" maxlength="${MEETING_DESCRIPTION_MAX}" rows="4" placeholder=" "></textarea></div></template>
+  <template data-editor="bio"><div class="ob-q"><label for="pop-about">About you</label><textarea id="pop-about" data-bind="profile_description" maxlength="${PROFILE_DESCRIPTION_MAX}" rows="4" placeholder=" "></textarea></div></template>
   <template data-editor="logo"><p class="ob-pop-title">Logo</p><div class="ob-pop-row"><button type="button" class="ob-pop-btn" data-upload="logo">Upload logo</button><button type="button" class="ob-pop-btn" data-remove-logo>Remove</button></div></template>
   <template data-editor="background"><p class="ob-pop-title">Background</p><div class="ob-bds">${backdrops}</div><button type="button" class="ob-pop-link" data-backdrop="">No background</button></template>
-  <template data-editor="colour"><p class="ob-pop-title">Brand colour</p><div class="ob-pop-row"><input type="color" data-colour aria-label="Brand colour"><input data-colour-hex maxlength="7" spellcheck="false" aria-label="Hex"></div></template>
-  <template data-editor="type"><label class="ob-pop-q">Font<select data-bind="font"><option value="">Standard</option>${LOOK_FONTS.map((f) => `<option value="${f.id}">${escapeHtml(f.name)}</option>`).join('')}</select></label><p class="ob-pop-title">Corners</p><div class="ob-seg">${LOOK_CORNERS.map((c) => `<button type="button" data-corners="${c.id}">${c.name}</button>`).join('')}</div></template>`
+  <template data-editor="colour"><p class="ob-pop-title">Brand colour</p><div class="ob-pop-row"><input type="color" data-colour aria-label="Brand colour"><div class="ob-q"><label for="pop-hex">Hex</label><input id="pop-hex" data-colour-hex maxlength="7" spellcheck="false" placeholder="${LOOK_PICKER_DEFAULTS.accent}"></div></div></template>
+  <template data-editor="type"><div class="ob-q"><label for="pop-font">Font</label><select id="pop-font" data-bind="font"><option value="">Standard</option>${LOOK_FONTS.map((f) => `<option value="${f.id}">${escapeHtml(f.name)}</option>`).join('')}</select></div><p class="ob-pop-title">Corners</p><div class="ob-seg">${LOOK_CORNERS.map((c) => `<button type="button" data-corners="${c.id}">${c.name}</button>`).join('')}</div></template>`
 }
 
 export interface PersonalisePageData {
@@ -298,7 +297,7 @@ export interface PersonalisePageData {
 /**
  * Personalise: every part of the booking page in a list, each opening its
  * own controls, beside the live preview. Clicking a part of the preview
- * opens it in the list. One save, the onboarding rules.
+ * edits it in a box beside it, as onboarding does. One save, the onboarding rules.
  */
 export function personalisePage(d: PersonalisePageData): string {
   const u = d.user
@@ -346,7 +345,7 @@ export function personalisePage(d: PersonalisePageData): string {
     <div class="pz-head">
       <h1>Personalise</h1>
       <span class="pz-info">
-        <button type="button" aria-describedby="pz-tip" aria-label="How this works">i</button>
+        <button type="button" aria-describedby="pz-tip" aria-label="How this works">${appIcon('info', 22)}</button>
         <span role="tooltip" id="pz-tip">Click any part of the preview to change it, or pick it below. You see each change straight away; guests see it once you save.</span>
       </span>
     </div>
@@ -356,10 +355,10 @@ export function personalisePage(d: PersonalisePageData): string {
         <div class="pz-bds">${choice('preset', '', 'None', preset === '', '<i class="ob-bd pz-none"></i>')}${backdrops}</div>
         ${err('preset', 'tint')}`, failed('preset', 'tint'))}
     ${part('colour', 'Brand colour', `<i class="pz-swatch" style="background:${swatch}"></i>${escapeHtml(accent || 'Standard')}`, `
-        <div class="ob-pop-row"><input type="color" data-colour value="${parseHexColor(accent) ?? parseHexColor(tint) ?? LOOK_PICKER_DEFAULTS.accent}" aria-label="Brand colour"><input data-colour-hex maxlength="7" spellcheck="false" value="${escapeHtml(accent)}" placeholder="${LOOK_PICKER_DEFAULTS.accent}" aria-label="Colour as hex"${invalid('accent')}></div>
+        <div class="ob-pop-row"><input type="color" data-colour value="${parseHexColor(accent) ?? parseHexColor(tint) ?? LOOK_PICKER_DEFAULTS.accent}" aria-label="Brand colour"><div class="ob-q"><label for="pz-hex">Hex</label><input id="pz-hex" data-colour-hex maxlength="7" spellcheck="false" value="${escapeHtml(accent)}" placeholder="${LOOK_PICKER_DEFAULTS.accent}"${invalid('accent')}></div></div>
         ${err('accent')}`, failed('accent'))}
     ${part('type', 'Font and corners', escapeHtml([fontName, cornersName].filter(Boolean).join(' · ')), `
-        <label class="ob-pop-q">Font<select name="font"${invalid('font')}><option value="">Standard</option>${LOOK_FONTS.map((f) => `<option value="${f.id}"${f.id === font ? ' selected' : ''}>${escapeHtml(f.name)}</option>`).join('')}</select></label>
+        <div class="ob-q"><label for="pz-font">Font</label><select id="pz-font" name="font"${invalid('font')}><option value="">Standard</option>${LOOK_FONTS.map((f) => `<option value="${f.id}"${f.id === font ? ' selected' : ''}>${escapeHtml(f.name)}</option>`).join('')}</select></div>
         <p class="ob-pop-title">Corners</p>
         <div class="ob-seg pz-seg">${LOOK_CORNERS.map((c) => choice('corners', c.id, c.name, c.id === corners)).join('')}</div>
         ${err('font', 'corners')}`, failed('font', 'corners'))}
@@ -375,29 +374,28 @@ export function personalisePage(d: PersonalisePageData): string {
           <label class="ob-pop-btn">Upload photo<input type="file" name="avatar" accept="image/png,image/jpeg,image/webp" class="pu-sr"${invalid('avatar')}></label></div>
         ${err('avatar')}`, failed('avatar'))}
     ${part('name', 'Name', escapeHtml(name), `
-        <label class="ob-pop-q">Your name<input name="name" required maxlength="120" autocomplete="name" value="${escapeHtml(name)}"${invalid('name')}></label>
+        <div class="ob-q"><label for="pz-name">Your name</label><input id="pz-name" name="name" required maxlength="120" autocomplete="name" placeholder=" " value="${escapeHtml(name)}"${invalid('name')}></div>
         ${err('name')}`, failed('name'))}
     ${part('org', 'Role and company', escapeHtml(org || 'None'), `
-        <label class="ob-pop-q">Your role<input name="job_title" maxlength="120" placeholder="Founder" value="${escapeHtml(v('job_title', u.jobTitle))}"${invalid('job_title')}></label>
-        <label class="ob-pop-q">Company<input name="company" maxlength="120" value="${escapeHtml(v('company', u.company))}"${invalid('company')}></label>
-        <label class="ob-pop-q">Company website<input name="company_url" inputmode="url" maxlength="200" placeholder="yourcompany.com" value="${escapeHtml(v('company_url', u.companyUrl))}"${invalid('company_url')}></label>
+        <div class="ob-q"><label for="pz-job">Your role</label><input id="pz-job" name="job_title" maxlength="120" placeholder="Founder" value="${escapeHtml(v('job_title', u.jobTitle))}"${invalid('job_title')}></div>
+        <div class="ob-q"><label for="pz-company">Company</label><input id="pz-company" name="company" maxlength="120" placeholder=" " value="${escapeHtml(v('company', u.company))}"${invalid('company')}></div>
+        <div class="ob-q"><label for="pz-url">Company website</label><input id="pz-url" name="company_url" inputmode="url" maxlength="200" placeholder="yourcompany.com" value="${escapeHtml(v('company_url', u.companyUrl))}"${invalid('company_url')}></div>
         ${err('job_title', 'company', 'company_url')}`, failed('job_title', 'company', 'company_url'))}
     ${part('bio', 'About you', escapeHtml(description || 'None'), `
-        <label class="ob-pop-q">About you<textarea name="profile_description" maxlength="${PROFILE_DESCRIPTION_MAX}" rows="4"${invalid('profile_description')}>${escapeHtml(description)}</textarea></label>
+        <div class="ob-q"><label for="pz-about">About you</label><textarea id="pz-about" name="profile_description" maxlength="${PROFILE_DESCRIPTION_MAX}" rows="4" placeholder=" "${invalid('profile_description')}>${escapeHtml(description)}</textarea></div>
         ${err('profile_description')}`, failed('profile_description'))}`)}
     ${
       d.meeting
         ? group('bookings', 'Meeting', part('meeting', 'Name and description', escapeHtml(v('meeting_title', d.meeting.title)), `
-        <label class="ob-pop-q">Meeting name<input name="meeting_title" required maxlength="${MEETING_TITLE_MAX}" value="${escapeHtml(v('meeting_title', d.meeting.title))}"${invalid('meeting_title')}></label>
-        <label class="ob-pop-q">Description<textarea name="meeting_description" maxlength="${MEETING_DESCRIPTION_MAX}" rows="4"${invalid('meeting_description')}>${escapeHtml(v('meeting_description', d.meeting.description))}</textarea></label>
+        <div class="ob-q"><label for="pz-meeting">Meeting name</label><input id="pz-meeting" name="meeting_title" required maxlength="${MEETING_TITLE_MAX}" placeholder=" " value="${escapeHtml(v('meeting_title', d.meeting.title))}"${invalid('meeting_title')}></div>
+        <div class="ob-q"><label for="pz-meeting-about">Description</label><textarea id="pz-meeting-about" name="meeting_description" maxlength="${MEETING_DESCRIPTION_MAX}" rows="4" placeholder=" "${invalid('meeting_description')}>${escapeHtml(v('meeting_description', d.meeting.description))}</textarea></div>
         ${err('meeting_title', 'meeting_description')}`, failed('meeting_title', 'meeting_description')))
         : ''
     }
 
-    <div class="pz-save">
-      <button type="submit" class="primary">Save changes</button>
-    </div>
   </form>
+  ${saveBar({ form: 'pz', cancel: '/dashboard/personalise', save: 'Save changes', shown: Object.keys(errors).length > 0 })}
+  ${d.saved ? snack('Saved. Guests see the new look now') : ''}
   <dialog class="pz-leave" aria-labelledby="pz-leave-h">
     <h2 id="pz-leave-h">Save your changes?</h2>
     <p>Guests see your booking page as it was until you save.</p>
@@ -407,15 +405,16 @@ export function personalisePage(d: PersonalisePageData): string {
     </div>
   </dialog>`
 
-  return `${head('Personalise', d.brandName, `\n<link rel="stylesheet" href="/dashboard/welcome/backdrops.css?tint=${encodeURIComponent(tint || accent)}" data-backdrops>`, 'personalise')}
+  return `${head('Personalise', d.brandName, `\n<link rel="stylesheet" href="/daybound/save-bar.css">\n<link rel="stylesheet" href="/dashboard/welcome/backdrops.css?tint=${encodeURIComponent(tint || accent)}" data-backdrops>`, 'personalise')}
 <body class="ob-pz"${d.saved ? ' data-saved' : ''}>
   <header>
-    <a class="pz-back" href="/dashboard">${appIcon('back', 18)}Back to dashboard</a>
+    <a class="pz-back" href="/dashboard">${appIcon('next', 15)} Dashboard</a>
   </header>
   <main>${body}</main>
   <aside class="ob-preview" aria-label="Preview of your booking page">
     ${previewFrame({ link: d.link, src: '/dashboard/welcome/preview?view=desktop', view: 'desktop', switcher: true })}
   </aside>
+  ${editors()}
 </body></html>`
 }
 
@@ -440,9 +439,8 @@ export function welcomeDonePage(d: WelcomeDonePageData): string {
   <main>
     <section class="ob-step on">
       <span class="ob-tick" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="${TICK_PATH}"/></svg></span>
-      <h1 tabindex="-1">You’re all set</h1>
+      <h1 tabindex="-1">You’re all set, here’s your booking link</h1>
       <div class="ob-out">
-        <p class="ob-out-label">Your booking link</p>
         <div class="ob-link">
           <span class="ob-link-url" id="ob-link">${escapeHtml(url.host)}/<b>${escapeHtml(url.pathname.slice(1))}</b></span>
           <a class="ob-link-open" href="${escapeHtml(d.link)}" target="_blank" rel="noopener" aria-label="Open your booking page">${appIcon('preview', 16)}</a>
@@ -457,7 +455,6 @@ export function welcomeDonePage(d: WelcomeDonePageData): string {
           <div class="ob-code-bar"><span>HTML</span>${copy('ob-code', 'Copy code')}</div>
           <pre id="ob-code">${codeLines(d.code)}</pre>
         </div>
-        <p class="ob-out-hint">${escapeHtml(EMBED_INSTALL_ADVICE[placement.id as Exclude<WelcomePlacement, 'link'>])} <a href="/dashboard/embed?style=${d.how}">More options</a></p>
       </div>`
           : ''
       }

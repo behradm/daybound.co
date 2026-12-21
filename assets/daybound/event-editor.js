@@ -1,4 +1,6 @@
 // The form posts the same fields with or without these editing shortcuts.
+import { watchChanges } from './save-bar.js'
+
 const form = document.getElementById('event-editor')
 const find = selector => form.querySelector(selector)
 const field = id => find('#' + id)
@@ -287,7 +289,6 @@ function refresh() {
   text('[data-location]', locationType.value === 'in_person' && details ? details :
     locationType.value === 'custom_link' ? 'Online' : chosen(locationType))
   text('[data-description]', field('description').value.trim())
-  text('[data-visibility]', field('active').checked ? '' : 'Guests cannot make new bookings.')
 }
 
 durationPicker()
@@ -308,3 +309,5 @@ const sizePreview = () => { preview.open = !small.matches }
 small.addEventListener('change', sizePreview)
 sizePreview()
 preview.hidden = false
+watchChanges(form)
+if (new URLSearchParams(location.search).has('saved')) history.replaceState(history.state, '', location.pathname)

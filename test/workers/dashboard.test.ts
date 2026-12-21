@@ -503,6 +503,20 @@ describe('event types — form', () => {
     // The typed text comes back for correction, not the empty parse result.
     expect(html).toContain('Topic | dropdown</textarea>')
   })
+
+  it('saving an edit comes back to the editor, which says so in a snack', async () => {
+    const cookie = await seedSession(HOST_ID)
+    const csrf = await formCsrf(cookie)
+    await post('/dashboard/event-types', { title: 'Saved again', slug: '', durationMinutes: '30', active: '1', csrf }, cookie)
+    const { id } = (await db.prepare('SELECT id FROM event_types WHERE title = ?').bind('Saved again').first<{ id: string }>())!
+
+    const res = await post(`/dashboard/event-types/${id}`, { title: 'Saved again', slug: 'saved-again', durationMinutes: '45', active: '1', csrf }, cookie)
+    expect(res.status).toBe(302)
+    expect(res.headers.get('location')).toBe(`/dashboard/event-types/${id}?saved=1`)
+    const page = await (await get(res.headers.get('location')!, cookie)).text()
+    expect(page).toContain('Changes saved</p>')
+    expect(await (await get(`/dashboard/event-types/${id}`, cookie)).text()).not.toContain('db-snack')
+  })
 })
 
 describe('settings — change slug', () => {
@@ -991,7 +1005,7 @@ describe('availability — named schedules', () => {
     csrf = await availCsrf(cookie)
     const setDefault = await post(`/dashboard/availability/${copyId}/set-default`, { csrf }, cookie)
     expect(setDefault.status).toBe(200)
-    expect(await setDefault.text()).toContain('is now your default')
+    expect(await setDefault.text()).toMatch(/<p class="db-snack" role="status"><svg[^>]*>.*<\/svg>&quot;[^<]*&quot; is now your default<\/p>/s)
 
     const defaults = await db
       .prepare('SELECT id FROM schedules WHERE user_id = ? AND is_default = 1')
@@ -1003,6 +1017,42 @@ describe('availability — named schedules', () => {
     const deleteDefault = await post(`/dashboard/availability/${copyId}/delete`, { csrf }, cookie)
     expect(deleteDefault.status).toBe(400)
     expect(await deleteDefault.text()).toContain('Cannot delete your default schedule')
+  })
+
+  it('hands the default to a schedule saved with its Default switch on, moving the calendar to its timezone', async () => {
+    const cookie = await seedSession(AVAIL_HOST_ID)
+    const defaultId = () =>
+      db.prepare('SELECT id FROM schedules WHERE user_id = ? AND is_default = 1').bind(AVAIL_HOST_ID).first<{ id: string }>()
+    const before = await defaultId()
+    const created = await post('/dashboard/availability/new', { csrf: await availCsrf(cookie) }, cookie)
+    const id = (created.headers.get('location') ?? '').split('/').pop()!
+
+    const res = await post(
+      `/dashboard/availability/${id}`,
+      {
+        name: 'Evenings',
+        timezone: 'Europe/Warsaw',
+        'day-1-enabled': 'on',
+        'day-1-start-0': '17:00',
+        'day-1-end-0': '21:00',
+        overrides: '',
+        default: 'on',
+        csrf: await availCsrf(cookie),
+      },
+      cookie,
+    )
+    expect(res.status).toBe(200)
+    const html = await res.text()
+    expect(html).toContain('<p class="db-snack" role="status">')
+    expect(html).toMatch(/title="Switch on another schedule to make it the default">\s*<input class="pu-switch-input" type="checkbox" checked disabled>/)
+    expect((await defaultId())?.id).toBe(id)
+    const user = await db.prepare('SELECT tz FROM users WHERE id = ?').bind(AVAIL_HOST_ID).first<{ tz: string }>()
+    expect(user?.tz).toBe('Europe/Warsaw')
+
+    // The default as it was, for the tests after this one.
+    await post(`/dashboard/availability/${before!.id}/set-default`, { csrf: await availCsrf(cookie) }, cookie)
+    await post(`/dashboard/availability/${id}/delete`, { csrf: await availCsrf(cookie) }, cookie)
+    expect((await defaultId())?.id).toBe(before!.id)
   })
 
   it('truncates a duplicated schedule\'s generated name to the same 120-char limit the form enforces', async () => {

@@ -374,7 +374,8 @@ describe('feature highlights and directory', async () => {
   it('working hours: several schedules, days off and single-date changes', () => {
     entry('working-hours')
     expect(code.routes).toContain("app.post('/dashboard/availability/new'")
-    expect(code.dashboard).toContain('A date on its own is a day off.')
+    expect(code.dashboard).toContain('Date overrides</label>')
+    expect(code.dashboard).toContain('placeholder="2026-12-24&#10;2026-12-31 10:00-14:00"')
   })
   it('booking rules: buffers, notice, horizon, daily limit', () => {
     entry('booking-rules')

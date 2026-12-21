@@ -171,7 +171,7 @@ export function pollsPage(d: DashboardChrome & { polls: Poll[] }): string {
       <span class="pl-state" data-state="${p.status}">${label[p.status]}</span>${appIcon('next')}
     </a></li>`
   }).join('')
-  return dashboardShell.top(d, 'Polls', 'polls', true) + pollStyle +
+  return dashboardShell.top(d, 'Polls', 'polls', { overview: true }) + pollStyle +
     `<div class="pl-home"><header><h1>Polls</h1>${list ? action : ''}</header>
     ${list ? `<ul class="pl-list">${list}</ul>` : pollIntro()}</div>` + dashboardShell.bottom(d.brandName)
 }
@@ -269,7 +269,7 @@ export function pollTimes(d: NewPollData): string {
 
 export function newPollPage(d: NewPollData): string {
   const v = d.draft ?? { title: '', message: '', places: '', invitees: '', starts: [] }
-  const head = dashboardShell.top(d, 'New poll', 'polls', true) + pollStyle +
+  const head = dashboardShell.top(d, 'New poll', 'polls', { overview: true }) + pollStyle +
     `<link rel="stylesheet" href="/daybound/poll-extras.css">
     <div class="pl-builder">${pollBack}<h1>New poll</h1>`
   const foot = '</div>' + dashboardShell.bottom(d.brandName)

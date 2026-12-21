@@ -12,28 +12,28 @@
 .pl-list li:last-child { border-bottom: 1px solid var(--pu-line) }
 .pl-list a { padding: 21px 12px; text-decoration: none; gap: 16px; color: var(--pu-text-primary) }
 .pl-list a:hover { background: var(--side) }
-.pl-list strong { font-weight: 550; font-size: 1.08rem; display: block; letter-spacing: -.03em }
-.pl-list small { font-size: .85rem; color: var(--pu-text-secondary) }
+.pl-list strong { font-weight: 550; font-size: 1.125rem; display: block; letter-spacing: -.03em }
+.pl-list small { font-size: .875rem; color: var(--pu-text-secondary) }
 .pl-row-icon { background: var(--pu-green-tint); padding: 12px; border-radius: 14px }
-.pl-state { margin-left: auto; border-radius: 30px; background: var(--hover); font-weight: 520; font-size: .82rem; padding: 4px 11px; flex: none }
+.pl-state { margin-left: auto; border-radius: 30px; background: var(--hover); font-weight: 520; font-size: .875rem; padding: 4px 11px; flex: none }
 .pl-state[data-state=open] { color: var(--pu-status-success); background: var(--pu-status-success-bg) }
 
 /* Each radio describes one stage of the same example, including without JS. */
 .pl-intro { display: grid; grid-template-columns: minmax(0, .86fr) minmax(0, 1.14fr); gap: 5%; align-items: center }
 .pl-explain { padding: 20px 0 }
-.pl-explain h2 { font-size: clamp(1.95rem, 3.65cqw, 2.65rem); line-height: 1.08; letter-spacing: -.059em; font-weight: 530; text-wrap: balance; max-width: 17ch; margin: 0 }
+.pl-explain h2 { font-size: 2rem; line-height: 1.08; letter-spacing: -.059em; font-weight: 530; text-wrap: balance; max-width: 17ch; margin: 0 }
 .pl-explain fieldset, .pl-day fieldset { border: 0; padding: 0; margin: 0; min-width: 0 }
 .pl-explain fieldset { margin: 22px 0 25px; display: grid; gap: 3px }
-.pl-explain label { cursor: pointer; margin: 0; display: flex; gap: 15px; padding: 10px 0; align-items: start; color: var(--pu-text-secondary); font-weight: 410; line-height: 1.48; font-size: clamp(.88rem, 1.39cqw, .97rem) }
+.pl-explain label { cursor: pointer; margin: 0; display: flex; gap: 15px; padding: 10px 0; align-items: start; color: var(--pu-text-secondary); font-weight: 410; line-height: 1.48; font-size: .875rem }
 .pl-explain label > span:first-of-type {
   width: 31px; height: 31px; border-radius: 50%; display: grid; place-items: center; flex: none;
-  background: var(--pu-paper-dim); color: var(--pu-text-primary); font-size: .86rem; font-weight: 550;
+  background: var(--pu-paper-dim); color: var(--pu-text-primary); font-size: .875rem; font-weight: 550;
 }
 .pl-explain label:hover > span:first-of-type { background: var(--pu-green-tint) }
 .pl-explain input:checked + span:first-of-type { background: var(--pu-green-fill); color: var(--pu-text-on-accent) }
 .pl-explain input:focus-visible + span { outline: 2px solid var(--pu-border-focus); outline-offset: 3px }
 .pl-explain strong { display: block; font-size: 1.11em; font-weight: 565; letter-spacing: -.03em; color: var(--pu-text-primary); margin-bottom: 2px }
-.pl-explain .pu-btn { min-height: 49px; padding-inline: 24px; font-size: .98rem }
+.pl-explain .pu-btn { min-height: 49px; padding-inline: 24px; font-size: 1rem }
 .pl-poster {
   position: relative; display: grid; place-items: center; container-type: inline-size;
   background: #ffcca8 url(./poll-hills.svg) center / cover; border-radius: 25px;
@@ -89,11 +89,11 @@
 @container (max-width: 675px) {
   .pl-intro { display: flex; flex-direction: column-reverse; gap: 24px; align-items: stretch }
   .pl-explain { padding: 0 }
-  .pl-explain h2 { max-width: 21ch; font-size: 1.85rem }
+  .pl-explain h2 { max-width: 21ch; font-size: 2rem }
   .pl-explain fieldset { margin: 16px 0 20px }
   .pl-explain label { padding: 7px 0; gap: 12px }
   .pl-poster { aspect-ratio: 1.54; min-height: 0; border-radius: 19px }
-  .pl-explain .pu-btn { position: absolute; right: 0; top: -3px; min-height: 43px; padding: 8px 17px; font-size: .9rem }
+  .pl-explain .pu-btn { position: absolute; right: 0; top: -3px; min-height: 43px; padding: 8px 17px; font-size: .875rem }
   .pl-list a { gap: 8px; padding: 16px 0 }
   .pl-row-icon { display: none }
 }
@@ -101,10 +101,10 @@
 /* Composer. Keep the chosen times and the primary action together. */
 .pl-builder [hidden] { display: none !important }
 .pl-builder :is(input, select, textarea, summary, button), .pl-review { scroll-margin-block: 90px }
-.pl-back { color: var(--pu-text-secondary); width: fit-content; text-decoration: none; font-size: .88rem; gap: 5px }
+.pl-back { color: var(--pu-text-secondary); width: fit-content; text-decoration: none; font-size: .875rem; gap: 5px }
 .pl-back svg, [data-move="-7"] svg { transform: rotate(180deg) }
 .pl-back:hover { color: var(--pu-text-primary) }
-.pl-builder h1 { font-size: clamp(2rem, 3.1vw, 2.65rem); margin: 15px 0 clamp(26px,3vw,40px); font-weight: 545 }
+.pl-builder h1 { font-size: 3rem; margin: 15px 0 clamp(26px,3vw,40px); font-weight: 545 }
 .pl-setup { max-width: 430px }
 .pl-setup p { color: var(--pu-text-secondary); margin-bottom: 20px }
 #pl-form { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(290px, 1fr); align-items: start; gap: clamp(28px,5.5cqw,72px) }
@@ -112,10 +112,10 @@
 .pl-fields { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 16px; margin-bottom: 30px }
 .pl-fields label { margin: 0 }
 .pl-fields :is(input, select), .pl-range input { min-width: 0; text-overflow: ellipsis }
-.pl-builder h2 { font-size: 1.27rem; margin: 0; font-weight: 550; letter-spacing: -.04em }
+.pl-builder h2 { font-size: 1.25rem; margin: 0; font-weight: 550; letter-spacing: -.04em }
 .pl-picker { padding: 26px 0 30px; border-block: 1px solid var(--pu-line) }
 .pl-picker header { gap: 8px; justify-content: space-between; margin-bottom: 18px; flex-wrap: wrap }
-.pl-picker header span, .pl-options h2 span { font-size: .83rem; font-weight: 425; letter-spacing: -.015em; gap: 6px; color: var(--pu-text-secondary) }
+.pl-picker header span, .pl-options h2 span { font-size: .875rem; font-weight: 425; letter-spacing: -.015em; gap: 6px; color: var(--pu-text-secondary) }
 .pl-range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto auto; align-items: center; gap: 9px; padding: 12px 0 18px }
 .pl-range label { margin: 0; min-width: 0 }
 .pl-range small { grid-column: 1 / -1; color: var(--pu-text-secondary) }
@@ -127,22 +127,22 @@
 .pl-month:hover { text-decoration: underline; text-underline-offset: .2em }
 .pl-builder .pl-range button[data-cancel-range] { min-height: 43px; margin-inline: 5px }
 .pl-builder .pl-calendar-nav button[data-move] { display: grid; place-items: center; border: 1px solid var(--pu-line); height: 35px; min-width: 35px; border-radius: 50% }
-.pl-builder .pl-calendar-nav button[data-move=today] { border-radius: 50px; padding: 0 13px; font-size: .82rem; font-weight: 500; margin-right: 4px }
+.pl-builder .pl-calendar-nav button[data-move=today] { border-radius: 50px; padding: 0 13px; font-size: .875rem; font-weight: 500; margin-right: 4px }
 .pl-builder .pl-calendar-nav button:disabled, .pl-builder .pl-dates button[data-day]:disabled { opacity: .48; cursor: default }
 .pl-builder .pl-calendar-nav button[data-move]:enabled:hover { background: var(--hover) }
 .pl-dates { display: grid; gap: 6px; grid-template-columns: repeat(7, 1fr); margin: 0 0 22px }
 .pl-builder .pl-dates button[data-day] { display: flex; flex-direction: column; justify-content: center; gap: 3px; align-items: center; border-radius: 14px; padding: 9px 0; line-height: 1.25; background: var(--side); position: relative; min-height: 65px }
-.pl-dates button span { font-weight: 460; font-size: .79rem; opacity: .82 }
-.pl-dates b { font-size: 1.14rem; font-weight: 545; letter-spacing: -.04em }
+.pl-dates button span { font-weight: 460; font-size: .75rem; opacity: .82 }
+.pl-dates b { font-size: 1.125rem; font-weight: 545; letter-spacing: -.04em }
 .pl-builder .pl-dates button[data-day]:enabled:hover { background: var(--hover) }
 .pl-builder .pl-dates button[data-day][aria-pressed=true]:enabled { background: var(--pu-green-fill); color: var(--pu-text-on-accent) }
-.pl-dates i:not(:empty) { display: grid; place-content: center; background: #7242f2; color: white; font: 560 .72rem/1 var(--pu-font-ui); position: absolute; top: -5px; right: -3px; padding: 2px; min-width: 19px; min-height: 19px; border-radius: 20px; box-shadow: 0 0 0 2px var(--pu-paper) }
+.pl-dates i:not(:empty) { display: grid; place-content: center; background: #7242f2; color: white; font: 560 .75rem/1 var(--pu-font-ui); position: absolute; top: -5px; right: -3px; padding: 2px; min-width: 19px; min-height: 19px; border-radius: 20px; box-shadow: 0 0 0 2px var(--pu-paper) }
 .pl-day h3 { margin: 20px 0 10px }
 .pl-dates:not([hidden]) ~ .pl-day h3 { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; margin: 0; overflow: hidden }
 .pl-day fieldset + fieldset { margin-top: 16px }
-.pl-day legend { font-weight: 490; font-size: .84rem; letter-spacing: -.015em; color: var(--pu-text-secondary); margin-bottom: 9px; padding: 0 }
+.pl-day legend { font-weight: 490; font-size: .875rem; letter-spacing: -.015em; color: var(--pu-text-secondary); margin-bottom: 9px; padding: 0 }
 .pl-hours { display: grid; grid-template-columns: repeat(auto-fill,minmax(93px,1fr)); gap: 8px }
-.pl-hours label { position: relative; margin: 0; font-weight: 500; font-size: .88rem; cursor: pointer }
+.pl-hours label { position: relative; margin: 0; font-weight: 500; font-size: .875rem; cursor: pointer }
 .pl-hours label > span {
   display: flex; justify-content: center; align-items: center; gap: 4px; padding: 5px 3px;
   min-height: 42px; border: 1px solid var(--pu-field-border); border-radius: 10px; text-align: center;
@@ -154,13 +154,13 @@
 :root[data-theme=dark] .pl-hours input:checked + span { color: #e4d7ff; background: #392768 }
 .pl-hours input:not(:checked) + span svg { display: none }
 .pl-hours svg { stroke-width: 2.4 }
-.pl-none, [data-feedback] { font-size: .9rem; color: var(--pu-text-secondary) }
+.pl-none, [data-feedback] { font-size: .875rem; color: var(--pu-text-secondary) }
 [data-feedback]:empty { display: none }
 [data-poll-times][aria-busy] { opacity: .5 }
 .pl-options { padding-top: 25px }
 .pl-options h2 { margin-bottom: 10px }
 .pl-options h2 span { margin-left: 5px }
-.pl-extra summary { min-height: 53px; gap: 11px; list-style: none; font-weight: 510; cursor: pointer; font-size: .93rem }
+.pl-extra summary { min-height: 53px; gap: 11px; list-style: none; font-weight: 510; cursor: pointer; font-size: .875rem }
 .pl-extra summary::-webkit-details-marker { display:none }
 .pl-extra summary svg { color: var(--pu-text-secondary) }
 .pl-extra summary::after { content: ''; margin: 0 7px 4px auto; width: 8px; height: 8px; border: solid var(--pu-text-secondary); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) }
@@ -172,22 +172,22 @@
 .pl-review { position: sticky; top: 24px; min-width: 0; border-radius: 21px; overflow: hidden; border: 1px solid var(--pu-line); background: var(--pu-surface-raised); box-shadow: 0 4px 14px #20121406 }
 .pl-cover { background: url(./poll-hills.svg) center 44% / cover; height: clamp(80px,10.5cqw,116px) }
 .pl-recap { padding: clamp(19px,2.5cqw,29px) }
-.pl-recap h2 { font-size: clamp(1.38rem,2.35cqw,1.66rem); line-height: 1.16; font-weight: 560 }
-.pl-recap p { margin: 0; font-size: .87rem; line-height: 1.48; color: var(--pu-text-secondary) }
+.pl-recap h2 { font-size: 1.5rem; line-height: 1.16; font-weight: 560 }
+.pl-recap p { margin: 0; font-size: .875rem; line-height: 1.48; color: var(--pu-text-secondary) }
 .pl-recap [data-summary-facts] { margin: 7px 0 20px }
 .pl-count { border-top: 1px solid var(--pu-line); padding: 17px 0 10px; gap: 10px; justify-content: space-between }
 .pl-count strong { font-weight: 550 }
-.pl-builder .pl-count button[data-clear] { color: var(--pu-text-secondary); font-size: .81rem; text-decoration: underline; text-underline-offset: .2em }
+.pl-builder .pl-count button[data-clear] { color: var(--pu-text-secondary); font-size: .75rem; text-decoration: underline; text-underline-offset: .2em }
 [data-picks]:not(:empty) { max-height: clamp(110px, 100dvh - 550px, 340px); overflow: auto; padding: 4px; margin: -4px -4px 8px }
-[data-picks] h3 { font-size: .82rem; font-weight: 480; color: var(--pu-text-secondary); margin: 4px 0 8px }
+[data-picks] h3 { font-size: .875rem; font-weight: 480; color: var(--pu-text-secondary); margin: 4px 0 8px }
 [data-picks] div { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px }
-.pl-builder [data-picks] button[data-remove] { display: flex; gap: 7px; align-items: center; border-radius: 8px; padding: 7px 9px; font-size: .82rem; font-weight: 495; background: var(--pu-green-tint) }
-[data-remove]::after { content: '×'; font-size: 1.05rem; line-height: .8; opacity: .7 }
+.pl-builder [data-picks] button[data-remove] { display: flex; gap: 7px; align-items: center; border-radius: 8px; padding: 7px 9px; font-size: .875rem; font-weight: 495; background: var(--pu-green-tint) }
+[data-remove]::after { content: '×'; font-size: 1rem; line-height: .8; opacity: .7 }
 .pl-builder [data-picks] button[data-remove]:hover { background: var(--hover) }
 .pl-recap .pl-hold { margin: 21px 0 20px; padding-top: 18px; border-top: 1px solid var(--pu-line) }
 .pl-recap .pu-btn { width: 100% }
 .pl-recap .pu-btn:disabled { opacity: .46; cursor: default }
-.pl-recap .pl-note { text-align: center; margin-top: 12px; font-size: .79rem }
+.pl-recap .pl-note { text-align: center; margin-top: 12px; font-size: .75rem }
 .pl-jump { display: none }
 
 @media (prefers-reduced-motion:no-preference) {
@@ -196,19 +196,19 @@
 }
 @container (max-width: 605px) {
   .pl-range { grid-template-columns: repeat(2, minmax(0, 1fr)) }
-  .pl-range input { max-width: 100%; padding-inline: 8px; font-size: .88rem }
-  .pl-range .pu-btn { padding-inline: 8px; font-size: .85rem }
+  .pl-range input { max-width: 100%; padding-inline: 8px; font-size: .875rem }
+  .pl-range .pu-btn { padding-inline: 8px; font-size: .875rem }
 }
 @container (max-width: 520px) {
   .pl-fields { grid-template-columns: 1fr; margin-bottom: 23px }
   .pl-hours { grid-template-columns: repeat(auto-fill, minmax(88px,1fr)); gap: 6px }
-  .pl-hours label { font-size: .82rem }
+  .pl-hours label { font-size: .875rem }
   .pl-picker { padding: 22px 0 }
   .pl-builder .pl-dates button[data-day] { border-radius: 10px; min-height: 58px }
   .pl-dates { gap: 4px }
-  .pl-dates button span { font-size: .71rem }
+  .pl-dates button span { font-size: .75rem }
   .pl-dates b { font-size: 1rem }
-  .pl-builder .pl-calendar-nav button.pl-month { font-size: .94rem }
+  .pl-builder .pl-calendar-nav button.pl-month { font-size: 1rem }
   .pl-calendar-nav { gap: 4px }
   .pl-builder .pl-calendar-nav button[data-move=today] { margin-right: 0; padding: 0 10px }
 }
@@ -220,7 +220,7 @@
   .pl-jump:not([hidden]) {
     position: fixed; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 3; left: var(--gutter); right: var(--gutter);
     display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: 30px; padding: 13px 15px;
-    color: var(--pu-text-on-accent); background: var(--pu-green-fill); text-decoration: none; font-size: .88rem; font-weight: 540;
+    color: var(--pu-text-on-accent); background: var(--pu-green-fill); text-decoration: none; font-size: .875rem; font-weight: 540;
     box-shadow: 0 3px 20px #0002;
   }
   .pl-jump span { margin-right: auto; font-weight: 440 }
@@ -238,22 +238,22 @@
 /* A fresh poll's first action is sharing. Voting results take over once
    someone replies, with the link always available above the board. */
 .pu-pl-head { align-items: center; margin: 15px 0 24px }
-.pu-pl-head h1 { font-size: clamp(1.85rem,3vw,2.55rem); margin-bottom: 8px }
+.pu-pl-head h1 { font-size: 3rem; margin-bottom: 8px }
 .pu-pl-head h1 + .pu-muted { margin: 0 }
 .pu-pl-head .pu-badge { flex: none }
 .pl-share { display: grid; grid-template-columns: 1fr minmax(0,1.3fr); gap: 20px; align-items: center; border-radius: 17px; padding: 22px 24px; background: var(--side); margin-bottom: 26px }
-.pl-share h2, .pl-wait h2 { font-size: 1.15rem; margin-bottom: 6px }
-.pl-share p, .pl-wait p { font-size: .88rem; color: var(--pu-text-secondary); margin: 0 }
+.pl-share h2, .pl-wait h2 { font-size: 1.125rem; margin-bottom: 6px }
+.pl-share p, .pl-wait p { font-size: .875rem; color: var(--pu-text-secondary); margin: 0 }
 .pl-share a { display: inline-flex; gap: 2px; align-items: center }
 .pl-share .pu-url { border-radius: 13px; padding: 5px 5px 5px 15px; background: var(--pu-paper) }
 .pl-share .pu-copy { padding: 9px 18px; background: var(--pu-green-fill); color: var(--pu-text-on-accent); border-radius: 9px }
 .pl-share .pu-copy:hover { background: var(--pu-green-fill-hover); color: var(--pu-text-on-accent) }
-.pl-share .pu-url-input { font: inherit; font-size: .9rem }
+.pl-share .pu-url-input { font: inherit; font-size: .875rem }
 .pl-wait { margin: 26px 0 34px }
 .pl-wait p { margin: 0 0 18px }
 .pl-wait > div { border-top: 1px solid var(--pu-line); display: flex; align-items: baseline; gap: 8px; padding: 13px 0; flex-wrap: wrap }
-.pl-wait h3 { font-size: .93rem; margin: 0; min-width: 115px; letter-spacing: -.02em }
-.pl-wait span { font-size: .86rem; border-radius: 8px; background: var(--pu-green-tint); padding: 6px 12px }
+.pl-wait h3 { font-size: .875rem; margin: 0; min-width: 115px; letter-spacing: -.02em }
+.pl-wait span { font-size: .875rem; border-radius: 8px; background: var(--pu-green-tint); padding: 6px 12px }
 .pl-wait div + p { padding: 17px 0 0; border-top: 1px solid var(--pu-line) }
 .pu-pl-layout:not(:has(aside)) { grid-template-columns: 100% }
 .pu-pl-main { container-type: inline-size }

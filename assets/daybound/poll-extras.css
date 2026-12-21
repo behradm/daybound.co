@@ -1,19 +1,19 @@
 .pl-extra-count:not(:empty) {
   padding: 2px 8px; border-radius: 12px; background: var(--pu-paper-dim);
-  font-size: .79rem; font-weight: 550; font-variant-numeric: tabular-nums;
+  font-size: .75rem; font-weight: 550; font-variant-numeric: tabular-nums;
 }
 .pl-entries { container-type: inline-size; padding-bottom: 14px }
 .pl-entries [hidden] { display: none }
-.pl-entries p { margin: 0 0 13px; font-size: .86rem; line-height: 1.47; color: var(--pu-text-secondary) }
+.pl-entries p { margin: 0 0 13px; font-size: .875rem; line-height: 1.47; color: var(--pu-text-secondary) }
 .pl-entries [role=status] { color: var(--pu-status-danger); margin: 6px 0 }
 .pl-entries [role=status]:empty { display: none }
 .pl-rows { display: grid; gap: 9px }
 .pl-entry { display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) 36px; gap: 8px }
 .pl-entry:has([data-email]) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto 36px }
-.pl-entries .pl-entry input:not([type=checkbox]) { min-width: 0; min-height: 42px; font-size: .9rem; padding: 9px 11px }
+.pl-entries .pl-entry input:not([type=checkbox]) { min-width: 0; min-height: 42px; font-size: .875rem; padding: 9px 11px }
 .pl-entries .pl-entry label {
   display: flex; align-items: center; gap: 6px; min-height: 36px;
-  margin: 0; font-size: .825rem; font-weight: 470; cursor: pointer;
+  margin: 0; font-size: .875rem; font-weight: 470; cursor: pointer;
 }
 .pl-entry label input[type=checkbox] { width: 16px; height: 16px; margin: 0; cursor: inherit }
 .pl-entries button {
@@ -24,7 +24,7 @@
 .pl-entries .pl-remove:hover { color: var(--pu-status-danger); background: var(--pu-status-danger-bg) }
 .pl-entries .pl-add:not([hidden]) {
   display: inline-flex; gap: 6px; align-items: center; margin: 8px 0 0 -7px; padding: 8px 10px 8px 7px;
-  font-size: .86rem; font-weight: 520; color: var(--pu-text-primary);
+  font-size: .875rem; font-weight: 520; color: var(--pu-text-primary);
 }
 .pl-entries .pl-add:hover { background: var(--pu-paper-dim) }
 @container (max-width: 510px) {

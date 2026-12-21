@@ -1,8 +1,10 @@
 // Personalise (pages/onboarding.ts personalisePage): the list of parts on
 // the left opens one at a time, the preview on the right follows every
-// change, and clicking a part of the preview opens it in the list. Without
-// this script the form still saves everything but the colour and uploads.
-import { STANDARD_ACCENT, chooseImage, colourControls, lookPreview, storeImage, tintForBackdrop } from './look-preview.js'
+// change, and clicking a part of the preview edits it in a box beside it, as
+// onboarding does. Without this script the form still saves everything but
+// the colour and uploads.
+import { STANDARD_ACCENT, chooseImage, colourControls, editorPopover, lookPreview, storeImage, tintForBackdrop } from './look-preview.js'
+import { watchChanges } from './save-bar.js'
 
 ;(() => {
   const form = document.querySelector('form.pz')
@@ -38,20 +40,10 @@ import { STANDARD_ACCENT, chooseImage, colourControls, lookPreview, storeImage, 
     return frame.dataset.preview + '?' + params
   }
 
-  const preview = lookPreview(frame, { draft, pick: (picked) => open(picked.kind, true) })
+  const preview = lookPreview(frame, { draft, pick: edit })
   const { refresh, note } = preview
 
   // ---- the list ----
-  function open(kind, focus) {
-    const section = part(kind)
-    if (!section) return note('Add a meeting type to change this.')
-    section.open = true
-    section.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-    if (focus) {
-      const first = section.querySelector('input:not([type=hidden]):not([type=file]), textarea, select, button')
-      if (first) first.focus({ preventScroll: true })
-    }
-  }
   const shown = () => (parts.find((p) => p.open) || {}).dataset
   for (const section of parts) {
     section.querySelector('summary').addEventListener('mouseenter', () => preview.mark(section.dataset.part))
@@ -85,8 +77,10 @@ import { STANDARD_ACCENT, chooseImage, colourControls, lookPreview, storeImage, 
   }
 
   let dirty = false
+  const counted = watchChanges(form)
   function changed(delay) {
     dirty = true
+    counted()
     summarise()
     refresh(delay)
   }
@@ -107,6 +101,11 @@ import { STANDARD_ACCENT, chooseImage, colourControls, lookPreview, storeImage, 
   document.addEventListener('click', (event) => {
     const link = event.target.closest('a[href]')
     if (!dirty || !link || link.target === '_blank' || event.metaKey || event.ctrlKey) return
+    // Cancel means discard: no question.
+    if (link.closest('[data-save-bar]')) {
+      dirty = false
+      return
+    }
     event.preventDefault()
     away = link.href
     leave.showModal()
@@ -166,8 +165,61 @@ import { STANDARD_ACCENT, chooseImage, colourControls, lookPreview, storeImage, 
   )
 
   if (form.querySelector('.ob-err')) refresh(0)
-  if (document.body.hasAttribute('data-saved')) {
-    note('Saved. Guests see the new look now.')
-    history.replaceState(history.state, '', location.pathname)
+  // ---- editing in place: the same boxes as onboarding, writing to the list's fields ----
+  const pop = document.querySelector('.ob-pop')
+  const editor = editorPopover(pop, wire)
+  function edit(picked, iframe, scale) {
+    preview.hideNote()
+    if (!part(picked.kind)) return note('Add a meeting type to change this.')
+    if (picked.kind === 'photo') return photo.click()
+    editor.edit(picked, iframe, scale)
   }
+  const listColour = () => {
+    form.querySelector('[data-colour-hex]').value = read('accent')
+    form.querySelector('[data-colour]').value = read('accent') || STANDARD_ACCENT
+  }
+  function choices(attribute, name, then) {
+    for (const button of all('[' + attribute + ']', pop)) {
+      const value = button.getAttribute(attribute)
+      button.setAttribute('aria-pressed', String(value === read(name)))
+      button.addEventListener('click', () => {
+        field(name).value = value
+        then(value)
+        for (const other of all('[' + attribute + ']', pop)) other.setAttribute('aria-pressed', String(other === button))
+        changed(0)
+      })
+    }
+  }
+  function wire(kind) {
+    for (const control of all('[data-bind]', pop)) {
+      control.value = read(control.dataset.bind) ?? ''
+      control.addEventListener('input', () => {
+        field(control.dataset.bind).value = control.value
+        changed(control.tagName === 'SELECT' ? 0 : 450)
+      })
+    }
+    if (kind === 'background') choices('data-backdrop', 'preset', (value) => tintForBackdrop(field, value))
+    if (kind === 'type') choices('data-corners', 'corners', () => {})
+    if (kind === 'colour') {
+      const picked = pop.querySelector('[data-colour]')
+      const hex = pop.querySelector('[data-colour-hex]')
+      picked.value = hex.value = read('accent') || read('tint') || STANDARD_ACCENT
+      colourControls(picked, hex, field, () => {
+        listColour()
+        changed(250)
+      })
+    }
+    if (kind === 'logo') {
+      pop.querySelector('[data-upload]').addEventListener('click', () => {
+        editor.close()
+        form.querySelector('[data-upload=logo]').click()
+      })
+      pop.querySelector('[data-remove-logo]').addEventListener('click', () => {
+        editor.close()
+        removeLogo.click()
+      })
+    }
+  }
+
+  if (document.body.hasAttribute('data-saved')) history.replaceState(history.state, '', location.pathname)
 })()

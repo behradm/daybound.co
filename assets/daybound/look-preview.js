@@ -25,11 +25,17 @@ const PARTS = [
 const HIGHLIGHT =
   '[data-ob-on]{outline:calc(2px / var(--ob-s)) solid #141412!important;outline-offset:calc(4px / var(--ob-s));border-radius:calc(6px / var(--ob-s))}' +
   'body[data-ob-on]{outline-offset:calc(-8px / var(--ob-s));border-radius:0}' +
-  ':root[data-theme=dark] [data-ob-on]{outline-color:#fff!important}' +
-  '@media (prefers-color-scheme:dark){:root:not([data-theme=light]) [data-ob-on]{outline-color:#fff!important}}' +
   '.ob-tag{position:fixed;z-index:2147483647;pointer-events:none;padding:calc(6px / var(--ob-s)) calc(11px / var(--ob-s));border-radius:99px;' +
   'background:#141412;color:#fff;font:600 calc(13px / var(--ob-s))/1 Inter,system-ui,sans-serif;letter-spacing:0;white-space:nowrap;' +
-  'box-shadow:0 0 0 calc(1px / var(--ob-s)) rgb(255 255 255 / 22%),0 calc(4px / var(--ob-s)) calc(14px / var(--ob-s)) rgb(0 0 0 / 28%)}'
+  'box-shadow:0 0 0 calc(1px / var(--ob-s)) rgb(255 255 255 / 22%),0 calc(4px / var(--ob-s)) calc(14px / var(--ob-s)) rgb(0 0 0 / 28%)}' +
+  '[data-ob-dark] [data-ob-on]{outline-color:#fff!important}' +
+  '[data-ob-dark] .ob-tag{background:#fff;color:#141412;box-shadow:0 calc(4px / var(--ob-s)) calc(14px / var(--ob-s)) rgb(0 0 0 / 35%)}'
+
+/** Light text means a dark page, however it got dark: a dark look, the Style setting or the guest's system. */
+function darkPage(doc) {
+  const [r, g, b] = (getComputedStyle(doc.body).color.match(/[\d.]+/g) || []).map(Number)
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 140
+}
 
 /** The background swatches, drawn in the brand's colour. */
 export function drawBackdrops(field) {
@@ -62,6 +68,43 @@ export function colourControls(picked, hex, field, changed) {
     if (HEX.test(hex.value)) picked.value = hex.value
     apply(hex.value)
   })
+}
+
+/**
+ * The part clicked in the preview, edited in a box beside it: `edit` fills the
+ * box from that part's `template[data-editor]` (pages/onboarding.ts editors)
+ * and `wire` binds its controls. A click outside or Escape closes it.
+ */
+export function editorPopover(pop, wire) {
+  let open = false
+  function close() {
+    pop.hidden = true
+    open = false
+  }
+  document.addEventListener('pointerdown', (event) => {
+    if (open && !pop.contains(event.target)) close()
+  })
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && open) close()
+  })
+  function edit(part, iframe, scale) {
+    const template = document.querySelector('template[data-editor="' + part.kind + '"]')
+    pop.replaceChildren(template.content.cloneNode(true))
+    open = true
+    wire(part.kind)
+    pop.hidden = false
+    // Under the part, in the page's own coordinates; the frame is scaled.
+    const frameBox = iframe.getBoundingClientRect()
+    const box = part.el === part.el.ownerDocument.body ? { left: 24 / scale, top: 24 / scale, bottom: 60 / scale } : part.el.getBoundingClientRect()
+    const left = Math.min(frameBox.left + box.left * scale, window.innerWidth - pop.offsetWidth - 16)
+    let top = frameBox.top + box.bottom * scale + 10
+    if (top + pop.offsetHeight > window.innerHeight - 16) top = Math.max(16, frameBox.top + box.top * scale - pop.offsetHeight - 10)
+    pop.style.left = Math.max(16, left) + 'px'
+    pop.style.top = top + 'px'
+    const first = pop.querySelector('input, textarea, select, button')
+    if (first) first.focus()
+  }
+  return { edit, close }
 }
 
 /** The browser's file chooser for a logo or photo; `chosen` gets the file. */
@@ -239,6 +282,7 @@ export function lookPreview(frame, { draft = null, pick = null } = {}) {
     const style = doc.createElement('style')
     style.textContent = HIGHLIGHT
     doc.head.append(style)
+    if (darkPage(doc)) doc.documentElement.dataset.obDark = ''
     const tag = doc.createElement('div')
     tag.className = 'ob-tag'
     tag.hidden = true

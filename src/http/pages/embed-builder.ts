@@ -130,7 +130,7 @@ export function embedBuilderPage(d: EmbedBuilderData): string {
   const preview = escapeHtml(`${d.base}/preview?${d.query}`)
 
   return (
-    dashboardShell.top(d, 'Embed on your website', 'events', true) +
+    dashboardShell.top(d, 'Embed on your website', 'events', { overview: true }) +
     `<link rel="stylesheet" href="/daybound/embed-builder.css">
 <section class="eb" aria-labelledby="embed-h">
   <a class="eb-back" href="${escapeHtml(d.back.href)}">${appIcon('next', 16)}${escapeHtml(d.back.label)}</a>

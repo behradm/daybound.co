@@ -5,7 +5,7 @@
 // over a part of it offers to change that part. The last page copies the
 // link and the code. Without this script the form still works as one long
 // page.
-import { STANDARD_ACCENT, chooseImage, colourControls, drawBackdrops, lookPreview, storeImage, tintForBackdrop } from './look-preview.js'
+import { STANDARD_ACCENT, chooseImage, colourControls, drawBackdrops, editorPopover, lookPreview, storeImage, tintForBackdrop } from './look-preview.js'
 
 ;(() => {
   const frame = document.querySelector('.ob-frame')
@@ -288,36 +288,13 @@ import { STANDARD_ACCENT, chooseImage, colourControls, drawBackdrops, lookPrevie
 
   // ---- editing in place: the part clicked in the preview, in a box beside it ----
   const pop = document.querySelector('.ob-pop')
-  let editing = null
+  const editor = editorPopover(pop, wire)
+  const close = editor.close
   function edit(part, iframe, scale) {
     preview.hideNote()
     if (part.kind === 'photo') return picker.click()
-    const template = document.querySelector('template[data-editor="' + part.kind + '"]')
-    pop.replaceChildren(template.content.cloneNode(true))
-    editing = part.kind
-    wire(part.kind)
-    pop.hidden = false
-    // Under the part, in the page's own coordinates; the frame is scaled.
-    const frameBox = iframe.getBoundingClientRect()
-    const box = part.el === part.el.ownerDocument.body ? { left: 24 / scale, top: 24 / scale, bottom: 60 / scale } : part.el.getBoundingClientRect()
-    const left = Math.min(frameBox.left + box.left * scale, window.innerWidth - pop.offsetWidth - 16)
-    let top = frameBox.top + box.bottom * scale + 10
-    if (top + pop.offsetHeight > window.innerHeight - 16) top = Math.max(16, frameBox.top + box.top * scale - pop.offsetHeight - 10)
-    pop.style.left = Math.max(16, left) + 'px'
-    pop.style.top = top + 'px'
-    const first = pop.querySelector('input, textarea, select, button')
-    if (first) first.focus()
+    editor.edit(part, iframe, scale)
   }
-  function close() {
-    pop.hidden = true
-    editing = null
-  }
-  document.addEventListener('pointerdown', (event) => {
-    if (editing && !pop.contains(event.target)) close()
-  })
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && editing) close()
-  })
 
   function wire(kind) {
     for (const control of all('[data-bind]', pop)) {

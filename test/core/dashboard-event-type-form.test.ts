@@ -101,6 +101,30 @@ function control(html: string, id: string): string {
   return new RegExp(`<(?:input|select|textarea) id="${id}"[^>]*>`).exec(html)?.[0] ?? ''
 }
 
+describe('eventTypeForm — the page around the form', () => {
+  it('leaves the top bar out and puts visibility and Embed beside the title', () => {
+    const html = eventTypeForm({ ...base, eventType })
+    expect(html).not.toContain('<header class="pu-dash-header">')
+    const header = html.slice(html.indexOf('<div class="ev-header">'), html.indexOf('<form method="post"'))
+    expect(header).toContain('id="active" name="active"')
+    expect(header).toContain(`href="/dashboard/event-types/${eventType.id}/embed"`)
+  })
+
+  it('raises Save and Cancel only once something changed, except on a new or sent-back draft', () => {
+    const edit = eventTypeForm({ ...base, eventType })
+    expect(edit).toContain('<div class="db-savebar" data-save-bar="event-editor">')
+    expect(edit).toContain(`<a href="/dashboard/event-types/${eventType.id}">Cancel</a>`)
+    expect(eventTypeForm(base)).toContain('<div class="db-savebar is-shown" data-save-bar="event-editor">')
+    expect(eventTypeForm({ ...base, eventType, errors: { title: 'Required' } })).toContain('<div class="db-savebar is-shown"')
+    expect(edit).toContain('Save changes<span data-save-count aria-hidden="true"></span></button>')
+  })
+
+  it('confirms a save that came back here in a snack', () => {
+    expect(eventTypeForm({ ...base, eventType, saved: true })).toMatch(/<p class="db-snack" role="status"><svg[^>]*>.*<\/svg>Changes saved<\/p>/s)
+    expect(eventTypeForm({ ...base, eventType })).not.toContain('db-snack')
+  })
+})
+
 describe('eventTypeForm — the address a guest will use', () => {
   it('previews the TEAM slug for a team-owned event type', () => {
     const html = eventTypeForm({ ...base, eventType: teamEvent, teams: [support], hostChoices })
@@ -177,7 +201,7 @@ describe('eventTypeForm — structure', () => {
     expect(html).not.toContain('Grace <test>')
     expect(html).toContain('<details class="ev-preview" open hidden>')
     expect(html).toContain('type="submit" form="event-editor">Create event type')
-    expect(html).toContain('id="active" name="active" type="checkbox" value="1" checked')
+    expect(html).toContain('id="active" name="active" type="checkbox" value="1" form="event-editor" checked')
   })
 
   it('keeps question editing optional and posts the same escaped text with or without the row editor', () => {
@@ -473,6 +497,14 @@ describe('dashboardHome — event type cards', () => {
     expect(html).toContain('<a class="db-personalise" href="/dashboard/personalise">')
     expect(html).not.toContain('href="/dashboard/settings#appearance"')
     expect(html).not.toContain('href="/dashboard/embed"')
+  })
+
+  it('puts the date under the title, and New event type beside the booking link rather than in the box', () => {
+    const html = dashboardHome(home)
+    const hello = html.slice(html.indexOf('<div class="db-hello">'), html.indexOf('<div class="db-columns">'))
+    expect(hello.indexOf('<h1>')).toBeLessThan(hello.indexOf('<span class="db-zone"'))
+    expect(hello).toMatch(/<div class="db-profile">[^]*data-copy="https:\/\/punctual.test\/grace"[^]*<a class="pu-btn db-add" href="\/dashboard\/event-types\/new">/)
+    expect(html.match(/db-add/g)).toHaveLength(1)
   })
 
   it('tags each meeting with its length, place, team and bookings in the period', () => {

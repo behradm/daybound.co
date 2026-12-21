@@ -1246,7 +1246,7 @@ describe('team roles', () => {
       alice,
     )
     expect(saved.status).toBe(200)
-    expect(await saved.text()).toContain('Schedule saved.')
+    expect(await saved.text()).toContain('Schedule saved')
     const after = await db.prepare('SELECT timezone, updated_by FROM schedules WHERE id = ?').bind(row!.id).first<{ timezone: string; updated_by: string }>()
     expect(after?.timezone).toBe('Europe/Kyiv')
     expect(after?.updated_by).toBe(ALICE_ID)

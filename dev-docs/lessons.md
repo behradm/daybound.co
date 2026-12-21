@@ -1,6 +1,9 @@
 # Lessons Learned — Daybound
 > Entries dated ≤ 2026-12-16 are compressed one-liners; full narratives in dev-docs/lessons-archive.md.
 
+### 2026-12-21 — A dark ready-made look sets color-scheme, not data-theme
+The preview's edit outline turned white only for `data-theme=dark` or a dark system, so on Aurora it stayed black on a dark page. Ready-made looks pin `color-scheme: dark` in their tokens (look-render.ts) and never set `data-theme`. Decide light or dark from what is drawn (the body's computed text colour, `darkPage` in look-preview.js), not from one of the ways a page can get dark.
+
 ### 2026-12-18 — On touch screens Chrome moves a tap onto a nearby button
 The availability editor's × sat next to a range's end handle; under real touch input Chrome moved taps on the handle onto the ×, so dragging the end deleted the range. The × is now hidden on touch screens. Test drag handles with `Input.dispatchTouchEvent` (the headless runner's touch drag step), not only with the mouse.
 

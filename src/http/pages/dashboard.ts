@@ -58,7 +58,7 @@ import { formatInZone, localDateString, offsetLabel, parseLocalDate } from '../.
 import type { ResolvedHost } from '../../core/domain/hosts.js'
 import { accountDataSection, DELETE_ERROR_KEY } from './account.js'
 import { passkeySignInSection, passkeysSection, type PasskeyPanelData } from './passkeys.js'
-import { appIcon } from './dashboard-icons.js'
+import { appIcon, personaliseMark } from './dashboard-icons.js'
 import { signInShell } from './sign-in.js'
 import { eventPreview } from './event-editor.js'
 import { publicMeetingTypes } from './profile.js'
@@ -158,13 +158,19 @@ export function csrfField(csrf: string): string {
 }
 
 /**
- * Head + primary navigation.
+ * Head + primary navigation. A `detail` page (an editor with its own way
+ * back) leaves the top bar out.
  *
  * Sign-out is a POST, not a link: a GET that destroys a session can be fired by
  * any `<img>` on any page on the internet, and the CSRF token cannot travel on
  * a link the user might bookmark.
  */
-function shellTop(chrome: DashboardChrome, title: string, active: NavKey | null, overview = false): string {
+function shellTop(
+  chrome: DashboardChrome,
+  title: string,
+  active: NavKey | null,
+  layout: { overview?: boolean; detail?: boolean } = {},
+): string {
   const { user, brandName } = chrome
   const current = (key: NavKey) => (key === active ? ' aria-current="page"' : '')
   const links = NAV.map(({ key, href, label }) => `<a class="pu-nav-link" href="${href}"${current(key)}>${label}</a>`).join('\n      ')
@@ -177,13 +183,13 @@ function shellTop(chrome: DashboardChrome, title: string, active: NavKey | null,
   return (
     shellHead({ title: `${title} · ${brandName}`, brandName, themeColor: '#faf9f6', dashboard: active === 'settings' ? 'settings' : true }) +
     `<a class="db-skip" href="#workspace">Skip to content</a>
-<header class="pu-dash-header">
+${layout.detail ? '' : `<header class="pu-dash-header">
   <div class="db-bar">
     <a class="db-brand" href="/dashboard"><img src="/daybound/mark.svg" width="26" height="24" alt="">${escapeHtml(brandName.toLowerCase())}</a>
     <nav class="pu-nav" aria-label="Dashboard">
       ${links}
     </nav>
-    <a class="db-personalise" href="/dashboard/personalise">${appIcon('brush', 17)}<span>Personalise</span></a>
+    <a class="db-personalise" href="/dashboard/personalise">${personaliseMark(18)}<span>Personalise</span></a>
     <details class="db-me${account.some((item) => item.key === active) ? ' db-me-here' : ''}">
       <summary>
         ${avatarHtml({ key: user.avatarKey, name: user.name, size: 32, alt: '' })}
@@ -199,8 +205,8 @@ function shellTop(chrome: DashboardChrome, title: string, active: NavKey | null,
       </div>
     </details>
   </div>
-</header>
-<div class="db-page${overview ? ' db-overview' : ''}">
+</header>`}
+<div class="db-page${layout.overview ? ' db-overview' : ''}${layout.detail ? ' db-detail' : ''}">
 <main id="workspace" tabindex="-1">` +
     emailWarningBanner(chrome) +
     blankNameNotice(chrome, active)
@@ -240,6 +246,11 @@ function shellBottom(brandName: string): string {
 /** A status strip. Not an error — errors use `.pu-err` — and not a success badge either. */
 function notice(message: string): string {
   return `<p class="pu-notice" role="status">${escapeHtml(message)}</p>`
+}
+
+/** A confirmation that fades away on its own: for a save that leaves nothing else to read. */
+export function snack(message: string): string {
+  return `<p class="db-snack" role="status">${appIcon('tick', 16)}${escapeHtml(message)}</p>`
 }
 
 function fieldError(id: string, errors: Record<string, string>): string {
@@ -456,7 +467,6 @@ export function dashboardHome(d: DashboardHomeData): string {
     : `<section class="db-box" aria-labelledby="events-h">
     <div class="db-section-heading">
       <h2 id="events-h">Event types</h2>
-      <a class="pu-btn" href="/dashboard/event-types/new">${appIcon('plus')}New event type</a>
     </div>
     ${art}<div class="db-event-list">${d.eventTypes.map((item, index) => eventTypeCard(d, item, index, thumb)).join('\n')}</div>
   </section>`
@@ -465,16 +475,17 @@ export function dashboardHome(d: DashboardHomeData): string {
   const showInsights = d.eventTypes.length > 0 || d.user.role === 'admin'
 
   return (
-    shellTop(d, 'Dashboard', 'events', true) +
+    shellTop(d, 'Dashboard', 'events', { overview: true }) +
     (d.notice ? notice(d.notice) : '') +
     `<div class="db-hello">
     <div>
-      <p>${escapeHtml(date)}<span class="db-zone" title="Times in ${escapeHtml(d.user.tz)}">${appIcon('globe', 15)}${escapeHtml(d.user.tz)} (${escapeHtml(offsetLabel(now, d.user.tz))})</span></p>
       <h1>${firstName ? `Hello, ${escapeHtml(firstName)}.` : 'Welcome.'}</h1>
+      <p>${escapeHtml(date)}<span class="db-zone" title="Times in ${escapeHtml(d.user.tz)}">${appIcon('globe', 15)}${escapeHtml(d.user.tz)} (${escapeHtml(offsetLabel(now, d.user.tz))})</span></p>
     </div>
-    ${published ? `<div class="db-profile">
-      <a href="${escapeHtml(profile)}" target="_blank" rel="noopener" title="Open your booking page">${escapeHtml(profile.replace(/^https?:\/\//i, ''))} ${appIcon('preview', 15)}</a>
-      ${quickCopy(profile, 'your booking page')}
+    ${published || d.eventTypes.length > 0 ? `<div class="db-profile">
+      ${published ? `<a class="db-link" href="${escapeHtml(profile)}" target="_blank" rel="noopener" title="Open your booking page">${escapeHtml(profile.replace(/^https?:\/\//i, ''))} ${appIcon('preview', 15)}</a>
+      ${quickCopy(profile, 'your booking page')}` : ''}
+      ${d.eventTypes.length > 0 ? `<a class="pu-btn db-add" href="/dashboard/event-types/new">${appIcon('plus')}<span>New event type</span></a>` : ''}
     </div>` : ''}
   </div>
   <div class="db-columns">
@@ -823,6 +834,8 @@ export interface EventTypeFormData extends DashboardChrome {
   hostChoices?: HostChoice[]
   /** Set after a create redirected here: the page says what to do next. */
   notice?: string
+  /** Set after a save redirected here. */
+  saved?: boolean
   errors?: Record<string, string>
 }
 
@@ -972,21 +985,30 @@ export function eventTypeForm(d: EventTypeFormData): string {
     .join('\n    ').trim()
   const defaultSchedule = d.schedules?.find((s) => s.isDefault) ?? d.schedules?.[0]
   const timingKeys = ['slotIntervalMinutes', 'bufferBeforeMinutes', 'bufferAfterMinutes', 'minNoticeMinutes', 'maxHorizonDays', 'maxPerDay']
-  const openHosts = d.hostChoices?.some((h) => h.draft) || (d.hostChoices?.length && d.notice)
+  const hostsDraft = d.hostChoices?.some((h) => h.draft) ?? false
+  const openHosts = hostsDraft || (d.hostChoices?.length && d.notice)
     ? ' open' : openOnError('owner', 'schedulingType', 'hosts', 'scheduleId')
 
   return (
-    shellTop(d, heading, 'events', true) +
+    shellTop(d, heading, 'events', { overview: true, detail: true }) +
     `<link rel="stylesheet" href="/daybound/event-editor.css">
+<link rel="stylesheet" href="/daybound/save-bar.css">
 <script type="module" src="/daybound/event-editor.js"></script>
 <section class="ev-editor" aria-label="${heading}">
   <a class="ev-back" href="/dashboard">${appIcon('next', 15)} Event types</a>
   <div class="ev-header">
     <h1>${heading}</h1>
-    <div><a href="/dashboard">Cancel</a>
-    <button class="pu-btn" type="submit" form="event-editor">${editing ? 'Save changes' : 'Create event type'}</button></div>
+    <div>
+      <label class="ev-visible pu-switch">
+        <input class="pu-switch-input" id="active" name="active" type="checkbox" value="1" form="event-editor"${et === undefined || et.active ? ' checked' : ''}>
+        <span class="pu-switch-track" aria-hidden="true"><span class="pu-switch-thumb"></span></span>
+        <span>Visible on the booking page</span>
+      </label>
+      ${editing ? `<a class="pu-btn pu-btn-ghost" href="${action}/embed">${appIcon('embed', 16)}Embed on your website</a>` : ''}
+    </div>
   </div>
   ${d.notice ? notice(d.notice) : ''}
+  ${d.saved ? snack('Changes saved') : ''}
   ${errorNotice}
 
   <form method="post" action="${escapeHtml(action)}" class="pu-et-form" id="event-editor">
@@ -1103,12 +1125,6 @@ export function eventTypeForm(d: EventTypeFormData): string {
 
     <aside class="ev-side" aria-label="Event summary">
       ${eventPreview(d.user, teams, et)}
-      <label class="ev-visible pu-switch">
-        <input class="pu-switch-input" id="active" name="active" type="checkbox" value="1"${et === undefined || et.active ? ' checked' : ''}>
-        <span class="pu-switch-track" aria-hidden="true"><span class="pu-switch-thumb"></span></span>
-        <span>Visible on the booking page<small data-visibility></small></span>
-      </label>
-      ${editing ? `<div class="ev-embed">${appIcon('embed', 18)}<a href="${action}/embed">Embed on your website</a></div>` : ''}
     </aside>
   </form>
   ${editing ? `<div class="ev-management">
@@ -1126,9 +1142,32 @@ export function eventTypeForm(d: EventTypeFormData): string {
       </form>
     </details>
   </div>` : ''}
-</section>` +
+</section>
+${saveBar({
+  form: 'event-editor',
+  cancel: editing ? action : '/dashboard',
+  save: editing ? 'Save changes' : 'Create event type',
+  // Nothing is saved yet: a new event type, or a draft sent back to fix or to finish the hosts.
+  shown: !editing || errorCount > 0 || hostsDraft,
+})}` +
     shellBottom(d.brandName)
   )
+}
+
+/**
+ * Cancel and Save for a long form, in a bar along the bottom of the window.
+ * With scripts it rises only once the form differs from how the page loaded
+ * (save-bar.js), unless `shown` says the page already holds unsaved work.
+ * Cancel goes back to the saved page; the bar sits outside the form and
+ * submits it by id.
+ */
+export function saveBar(o: { form: string; cancel: string; save: string; shown: boolean; noValidate?: boolean }): string {
+  return `<div class="db-savebar${o.shown ? ' is-shown' : ''}" data-save-bar="${o.form}">
+  <div>
+    <a href="${escapeHtml(o.cancel)}">Cancel</a>
+    <button class="pu-btn" type="submit" form="${o.form}"${o.noValidate ? ' formnovalidate' : ''}>${o.save}<span data-save-count aria-hidden="true"></span></button>
+  </div>
+</div>`
 }
 
 /**
@@ -1457,28 +1496,30 @@ function hourLabel(minute: number): string {
 }
 
 /**
- * A schedule's week as a small calendar, Monday first. The chart is a mouse
- * shortcut to the editor, hidden from assistive tech: the caption under it
- * says the same in words, and the card's Edit button is the keyboard path.
+ * A schedule's week as the editor draws it: a row per day from Monday, the
+ * hours across. The chart is a mouse shortcut to the editor, hidden from
+ * assistive tech: the caption above it says the same in words, and the
+ * card's Edit button is the keyboard path.
  */
 function weekGlance(s: Schedule, href: string): string {
   const axis = weekAxis(s.weekly, EDITOR_HOURS)
-  const ticks = hourTicks(axis, 6).map((m) => ({ top: axisPercent(axis, m), label: hourLabel(m) }))
-  const hours = ticks.map((t) => `<li style="top:${t.top}%">${t.label}</li>`).join('')
-  const lines = ticks.map((t) => `<s style="top:${t.top}%"></s>`).join('')
+  const ticks = hourTicks(axis, 9).map((m) => ({ at: axisPercent(axis, m), label: hourLabel(m) }))
+  const lines = ticks.map((t) => `<i style="left:${t.at}%"></i>`).join('')
   const days = MONDAY_FIRST.map((day) => {
     const windows = s.weekly[day]!
-    const blocks = windows
+    const bars = windows
       .map((w) => {
         const { offset, size } = windowSpan(axis, w)
-        return `<i style="top:${offset}%;height:${size}%"><b>${minutesToTime(w.startMinute)}–${minutesToTime(w.endMinute)}</b></i>`
+        return `<span class="sc-bar" style="left:${offset}%;width:${size}%"><b>${minutesToTime(w.startMinute)}–${minutesToTime(w.endMinute)}</b></span>`
       })
       .join('')
-    return `<li${windows.length === 0 ? ' class="is-off"' : ''}><span>${SHORT_DAYS[day]}</span><div>${lines}${blocks}</div></li>`
+    const name = DAY_NAMES[day]!
+    // The rest of the name drops on phones, leaving Mon, Tue…
+    return `<li${windows.length === 0 ? ' class="is-off"' : ''}><span class="sc-day">${name.slice(0, 3)}<span>${name.slice(3)}</span></span><div class="sc-track">${lines}${bars}</div></li>`
   }).join('')
   return `<a class="sc-glance" href="${href}" tabindex="-1" aria-hidden="true">
-    <ol class="sc-glance-hours">${hours}</ol>
-    <ol class="sc-glance-days">${days}</ol>
+    <div class="sc-hours"><div>${ticks.map((t) => `<span style="left:${t.at}%">${t.label}</span>`).join('')}</div></div>
+    <ol>${days}</ol>
   </a>`
 }
 
@@ -1560,7 +1601,7 @@ export function schedulesPage(d: SchedulesPageData): string {
       <input class="pu-switch-input" type="checkbox" checked disabled>${track}Default</label>`
         : `<form method="post" action="${base}/${id}/set-default">
       ${csrfField(d.csrf)}
-      <label class="pu-switch sc-default"><input class="pu-switch-input" type="checkbox" onchange="this.form.submit()">${track}Default</label>
+      <label class="pu-switch sc-default"><input class="pu-switch-input" type="checkbox" onchange="this.form.submit()">${track}Make default</label>
       <noscript><button class="pu-btn pu-btn-ghost" type="submit">Set as default</button></noscript>
     </form>`
       return `<article class="pu-card sc-card">
@@ -1570,26 +1611,24 @@ export function schedulesPage(d: SchedulesPageData): string {
       <p class="sc-caption">${appIcon('availability', 15)}${weeklyHoursSummary(s)}</p>
     </div>
     <div class="sc-card-actions">
+      ${defaultSwitch}
       <a href="${base}/${id}" class="pu-btn pu-btn-ghost">${appIcon('edit', 15)}Edit</a>
       <form method="post" action="${base}/${id}/duplicate">
         ${csrfField(d.csrf)}
         <button class="pu-btn pu-btn-ghost" type="submit">${appIcon('copy', 15)}Duplicate</button>
       </form>
+      ${
+        canDelete
+          ? `<form method="post" action="${base}/${id}/delete">
+        ${csrfField(d.csrf)}
+        <button class="pu-btn pu-btn-ghost" type="submit">${appIcon('trash', 15)}Delete</button>
+      </form>`
+          : ''
+      }
     </div>
   </div>
   ${weekGlance(s, `${base}/${id}`)}
   ${fieldError(`schedule-${s.id}`, errors)}
-  <div class="sc-card-foot">
-    ${defaultSwitch}
-    ${
-      canDelete
-        ? `<form method="post" action="${base}/${id}/delete">
-      ${csrfField(d.csrf)}
-      <button class="pu-btn pu-btn-ghost" type="submit">Delete</button>
-    </form>`
-        : ''
-    }
-  </div>
 </article>`
     })
     .join('\n')
@@ -1643,14 +1682,14 @@ export function schedulesPage(d: SchedulesPageData): string {
 
   return (
     shellTop(d, d.scope ? `${subject.name || subject.slug} · Availability` : 'Availability', d.scope ? 'teams' : 'availability') +
-    '<link rel="stylesheet" href="/daybound/schedule.css">' +
-    (d.notice ? notice(d.notice) : '') +
+    '<link rel="stylesheet" href="/daybound/schedule.css"><link rel="stylesheet" href="/daybound/save-bar.css">' +
+    (d.notice ? snack(d.notice) : '') +
     `<section aria-label="Availability schedules">
   <div class="sc-page-head">
     <div>${heading}</div>
     <form method="post" action="${base}/new" title="Starts as a copy of ${whose} default schedule's hours">
       ${csrfField(d.csrf)}
-      <button class="pu-btn" type="submit">${appIcon('plus', 17)}New schedule</button>
+      <button class="pu-btn db-add" type="submit">${appIcon('plus')}<span>New schedule</span></button>
     </form>
   </div>
   ${d.scope ? '' : utcDefaultCallout(d.schedules, base)}
@@ -1702,6 +1741,8 @@ export interface ScheduleFormData extends DashboardChrome {
    * revert to whatever was last saved, with no error to explain why.
    */
   overridesText?: string
+  /** A round trip's Default switch, turned on but not saved yet. */
+  makeDefault?: boolean
 }
 
 export function scheduleForm(d: ScheduleFormData): string {
@@ -1717,17 +1758,20 @@ export function scheduleForm(d: ScheduleFormData): string {
   const rows = MONDAY_FIRST.map((index) => dayRow(index, DAY_NAMES[index]!, draft[index]!, errors, gridLines)).join('\n    ')
 
   const zones = [...new Set([d.schedule.timezone, ...COMMON_ZONES])]
+  // As on the list, the default can only be handed on; here the switch saves with the rest.
+  const defaultSwitch = `<label class="pu-switch sc-default"${d.schedule.isDefault ? ' title="Switch on another schedule to make it the default"' : ''}>
+      <input class="pu-switch-input" type="checkbox"${d.schedule.isDefault ? ' checked disabled' : ` name="default"${d.makeDefault ? ' checked' : ''}`}>
+      <span class="pu-switch-track" aria-hidden="true"><span class="pu-switch-thumb"></span></span>${d.schedule.isDefault ? 'Default' : 'Make default'}</label>`
 
   return (
-    shellTop(d, `${d.schedule.name} · Availability`, d.scope ? 'teams' : 'availability') +
+    shellTop(d, `${d.schedule.name} · Availability`, d.scope ? 'teams' : 'availability', { detail: true }) +
     `<link rel="stylesheet" href="/daybound/schedule.css">
+<link rel="stylesheet" href="/daybound/save-bar.css">
 <script type="module" src="/daybound/schedule.js"></script>` +
-    (d.notice ? notice(d.notice) : '') +
-    `<p><a href="${base}" class="pu-muted">&larr; ${d.scope ? `${escapeHtml(subjectName)}&rsquo;s schedules` : 'All schedules'}</a></p>
-<section class="pu-card" aria-label="Edit schedule">
-  <h1>${escapeHtml(d.schedule.name)}${d.schedule.isDefault ? ' <span class="pu-badge">Default</span>' : ''}</h1>
-  ${banner}
-  <form method="post" action="${base}/${id}">
+    (d.notice ? snack(d.notice) : '') +
+    `<section class="sc-editor" aria-label="Edit schedule">
+  <a class="sc-back" href="${base}">${appIcon('next', 15)} ${d.scope ? `${escapeHtml(subjectName)}&rsquo;s schedules` : 'All schedules'}</a>
+  <form method="post" action="${base}/${id}" id="schedule-editor">
     ${csrfField(d.csrf)}
     <!-- Implicit submission (pressing Enter in any field) activates the FIRST
          submit button in tree order — without this, that would be Monday's
@@ -1736,48 +1780,55 @@ export function scheduleForm(d: ScheduleFormData): string {
          field is validated server-side with fieldError output regardless. -->
     <button type="submit" class="pu-sr" tabindex="-1" formnovalidate>Save schedule</button>
 
-    <label for="schedule-name">Name</label>
-    <input id="schedule-name" name="name" required aria-required="true" maxlength="120"
-           value="${escapeHtml(d.nameValue ?? d.schedule.name)}"${describedBy('schedule-name', errors)}>
-    ${fieldError('schedule-name', errors)}
+    <div class="sc-editor-head">
+      <h1>${escapeHtml(d.schedule.name)}</h1>
+      ${defaultSwitch}
+    </div>
+    ${banner}
 
-    <label for="timezone">Timezone</label>
-    <input id="timezone" name="timezone" list="pu-zones" required aria-required="true" class="pu-tz-input"
-           placeholder="Start typing a city, e.g. Europe/Kyiv" autocomplete="off"
-           value="${escapeHtml(d.schedule.timezone)}"${describedBy('timezone', errors)}>
-    ${fieldError('timezone', errors)}
-    <p class="pu-muted sc-note sc-zone-note">
-      ${d.scope ? 'The' : 'Your'} weekly hours below are read in this zone, so they follow ${d.scope ? 'the host' : 'you'} through daylight saving.</p>
+    <div class="sc-fields">
+      <div>
+        <label for="schedule-name">Name</label>
+        <input id="schedule-name" name="name" required aria-required="true" maxlength="120"
+               value="${escapeHtml(d.nameValue ?? d.schedule.name)}"${describedBy('schedule-name', errors)}>
+        ${fieldError('schedule-name', errors)}
+      </div>
+      <div>
+        <label for="timezone">Timezone</label>
+        <input id="timezone" name="timezone" list="pu-zones" required aria-required="true" class="pu-tz-input"
+               placeholder="Start typing a city, e.g. Europe/Kyiv" autocomplete="off"
+               value="${escapeHtml(d.schedule.timezone)}"${describedBy('timezone', errors)}>
+        ${fieldError('timezone', errors)}
+      </div>
+    </div>
     <datalist id="pu-zones">
       ${zones.map((z) => `<option value="${escapeHtml(z)}"></option>`).join('\n      ')}
     </datalist>
 
-    <h2 class="sc-title">Weekly hours</h2>
     <div class="pu-week-editor sc-week" data-axis="${axis.startMinute} ${axis.endMinute}" data-max="${MAX_RANGES_PER_DAY}">
-      <div class="sc-head"><p class="pu-muted" data-live-hint="Drag along a day to add hours. Drag a bar or its edges to change them, or click it to type exact times.">
-        Turn a day on and set one or more ranges — add a second for a lunch break.</p></div>
+      <div class="sc-head"><h2 class="sc-title">Weekly hours</h2></div>
       <div class="sc-hours" aria-hidden="true"><div>${ticks.map((t) => `<span style="left:${t.at}%">${t.label}</span>`).join('')}</div></div>
       ${rows}
     </div>
 
-    <h2 class="sc-title">Date overrides</h2>
-    <p class="pu-muted sc-note">
-      A date on its own is a day off. A date with a time range replaces that day's weekly hours
-      entirely: <code>2026-12-24</code> or <code>2026-12-31 10:00-14:00</code>.</p>
-    <label for="overrides">Overrides, one per line</label>
+    <label for="overrides" class="sc-overrides">Date overrides</label>
     <textarea id="overrides" name="overrides" class="pu-overrides" rows="5"
               placeholder="2026-12-24&#10;2026-12-31 10:00-14:00"${describedBy('overrides', errors)}>${escapeHtml(d.overridesText ?? formatOverrides(d.schedule.overrides))}</textarea>
     ${fieldError('overrides', errors)}
-
-    <div style="margin-top:1.5rem">
-      <!-- formnovalidate: a day switched off after its (hidden, still-invalid)
-           time inputs were partially typed would otherwise block submission
-           entirely — the browser can't report on a display:none control it
-           can't focus. Server-side validation already covers every field. -->
-      <button class="pu-btn" type="submit" formnovalidate>Save schedule</button>
-    </div>
   </form>
-</section>` +
+</section>
+${saveBar({
+  form: 'schedule-editor',
+  cancel: `${base}/${id}`,
+  save: 'Save schedule',
+  // A round trip (+ Add range, Remove, a refused save) holds what is not saved yet.
+  shown: d.weeklyDraft !== undefined,
+  // A day switched off after its (hidden, still-invalid) time inputs were
+  // partially typed would otherwise block submission entirely — the browser
+  // can't report on a display:none control it can't focus. Server-side
+  // validation already covers every field.
+  noValidate: true,
+})}` +
     shellBottom(d.brandName)
   )
 }

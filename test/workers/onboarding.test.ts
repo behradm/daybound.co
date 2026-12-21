@@ -555,8 +555,9 @@ describe('the last page', () => {
     // Text to copy, not fields to fill.
     expect(html).not.toMatch(/<input|<textarea/)
     expect(html).toContain(attr('style', 'inline'))
-    expect(html).toContain(EMBED_INSTALL_ADVICE.inline)
-    expect(html).toContain('href="/dashboard/embed?style=inline"')
+    expect(html).toContain('<h1 tabindex="-1">You’re all set, here’s your booking link</h1>\n      <div class="ob-out">\n        <div class="ob-link">')
+    expect(html).not.toContain(EMBED_INSTALL_ADVICE.inline)
+    expect(html).not.toContain('Your booking link</p>')
     expect(await done('badge')).toContain(attr('color', '#e4572e'))
     expect(html).toContain('<a class="primary" href="/dashboard">Go to dashboard</a>')
     expect(html).toContain('<a class="ob-secondary" href="/dashboard/personalise">Customize more</a>')
@@ -595,6 +596,10 @@ describe('personalising', () => {
     expect(html).toContain('name="company_url"')
     expect(html).toContain('role="tooltip"')
     expect(html).toContain('<script type="module" src="/daybound/personalise.js"></script>')
+    // Clicking the preview edits in place, with onboarding's boxes; the way back reads like the editors'.
+    expect(html).toContain('<div class="ob-pop" role="dialog" aria-label="Edit" hidden></div>')
+    for (const kind of ['name', 'org', 'bio', 'meeting', 'logo', 'background', 'colour', 'type']) expect(html).toContain(`<template data-editor="${kind}">`)
+    expect(html).toMatch(/<a class="pz-back" href="\/dashboard"><svg[^>]*>[^]*?<\/svg> Dashboard<\/a>/)
     expect(html).toContain('src="/dashboard/welcome/preview?view=desktop"')
     // No meeting yet: nothing here would make one.
     expect(html).not.toContain('data-part="meeting"')
@@ -617,7 +622,19 @@ describe('personalising', () => {
       onboarded_at: null,
     })
     expect(await meetings(PERSONA)).toEqual([])
-    expect(await (await page(who, '?saved=1')).text()).toContain('<body class="ob-pz" data-saved>')
+    const saved = await (await page(who, '?saved=1')).text()
+    expect(saved).toContain('<body class="ob-pz" data-saved>')
+    expect(saved).toContain('Saved. Guests see the new look now</p>')
+    expect(await (await page(who)).text()).not.toContain('db-snack')
+  })
+
+  it('saves from the same bar as the other editors, down until something changes', async () => {
+    const html = await (await page(await as(PERSONA))).text()
+    expect(html).toContain('<link rel="stylesheet" href="/daybound/save-bar.css">')
+    expect(html).toContain('<div class="db-savebar" data-save-bar="pz">')
+    expect(html).toContain('<a href="/dashboard/personalise">Cancel</a>')
+    expect(html).toContain('<button class="pu-btn" type="submit" form="pz">Save changes<span data-save-count')
+    expect(html).not.toContain('pz-save')
   })
 
   it('saves and goes to the dashboard when the save came from the leave dialog', async () => {
@@ -654,6 +671,7 @@ describe('personalising', () => {
     expect(html).toContain('Name is required')
     expect(html).toContain(LOOK_CORNERS_ERROR)
     expect(html).toContain('value="Typed Co"')
+    expect(html).toContain('<div class="db-savebar is-shown" data-save-bar="pz">')
     expect(await row(PERSONA)).toMatchObject({ name: 'Maya Lind', company: 'Lind Studio' })
   })
 

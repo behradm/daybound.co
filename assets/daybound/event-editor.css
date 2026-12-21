@@ -7,23 +7,23 @@
   letter-spacing: -.022em;
 }
 .ev-editor [hidden] { display: none !important }
-.ev-editor :is(input, select, textarea, button, summary, .pu-err) { scroll-margin-block: 105px 32px }
+.ev-editor :is(input, select, textarea, button, summary, .pu-err) { scroll-margin-block: 32px 96px }
 .ev-back, .ev-header, .ev-header > div, .ev-info, .ev-info > span, .ev-host,
-.ev-url summary, .ev-preview summary, .ev-row > summary, a.ev-row, .ev-embed,
+.ev-url summary, .ev-preview summary, .ev-row > summary, a.ev-row,
 .ev-answer, .ev-question-head, [data-add] { display: flex; align-items: center }
-.ev-back, .ev-header a, .ev-embed a, a.ev-row { text-decoration: none }
-.ev-editor .ev-back { width: fit-content; gap: 5px; font-size: .87rem; color: var(--pu-text-secondary) }
+.ev-back, .ev-header a, a.ev-row { text-decoration: none }
+.ev-editor .ev-back { width: fit-content; gap: 5px; font-size: .875rem; color: var(--pu-text-secondary) }
+.ev-editor .ev-back:hover { color: var(--pu-text-primary) }
 .ev-back svg { transform: rotate(180deg) }
 .ev-editor a:hover { color: var(--pu-text-primary) }
 .ev-header {
-  position: sticky; top: 0; z-index: 3; background: var(--pu-paper);
-  gap: 14px; justify-content: space-between; padding-block: 16px 21px;
+  flex-wrap: wrap; gap: 14px 24px; justify-content: space-between; padding-block: 16px 21px;
   margin-bottom: clamp(20px, 2.4vw, 36px);
 }
-.ev-header h1 { font-size: clamp(1.95rem, 3.1vw, 2.65rem); letter-spacing: -.06em; font-weight: 540; margin: 0 }
-.ev-header > div { gap: clamp(16px, 2.2vw, 28px); font-size: .91rem; font-weight: 510; flex-shrink: 0 }
-.ev-header > div a:hover, .ev-embed a:hover { text-decoration: underline }
-.ev-header .pu-btn { min-height: 44px; padding-inline: 21px }
+.ev-header h1 { font-size: 3rem; letter-spacing: -.06em; font-weight: 540; margin: 0 }
+.ev-header > div { flex-wrap: wrap; gap: 12px clamp(16px, 2.2vw, 26px) }
+.ev-editor .ev-visible { display: inline-flex; gap: 10px; margin: 0; font-size: .875rem; font-weight: 485 }
+.ev-header .pu-btn { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 16px 0 13px; font-size: .875rem }
 
 .ev-editor .pu-et-form, .ev-management { display: grid; grid-template-columns: var(--split); column-gap: var(--column-gap); align-items: start }
 .ev-management > * { grid-column: 1 }
@@ -33,17 +33,17 @@
   position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden;
 }
 .ev-editor label, .ev-duration > legend {
-  display: block; color: var(--pu-text-primary); font-size: .935rem;
+  display: block; color: var(--pu-text-primary); font-size: .875rem;
   font-weight: 530; line-height: 1.35; letter-spacing: -.02em;
   margin: 0 0 9px; padding: 0;
 }
 .ev-editor :is(input, textarea, select) { min-width: 0 }
-.ev-editor .pu-help { line-height: 1.4; margin-top: 6px; font-size: .83rem }
+.ev-editor .pu-help { line-height: 1.4; margin-top: 6px; font-size: .875rem }
 .ev-editor :is(select, input):disabled { opacity: .6 }
 
 .ev-editor summary { cursor: pointer; list-style: none }
 .ev-editor summary::-webkit-details-marker { display: none }
-.ev-url { margin-top: 8px; font-size: .82rem }
+.ev-url { margin-top: 8px; font-size: .875rem }
 .ev-url summary { gap: 7px; color: var(--pu-text-secondary); width: fit-content; min-height: 24px }
 .ev-url summary:hover, .ev-underline { color: var(--pu-text-primary) }
 .ev-underline { text-decoration: underline; text-underline-offset: .2em; margin-left: 2px; font-weight: 500 }
@@ -55,7 +55,7 @@
 .ev-times button {
   min-width: 0; min-height: 44px; border: 1px solid var(--pu-field-border);
   background: var(--pu-paper); color: var(--pu-text-primary); cursor: pointer;
-  font: inherit; font-size: .89rem; font-weight: 510; padding: 7px 3px;
+  font: inherit; font-size: .875rem; font-weight: 510; padding: 7px 3px;
   letter-spacing: -.02em; border-radius: 12px; transition: background .16s, color .16s, border-color .16s;
 }
 .ev-times button:hover { border-color: var(--pu-text-primary) }
@@ -69,41 +69,41 @@
 .ev-number > :is(label, p) { grid-column: 1/-1 }
 .ev-number > input { grid-column: 1/-1; grid-row: 2; width: 100% }
 .ev-number > :is(span, select) { grid-column: 2; grid-row: 2; z-index: 1 }
-.ev-number > span { pointer-events: none; color: var(--pu-text-secondary); font-size: .85rem; padding-right: 14px }
+.ev-number > span { pointer-events: none; color: var(--pu-text-secondary); font-size: .875rem; padding-right: 14px }
 .ev-editor .ev-number:has(> span:not(:empty)) > input[type=number] { padding-right: 55px }
 .ev-editor .ev-number > select {
-  font-size: .85rem; height: 32px; width: auto; margin: 0 7px; padding: 0 25px 0 9px; border: none; border-radius: 7px;
+  font-size: .875rem; height: 32px; width: auto; margin: 0 7px; padding: 0 25px 0 9px; border: none; border-radius: 7px;
   background-color: var(--side); background-position: right 13px center, right 8px center; background-size: 4px 4px;
 }
 .ev-editor .ev-number:has(> select) input[type=number] { padding-right: 86px }
 .ev-options { margin-top: 7px; border-top: 1px solid var(--edge) }
 .ev-row { border-bottom: 1px solid var(--edge) }
 .ev-row > summary, a.ev-row, .ev-preview summary {
-  gap: 15px; padding-block: 19px; font-size: .98rem; letter-spacing: -.028em; font-weight: 525;
+  gap: 15px; padding-block: 19px; font-size: 1rem; letter-spacing: -.028em; font-weight: 525;
 }
 .ev-row > summary svg, a.ev-row svg, .ev-preview summary svg { color: var(--pu-text-secondary) }
 .ev-row > summary:hover svg, a.ev-row:hover svg { color: var(--pu-text-primary) }
 .ev-editor small {
-  display: block; color: var(--pu-text-secondary); font-size: .84rem;
+  display: block; color: var(--pu-text-secondary); font-size: .875rem;
   font-weight: 410; line-height: 1.4; margin-top: 3px; letter-spacing: -.013em;
 }
 .ev-editor small:empty { display: none }
 .ev-editor summary svg:last-child, a.ev-row svg:last-child { margin-left: auto; transition: transform .18s }
 .ev-editor details[open] > summary svg:last-child { transform: rotate(90deg) }
 .ev-row[open] > :last-child { margin: 5px 0 24px }
-.ev-row.ev-delete summary { color: var(--pu-status-danger); font-size: .92rem }
-.ev-row.ev-delete form { font-size: .91rem }
+.ev-row.ev-delete summary { color: var(--pu-status-danger); font-size: .875rem }
+.ev-row.ev-delete form { font-size: .875rem }
 .ev-rule-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 22px 18px }
 .ev-example {
   padding: 12px 15px; border-radius: 12px; margin: 20px 0 0;
-  background: var(--side); color: var(--pu-text-secondary); font-size: .86rem;
+  background: var(--side); color: var(--pu-text-secondary); font-size: .875rem;
 }
 
 /* Questions are edited as a list, without exposing the server's text encoding. */
 .ev-question { --db-field-bg: var(--side); padding: 15px; border-radius: 16px; background: var(--side); margin-bottom: 12px }
 .ev-question-head { gap: 8px; align-items: flex-end; margin-bottom: 16px }
 .ev-question-head > label, .ev-answer > label:first-child { flex: 1; min-width: 0 }
-.ev-question label { margin: 0; font-size: .88rem }
+.ev-question label { margin: 0; font-size: .875rem }
 .ev-question input:not([type=checkbox]), .ev-question select { display: block }
 .ev-answer { gap: 15px; align-items: flex-end; flex-wrap: wrap }
 .ev-answer label:last-child { display: inline-flex; gap: 5px; align-items: center; min-height: var(--db-field-h) }
@@ -114,17 +114,17 @@
   background: none; border: 0; color: var(--pu-text-secondary); width: 32px; height: var(--db-field-h);
 }
 .ev-question [data-remove]:hover { color: var(--pu-status-danger) }
-.ev-editor [data-add] { display: inline-flex; gap: 6px; padding: 10px 15px; font-size: .87rem }
+.ev-editor [data-add] { display: inline-flex; gap: 6px; padding: 10px 15px; font-size: .875rem }
 .ev-editor [data-personal-schedule] { margin-top: 16px }
 .ev-editor [data-owner-note] { margin-top: 12px }
 .ev-editor .pu-host-name { display: flex; margin: 0 }
 .ev-editor [data-host-list] { container-type: inline-size }
-.ev-host-label { display: none; font-size: .82rem; margin-block: 4px; font-weight: 500 }
+.ev-host-label { display: none; font-size: .875rem; margin-block: 4px; font-weight: 500 }
 .ev-editor .pu-host-row { grid-template-columns: minmax(0, 1fr) 8rem minmax(0, 1fr) auto; gap: 10px }
 .ev-editor .pu-host-row select { min-width: 0 }
 
 /* The summary carries the saved owner's artwork and type, while the draft remains local. */
-.ev-side { position: sticky; top: 106px; min-width: 0 }
+.ev-side { position: sticky; top: 32px; min-width: 0 }
 .ev-preview > summary { display: none }
 .ev-paper {
   border-radius: 22px; background: var(--pu-surface-raised); border: 1px solid var(--edge);
@@ -136,7 +136,7 @@
 }
 .ev-art i { position: absolute; display: block }
 .ev-host, .ev-event { position: relative; padding-inline: clamp(19px, 2.1vw, 30px) }
-.ev-host { gap: 13px; font-size: .95rem; font-weight: 490; letter-spacing: -.026em; margin-top: -19px; align-items: flex-end }
+.ev-host { gap: 13px; font-size: 1rem; font-weight: 490; letter-spacing: -.026em; margin-top: -19px; align-items: flex-end }
 .ev-host > :first-child { outline: 4px solid var(--pu-surface-raised); background: var(--pu-surface-raised); border-radius: 11px; max-width: 32% }
 .ev-host[data-shape=rounded] > :first-child { border-radius: 23% !important }
 .ev-host[data-shape=square] > :first-child { border-radius: 0 !important }
@@ -144,21 +144,14 @@
 .ev-host[data-shape=portrait] > :first-child { border-radius: 10% !important; height: 70px !important }
 .ev-host > span { margin-top: 25px; padding-bottom: 1px }
 .ev-event { padding-block: 24px 29px }
-.ev-event h2 { font-size: clamp(1.55rem, 2.25vw, 2rem); letter-spacing: -.05em; font-weight: 550; line-height: 1.14; margin: 0 }
-.ev-info { flex-wrap: wrap; gap: 10px 20px; font-size: .92rem; margin-top: 15px; color: var(--pu-text-secondary) }
+.ev-event h2 { font-size: 2rem; letter-spacing: -.05em; font-weight: 550; line-height: 1.14; margin: 0 }
+.ev-info { flex-wrap: wrap; gap: 10px 20px; font-size: .875rem; margin-top: 15px; color: var(--pu-text-secondary) }
 .ev-info > span { gap: 7px; min-width: 0 }
 .ev-event p {
-  margin: 20px 0 0; font-size: .94rem; line-height: 1.5; color: var(--pu-text-secondary);
+  margin: 20px 0 0; font-size: 1rem; line-height: 1.5; color: var(--pu-text-secondary);
   white-space: pre-line; max-height: 10.5em; overflow-y: auto;
 }
 .ev-event p:empty { display: none }
-.ev-editor .ev-visible, .ev-embed {
-  display: flex; align-items: center; margin: 0; padding: 21px 0; gap: 10px;
-  font-size: .9rem; font-weight: 485;
-}
-.ev-editor .ev-visible { justify-content: space-between; flex-direction: row-reverse }
-.ev-embed { border-top: 1px solid var(--edge) }
-.ev-editor .ev-embed a:hover { text-decoration: underline }
 
 @container (max-width: 530px) {
   .ev-editor .pu-host-row { grid-template-columns: 1fr auto }
@@ -168,30 +161,20 @@
   .ev-editor .pu-host-row .pu-host-move { grid-column: 2; grid-row: 1 }
   .ev-editor .pu-host-row > div:not(.pu-host-move) { grid-column: 1/-1 }
 }
-@media (max-width: 900px) {
-  .ev-header { top: 67px }
-  .ev-side { top: 174px }
-}
 @media (max-width: 720px), (min-width: 901px) and (max-width: 1010px) {
   .ev-editor { max-width: 600px; --split: minmax(0, 1fr) }
-  .ev-header h1 { font-size: 1.85rem }
+  .ev-header h1 { font-size: 2rem }
   .ev-editor .pu-et-form { display: flex; flex-direction: column; align-items: stretch }
   .ev-preview > summary { display: flex; padding: 0 0 15px }
   .ev-preview { border-bottom: 1px solid var(--edge) }
   .ev-preview[open] { padding-bottom: 20px }
-  .ev-side { position: static; order: -1 }
-  .ev-editor .ev-visible, .ev-editor .ev-embed { padding-block: 13px }
-  .ev-editor .ev-visible { margin-bottom: 8px }
-  .ev-embed { border-bottom: 1px solid var(--edge); margin-bottom: 22px }
-  .ev-editor :is(input, select, textarea) { scroll-margin-top: 162px }
+  .ev-side { position: static; order: -1; margin-bottom: 22px }
 }
 @media (max-width: 540px) {
   .ev-header { margin-bottom: 10px; padding-block: 13px 15px }
-  .ev-header h1 { font-size: clamp(1.38rem, 5.85vw, 1.85rem) }
-  .ev-header > div a { display: none }
-  .ev-header .pu-btn { font-size: .805rem; padding: 10px 13px; min-height: 40px }
+  .ev-header h1 { font-size: 2rem }
   .ev-times { gap: 4px }
-  .ev-times button { font-size: .8rem; border-radius: 9px }
+  .ev-times button { font-size: .75rem; border-radius: 9px }
   .ev-fields { gap: 20px }
   .ev-rule-grid { gap: 18px 10px }
   .ev-editor .ev-number input[type=number] { padding-right: 7px; padding-left: 9px }
@@ -204,7 +187,7 @@
   .ev-header { gap: 8px }
 }
 @media (max-height: 540px) {
-  .ev-header, .ev-side { position: static }
+  .ev-side { position: static }
 }
 @media (prefers-reduced-motion: reduce) {
   .ev-editor * { transition: none !important }

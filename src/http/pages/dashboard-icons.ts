@@ -28,9 +28,19 @@ const paths = {
   edit: 'M4 20h4L19 9a2.83 2.83 0 0 0-4-4L4 16zm9.5-13.5 4 4',
   tick: 'm4 12 5 5L20 6',
   close: 'M5 5l14 14M5 19 19 5',
+  trash: 'M4 7h16M10 11v6m4-6v6M6 7l1 12q.2 2 2 2h6q1.8 0 2-2l1-12M9 7V4h6v3',
+  info: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 11v5.5M12 7.6v.1',
 }
 
 export function appIcon(name: keyof typeof paths, size = 18): string {
   return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor"
     stroke-width="${name === 'more' ? 3.2 : 1.75}" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`
+}
+
+/** Personalise's mark: sixteen rays, warm at the top turning violet at the bottom. */
+export function personaliseMark(size = 18): string {
+  const rays = [0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5]
+    .map((turn) => `<rect x="10.9" y="1" width="2.2" height="22" transform="rotate(${turn} 12 12)"/>`)
+    .join('')
+  return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24"><defs><linearGradient id="db-burst" x1="5" y1="2" x2="19" y2="22" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#f7a63c"/><stop offset=".42" stop-color="#e6388e"/><stop offset=".72" stop-color="#a540df"/><stop offset="1" stop-color="#5b6ff5"/></linearGradient></defs><g fill="url(#db-burst)">${rays}</g></svg>`
 }

@@ -839,6 +839,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         ...(c.req.query('created')
           ? { notice: 'Event type created. Every team member hosts it for now — adjust the hosts below if you want a subset.' }
           : {}),
+        saved: c.req.query('saved') === '1',
       }),
     )
   })
@@ -1281,7 +1282,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       await repos.eventTypeHosts.replace(existing.id, [])
     }
     await advanceBookmark(c)
-    return c.redirect('/dashboard', 302)
+    return c.redirect(`/dashboard/event-types/${encodeURIComponent(existing.id)}?saved=1`, 302)
   })
 
   /** The edit form with everything it needs, for the logo routes' re-render. */
@@ -1541,7 +1542,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       )
     }
     await advanceBookmark(c)
-    return c.html(schedulesPage({ ...(await schedulesData(c, who)), notice: `"${eventType.title}" now uses ${scheduleId ? 'that schedule' : 'your default schedule'}.` }))
+    return c.html(schedulesPage({ ...(await schedulesData(c, who)), notice: `"${eventType.title}" now uses ${scheduleId ? 'that schedule' : 'your default schedule'}` }))
   })
 
   /** Scoped by the subject, same reasoning as `managedTeam` — no cross-user id-guessing. */
@@ -1608,6 +1609,8 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     if (!schedule) return notFound(c)
 
     const weeklyDraft = readWeeklyDraftFromForm(form)
+    // The editor's Default switch: it can hand the default to this schedule, never take it away.
+    const makeDefault = !schedule.isDefault && form.get('default') === 'on'
 
     // Every day's editor renders at least one range row (`dayRow`,
     // pages/dashboard.ts), so a POST from THIS form always carries a
@@ -1663,7 +1666,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         name: nameValue || schedule.name,
         timezone: isValidTimeZone(timezoneValue) ? timezoneValue : schedule.timezone,
       }
-      return c.html(scheduleForm({ ...scheduleFormData(c, who, draft), nameValue, weeklyDraft, overridesText }))
+      return c.html(scheduleForm({ ...scheduleFormData(c, who, draft), nameValue, weeklyDraft, overridesText, makeDefault }))
     }
 
     const errors: Record<string, string> = {}
@@ -1701,6 +1704,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
           errors,
           weeklyDraft,
           overridesText: String(form.get('overrides') ?? ''),
+          makeDefault,
         }),
         400,
       )
@@ -1712,6 +1716,8 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       { name: draft.name, timezone: draft.timezone, weekly: draft.weekly, overrides: draft.overrides },
       actor.id,
     )
+    // False only if the schedule vanished meanwhile; the old default then stays, as on the list.
+    const isDefault = schedule.isDefault || (makeDefault && (await repos.availability.setDefault(who.subject.id, schedule.id)))
     // The booking page renders the host's month grid in `users.tz`, so for
     // the DEFAULT schedule specifically, leaving the two to drift would show
     // a calendar that disagrees with the schedule actually in effect for
@@ -1719,13 +1725,13 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     // no such single-field mirror to keep in sync. The subject's row, not
     // the actor's: an admin editing a member's default moves the MEMBER's
     // calendar.
-    if (schedule.isDefault && draft.timezone !== who.subject.tz) {
+    if (isDefault && draft.timezone !== who.subject.tz) {
       await repos.users.update(who.subject.id, { tz: draft.timezone })
     }
     await advanceBookmark(c)
 
-    const chromeUser = !who.scope && schedule.isDefault ? { ...actor, tz: draft.timezone } : actor
-    return c.html(scheduleForm({ ...scheduleFormData(c, who, draft), user: chromeUser, notice: 'Schedule saved.' }))
+    const chromeUser = !who.scope && isDefault ? { ...actor, tz: draft.timezone } : actor
+    return c.html(scheduleForm({ ...scheduleFormData(c, who, { ...draft, isDefault }), user: chromeUser, notice: 'Schedule saved' }))
   }
 
   async function duplicateSchedule(c: Ctx, who: ScheduleSubject, param: string): Promise<Response> {
@@ -1756,7 +1762,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       c.get('user').id,
     )
     await advanceBookmark(c)
-    return c.html(schedulesPage({ ...(await schedulesData(c, who)), notice: 'Schedule duplicated.' }))
+    return c.html(schedulesPage({ ...(await schedulesData(c, who)), notice: 'Schedule duplicated' }))
   }
 
   async function setDefaultSchedule(c: Ctx, who: ScheduleSubject, param: string): Promise<Response> {
@@ -1784,7 +1790,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     await advanceBookmark(c)
     const owner = who.scope ? `${who.subject.name || who.subject.slug}'s` : 'your'
     return c.html(
-      schedulesPage({ ...(await schedulesData(c, who)), notice: `"${schedule.name}" is now ${owner} default.` }),
+      schedulesPage({ ...(await schedulesData(c, who)), notice: `"${schedule.name}" is now ${owner} default` }),
     )
   }
 
@@ -1820,7 +1826,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       return c.html(schedulesPage({ ...(await schedulesData(c, who)), errors: { [`schedule-${schedule.id}`]: reason } }), 400)
     }
     await advanceBookmark(c)
-    return c.html(schedulesPage({ ...(await schedulesData(c, who)), notice: 'Schedule deleted.' }))
+    return c.html(schedulesPage({ ...(await schedulesData(c, who)), notice: 'Schedule deleted' }))
   })
 
   // ===========================================================================

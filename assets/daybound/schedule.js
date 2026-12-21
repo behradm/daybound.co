@@ -1,9 +1,12 @@
 // Draws each day's ranges as bars on a timeline you can drag. The time inputs
 // stay what the form posts: every drag writes to them, typing in them redraws.
+import { watchChanges } from './save-bar.js'
+
 const STEP = 15
 const DAY = 24 * 60
 const WEEKDAYS = ['1', '2', '3', '4', '5']
 const week = document.querySelector('.sc-week')
+const changed = watchChanges(document.getElementById('schedule-editor'), name => name.replace(/^(day-\d)-.*/, '$1'))
 
 if (week) {
   const [axisStart, axisEnd] = week.dataset.axis.split(' ').map(Number)
@@ -140,6 +143,7 @@ if (week) {
 
   function edited(row) {
     draw(row)
+    changed()
     lastEdited = row
     const offer = WEEKDAYS.includes(row.dataset.day) && enabled(row) && ranges(row).length > 0 &&
       weekdays().some(other => !sameHours(other, row))
@@ -288,11 +292,9 @@ if (week) {
       draw(row)
     }
     copy.hidden = true
+    changed()
   })
   week.querySelector('.sc-head').append(copy)
-
-  const hint = week.querySelector('[data-live-hint]')
-  hint.textContent = hint.dataset.liveHint
   rows.forEach(draw)
   week.classList.add('sc-live')
 }

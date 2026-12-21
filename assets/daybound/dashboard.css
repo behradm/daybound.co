@@ -60,21 +60,21 @@
 .db-delivery summary { cursor: pointer }
 .db-delivery summary strong { font-weight: 525 }
 .db-delivery p { margin: 8px 0 0 }
-body { letter-spacing: -.019em; font-size: .9375rem; overflow-wrap: anywhere }
+body { letter-spacing: -.019em; font-size: 1rem; overflow-wrap: anywhere }
 body > .pu-wrap { max-width: none; padding: 0 }
 html { scroll-padding-top: 88px }
 button, input, select, textarea { letter-spacing: inherit }
 a { text-underline-offset: .2em }
 svg { flex: none; display: block }
 h1, h2, h3 { text-wrap: pretty; color: var(--pu-text-primary) }
-h1 { font-size: clamp(2.1rem, 3.2vw, 3.15rem); font-weight: 560; letter-spacing: -.061em; line-height: 1.12; margin-bottom: 1rem }
-h2 { font-size: 1.3rem; font-weight: 565; letter-spacing: -.04em }
+h1 { font-size: 3rem; font-weight: 560; letter-spacing: -.061em; line-height: 1.12; margin-bottom: 1rem }
+h2 { font-size: 1.25rem; font-weight: 565; letter-spacing: -.04em }
 h3 { font-weight: 565; letter-spacing: -.03em }
 h1 + .pu-muted { margin-bottom: 1.6rem }
-.pu-btn { font-weight: 535; letter-spacing: -.022em; border-radius: 100px; font-size: .9rem }
+.pu-btn { font-weight: 535; letter-spacing: -.022em; border-radius: 100px; font-size: .875rem }
 .pu-btn:active { transform: scale(.98) }
 .pu-card { padding: clamp(18px, 2.3vw, 32px) }
-.pu-fs > legend { font-size: 1.15rem; font-weight: 550; letter-spacing: -.032em; padding-bottom: .65rem }
+.pu-fs > legend { font-size: 1.125rem; font-weight: 550; letter-spacing: -.032em; padding-bottom: .65rem }
 .pu-fs { margin-top: 2rem }
 .pu-btn:focus-visible, :focus-visible { outline: 2px solid #8154f6; outline-offset: 3px }
 .db-skip { position: fixed; top: -90px; left: 12px; z-index: 20; padding: 10px 20px; background: var(--selected) }
@@ -84,9 +84,11 @@ h1 + .pu-muted { margin-bottom: 1.6rem }
   width: min(100% - var(--gutter)*2, 1250px); margin-inline: auto; padding-top: clamp(36px, 4vw, 72px);
 }
 .db-overview { padding-top: clamp(28px, 3.5vw, 60px) }
+.db-detail { min-height: 100vh }
+html:has(.db-detail) { scroll-padding-top: 24px }
 #workspace { flex: 1; padding-bottom: clamp(56px, 7vw, 114px); outline: none; min-width: 0 }
 .pu-dash-foot, .pu-dash-foot nav, .pu-dash-foot > a { display: flex; align-items: center; flex-wrap: wrap }
-.pu-dash-foot { border-top: 1px solid var(--pu-line); justify-content: space-between; padding: 20px 0 24px; gap: 12px; font-size: .8rem }
+.pu-dash-foot { border-top: 1px solid var(--pu-line); justify-content: space-between; padding: 20px 0 24px; gap: 12px; font-size: .75rem }
 .pu-dash-foot nav { gap: 20px }
 .pu-dash-foot a { text-decoration: none; color: var(--pu-text-secondary); gap: 4px }
 .pu-dash-foot a:hover { color: var(--pu-text-primary) }
@@ -131,7 +133,7 @@ input:where(:not([type=checkbox],[type=radio],[type=file],[type=color],[type=ran
 #workspace label:not(.pu-sr):has(+ :is(input:not([type=checkbox],[type=radio],[type=file],[type=color],[type=range],[type=hidden]), select, textarea):is(:focus, :not(:placeholder-shown))),
 #workspace label:not(.pu-sr):has(+ div:is(.db-tint, .eb-colour)),
 #workspace label:has(> :is(input:not([type=checkbox],[type=radio],[type=file],[type=color],[type=range],[type=hidden]), select, textarea):is(:focus, :not(:placeholder-shown))) > span:first-child {
-  translate: 0 -10px; font-size: .8125rem; font-weight: 520; background-color: var(--db-field-bg);
+  translate: 0 -10px; font-size: .875rem; font-weight: 520; background-color: var(--db-field-bg);
 }
 #workspace label:not(.pu-sr):has(+ :is(input:not([type=checkbox],[type=radio],[type=file],[type=color],[type=range],[type=hidden]), select, textarea):focus), #workspace label:has(> :is(input:not([type=checkbox],[type=radio],[type=file],[type=color],[type=range],[type=hidden]), select, textarea):focus) > span:first-child { color: var(--pu-text-primary) }
 #workspace label:not(.pu-sr):has(+ :is(input:not([type=checkbox],[type=radio],[type=file],[type=color],[type=range],[type=hidden]), select, textarea)[aria-invalid=true], + :is(input:not([type=checkbox],[type=radio],[type=file],[type=color],[type=range],[type=hidden]), select, textarea) + .pu-err), #workspace label:has(> :is(input:not([type=checkbox],[type=radio],[type=file],[type=color],[type=range],[type=hidden]), select, textarea)[aria-invalid=true]) > span:first-child { color: var(--pu-status-danger) }
@@ -140,33 +142,36 @@ input:where(:not([type=checkbox],[type=radio],[type=file],[type=color],[type=ran
 .db-optional { margin-left: 3px; font-weight: 400; opacity: .7 }
 .pu-range-row input { padding-block: 9px }
 
+
 /* Navigation: the pages in one bar across the top, the account under the profile menu. */
 .pu-dash-header {
   position: sticky; top: 0; z-index: 20; border-bottom: 1px solid var(--pu-line);
   background: color-mix(in srgb, var(--pu-paper) 88%, transparent); backdrop-filter: saturate(1.4) blur(14px);
 }
 .db-bar { --bar-gap: clamp(18px, 3vw, 44px); display: flex; align-items: center; gap: var(--bar-gap); width: min(100% - var(--gutter)*2, 1250px); min-height: 66px; margin-inline: auto }
-.db-brand { flex: none; display: inline-flex; align-items: center; gap: 7px; font-size: 1.45rem; font-weight: 690; letter-spacing: -.068em; line-height: 1.1; text-decoration: none; color: var(--pu-ink-950) }
+.db-brand { flex: none; display: inline-flex; align-items: center; gap: 7px; font-size: 1.5rem; font-weight: 690; letter-spacing: -.068em; line-height: 1.1; text-decoration: none; color: var(--pu-ink-950) }
 .db-brand img { flex: none; transition: transform .42s cubic-bezier(.2,.8,.2,1) }
 .db-brand:hover img { transform: rotate(-90deg) }
 .pu-nav { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0 }
 .pu-nav-link, .pu-nav-link[aria-current="page"] {
-  padding: 8px 14px; border: 0; border-radius: 99px; font-size: .9rem; font-weight: 480; white-space: nowrap;
+  padding: 8px 14px; border: 0; border-radius: 99px; font-size: .875rem; font-weight: 480; white-space: nowrap;
   color: var(--nav-ink); transition: background .16s, color .16s;
 }
 .pu-nav-link:hover { background: var(--hover); color: var(--pu-ink-950) }
 .pu-nav-link[aria-current="page"] { background: var(--hover); color: var(--pu-ink-950); font-weight: 560 }
 
 .db-personalise {
-  display: inline-flex; align-items: center; gap: 7px; flex: none; margin-left: auto; padding: 8px 15px 8px 12px; border-radius: 99px;
-  background: var(--pu-ink-950); color: var(--pu-paper); font-size: .86rem; font-weight: 530; text-decoration: none; transition: opacity .16s;
+  display: inline-flex; align-items: center; gap: 8px; flex: none; margin-left: auto; padding: 7px 15px 7px 11px; border: 1px solid var(--pu-line); border-radius: 99px;
+  color: var(--pu-ink-950); font-size: .875rem; font-weight: 530; text-decoration: none; transition: background .16s;
 }
-.db-personalise:hover { opacity: .86 }
+.db-personalise:hover { background: var(--hover) }
+.db-personalise svg { transition: transform .42s cubic-bezier(.2,.8,.2,1) }
+.db-personalise:hover svg { transform: rotate(45deg) }
 .db-me { position: relative; flex: none; margin-left: auto }
 .db-personalise + .db-me { margin-left: calc(10px - var(--bar-gap)) }
 .db-me summary {
   display: flex; align-items: center; gap: 8px; padding: 3px 10px 3px 3px; list-style: none; cursor: pointer;
-  border: 1px solid var(--pu-line); border-radius: 99px; font-size: .88rem; font-weight: 520; transition: background .16s, border-color .16s;
+  border: 1px solid var(--pu-line); border-radius: 99px; font-size: .875rem; font-weight: 520; transition: background .16s, border-color .16s;
 }
 .db-me summary::-webkit-details-marker { display: none }
 .db-me summary:hover, .db-me[open] summary { background: var(--hover) }
@@ -180,11 +185,11 @@ input:where(:not([type=checkbox],[type=radio],[type=file],[type=color],[type=ran
   background: var(--selected); border: 1px solid var(--pu-line); border-radius: 16px; box-shadow: 0 16px 40px #211d1317, 0 2px 6px #211d130a;
 }
 .db-me-who { display: grid; gap: 2px; margin: 0 0 6px; padding: 10px 12px 12px; border-bottom: 1px solid var(--pu-line); min-width: 0 }
-.db-me-who strong { font-weight: 560; font-size: .92rem; color: var(--pu-ink-950) }
-.db-me-who > span { font-size: .8rem; color: var(--pu-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.db-me-who strong { font-weight: 560; font-size: .875rem; color: var(--pu-ink-950) }
+.db-me-who > span { font-size: .75rem; color: var(--pu-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .db-me-menu a, .db-me-menu button {
   display: flex; align-items: center; gap: 11px; width: 100%; padding: 9px 12px; border: 0; border-radius: 10px;
-  background: none; font: inherit; font-size: .9rem; font-weight: 470; text-align: left; text-decoration: none; color: var(--nav-ink); cursor: pointer;
+  background: none; font: inherit; font-size: .875rem; font-weight: 470; text-align: left; text-decoration: none; color: var(--nav-ink); cursor: pointer;
 }
 .db-me-menu a:hover, .db-me-menu button:hover { background: var(--hover); color: var(--pu-ink-950) }
 .db-me-menu a[aria-current] { background: var(--hover); color: var(--pu-ink-950); font-weight: 560 }
@@ -198,7 +203,7 @@ input:where(:not([type=checkbox],[type=radio],[type=file],[type=color],[type=ran
 .db-more summary::-webkit-details-marker { display: none }
 @media (max-width: 760px) {
   .db-bar { flex-wrap: wrap; row-gap: 2px; min-height: 0; padding-top: 10px }
-  .db-brand { font-size: 1.3rem }
+  .db-brand { font-size: 1.25rem }
   .db-brand img { width: 23px; height: auto }
   .pu-nav { order: 3; flex-basis: 100%; overflow-x: auto; scrollbar-width: none; margin-inline: -10px; padding-bottom: 8px }
   .db-me summary { padding: 2px; border-color: transparent }
@@ -210,31 +215,50 @@ input:where(:not([type=checkbox],[type=radio],[type=file],[type=color],[type=ran
 }
 
 /* The greeting, then two boxes side by side: the meetings and the bookings. */
-.db-hello { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 14px 24px; margin-bottom: clamp(24px, 2.6vw, 40px) }
-.db-hello p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; margin: 0; font-size: .9rem; color: var(--pu-text-secondary); font-weight: 490 }
-.db-hello h1 { margin: .12em 0 0; font-size: clamp(2.4rem, 3.6vw, 3.6rem); line-height: 1.08; letter-spacing: -.068em; font-weight: 555 }
-.db-profile, .db-profile a { display: flex; align-items: center; gap: 7px; font-size: .89rem; font-weight: 495 }
-.db-profile { gap: 10px; max-width: 100%; flex-wrap: wrap; margin-bottom: 6px }
-.db-profile a { color: inherit; text-decoration: none }
-.db-profile a:hover { text-decoration: underline }
-.db-profile a svg, .pu-booking-link > svg { transition: transform .18s }
-.db-profile a:hover svg { transform: translate(2px,-2px) }
+/* The title with the date under it; the booking link and New event type level with the title. */
+.db-hello { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 24px; margin-bottom: clamp(24px, 2.6vw, 40px) }
+.db-hello > div:first-child { display: contents }
+.db-hello p { grid-row: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; margin: 0; font-size: .875rem; color: var(--pu-text-secondary); font-weight: 490 }
+.db-hello h1 { margin: 0; font-size: 3rem; line-height: 1.08; letter-spacing: -.068em; font-weight: 555 }
+.db-profile { grid-row: 1; grid-column: 2; display: flex; align-items: center; gap: 8px; max-width: 100%; flex-wrap: wrap }
+.db-link {
+  display: flex; align-items: center; gap: 7px; height: 35px; padding-inline: 14px 12px; border: 1px solid var(--pu-line); border-radius: 100px;
+  font-size: .75rem; font-weight: 520; letter-spacing: -.021em; color: inherit; text-decoration: none; transition: background .16s;
+}
+.db-link:hover { background: var(--pu-paper-dim) }
+.db-profile :is(.db-link, .db-copy) { height: 40px; padding-inline: 16px 14px; font-size: .875rem }
+.db-link svg, .pu-booking-link > svg { transition: transform .18s }
+.db-link:hover svg { transform: translate(2px,-2px) }
 .pu-booking-link:hover > svg { transform: translateX(3px) }
-.db-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: clamp(16px, 1.6vw, 24px) }
+.db-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(16px, 1.6vw, 24px) }
 .db-box { min-width: 0; padding: clamp(24px, 2.9vw, 44px); border-radius: 28px; background: var(--box) }
 .db-box :is(.db-date, .db-tags li) { background: var(--selected) }
 .db-insights .pu-card { border: 0; background: var(--box) }
 .db-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 20px; min-height: 40px }
-.db-section-heading h2, #setup-title { margin: 0; font-size: clamp(1.3rem, 1.7vw, 1.6rem); font-weight: 550; letter-spacing: -.053em }
-.db-section-heading .pu-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-size: .85rem; padding: 9px 16px 9px 13px; white-space: nowrap; min-height: 40px }
+.db-section-heading h2, #setup-title { margin: 0; font-size: 1.5rem; font-weight: 550; letter-spacing: -.053em }
+.db-section-heading .pu-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-size: .875rem; padding: 9px 16px 9px 13px; white-space: nowrap; min-height: 40px }
 .db-section-heading .pu-btn svg { transition: transform .25s }
 .db-section-heading .pu-btn:hover svg { transform: rotate(90deg) }
+/* A round + whose label slides out on hover or keyboard focus; the label stays its accessible name. */
+:is(a, button).pu-btn.db-add { display: inline-flex; align-items: center; justify-content: center; gap: 0; min-width: 40px; min-height: 40px; padding: 0 11px; white-space: nowrap }
+.db-add svg { transition: transform .25s }
+.db-add:hover svg { transform: rotate(90deg) }
+.db-add span { max-width: 0; overflow: hidden; white-space: nowrap; opacity: 0; transition: max-width .32s cubic-bezier(.2,.8,.2,1), margin .32s cubic-bezier(.2,.8,.2,1), opacity .2s }
+.db-add:is(:hover, :focus-visible) span { max-width: 9rem; margin-inline: 7px 4px; opacity: 1 }
 
-/* Meeting cards: the booking page in miniature, then what the meeting is. */
-.db-event-list { display: grid }
-.db-et { display: grid; grid-template-columns: clamp(132px, 38%, 210px) minmax(0, 1fr); align-items: center; gap: 20px; min-width: 0; padding: 20px 0; border-top: 1px solid var(--box-line) }
-.db-et:first-child { padding-top: 0; border-top: 0 }
-.db-et:last-child { padding-bottom: 0 }
+/* Meeting cards: the booking page in miniature, then what the meeting is. The
+   title's link covers the whole card; copy and the menu sit above it. */
+.db-event-list { display: grid; gap: 12px }
+.db-et {
+  position: relative; display: grid; grid-template-columns: clamp(132px, 38%, 210px) minmax(0, 1fr); align-items: center; gap: 20px; min-width: 0;
+  padding: 12px 14px 12px 12px; border: 1px solid color-mix(in srgb, var(--pu-ink-950) 9%, transparent); border-radius: 24px; transition: background .16s, border-color .16s;
+}
+.db-et:has(h3 a):hover { border-color: color-mix(in srgb, var(--pu-ink-950) 16%, transparent); background: color-mix(in srgb, var(--selected) 45%, transparent) }
+.db-et-head h3 a::after { content: ""; position: absolute; inset: 0; border-radius: inherit }
+.db-et:has(h3 a:focus-visible) { outline: 2px solid #8154f6; outline-offset: 3px }
+.db-et-head h3 a:focus-visible { outline: 0 }
+.db-et-actions { position: relative; z-index: 1 }
+.db-et:has(.db-more[open]) .db-et-actions { z-index: 2 }
 .db-et-body { display: grid; gap: 10px; min-width: 0 }
 .db-thumb { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 10; overflow: clip; border-radius: 16px; isolation: isolate; box-shadow: inset 0 0 0 1px #1717140f }
 .db-thumb-bg { position: absolute; inset: 0; z-index: -1; background: #f3f1ec center / cover no-repeat; container-type: size; transition: transform .5s cubic-bezier(.2,.7,.2,1) }
@@ -255,10 +279,10 @@ input:where(:not([type=checkbox],[type=radio],[type=file],[type=color],[type=ran
 .db-mini-days i { height: 15px; border-radius: 4px; background: color-mix(in srgb, var(--mini-accent) 14%, transparent) }
 .db-mini-days i.on { background: var(--mini-accent) }
 .db-et-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0 }
-.db-et-head h3 { margin: 0; min-width: 0; font-size: 1.02rem; line-height: 1.3; font-weight: 570; letter-spacing: -.032em }
+.db-et-head h3 { margin: 0; min-width: 0; font-size: 1rem; line-height: 1.3; font-weight: 570; letter-spacing: -.032em }
 .db-et-head h3 a { text-decoration: none; color: inherit }
-.db-et-head h3 a:hover { text-decoration: underline; text-decoration-thickness: 1px }
-.db-hidden { display: inline-block; vertical-align: middle; font-weight: 510; font-size: .72rem; color: var(--pu-ink-500); background: var(--pu-paper-dim); padding: 3px 8px; border-radius: 6px; margin-left: 8px; letter-spacing: -.015em }
+.db-et:hover h3 a { text-decoration: underline; text-decoration-thickness: 1px }
+.db-hidden { display: inline-block; vertical-align: middle; font-weight: 510; font-size: .75rem; color: var(--pu-ink-500); background: var(--pu-paper-dim); padding: 3px 8px; border-radius: 6px; margin-left: 8px; letter-spacing: -.015em }
 .db-et-actions { display: flex; align-items: center; gap: 2px; flex: none; margin-right: -6px }
 .db-et-actions .db-copy { width: 36px; border: 0; padding: 0 }
 .db-et-actions .db-copy span { position: absolute; width: 1px; min-width: 0; height: 1px; overflow: hidden; clip-path: inset(50%) }
@@ -266,7 +290,7 @@ input:where(:not([type=checkbox],[type=radio],[type=file],[type=color],[type=ran
 .db-tags li { padding: 4px 9px; border-radius: 99px; background: var(--pu-paper-dim); font-size: .75rem; font-weight: 490; color: var(--pu-text-secondary); white-space: nowrap }
 .db-copy {
   display: flex; gap: 7px; width: auto; height: 35px; border-radius: 100px;
-  padding-inline: 13px; font-size: .8rem; font-weight: 520; letter-spacing: -.021em;
+  padding-inline: 13px; font-size: .75rem; font-weight: 520; letter-spacing: -.021em;
   border: 1px solid var(--pu-line); white-space: nowrap;
 }
 .db-copy[hidden], .db-copy:not([data-copied]) svg:last-of-type, .db-copy[data-copied] svg:first-of-type { display: none }
@@ -280,57 +304,58 @@ input:where(:not([type=checkbox],[type=radio],[type=file],[type=color],[type=ran
   background: var(--selected); padding: 6px; border-radius: 14px; border: 1px solid var(--pu-line);
   box-shadow: 0 12px 38px #211d1317, 0 2px 6px #211d130a; display: grid;
 }
-.db-more > div a, .db-more .pu-muted { padding: 10px 12px; text-decoration: none; border-radius: 8px; font-size: .88rem; font-weight: 480 }
+.db-more > div a, .db-more .pu-muted { padding: 10px 12px; text-decoration: none; border-radius: 8px; font-size: .875rem; font-weight: 480 }
 .db-more > div a:hover { background: var(--hover) }
-.db-more input { margin-top: 5px; font-size: .8rem; font-family: var(--pu-font-ui); padding: 10px; background: var(--pu-paper-dim); border-color: transparent; cursor: text; min-width: 0; width: 100% }
+.db-more input { margin-top: 5px; font-size: .75rem; font-family: var(--pu-font-ui); padding: 10px; background: var(--pu-paper-dim); border-color: transparent; cursor: text; min-width: 0; width: 100% }
 
 /* Agenda */
 .db-views { justify-content: flex-start; gap: clamp(14px, 1.5vw, 22px); flex-wrap: wrap }
-.db-views a { font-size: clamp(1.2rem, 1.55vw, 1.5rem); font-weight: 550; letter-spacing: -.05em; text-decoration: none; color: var(--pu-ink-500); opacity: .7; transition: opacity .16s, color .16s }
+.db-views a { font-size: 1.5rem; font-weight: 550; letter-spacing: -.05em; text-decoration: none; color: var(--pu-ink-500); opacity: .7; transition: opacity .16s, color .16s }
 .db-views a:hover { opacity: 1 }
 .db-views a[aria-current] { color: var(--pu-ink-950); opacity: 1 }
-.db-pages { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; font-size: .84rem; color: var(--pu-text-secondary) }
+.db-pages { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; font-size: .875rem; color: var(--pu-text-secondary) }
 .db-pages a { display: inline-flex; align-items: center; gap: 6px; padding: 7px 13px; border: 1px solid var(--pu-line); border-radius: 99px; text-decoration: none; color: var(--pu-text-primary); font-weight: 515; transition: background .16s }
 .db-pages a:hover { background: var(--hover) }
 .db-pages a[rel=prev] svg { transform: rotate(180deg) }
-.pu-upcoming { padding: 0; margin: 0; list-style: none; border-top: 1px solid var(--box-line) }
+.pu-upcoming { padding: 0; margin: 0; list-style: none }
+.pu-upcoming li:first-child a { padding-top: 4px }
 .pu-upcoming li + li { border-top: 1px solid var(--box-line) }
 .pu-upcoming li:last-child a { padding-bottom: 0 }
 .pu-upcoming a { gap: 15px; flex-wrap: nowrap; padding: 19px 0 }
 .db-date {
   display: grid; align-content: center; flex: none; text-align: center;
   width: 53px; height: 56px; border-radius: 12px; background: var(--side);
-  font: 520 1.36rem/1.1 var(--pu-font-ui); letter-spacing: -.055em;
+  font: 520 1.25rem/1.1 var(--pu-font-ui); letter-spacing: -.055em;
 }
-.db-date span { font-size: .72rem; font-weight: 520; letter-spacing: -.01em; color: var(--pu-ink-500); margin-bottom: 3px }
+.db-date span { font-size: .75rem; font-weight: 520; letter-spacing: -.01em; color: var(--pu-ink-500); margin-bottom: 3px }
 .db-appointment { display: grid; min-width: 0; flex: 1; line-height: 1.4; gap: 4px }
 .db-appointment strong { font-weight: 555; font-size: 1rem; letter-spacing: -.03em }
-.db-appointment span { color: var(--pu-text-secondary); font-size: .82rem; font-variant-numeric: tabular-nums; letter-spacing: -.012em }
+.db-appointment span { color: var(--pu-text-secondary); font-size: .875rem; font-variant-numeric: tabular-nums; letter-spacing: -.012em }
 .pu-upcoming a > svg { color: var(--pu-ink-500) }
 .pu-upcoming a:hover strong { text-decoration: underline; text-underline-offset: .2em; text-decoration-thickness: 1px }
 .db-zone { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap }
-.db-clear { display: grid; justify-items: center; gap: 4px; padding: 48px 10px 20px; border-top: 1px solid var(--box-line); color: var(--pu-text-secondary); font-size: .86rem; text-align: center }
+.db-clear { display: grid; justify-items: center; gap: 4px; padding: 48px 10px 20px; color: var(--pu-text-secondary); font-size: .875rem; text-align: center }
 .db-clear strong { color: var(--pu-text-primary); font-size: 1rem; font-weight: 535; margin-top: 9px }
 .pu-setup-steps { gap: 0; margin-block: 6px 24px }
 .pu-setup-step { border-bottom: 1px solid var(--pu-line); padding-block: 14px; gap: 14px }
 .pu-setup-step a { font-weight: 540 }
 .pu-setup-mark { width: 19px; height: 19px; margin-top: 2px; border-width: 1px }
 .pu-setup-done .pu-setup-mark::after { display: block; content: ""; width: 5px; height: 9px; margin: 3px auto; border: solid var(--pu-paper); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) }
-.db-setup-heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: .84rem }
+.db-setup-heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: .875rem }
 
 /* Insights, under the overview's columns. */
 .db-insights { margin-top: clamp(48px, 5vw, 84px) }
 .db-seg { display: flex; gap: 2px; padding: 3px; border-radius: 99px; background: var(--pu-paper-dim) }
-.db-seg a { padding: 7px 14px; border-radius: 99px; font-size: .84rem; font-weight: 500; white-space: nowrap; text-decoration: none; color: var(--pu-text-secondary); transition: color .16s }
+.db-seg a { padding: 7px 14px; border-radius: 99px; font-size: .875rem; font-weight: 500; white-space: nowrap; text-decoration: none; color: var(--pu-text-secondary); transition: color .16s }
 .db-seg a:hover { color: var(--pu-text-primary) }
 .db-seg a[aria-current] { background: var(--selected); color: var(--pu-ink-950); box-shadow: 0 1px 3px #1818151a }
-.db-ins-scope { margin: -6px 0 16px; font-size: .86rem; color: var(--pu-text-secondary) }
+.db-ins-scope { margin: -6px 0 16px; font-size: .875rem; color: var(--pu-text-secondary) }
 .db-ins-totals, .db-ins-more .pu-card { border-radius: 18px }
-.db-ins-totals .pu-ins-kpi-value { font: 560 clamp(1.7rem, 2.3vw, 2.2rem)/1.1 var(--pu-font-ui); letter-spacing: -.05em }
+.db-ins-totals .pu-ins-kpi-value { font: 560 2rem/1.1 var(--pu-font-ui); letter-spacing: -.05em }
 .db-ins-more { display: grid; grid-template-columns: minmax(0, 1.62fr) minmax(280px, 1fr); align-items: start; gap: 16px; margin-top: 16px }
 .db-ins-more:not(:has(> :nth-child(2))) { grid-template-columns: minmax(0, 1fr) }
 .db-ins-more .pu-card { min-width: 0 }
-.db-ins-more h3 { margin: 0 0 12px; font-size: 1.06rem }
+.db-ins-more h3 { margin: 0 0 12px; font-size: 1rem }
 
 @media (max-width: 1140px) {
   :root { --gutter: 28px }
@@ -342,11 +367,14 @@ input:where(:not([type=checkbox],[type=radio],[type=file],[type=color],[type=ran
 @media (max-width: 650px) {
   :root { --gutter: 18px }
   .db-page { padding-top: 20px }
-  .db-hello h1 { font-size: clamp(2.1rem, 9.5vw, 3rem) }
-  .db-hello p, .db-profile, .db-profile a { font-size: .82rem }
+  h1, .db-hello h1 { font-size: 2rem }
+  .db-section-heading h2, #setup-title, .db-views a { font-size: 1.25rem }
+  .db-hello p, .db-profile, .db-profile a { font-size: .875rem }
+  .db-hello { grid-template-columns: minmax(0, 1fr) }
+  .db-profile { grid-row: 3; grid-column: 1 }
   .db-box { padding: 22px 18px; border-radius: 22px }
   .db-section-heading { margin-bottom: 15px }
-  .db-section-heading .pu-btn { padding-inline: 11px 14px; font-size: .8rem; gap: 5px }
+  .db-section-heading .pu-btn { padding-inline: 11px 14px; font-size: .75rem; gap: 5px }
   .db-et { grid-template-columns: 124px minmax(0, 1fr); gap: 14px }
   .db-more input, input:not([type=checkbox],[type=radio]), select, textarea { font-size: 1rem }
   .db-ins-more { grid-template-columns: minmax(0, 1fr) }
@@ -354,5 +382,4 @@ input:where(:not([type=checkbox],[type=radio],[type=file],[type=color],[type=ran
 }
 @media (max-width: 380px) {
   :root { --gutter: 13px }
-  .db-section-heading h2 { font-size: 1.28rem }
 }

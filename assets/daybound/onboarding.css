@@ -32,11 +32,11 @@ header {
 }
 .pu-mark {
   display: inline-flex; gap: 9px; align-items: center;
-  text-decoration: none; font-size: 30px; letter-spacing: -.068em; font-weight: 690; line-height: 1.1;
+  text-decoration: none; font-size: 32px; letter-spacing: -.068em; font-weight: 690; line-height: 1.1;
 }
 .pu-mark span { display: none }
 .pu-mark::before { content: ""; flex: 0 0 34px; height: 32px; background: url(/daybound/mark.svg) center / contain no-repeat }
-.ob-skip { border: 0; background: none; padding: 6px 4px; margin-left: 6px; font-size: 15px; color: var(--muted); text-decoration: none }
+.ob-skip { border: 0; background: none; padding: 6px 4px; margin-left: 6px; font-size: 16px; color: var(--muted); text-decoration: none }
 .ob-skip:hover { color: var(--ink); text-decoration: underline; text-underline-offset: .17em }
 
 main { grid-area: form; padding: clamp(28px, 7vh, 110px) var(--edge) 56px; min-width: 0 }
@@ -52,7 +52,7 @@ main { grid-area: form; padding: clamp(28px, 7vh, 110px) var(--edge) 56px; min-w
 .js .ob-step.on { animation: ob-in .4s cubic-bezier(.2, .7, .2, 1) both }
 @keyframes ob-in { from { opacity: 0; transform: translateY(14px) } }
 
-h1 { font-size: clamp(34px, 3.2vw, 48px); line-height: 1.05; letter-spacing: -.06em; font-weight: 560; text-wrap: balance }
+h1 { font-size: 48px; line-height: 1.05; letter-spacing: -.06em; font-weight: 560; text-wrap: balance }
 h1:focus { outline: 0 }
 
 /*
@@ -65,25 +65,30 @@ h1:focus { outline: 0 }
 h1 + .ob-q { margin-top: 28px }
 .ob-q > label {
   position: absolute; z-index: 1; left: 13px; top: 30px; max-width: calc(100% - 26px); padding: 0 5px;
-  transform: translateY(-50%); font-size: 17px; line-height: 1.2; color: var(--muted); pointer-events: none;
+  transform: translateY(-50%); font-size: 16px; line-height: 1.2; color: var(--muted); pointer-events: none;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 4px;
   transition: top .18s ease, font-size .18s ease, color .18s ease, background-color .18s ease;
 }
-.ob-q:has(:focus) > label, .ob-q:has(input:not(:placeholder-shown), textarea:not(:placeholder-shown)) > label {
-  top: 0; font-size: 13px; font-weight: 520; background: var(--paper);
+.ob-q:has(:focus) > label, .ob-q:has(input:not(:placeholder-shown), textarea:not(:placeholder-shown), select) > label {
+  top: 0; font-size: 14px; font-weight: 520; background: var(--field-bg, var(--paper));
 }
 .ob-q:has(:focus) > label { color: var(--ink) }
 .ob-q:has([aria-invalid=true]) > label { color: var(--error) }
 .ob-q input:not(:focus)::placeholder, .ob-q textarea:not(:focus)::placeholder { color: transparent }
 .ob-optional { color: var(--faint); margin-left: 3px }
 .ob-count { display: block; margin-top: 6px; text-align: right; font-size: 12px; color: var(--faint) }
-.ob-q input, .ob-q textarea {
+.ob-q input, .ob-q textarea, .ob-q select {
   display: block; width: 100%; height: 60px; padding: 0 18px; border: 1px solid var(--line); border-radius: 14px;
-  background: transparent; font-size: 18px; letter-spacing: -.02em; transition: border-color .2s, box-shadow .2s;
+  background: transparent; font-size: 18px; letter-spacing: -.02em; color: var(--ink); transition: border-color .2s, box-shadow .2s;
 }
-.ob-q textarea { height: auto; min-height: calc(2lh + 36px); padding: 18px 18px 16px; resize: none; field-sizing: content; font-size: 17px; line-height: 1.45 }
+.ob-q select {
+  appearance: none; padding-right: 44px; cursor: pointer; background-repeat: no-repeat; background-size: 5px 5px;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right 24px center, right 19px center;
+}
+.ob-q textarea { height: auto; min-height: calc(2lh + 36px); padding: 18px 18px 16px; resize: none; field-sizing: content; font-size: 16px; line-height: 1.45 }
 .ob-q input::placeholder, .ob-q textarea::placeholder { color: #a3a29c }
-.ob-q input:focus, .ob-q textarea:focus { outline: 0; border-color: var(--ink); box-shadow: 0 0 0 3px rgb(22 20 17 / 9%) }
+.ob-q :is(input, textarea, select):focus { outline: 0; border-color: var(--ink); box-shadow: 0 0 0 3px rgb(22 20 17 / 9%) }
 [aria-invalid=true] { border-color: var(--error-line) !important }
 .ob-field { position: relative; display: block }
 .ob-field input { padding-right: 52px }
@@ -120,17 +125,17 @@ h1 + .ob-q { margin-top: 28px }
 .ob-drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; font-size: 0 }
 .ob-avatar {
   flex: none; width: 64px; height: 64px; border-radius: 50%; overflow: hidden;
-  display: grid; place-items: center; background: #ecebfb; color: #2c2a6b; font-size: 30px; font-weight: 600;
+  display: grid; place-items: center; background: #ecebfb; color: #2c2a6b; font-size: 32px; font-weight: 600;
 }
 .ob-avatar img { width: 100%; height: 100%; object-fit: cover }
 .ob-drop-text { display: grid; gap: 4px; font-size: 14px; line-height: 1.45; color: var(--muted) }
-.ob-drop-text b { font-size: 17px; font-weight: 560; color: var(--ink) }
+.ob-drop-text b { font-size: 16px; font-weight: 560; color: var(--ink) }
 
 /* Calendars: one button per provider, its logo first. */
 .ob-cals { display: grid; gap: 12px; margin-top: clamp(28px, 4.2vh, 42px) }
 .ob-cal {
   display: flex; align-items: center; gap: 14px; width: 100%; height: 64px; padding: 0 20px; margin: 0;
-  border: 1px solid var(--line); border-radius: 14px; background: transparent; font-size: 17px; font-weight: 520; text-align: left;
+  border: 1px solid var(--line); border-radius: 14px; background: transparent; font-size: 16px; font-weight: 520; text-align: left;
   transition: border-color .2s, background .2s;
 }
 button.ob-cal:hover:not(:disabled) { border-color: var(--ink); background: #fff }
@@ -194,7 +199,7 @@ button.ob-cal:hover:not(:disabled) { border-color: var(--ink); background: #fff 
   background: rgb(255 255 255 / 82%); backdrop-filter: blur(14px); box-shadow: 0 1px 4px rgb(0 0 0 / 8%);
 }
 .ob-views button {
-  border: 0; background: none; padding: 7px 14px; border-radius: 99px; font-size: 13px; font-weight: 530; white-space: nowrap;
+  border: 0; background: none; padding: 7px 14px; border-radius: 99px; font-size: 14px; font-weight: 530; white-space: nowrap;
   color: var(--muted); transition: background .2s, color .2s;
 }
 .ob-views button:hover { color: var(--ink) }
@@ -223,26 +228,23 @@ button.ob-cal:hover:not(:disabled) { border-color: var(--ink); background: #fff 
   animation: ob-pop .18s ease both;
 }
 @keyframes ob-pop { from { opacity: 0; transform: translateY(-4px) } }
-.ob-pop-q { display: grid; gap: 6px; font-size: 13px; font-weight: 540; color: var(--muted) }
-.ob-pop input, .ob-pop textarea, .ob-pop select,
-.pz-body input:not([type=radio], [type=file]), .pz-body textarea, .pz-body select {
-  width: 100%; height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: transparent;
-  font: inherit; font-size: 15px; font-weight: 400; color: var(--ink);
-}
-.ob-pop textarea, .pz-body textarea { height: auto; padding: 10px 12px; resize: vertical; line-height: 1.45 }
-.ob-pop input:focus, .ob-pop textarea:focus, .ob-pop select:focus,
-.pz-body input:focus, .pz-body textarea:focus, .pz-body select:focus { outline: 0; border-color: var(--ink) }
-.ob-pop-title { font-size: 13px; font-weight: 540; color: var(--muted) }
+/* The fields are onboarding's own (.ob-q), on white. */
+.ob-pop, .pz-sec { --field-bg: #fff }
+.ob-pop .ob-q, .pz-body .ob-q { margin-top: 0 }
+.ob-pop-row .ob-q { flex: 1; min-width: 0 }
+.ob-pop-title { font-size: 14px; font-weight: 540; color: var(--muted) }
 .ob-pop-row { display: flex; gap: 8px; align-items: center }
 .ob-pop-btn { height: 40px; padding: 0 16px; border-radius: 99px; border: 1px solid var(--line); background: none; font-size: 14px; font-weight: 520 }
 .ob-pop-btn:hover { background: var(--soft) }
-.ob-pop-link { justify-self: start; border: 0; background: none; padding: 2px 0; font-size: 13px; color: var(--muted); text-decoration: underline; text-underline-offset: .17em }
-.ob-pop input[type=color], .pz-body input[type=color] { flex: none; width: 44px; padding: 3px; cursor: pointer }
+.ob-pop-link { justify-self: start; border: 0; background: none; padding: 2px 0; font-size: 14px; color: var(--muted); text-decoration: underline; text-underline-offset: .17em }
+.ob-pop input[type=color], .pz-body input[type=color] {
+  flex: none; width: 60px; height: 60px; padding: 5px; border: 1px solid var(--line); border-radius: 14px; background: transparent; cursor: pointer
+}
 .ob-bds { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px }
 .ob-bd { height: 38px; padding: 0; border: 0; border-radius: 8px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 8%) }
 .ob-bd[aria-pressed=true] { outline: 2px solid var(--ink); outline-offset: 2px }
 .ob-seg { display: flex; gap: 2px; padding: 3px; border-radius: 99px; background: var(--soft) }
-.ob-seg button { flex: 1; height: 34px; border: 0; border-radius: 99px; background: none; font-size: 13px; font-weight: 530; color: var(--muted) }
+.ob-seg button { flex: 1; height: 34px; border: 0; border-radius: 99px; background: none; font-size: 14px; font-weight: 530; color: var(--muted) }
 .ob-seg [aria-pressed=true] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / 10%) }
 
 /* The last page: what to copy, as text to take rather than fields to fill. */
@@ -277,17 +279,15 @@ h1 + .ob-out { margin-top: 36px }
   display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 20px;
   border-bottom: 1px solid rgb(255 255 255 / 8%); font-size: 12px; font-weight: 560; letter-spacing: .04em; color: #9a9993;
 }
-.ob-code .ob-copy { height: 32px; padding: 0 12px; background: none; color: #e9e8e2; font-size: 13px; letter-spacing: 0 }
+.ob-code .ob-copy { height: 32px; padding: 0 12px; background: none; color: #e9e8e2; font-size: 14px; letter-spacing: 0 }
 .ob-code .ob-copy:hover { background: rgb(255 255 255 / 9%) }
 .ob-code pre {
   margin: 0; padding: 16px 20px 18px; overflow-x: auto; white-space: pre;
-  font: 13px/1.7 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0; user-select: all;
+  font: 14px/1.7 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0; user-select: all;
 }
 .ob-c-tag { color: #f4f3ee }
 .ob-c-attr { color: #a5a49d }
 .ob-c-str { color: #ffd27a }
-.ob-out-hint { margin: 12px 0 0; font-size: 14px; line-height: 1.5; color: var(--muted) }
-.ob-out-hint a { color: var(--ink); white-space: nowrap }
 
 .ob-done main { padding-top: clamp(24px, 4.5vh, 80px) }
 .ob-done .ob-nav { margin-top: 36px }
@@ -298,32 +298,30 @@ h1 + .ob-out { margin-top: 36px }
 .ob-secondary:hover { background: var(--soft) }
 
 /* Personalise: the parts of the page in a list, one open at a time, beside the preview. */
-.ob-pz { grid-template-columns: minmax(360px, 460px) 1fr }
+.ob-pz { --pz-col: 520px; grid-template-columns: var(--pz-col) 1fr }
 .ob-pz header { padding-top: clamp(24px, 3.4vh, 40px); padding-inline: clamp(24px, 3vw, 48px) }
-.pz-back { display: inline-flex; align-items: center; gap: 8px; margin-left: -2px; font-size: 15px; font-weight: 520; color: var(--muted); text-decoration: none; transition: color .16s }
-.pz-back svg { transition: transform .2s }
+.pz-back { display: flex; align-items: center; width: fit-content; gap: 5px; font-size: 14px; color: var(--muted); text-decoration: none }
 .pz-back:hover { color: var(--ink) }
-.pz-back:hover svg { transform: translateX(-3px) }
+.pz-back svg { transform: rotate(180deg) }
 .ob-pz main { padding: clamp(22px, 3.6vh, 44px) clamp(24px, 3vw, 48px) 0 }
-.pz { display: flex; flex-direction: column; min-height: 100% }
+.pz { display: flex; flex-direction: column; min-height: 100%; padding-bottom: 96px }
+/* Save and its snack under the list, not across the preview. */
+.ob-pz :is(.db-savebar, .db-snack) { right: calc(100% - var(--pz-col)) }
 .pz-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px }
-.pz-head h1 { font-size: clamp(30px, 2.5vw, 38px) }
+.pz-head h1 { font-size: 48px }
 .pz-info { position: relative; display: inline-flex }
-.pz-info button {
-  width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 1.5px solid var(--faint); background: none;
-  font: 700 12px/1 Georgia, serif; font-style: italic; color: var(--muted);
-}
-.pz-info button:hover, .pz-info button:focus-visible { border-color: var(--ink); color: var(--ink) }
+.pz-info button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--faint); cursor: help }
+.pz-info button:hover, .pz-info button:focus-visible { color: var(--ink) }
 .pz-info [role=tooltip] {
   position: absolute; z-index: 10; left: 50%; top: calc(100% + 10px); width: 260px; padding: 11px 13px; border-radius: 12px;
-  background: var(--ink); color: #fff; font-size: 13px; line-height: 1.45; letter-spacing: -.01em;
+  background: var(--ink); color: #fff; font-size: 14px; line-height: 1.45; letter-spacing: -.01em;
   opacity: 0; visibility: hidden; transform: translate(-50%, -4px); transition: opacity .16s, transform .16s, visibility .16s;
 }
 .pz-info:hover [role=tooltip], .pz-info:focus-within [role=tooltip] { opacity: 1; visibility: visible; transform: translate(-50%, 0) }
 .pz-sec { margin-top: 14px; padding: 16px 18px 2px; border-radius: 20px; background: #fff }
 .pz-head + .pz-sec { margin-top: 18px }
-.pz-group { display: flex; align-items: center; gap: 9px; margin: 0 0 2px; font-size: 13px; font-weight: 560; letter-spacing: -.005em; color: var(--muted) }
-.pz-group svg { box-sizing: content-box; padding: 6px; border-radius: 9px; background: var(--panel); color: var(--ink) }
+.pz-group { display: flex; align-items: center; gap: 9px; margin: 0 0 2px; font-size: 14px; font-weight: 560; letter-spacing: -.005em; color: var(--muted) }
+.pz-group svg { color: var(--ink) }
 .pz-part { border-bottom: 1px solid #ecebe6 }
 .pz-part:last-child { border-bottom: 0 }
 .pz-part summary {
@@ -349,7 +347,7 @@ h1 + .ob-out { margin-top: 36px }
   .pz-part::details-content { transition: none }
 }
 .pz-part summary:hover em, .pz-part summary:hover svg { color: var(--ink) }
-.pz-body { display: grid; gap: 12px; padding: 2px 0 20px }
+.pz-body { display: grid; gap: 16px; padding: 10px 0 20px }
 .pz-swatch { display: inline-block; vertical-align: -2px; width: 14px; height: 14px; margin-right: 7px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 12%) }
 .pz-choice { position: relative; cursor: pointer }
 .pz-choice input { position: absolute; opacity: 0; pointer-events: none }
@@ -360,7 +358,7 @@ h1 + .ob-out { margin-top: 36px }
 .pz-bds :checked + .ob-bd { outline: 2px solid var(--ink); outline-offset: 2px }
 .pz-bds :checked ~ span { color: var(--ink); font-weight: 540 }
 .pz-choice:has(:focus-visible) .ob-bd, .pz-seg .pz-choice:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px }
-.pz-seg .pz-choice { flex: 1; display: grid; place-items: center; height: 34px; border-radius: 99px; font-size: 13px; font-weight: 530; color: var(--muted) }
+.pz-seg .pz-choice { flex: 1; display: grid; place-items: center; height: 34px; border-radius: 99px; font-size: 14px; font-weight: 530; color: var(--muted) }
 .pz-seg .pz-choice:has(:checked) { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / 10%) }
 .pz-file { display: flex; align-items: center; gap: 10px; flex-wrap: wrap }
 .pz-file .ob-pop-btn { display: inline-flex; align-items: center; cursor: pointer }
@@ -369,19 +367,13 @@ h1 + .ob-out { margin-top: 36px }
 .pz-logo:empty { display: none }
 .pz-logo img { max-width: 120px; max-height: 44px; object-fit: contain }
 .pz-avatar { width: 48px; height: 48px; font-size: 20px }
-.pz-save {
-  position: sticky; bottom: 0; z-index: 2; display: flex; gap: 12px; margin-top: auto; padding: 22px 0 clamp(20px, 3vh, 32px);
-  background: linear-gradient(transparent, var(--paper) 22px);
-}
-.pz > .pz-save { margin-top: 20px }
-.pz-save .primary { flex: 1 }
 
 .pz-leave { width: min(calc(100% - 32px), 400px); padding: 26px; border: 0; border-radius: 24px; background: #fff; color: var(--ink); box-shadow: 0 24px 60px -12px rgb(20 20 18 / 35%) }
 .pz-leave::backdrop { background: rgb(20 20 18 / 38%) }
-.pz-leave h2 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.04em }
-.pz-leave p { margin: 8px 0 22px; font-size: 15px; line-height: 1.45; color: var(--muted) }
+.pz-leave h2 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.04em }
+.pz-leave p { margin: 8px 0 22px; font-size: 16px; line-height: 1.45; color: var(--muted) }
 .pz-leave div { display: flex; gap: 10px }
-.pz-leave button { flex: 1; min-height: 48px; padding-block: 10px; font: inherit; font-size: 15px; font-weight: 540; cursor: pointer }
+.pz-leave button { flex: 1; min-height: 48px; padding-block: 10px; font: inherit; font-size: 16px; font-weight: 540; cursor: pointer }
 .pz-leave .ob-secondary { background: none }
 .pz-leave[open] { animation: pz-in .22s cubic-bezier(.2, .7, .2, 1) }
 @keyframes pz-in { from { opacity: 0; transform: translateY(8px) scale(.98) } }
@@ -390,25 +382,27 @@ h1 + .ob-out { margin-top: 36px }
   :root { --edge: clamp(22px, 6vw, 44px) }
   body { grid-template-columns: 1fr; grid-template-areas: "brand" "form" "preview"; grid-template-rows: auto auto auto }
   header { padding-top: 23px }
-  .pu-mark { font-size: 25px; gap: 7px }
+  .pu-mark { font-size: 24px; gap: 7px }
   .pu-mark::before { flex-basis: 28px; height: 26px }
   main { padding-top: 32px; padding-bottom: 32px }
   .ob { width: min(100%, 560px) }
   .ob-preview { position: relative; height: 660px; padding: 0 var(--edge) 32px }
   .ob-pz { grid-template-columns: 1fr }
+  .ob-pz :is(.db-savebar, .db-snack) { right: 0 }
   .ob-pz header, .ob-pz main { padding-inline: var(--edge) }
   .ob-frame { border-radius: 22px }
 }
 @media (max-width: 520px) {
+  h1, .pz-head h1 { font-size: 32px }
   .ob-nav .primary { flex: 1 }
   .ob-done .ob-nav { flex-direction: column; align-items: stretch; gap: 10px }
   .ob-how { grid-template-columns: 84px 1fr; gap: 14px; padding: 10px 14px 10px 10px }
-  .ob-how b { font-size: 15px }
+  .ob-how b { font-size: 16px }
   .ob-link { padding-left: 16px }
-  .ob-link-url { font-size: 15px }
+  .ob-link-url { font-size: 16px }
   .ob-how i { height: 52px }
   .ob-drop { gap: 14px; padding: 12px 16px 12px 12px }
-  .ob-avatar { font-size: 26px }
+  .ob-avatar { font-size: 24px }
   .ob-views button { padding: 7px 11px }
 }
 @media (prefers-reduced-motion: reduce) {
