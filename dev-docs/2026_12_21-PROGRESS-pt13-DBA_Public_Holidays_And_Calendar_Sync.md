@@ -2,7 +2,7 @@
 date_created: 2026-12-21
 date_edited: 2026-12-21T15:30
 last_session_id: 8e629006-76ee-4021-a78a-4be6a310520c
-status: SCOPE
+status: PROGRESS
 series: daybound-booking-app
 part: 13
 lineage: ["DBA"]
@@ -66,7 +66,7 @@ tags: [dev-docs, daybound, calendar, holidays, availability]
 2. The country is read from the host's connected calendar (see detection below), shown on the Calendars tab, and changeable.
 3. Calendars tab: a "Public holidays" option (on/off) and a line telling the host that out-of-office events in the calendars they check already block time.
 4. Teams and shared event types: each host's own holidays apply to that host only.
-5. A list of Calendly calendar-sync features Daybound lacks (section below). Behrad picks which, if any, join this part.
+5. A view that explains why a time is not offered (Calendly gap 5, added by Behrad 21.12.2026).
 
 **Not in scope**
 - Company or team-wide closing days (a separate feature if wanted).
@@ -118,6 +118,11 @@ Recorded from that:
 2. The country comes from the host's calendar.
 3. The Calendars tab gets a public-holiday option and tells the host out-of-office events count.
 
+Behrad, 21.12.2026, verbatim: "add this: Calendly does: A view that explains why a time isn't offered / Daybound today: No — go build it"
+
+4. Gap 5 (a view that explains why a time is not offered) joins this part. Gaps 1, 2, 3, 6, 7, 8 stay out.
+5. Build now. Open items 1–6 are built with the proposals below as defaults; each is shown to the host and changeable, and stays open for Behrad to overrule.
+
 ### Open items (my assumptions, not decided)
 
 1. **Which country wins** when the calendar's holiday subscription and the working-hours time zone disagree (Behrad: Germany vs United Kingdom). Proposal: the subscribed holiday calendar first, shown on the tab so the host can fix it.
@@ -126,7 +131,7 @@ Recorded from that:
 4. **Which days count:** only official `public` holidays, not observances such as Christmas Eve in Germany. Proposal: public only.
 5. **Booking page wording:** a holiday shows as a plain closed day, without naming the holiday. Proposal: plain closed day.
 6. **Per-holiday on/off** (Calendly has it): let a host keep working on one holiday. Proposal: yes, a list under the switch.
-7. **Which Calendly gaps join this part** (table below). Proposal: only gap 1 (calendar changes cancel or move the booking), because a meeting deleted in the calendar still being live in Daybound is wrong for the guest.
+7. ~~Which Calendly gaps join this part~~ — decided 21.12.2026: gap 5 only.
 
 ### Calendly calendar sync — features Daybound lacks
 

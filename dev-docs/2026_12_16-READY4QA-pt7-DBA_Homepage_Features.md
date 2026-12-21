@@ -28,7 +28,7 @@ related_files:
   - dev-docs/2026_12_16-READY4QA-pt4-DBA_MCP_Settings_And_Bookings.md
   - dev-docs/2026_12_16-PROGRESS-pt6-DBA_Prelaunch_QA.md
   - dev-docs/2026_12_17-SCOPE-pt9-DBA_Stripe_Payments_And_Trial.md
-  - dev-docs/2026_12_21-SCOPE-pt13-DBA_Public_Holidays_And_Calendar_Sync.md
+  - dev-docs/2026_12_21-PROGRESS-pt13-DBA_Public_Holidays_And_Calendar_Sync.md
 claude_plans: []
 tags: [dev-docs, homepage, features]
 ---

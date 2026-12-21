@@ -1,5 +1,5 @@
 Source: Calendly help center, https://calendly.com/help (25 articles fetched 21.12.2026 by a research agent; URLs per row)
-Part: dev-docs/2026_12_21-SCOPE-pt13-DBA_Public_Holidays_And_Calendar_Sync.md
+Part: dev-docs/2026_12_21-PROGRESS-pt13-DBA_Public_Holidays_And_Calendar_Sync.md
 
 # Calendly calendar-sync features (from calendly.com/help, fetched 2026-12-21)
 
