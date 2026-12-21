@@ -39,8 +39,10 @@ function darkPage(doc) {
 
 /** The background swatches, drawn in the brand's colour. */
 export function drawBackdrops(field) {
-  document.querySelector('link[data-backdrops]').href =
-    '/dashboard/welcome/backdrops.css?tint=' + encodeURIComponent(field('tint').value || field('accent').value)
+  const styles = document.querySelector('link[data-backdrops]')
+  const url = new URL(styles.href)
+  url.searchParams.set('tint', field('tint').value || (url.searchParams.has('personalise') ? '' : field('accent').value))
+  styles.href = url.href
 }
 
 /** A chosen background is drawn in the brand colour, or grey without one; no background, no colour. */

@@ -3,7 +3,7 @@
 // change, and clicking a part of the preview edits it in a box beside it, as
 // onboarding does. Without this script the form still saves everything but
 // the colour and uploads.
-import { STANDARD_ACCENT, chooseImage, colourControls, drawBackdrops, editorPopover, lookPreview, storeImage, tintForBackdrop } from './look-preview.js'
+import { STANDARD_ACCENT, chooseImage, colourControls, drawBackdrops, editorPopover, lookPreview, storeImage } from './look-preview.js'
 import { watchChanges } from './save-bar.js'
 
 ;(() => {
@@ -43,10 +43,9 @@ import { watchChanges } from './save-bar.js'
   const preview = lookPreview(frame, { draft, pick: edit })
   const { refresh, note } = preview
 
-  // One form keeps changes across sections. Without scripts the same
-  // sections are stacked, so all fields remain reachable.
-  const sections = all('.pz-sec')
-  const nav = form.querySelector('.pz-sections')
+  const sidebar = form.querySelector('.pz-sec')
+  const rows = all('details.pz-part')
+  const row = kind => part(kind)?.closest('details')
   const address = form.querySelector('.pz-address')
   const bookingLink = form.querySelector('#booking-link')
   const copy = address.querySelector('[data-copy-link]')
@@ -78,106 +77,153 @@ import { watchChanges } from './save-bar.js'
   bookingLink.addEventListener('toggle', () => {
     if (bookingLink.open) slug.focus({ preventScroll: true })
   })
-  function selectSection(active) {
-    for (const section of sections) {
-      section.hidden = section !== active
-      nav.querySelector('[aria-controls="' + section.id + '"]').setAttribute('aria-pressed', String(!section.hidden))
-    }
-    form.action = '/dashboard/personalise#' + active.id
-    preview.mark(null)
-  }
-  for (const section of sections) {
-    const heading = section.querySelector('h2')
-    const button = document.createElement('button')
-    button.type = 'button'
-    if (section.querySelector('.ob-err')) button.classList.add('has-error')
-    button.setAttribute('aria-controls', section.id)
-    button.append(...heading.childNodes)
-    heading.remove()
-    button.addEventListener('click', () => selectSection(section))
-    nav.append(button)
-    for (const group of all('details', section)) group.name = 'pz-' + section.id
-  }
-  nav.hidden = false
+  // The old Settings and signup links still go straight to the right controls.
   function navigate() {
     const error = form.querySelector('.ob-err')
     const id = location.hash.slice(1)
-    selectSection(error?.closest('.pz-sec') || sections.find(section => section.id === id) || sections[0])
-    if (!error && id !== 'booking-link') bookingLink.open = false
-    if (error) {
-      error.closest('details').open = true
-      error.scrollIntoView({ block: 'center' })
-    } else if (id === 'booking-link') {
-      bookingLink.open = true
-      slug.focus()
+    const target = error?.closest('details') || (id === 'booking-link' ? bookingLink :
+      row(id === 'profile' ? 'photo' : id === 'look' ? 'background' : id))
+    if (!target) {
+      if (id === 'meeting') form.querySelector('[data-add-meeting]')?.focus()
+      return
     }
-    // Fragment links from Settings should keep the heading in view.
-    if (!error && id) window.scrollTo(0, 0)
+    target.open = true
+    if (error) error.scrollIntoView({ block: 'center' })
+    else if (target === bookingLink) slug.focus()
+    else target.querySelector('summary').focus({ preventScroll: true })
   }
-  navigate()
+  // With scripts off the browser can still open each group and submit the form.
+  for (const item of rows) item.name = 'pz-tools'
   window.addEventListener('hashchange', navigate)
-  // Browser validation can find a field inside a different section.
   form.addEventListener('invalid', event => {
     if (event.target !== form.querySelector('input:invalid, textarea:invalid, select:invalid')) return
-    const section = event.target.closest('.pz-sec')
-    if (section) selectSection(section)
     const details = event.target.closest('details')
     if (details) details.open = true
   }, true)
   const jump = document.querySelector('[data-jump=preview]')
   const back = document.querySelector('[data-jump=editor]')
+  const mobile = window.matchMedia('(max-width: 900px)')
+  const canvas = frame.closest('.ob-preview')
+  function showBack(visible) {
+    const focused = document.activeElement === back || document.activeElement === jump
+    back.hidden = !visible
+    jump.hidden = visible
+    if (focused) (visible ? back : jump).focus({ preventScroll: true })
+  }
+  // The phone header has just one action, even when scrolling by hand.
+  const observer = new IntersectionObserver(([entry]) => showBack(mobile.matches && entry.intersectionRatio >= .5), { threshold: .5 })
+  observer.observe(canvas)
+  mobile.addEventListener('change', () => showBack(false))
   jump.addEventListener('click', () => {
-    back.scrollIntoView({ block: 'start' })
-    back.focus({ preventScroll: true })
+    canvas.scrollIntoView({ block: 'start' })
+    showBack(true)
   })
   back.addEventListener('click', () => {
-    jump.focus({ preventScroll: true })
-    window.scrollTo(0, 0)
+    const active = sidebar.querySelector('details[open] summary')
+    showBack(false)
+    if (active) {
+      active.focus({ preventScroll: true })
+      active.scrollIntoView({ block: 'start' })
+    } else {
+      window.scrollTo(0, 0)
+    }
   })
 
-  // ---- the list ----
-  for (const section of parts) {
-    section.querySelector('summary').addEventListener('mouseenter', () => preview.mark(section.dataset.part))
-    section.addEventListener('toggle', () => {
-      if (section.open && !section.closest('[hidden]')) preview.mark(section.dataset.part)
+  // Scroll just enough to expose the controls, allowing space for the save bar.
+  function reveal(item) {
+    if (!item.open || item.querySelector('input:focus:not([type=radio]), textarea:focus, .ob-err')) return
+    const box = item.getBoundingClientRect()
+    const top = mobile.matches ? jump.closest('header').offsetHeight + 10 : 16
+    const bottom = window.innerHeight - 90
+    const offset = Math.min(box.top - top, Math.max(0, box.bottom - bottom))
+    if (offset) window.scrollBy(0, offset)
+  }
+  for (const item of rows) {
+    const title = item.querySelector('summary')
+    const mark = () => preview.mark(item.dataset.part)
+    title.addEventListener('mouseenter', mark)
+    title.addEventListener('mouseleave', () => preview.mark(null))
+    title.addEventListener('focus', mark)
+    title.addEventListener('blur', () => preview.mark(null))
+    item.addEventListener('toggle', () => {
+      if (item.open) {
+        form.action = '/dashboard/personalise#' + item.dataset.part
+        requestAnimationFrame(() => reveal(item))
+      } else if (!sidebar.querySelector('details[open]')) form.action = '/dashboard/personalise'
     })
   }
-  form.addEventListener('mouseleave', () => preview.mark(null))
+  navigate()
 
-  // ---- what each closed part says ----
+  // Mirror the same artwork, portrait and font used by the controls in each closed row.
+  const selected = name => form.querySelector('input[name=' + name + ']:checked')
+  const sample = kind => row(kind).querySelector('.pz-sample')
   const sum = (kind, text) => {
     const el = form.querySelector('[data-sum="' + kind + '"]')
-    if (el) el.textContent = text || 'None'
+    if (el) el.textContent = text
   }
+  let lastTile, lastCard, lastPortrait, lastLogo
   function summarise() {
-    const background = form.querySelector('input[name=preset]:checked')
-    if (background) sum('background', background.closest('label').textContent.trim())
-    const label = name => form.querySelector('input[name=' + name + ']:checked ~ span')?.textContent
-    sum('type', label('font'))
-    sum('corners', label('corners'))
-    sum('name', read('name'))
-    sum('org', [read('job_title'), read('company')].filter(Boolean).join(', '))
-    sum('bio', read('profile_description'))
-    sum('meeting', read('meeting_title'))
-    sum('logo', read('logo_key') ? 'Added' : '')
-    sum('card', label('profile_card'))
-    sum('photo', label('avatar_shape'))
+    const background = selected('preset')
+    const tile = background?.nextElementSibling
+    const style = !background || /^(photo-|video-|upload$)/.test(background.value) ? sidebar.dataset : tile.dataset
+    const label = input => input?.closest('label').querySelector(':scope > span')?.textContent
+    const newScene = tile && lastTile !== tile
+    if (newScene) {
+      lastTile = tile
+      sample('background').replaceChildren(tile.cloneNode(true))
+      const kind = tile.classList.contains('pz-video') ? 'Video' : tile.classList.contains('pz-scene') ? 'Photo' : 'Artwork'
+      sum('background', background.value ? label(background) + ' · ' + kind : 'Artwork, photos & videos')
+      for (const cover of all('.pz-styles .pz-diagram > i:first-child')) {
+        cover.replaceChildren(tile.cloneNode(true))
+      }
+    }
+    const card = selected('profile_card')
+    if (card && (newScene || card !== lastCard)) {
+      lastCard = card
+      sum('card', label(card))
+      sample('card').replaceChildren(card.nextElementSibling.cloneNode(true))
+    }
+    const font = selected('font')
+    const effective = font?.value || !style.font ? font : all('input[name=font]').find(input => input.value === style.font)
+    const letter = sample('type').querySelector('b')
+    letter.style.fontFamily = effective?.nextElementSibling.style.fontFamily || ''
+    letter.style.fontWeight = effective?.nextElementSibling.style.fontWeight || ''
+    const corners = selected('corners')
+    letter.style.borderRadius = corners?.nextElementSibling.style.borderRadius || (style.radius || 10) + 'px'
+    sum('type', (label(effective) || 'Standard') + ' · ' + (label(corners) || 'Default'))
+
+    sum('photo', [read('name').trim(), read('company').trim() || read('job_title').trim()].filter(Boolean).join(' · ') || 'Add your details')
+    sum('meeting', read('meeting_title') || 'Add a meeting name')
     const bio = field('profile_description')
     form.querySelector('[data-count]').textContent = bio.value.length + ' / ' + bio.maxLength
     const initial = avatar.querySelector('[data-initial]')
     if (initial) initial.textContent = read('name').trim().charAt(0).toUpperCase()
     avatar.parentElement.dataset.shape = read('avatar_shape')
+    const portrait = sample('photo').firstElementChild
+    portrait.dataset.shape = read('avatar_shape')
+    const face = avatar.querySelector('img') || initial.textContent
+    if (face !== lastPortrait) {
+      lastPortrait = face
+      portrait.replaceChildren(avatar.cloneNode(true))
+      for (const shape of all('.pz-styles .pz-diagram b')) {
+        shape.replaceChildren(typeof face === 'string' ? face : face.cloneNode(true))
+      }
+    }
     removePhoto.hidden = !read('avatar_key')
     form.querySelector('[data-photo-label]').textContent = removePhoto.hidden ? 'Upload photo' : 'Change photo'
-    const poster = background?.closest('label').querySelector('img')
-    const image = avatar.querySelector('img') || poster
-    form.style.setProperty('--pz-art', poster ? 'url("' + poster.src + '")' : '')
-    form.style.setProperty('--pz-portrait', image ? 'url("' + image.src + '")' : '')
-    const swatch = form.querySelector('[data-sum=colour]')
-    swatch.innerHTML = '<i class="pz-swatch"></i>'
-    swatch.firstChild.style.background = read('accent') || STANDARD_ACCENT
-    swatch.append(read('accent') || 'Automatic')
-    for (const chip of all('[data-ink]')) chip.setAttribute('aria-pressed', String(chip.dataset.ink === read('accent').toLowerCase()))
+    const accent = read('accent')
+    const ink = /^#[0-9a-f]{6}$/i.test(accent) ? accent : style.inkDefault || STANDARD_ACCENT
+    sidebar.style.setProperty('--pz-ink', ink)
+    hexInput.placeholder = ink
+    if (!accent) colour.value = ink
+    sum('colour', (accent.toUpperCase() || 'Automatic') + (logo.firstChild ? ' · Logo added' : ''))
+    if (lastLogo !== logo.firstChild) {
+      const brand = sample('colour').querySelector('.pz-brand')
+      lastLogo = logo.firstChild
+      brand.replaceChildren()
+      if (lastLogo) brand.append(lastLogo.cloneNode(true))
+    }
+    for (const chip of all('[data-ink]')) chip.setAttribute('aria-pressed', String(chip.dataset.ink === accent.toLowerCase()))
   }
 
   const bar = document.querySelector('[data-save-bar=pz]')
@@ -195,6 +241,7 @@ import { watchChanges } from './save-bar.js'
   })
   form.addEventListener('change', (event) => {
     if (event.target.matches('input[type=radio], select')) changed(0)
+    if (event.target.name === 'preset') reveal(row('background'))
   })
   let uploading = 0
   form.addEventListener('submit', event => {
@@ -244,16 +291,15 @@ import { watchChanges } from './save-bar.js'
       })
     }
     const showSelected = () => show(Math.max(0, groups.findIndex(g => g.querySelector(':checked, [aria-pressed=true]'))))
-    buttons.forEach((button, index) => button.addEventListener('click', () => show(index)))
+    buttons.forEach((button, index) => button.addEventListener('click', () => {
+      show(index)
+      if (root === form) reveal(row('background'))
+    }))
     filters.hidden = false
     showSelected()
     return showSelected
   }
   const revealBackground = gallery(form)
-  const tintArtwork = value => {
-    if (!/^(photo-|video-|upload$)/.test(value)) tintForBackdrop(field, value)
-  }
-  for (const radio of all('input[name=preset]')) radio.addEventListener('change', () => tintArtwork(radio.value))
   const colour = form.querySelector('[data-colour]')
   const hexInput = form.querySelector('[data-colour-hex]')
   colourControls(colour, hexInput, field, () => changed(250))
@@ -325,7 +371,7 @@ import { watchChanges } from './save-bar.js'
     changed(0)
   })
   const photo = field('avatar')
-  const avatar = form.querySelector('[data-avatar]')
+  const avatar = form.querySelector('.pz-file [data-avatar]')
   const removePhoto = form.querySelector('[data-remove-photo]')
   removePhoto.addEventListener('click', () => {
     field('avatar_key').value = ''
@@ -351,23 +397,24 @@ import { watchChanges } from './save-bar.js'
   const editor = editorPopover(pop, wire)
   function edit(picked, iframe, scale) {
     preview.hideNote()
-    if (!part(picked.kind)) {
-      if (picked.kind === 'meeting') selectSection(form.querySelector('#meeting'))
+    const item = row(picked.kind)
+    if (!item) {
+      if (picked.kind === 'meeting') form.querySelector('[data-add-meeting]')?.focus()
       return
     }
-    const item = part(picked.kind)
-    selectSection(item.closest('.pz-sec'))
-    item.open = true
+    // Keep the mobile preview still when editing in a popup.
     if (picked.kind === 'card' || picked.kind === 'photo') {
+      item.open = true
       item.querySelector('summary').focus({ preventScroll: true })
-      item.scrollIntoView({ block: 'nearest' })
+      item.querySelector('summary').scrollIntoView({ block: 'start' })
       return
     }
+    if (!mobile.matches) item.open = true
     editor.edit(picked, iframe, scale)
   }
   const listColour = () => {
     form.querySelector('[data-colour-hex]').value = read('accent')
-    form.querySelector('[data-colour]').value = read('accent') || STANDARD_ACCENT
+    colour.value = read('accent') || hexInput.placeholder
   }
   function choices(attribute, name, then) {
     for (const button of all('[' + attribute + ']', pop)) {
@@ -390,17 +437,14 @@ import { watchChanges } from './save-bar.js'
       })
     }
     if (kind === 'background') {
-      choices('data-backdrop', 'preset', value => {
-        tintArtwork(value)
-        revealBackground()
-      })
+      choices('data-backdrop', 'preset', revealBackground)
       gallery(pop)
     }
     if (kind === 'type') choices('data-corners', 'corners', () => {})
     if (kind === 'colour') {
       const picked = pop.querySelector('[data-colour]')
       const hex = pop.querySelector('[data-colour-hex]')
-      picked.value = hex.value = read('accent') || read('tint') || STANDARD_ACCENT
+      picked.value = hex.value = read('accent') || hexInput.placeholder
       colourControls(picked, hex, field, () => {
         listColour()
         changed(250)

@@ -35,7 +35,7 @@ import { lookForRequest, lookLogoUrl, lookOf, lookScheme, parseHexColor } from '
 import { withScheme } from '../core/domain/brand-import.js'
 import { isHttpUrl } from '../core/domain/home.js'
 import { validateSlug } from '../core/domain/slugs.js'
-import { LOOK_KEYFRAMES, lookArtCss, lookFont, lookPreset } from '../core/domain/look-presets.js'
+import { LOOK_KEYFRAMES, LOOK_PRESET_IDS, lookArtCss, lookFont, lookPreset } from '../core/domain/look-presets.js'
 import { THUMB_KEY_PATTERN, fitKeyFor } from '../core/domain/media.js'
 import {
   LOGO_KEY_ERROR,
@@ -267,7 +267,7 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
         user,
         csrf: c.get('csrf'),
         link: bookingLink(user),
-        meeting: shown ? { title: shown.title, description: shown.description ?? '', hasLogo: !!shown.logoKey } : null,
+        meeting: shown ? { title: shown.title, description: shown.description ?? '', durationMinutes: shown.durationMinutes, hasLogo: !!shown.logoKey } : null,
         ...extra,
       }),
       status,
@@ -463,7 +463,7 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
   app.get('/dashboard/welcome/backdrops.css', requireSession, (c) => {
     const tint = parseHexColor(c.req.query('tint'))
     const rules = [LOOK_KEYFRAMES, '.ob-bd{position:relative;overflow:hidden;container-type:size;--k:.25px}.ob-bd i{position:absolute;display:block}']
-    for (const id of WELCOME_BACKDROPS) {
+    for (const id of c.req.query('personalise') === '1' ? LOOK_PRESET_IDS : WELCOME_BACKDROPS) {
       const preset = lookPreset(id)
       if (preset) rules.push(lookArtCss(tint ? { ...preset, art: tintArt(preset.art, tint) } : preset, `.ob-bd-${id}`))
     }

@@ -1,5 +1,5 @@
 import { LOOK_PICKER_DEFAULTS, accentPalette, backgroundImageUrl, lookLogoUrl, lookVideoUrl, parseHexColor, relativeLuminance, type BookingLook } from '../../core/domain/booking-look.js'
-import { LOOK_CORNERS, LOOK_FONTS, lookCorners, lookFont, lookPreset, type LookCorners } from '../../core/domain/look-presets.js'
+import { LOOK_CORNERS, LOOK_FONTS, LOOK_PRESETS, lookCorners, lookFont, lookPreset, type LookCorners } from '../../core/domain/look-presets.js'
 import {
   MEETING_DESCRIPTION_MAX,
   MEETING_TITLE_MAX,
@@ -297,7 +297,7 @@ export interface PersonalisePageData {
   csrf: string
   link: string
   /** The meeting the preview shows; null when the host has none, which is then not edited here. */
-  meeting: { title: string; description: string; hasLogo?: boolean } | null
+  meeting: { title: string; description: string; durationMinutes: number; hasLogo?: boolean } | null
   values?: Partial<Record<WelcomeField, string>>
   errors?: Record<string, string>
   saved?: boolean
@@ -316,10 +316,13 @@ export function personalisePage(d: PersonalisePageData): string {
   const name = v('name', u.name)
   const accent = v('accent', u.bookingAccent)
   const tint = v('tint', u.bookingTint)
-  const swatch = parseHexColor(accent) ?? LOOK_PICKER_DEFAULTS.accent
   const upload = lookVideoUrl(u.bookingVideoKey) ? 'video' : backgroundImageUrl(u.bookingBackgroundImageKey) ? 'photo' : null
   const preset = v('preset', lookMedia(u.bookingMedia)?.id ?? (upload ? 'upload' : u.bookingPreset))
-  const current = lookMedia(preset)?.name ?? (preset === 'upload' ? 'Your upload' : lookPreset(preset)?.name ?? 'None')
+  const media = lookMedia(preset)
+  const theme = lookPreset(media || preset === 'upload' ? u.bookingPreset : preset)
+  const swatch = parseHexColor(accent) ?? theme?.accent ?? LOOK_PICKER_DEFAULTS.accent
+  const current = media ? `${media.name} · ${media.video ? 'Video' : 'Photo'}`
+    : preset === 'upload' ? `Your ${upload}` : theme ? `${theme.name} · Artwork` : 'Artwork, photos & videos'
   const font = v('font', u.bookingFont)
   const corners = v('corners', u.bookingCorners)
   const logoKey = v('logo_key', u.bookingLogoKey)
@@ -329,7 +332,7 @@ export function personalisePage(d: PersonalisePageData): string {
   const shape = v('avatar_shape', u.avatarShape ?? PROFILE_DEFAULTS.avatarShape)
   const slug = v('slug', u.slug)
   const host = escapeHtml(new URL(d.link).host)
-  const titleCase = (id: string) => escapeHtml(id.charAt(0).toUpperCase() + id.slice(1))
+  const titleCase = (id: string) => id.charAt(0).toUpperCase() + id.slice(1)
   const failed = (...names: string[]) => (names.some((n) => errors[n]) ? ' open' : '')
   const choice = (group: string, value: string, label: string, on: boolean, inner = '') =>
     `<label class="pz-choice"><input type="radio" name="${group}" value="${value}"${on ? ' checked' : ''}>${inner}<span>${escapeHtml(label)}</span></label>`
@@ -342,28 +345,38 @@ export function personalisePage(d: PersonalisePageData): string {
       choice(field, id, titleCase(id), id === selected, `<i class="pz-diagram pz-diagram-${id}" aria-hidden="true">${layouts ? '<i></i><i></i><i></i>' : '<b></b>'}</i>`),
     ).join('')}</div>`
   }
-  const group = (id: string, icon: 'brush' | 'person' | 'bookings', title: string, parts: string) =>
-    `<section class="pz-sec" id="${id}" aria-label="${title}"><h2 class="pz-group">${appIcon(icon, 16)}${title}</h2>${parts}</section>`
-  const part = (kind: string, label: string, summary: string, body: string, open = '') =>
+  // Six visible rows. Each summary is also a sample of the selection inside it.
+  const part = (kind: string, label: string, summary: string, sample: string, body: string, open: string) =>
     `<details class="pz-part" data-part="${kind}"${open}>
-        <summary><span>${label}</span><em data-sum="${kind}">${summary}</em>${appIcon('next', 14)}</summary>
-        <div class="pz-body">${body}</div>
-      </details>`
+      <summary>
+        <span class="pz-sample" aria-hidden="true">${sample}</span>
+        <span class="pz-caption">${escapeHtml(label)}<span data-sum="${kind}">${escapeHtml(summary)}</span></span>
+        ${appIcon('next', 16)}
+      </summary>
+      <div class="pz-body">${body}</div>
+    </details>`
 
+  const backdrop = (id: string) => {
+    const item = lookMedia(id)
+    if (item) return scene(item)
+    if (id === 'upload') {
+      const image = backgroundImageUrl(u.bookingBackgroundImageKey)
+      return `<i class="ob-bd pz-upload pz-scene${upload === 'video' ? ' pz-video' : ''}">${image ? `<img src="${image}" alt="">` : appIcon('addPhoto', 22)}</i>`
+    }
+    const look = lookPreset(id)
+    return look ? `<i class="ob-bd ob-bd-${look.id}" ${defaults(look)}><i></i><i></i><i></i></i>` : '<i class="ob-bd pz-none"></i>'
+  }
   // The sidebar and the in-preview editor offer the same backgrounds. Only
   // the sidebar owns the submitted radio group. Posters never preload a video.
   const gallery = (popup: boolean) => {
-    const tile = (id: string, label: string, art: string) => popup
-      ? `<button type="button" class="pz-choice" data-backdrop="${id}">${art}<span>${escapeHtml(label)}</span></button>`
-      : choice('preset', id, label, preset === id, art)
+    const tile = (id: string, label: string) => popup
+      ? `<button type="button" class="pz-choice" data-backdrop="${id}">${backdrop(id)}<span>${escapeHtml(label)}</span></button>`
+      : choice('preset', id, label, preset === id, backdrop(id))
     const artwork = upload
-      ? tile('upload', 'Your upload', `<i class="ob-bd pz-upload">${appIcon('addPhoto', 22)}</i>`)
-      : tile('', 'None', '<i class="ob-bd pz-none"></i>') + WELCOME_BACKDROPS.map((id) => {
-          const look = lookPreset(id)
-          return look ? tile(id, look.name, `<i class="ob-bd ob-bd-${id}"><i></i><i></i><i></i></i>`) : ''
-        }).join('')
+      ? tile('upload', 'Your upload')
+      : tile('', 'None') + LOOK_PRESETS.map(look => tile(look.id, look.name)).join('')
     const library = (kind: 'photo' | 'video') => LOOK_MEDIA.filter(item => item.kind === kind).map(item =>
-      tile(item.id, item.name, scene(item)),
+      tile(item.id, item.name),
     ).join('')
     const groups = [[upload ? 'Upload' : 'Artwork', artwork], ['Photos', library('photo')], ['Videos', library('video')]] as const
     return `<div class="pz-gallery">
@@ -372,10 +385,17 @@ export function personalisePage(d: PersonalisePageData): string {
       ${groups.map(([label, items]) => `<div class="pz-bds" role="group" aria-label="${label}">${items}</div>`).join('')}
     </div>`
   }
-  const fontName = lookFont(font)?.name ?? 'Standard'
+  const face = lookFont(font) ?? lookFont(theme?.font)
+  const fontName = face?.name ?? 'Standard'
   const cornersName = LOOK_CORNERS.find((c) => c.id === corners)?.name ?? 'Default'
   const palette = [['Automatic', ''], ...colourPairs, ['Iris', '#6437cc'], ['Rose', '#c72666']] as const
-  const org = [v('job_title', u.jobTitle), v('company', u.company)].filter(Boolean).join(', ')
+  const identity = [name, v('company', u.company) || v('job_title', u.jobTitle)].filter(Boolean).join(' · ')
+  const layout = PROFILE_CARDS.find(id => id === card) ?? PROFILE_DEFAULTS.profileCard
+  const radius = lookCorners(corners)?.radius ?? theme?.radius ?? 10
+  // A library image or video covers the saved artwork, keeping its typography and palette.
+  function defaults(look: ReturnType<typeof lookPreset>) {
+    return `data-font="${look?.font ?? ''}" data-ink-default="${look?.accent ?? LOOK_PICKER_DEFAULTS.accent}" data-radius="${look?.radius ?? 10}"`
+  }
   const logo = lookLogoUrl(logoKey)
 
   const body = `
@@ -408,13 +428,13 @@ export function personalisePage(d: PersonalisePageData): string {
       <p class="pz-copy-result" role="status"></p>
       <p class="pz-warning" role="note"><span data-pending-link></span>Saving a new link will break shared links and QR codes for <b>/${escapeHtml(u.slug)}</b>. There’s no redirect.</p>
     </div>
-    <div class="pz-sections" role="group" aria-label="Personalise your booking page" hidden></div>
-
-    ${group('profile', 'person', 'Profile', `
-    ${part('card', 'Profile card', titleCase(card), `
-        ${styles('profile_card', 'Profile card')}
-        ${err('profile_card')}`, Object.keys(errors).length ? failed('profile_card') : ' open')}
-    ${part('photo', 'Photo and shape', titleCase(shape), `
+    <section class="pz-sec" aria-label="Personalise your booking page" style="--pz-ink:${swatch}" ${defaults(lookPreset(u.bookingPreset))}>
+      ${part('background', 'Background', current, backdrop(preset), `
+        ${gallery(false)}
+        <p class="pz-library-note">${upload ? 'Remove your upload in Settings to use artwork. ' : ''}<a href="/dashboard/settings#background-media">${upload ? 'Manage uploads' : 'Upload your own photo or video'}${appIcon('preview', 13)}</a></p>
+        ${err('preset', 'tint')}`, failed('preset', 'tint'))}
+      ${part('photo', 'Photo & bio', identity || 'Add your details',
+        `<span data-shape="${escapeHtml(shape)}">${avatar(avatarKey, name, 'ob-avatar pz-avatar')}</span>`, `
         <div class="pz-file" data-shape="${escapeHtml(shape)}">${avatar(avatarKey, name, 'ob-avatar pz-avatar')}
           <label class="ob-pop-btn"><span data-photo-label>${avatarKey ? 'Change photo' : 'Upload photo'}</span><input type="file" name="avatar" accept="image/png,image/jpeg,image/webp" class="pu-sr"${invalid('avatar')}></label>
           <button type="button" class="ob-pop-btn" data-remove-photo hidden>Remove photo</button></div>
@@ -422,64 +442,60 @@ export function personalisePage(d: PersonalisePageData): string {
         <span class="pz-transfer" data-transfer="photo" role="status" hidden></span>
         ${err('avatar')}
         ${styles('avatar_shape', 'Photo shape')}
-        ${err('avatar_shape')}`, failed('avatar', 'avatar_shape'))}
-    ${part('name', 'Name', escapeHtml(name), `
-        <div class="ob-q"><label for="pz-name">Your name</label><input id="pz-name" name="name" required maxlength="120" autocomplete="name" placeholder=" " value="${escapeHtml(name)}"${invalid('name')}></div>
-        ${err('name')}`, failed('name'))}
-    ${part('org', 'Role and company', escapeHtml(org || 'None'), `
-        <div class="ob-q"><label for="pz-job">Your role</label><input id="pz-job" name="job_title" maxlength="120" placeholder="Founder" value="${escapeHtml(v('job_title', u.jobTitle))}"${invalid('job_title')}></div>
-        <div class="ob-q"><label for="pz-company">Company</label><input id="pz-company" name="company" maxlength="120" placeholder=" " value="${escapeHtml(v('company', u.company))}"${invalid('company')}></div>
-        <div class="ob-q"><label for="pz-url">Company website</label><input id="pz-url" name="company_url" inputmode="url" maxlength="200" placeholder="yourcompany.com" value="${escapeHtml(v('company_url', u.companyUrl))}"${invalid('company_url')}></div>
-        ${err('job_title', 'company', 'company_url')}`, failed('job_title', 'company', 'company_url'))}
-    ${part('bio', 'About you', escapeHtml(description || 'None'), `
-        <div class="ob-q"><label for="pz-about">About you</label><textarea id="pz-about" name="profile_description" maxlength="${PROFILE_DESCRIPTION_MAX}" rows="4" placeholder=" "${invalid('profile_description')}>${escapeHtml(description)}</textarea></div>
+        ${err('avatar_shape')}
+        <div class="pz-fields">
+          <div class="ob-q" data-part="name"><label for="pz-name">Your name</label><input id="pz-name" name="name" required maxlength="120" autocomplete="name" placeholder=" " value="${escapeHtml(name)}"${invalid('name')}></div>
+          <div class="ob-q" data-part="org"><label for="pz-job">Your role</label><input id="pz-job" name="job_title" maxlength="120" placeholder="Founder" value="${escapeHtml(v('job_title', u.jobTitle))}"${invalid('job_title')}></div>
+          <div class="ob-q"><label for="pz-company">Company</label><input id="pz-company" name="company" maxlength="120" placeholder=" " value="${escapeHtml(v('company', u.company))}"${invalid('company')}></div>
+          <div class="ob-q"><label for="pz-url">Company website</label><input id="pz-url" name="company_url" inputmode="url" maxlength="200" placeholder="yourcompany.com" value="${escapeHtml(v('company_url', u.companyUrl))}"${invalid('company_url')}></div>
+        </div>
+        ${err('name', 'job_title', 'company', 'company_url')}
+        <div class="ob-q" data-part="bio"><label for="pz-about">About you</label><textarea id="pz-about" name="profile_description" maxlength="${PROFILE_DESCRIPTION_MAX}" rows="4" placeholder=" "${invalid('profile_description')}>${escapeHtml(description)}</textarea></div>
         <span class="pz-count" data-count>${description.length} / ${PROFILE_DESCRIPTION_MAX}</span>
-        ${err('profile_description')}`, failed('profile_description'))}`)}
-
-    ${group('look', 'brush', 'Look', `
-    ${part('background', 'Background', escapeHtml(current), `
-        ${gallery(false)}
-        <p class="pz-library-note">${upload ? 'Remove your upload in Settings to use artwork. ' : ''}<a href="/dashboard/settings#background-media">${upload ? 'Manage uploads' : 'Upload your own photo or video'}${appIcon('preview', 13)}</a></p>
-        ${err('preset', 'tint')}`, Object.keys(errors).length ? failed('preset', 'tint') : ' open')}
-    ${part('colour', 'Brand colour', `<i class="pz-swatch" style="background:${swatch}"></i>${escapeHtml(accent || 'Automatic')}`, `
+        ${err('profile_description')}`,
+        failed('avatar', 'avatar_shape', 'name', 'job_title', 'company', 'company_url', 'profile_description'))}
+      ${part('card', 'Profile card', titleCase(layout),
+        `<i class="pz-diagram pz-diagram-${layout}"><i></i><i></i><i></i></i>`, `
+        ${styles('profile_card', 'Profile card')}
+        ${err('profile_card')}`, failed('profile_card'))}
+      ${part('colour', 'Colour & logo', (parseHexColor(accent)?.toUpperCase() || 'Automatic') + (logo ? ' · Logo added' : ''),
+        `<span class="pz-chips"><i></i><i></i><i></i></span><span class="pz-brand">${logo ? `<img src="${logo}" alt="">` : ''}</span>`, `
         <div class="pz-palette" role="group" aria-label="Quick colours" hidden>
           ${palette.map(([title, hex]) => `<button type="button" data-ink="${hex}" title="${title}" aria-label="${title}" style="--ink-sample:${hex || 'transparent'}"></button>`).join('')}
         </div>
-        <div class="ob-pop-row"><input type="color" data-colour value="${parseHexColor(accent) ?? parseHexColor(tint) ?? LOOK_PICKER_DEFAULTS.accent}" aria-label="Brand colour"><div class="ob-q"><label for="pz-hex">Hex</label><input id="pz-hex" data-colour-hex maxlength="7" spellcheck="false" value="${escapeHtml(accent)}" placeholder="${LOOK_PICKER_DEFAULTS.accent}"${invalid('accent')}></div></div>
+        <div class="ob-pop-row"><input type="color" data-colour value="${swatch}" aria-label="Brand colour"><div class="ob-q"><label for="pz-hex">Hex</label><input id="pz-hex" data-colour-hex maxlength="7" spellcheck="false" value="${escapeHtml(accent)}" placeholder="${swatch}"${invalid('accent')}></div></div>
         <p class="pz-help">Colours the buttons, links and selected times. Choose the striped circle to reset.</p>
-        ${err('accent')}`, failed('accent'))}
-    ${part('type', 'Font', escapeHtml(fontName), `
+        ${err('accent')}
+        <div class="pz-file" data-part="logo"><span class="pz-logo" data-logo>${logo ? `<img src="${logo}" alt="">` : ''}</span>
+          <button type="button" class="ob-pop-btn" data-upload="logo">Upload logo</button>
+          <button type="button" class="ob-pop-btn" data-remove-logo${logo ? '' : ' hidden'}>Remove</button></div>
+        <span class="pz-transfer" data-transfer="logo" role="status" hidden></span>
+        ${err('logo')}`, failed('accent', 'logo'))}
+      ${part('type', 'Font & corners', `${fontName} · ${cornersName}`,
+        `<b class="pz-letter" style="border-radius:${radius}px;${face ? `font-family:${escapeHtml(face.display)};font-weight:${face.displayWeight}` : ''}">Aa</b>`, `
         <div class="pz-fonts" role="group" aria-label="Font">
           ${choice('font', '', 'Standard', font === '', '<b aria-hidden="true">Aa</b>')}
           ${LOOK_FONTS.map(f => choice('font', f.id, f.name, f.id === font,
             `<b aria-hidden="true" style="font-family:${escapeHtml(f.display)};font-weight:${f.displayWeight}">Aa</b>`)).join('')}
         </div>
-        ${err('font')}`, failed('font'))}
-    ${part('corners', 'Corners', escapeHtml(cornersName), `
+        ${err('font')}
+        <h2>Corners</h2>
         <div class="pz-corners" role="group" aria-label="Corners">
           ${choice('corners', '', 'Default', !corners, '<i></i>')}
           ${LOOK_CORNERS.map(c => choice('corners', c.id, c.name, c.id === corners, `<i style="border-radius:${c.radius}px"></i>`)).join('')}
         </div>
-        ${err('corners')}`, failed('corners'))}
-    ${part('logo', 'Logo', logo ? 'Added' : 'None', `
-        <div class="pz-file"><span class="pz-logo" data-logo>${logo ? `<img src="${logo}" alt="">` : ''}</span>
-          <button type="button" class="ob-pop-btn" data-upload="logo">Upload logo</button>
-          <button type="button" class="ob-pop-btn" data-remove-logo${logo ? '' : ' hidden'}>Remove</button></div>
-        <span class="pz-transfer" data-transfer="logo" role="status" hidden></span>
-        ${err('logo')}`, failed('logo'))}`)}
-
-    ${
-      d.meeting
-        ? group('meeting', 'bookings', 'Meeting', part('meeting', 'Name and description', escapeHtml(v('meeting_title', d.meeting.title)), `
+        ${err('corners')}`, failed('font', 'corners'))}
+      ${d.meeting
+        ? part('meeting', 'Meeting', v('meeting_title', d.meeting.title),
+          `<span class="pz-duration">${d.meeting.durationMinutes}<small>min</small></span>`, `
         <div class="ob-q"><label for="pz-meeting">Meeting name</label><input id="pz-meeting" name="meeting_title" required maxlength="${MEETING_TITLE_MAX}" placeholder=" " value="${escapeHtml(v('meeting_title', d.meeting.title))}"${invalid('meeting_title')}></div>
         <div class="ob-q"><label for="pz-meeting-about">Description</label><textarea id="pz-meeting-about" name="meeting_description" maxlength="${MEETING_DESCRIPTION_MAX}" rows="4" placeholder=" "${invalid('meeting_description')}>${escapeHtml(v('meeting_description', d.meeting.description))}</textarea></div>
-        ${err('meeting_title', 'meeting_description')}`, ' open'))
-        : group('meeting', 'bookings', 'Meeting', `<div class="pz-no-meeting">
-          <h3>Add your first meeting</h3>
-          <p>Choose what guests can book, how long it lasts and where you’ll meet.</p>
-          <a class="primary" data-add-meeting href="/dashboard/event-types/new">${appIcon('plus', 16)} Create an event type</a>
-        </div>`)
-    }
+        ${err('meeting_title', 'meeting_description')}`, failed('meeting_title', 'meeting_description'))
+        : `<a class="pz-new-meeting" data-add-meeting href="/dashboard/event-types/new">
+          <span class="pz-sample" aria-hidden="true">${appIcon('bookings', 23)}</span>
+          <span class="pz-caption">Meeting<span>Create your first event type</span></span>${appIcon('plus', 17)}
+        </a>`}
+    </section>
     <p class="pz-tip">${appIcon('views', 16)} Click the preview to edit your page directly.</p>
   </form>
   ${saveBar({ form: 'pz', cancel: '/dashboard/personalise', save: 'Save changes', shown: Object.keys(errors).length > 0 })}
@@ -493,15 +509,15 @@ export function personalisePage(d: PersonalisePageData): string {
     </div>
   </dialog>`
 
-  return `${head('Personalise', d.brandName, `\n<link rel="stylesheet" href="/daybound/save-bar.css"><style>${LOOK_FONTS.map(lookFontFaces).join('')}</style>\n<link rel="stylesheet" href="/dashboard/welcome/backdrops.css?tint=${encodeURIComponent(tint || accent)}" data-backdrops>`, 'personalise')}
+  return `${head('Personalise', d.brandName, `\n<link rel="stylesheet" href="/daybound/save-bar.css"><style>${LOOK_FONTS.map(lookFontFaces).join('')}</style>\n<link rel="stylesheet" href="/dashboard/welcome/backdrops.css?personalise=1&amp;tint=${encodeURIComponent(tint)}" data-backdrops>`, 'personalise')}
 <body class="ob-pz"${d.saved ? ' data-saved' : ''}>
   <header>
     <a class="pz-back" href="/dashboard">${appIcon('next', 15)} Dashboard</a>
+    <button class="pz-jump" type="button" data-jump="editor" hidden>${appIcon('back', 16)} Back to editor</button>
     <button class="pz-jump" type="button" data-jump="preview">${appIcon('views', 16)} Preview</button>
   </header>
   <main>${body}</main>
   <aside class="ob-preview" aria-label="Preview of your booking page">
-    <button class="pz-jump" type="button" data-jump="editor">${appIcon('back', 16)} Back to editor</button>
     ${previewFrame({ link: d.link, src: '/dashboard/welcome/preview?view=desktop&personalise=1', view: 'desktop', switcher: true })}
   </aside>
   ${editors(gallery(true))}

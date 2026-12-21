@@ -482,17 +482,11 @@ export function dashboardHome(d: DashboardHomeData): string {
     shellTop(d, 'Dashboard', 'events', { overview: true }) +
     (d.notice ? notice(d.notice) : '') + art +
     `<div class="db-hello">
-    <div>
-      <h1>${firstName ? `Hello, ${escapeHtml(firstName)}.` : 'Welcome.'}</h1>
-      <p>${escapeHtml(date)}<span class="db-zone" title="Times in ${escapeHtml(d.user.tz)}">${appIcon('globe', 15)}${escapeHtml(d.user.tz)} (${escapeHtml(offsetLabel(now, d.user.tz))})</span></p>
-    </div>
-    <a class="db-resume" href="/dashboard/personalise#look">
-      <div class="db-sample" aria-hidden="true">${thumbBackdrop(thumb.backdrop)}</div>
-      Continue personalising ${appIcon('next', 15)}
-    </a>
+    <h1>${firstName ? `Hello, ${escapeHtml(firstName)}.` : 'Welcome.'}</h1>
+    <p>${escapeHtml(date)}<span class="db-zone" title="Times in ${escapeHtml(d.user.tz)}">${appIcon('globe', 15)}${escapeHtml(d.user.tz)} (${escapeHtml(offsetLabel(now, d.user.tz))})</span></p>
   </div>
   <div class="db-columns">
-    ${setupChecklist(d)}
+    ${setupChecklist(d, thumb)}
     ${agenda(d, href, published ? profile : null, thumb)}
   </div>
   ${events}` +
@@ -508,7 +502,7 @@ export function dashboardHome(d: DashboardHomeData): string {
  * Count each applicable step independently. UTC is the default when no
  * timezone was supplied, so invite those hosts to check it once.
  */
-function setupChecklist(d: DashboardHomeData): string {
+function setupChecklist(d: DashboardHomeData, thumb: EventThumb): string {
   const schedule = d.defaultSchedule
   const hasEvent = d.eventTypes.length > 0
   const steps = [
@@ -562,6 +556,11 @@ function setupChecklist(d: DashboardHomeData): string {
       </span>
     </div>
     <ol class="pu-setup-steps">${items}</ol>
+    <a class="db-resume" href="/dashboard/personalise#look">
+      <div class="db-sample" aria-hidden="true">${thumbBackdrop(thumb.backdrop)}</div>
+      <span>Continue personalising<span class="pu-sr"> (optional)</span></span>
+      ${appIcon('next', 15)}
+    </a>
     ${hasEvent ? `<button type="button" class="db-hide-setup" hidden data-host="${escapeHtml(d.user.id)}">Hide setup on this device</button>` : ''}
   </section>`
 }

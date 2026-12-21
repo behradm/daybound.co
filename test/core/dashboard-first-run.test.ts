@@ -78,6 +78,17 @@ describe('first-run checklist', () => {
     expect(html.indexOf('Upcoming')).toBeGreaterThan(html.indexOf('Get set up'))
   })
 
+  it('offers the saved look once inside setup, after the counted steps', () => {
+    const html = home({ user: { ...user, bookingMedia: 'video-02' } })
+    const start = html.indexOf('<section class="db-box db-setup"')
+    const setup = html.slice(start, html.indexOf('</section>', start))
+    expect(setup).toContain('1 of 4 complete')
+    expect(setup.indexOf('Continue personalising')).toBeGreaterThan(setup.indexOf('</ol>'))
+    expect(setup.slice(setup.indexOf('class="db-resume"'))).toContain('/daybound/library/video-02.webp')
+    expect(html.match(/Continue personalising/g)).toHaveLength(1)
+    expect(html.slice(0, start)).not.toContain('db-resume')
+  })
+
   it('uses the host’s local day, escapes their name and counts completed steps', () => {
     const html = home({
       now: Date.UTC(2026, 11, 16, 1),

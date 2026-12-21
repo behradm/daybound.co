@@ -20,7 +20,7 @@ import { SESSION_ABSOLUTE_TTL_MS, SESSION_COOKIE_NAME, SESSION_TTL_MS } from '..
 import { tintArt } from '../../src/core/domain/art-tint.js'
 import { LOOK_CORNERS_ERROR, LOOK_PICKER_DEFAULTS, LOOK_PRESET_ERROR, LOOK_SCHEME_ERROR } from '../../src/core/domain/booking-look.js'
 import { PROFILE_CARDS, AVATAR_SHAPES } from '../../src/core/domain/profile-card.js'
-import { LOOK_FONTS, lookArtCss, lookPreset } from '../../src/core/domain/look-presets.js'
+import { LOOK_FONTS, LOOK_PRESETS, lookArtCss, lookPreset } from '../../src/core/domain/look-presets.js'
 import { MEETING_TITLE_ERROR, WELCOME_DESCRIPTION, WELCOME_MEDIA, WELCOME_MEETING } from '../../src/core/domain/onboarding.js'
 import { THUMB_KEY_PATTERN, fitKeyFor } from '../../src/core/domain/media.js'
 import { createFakeEmailSender, createFakeRateLimiter, fakeConfig } from '../../src/testing/fakes.js'
@@ -550,6 +550,9 @@ describe('the preview', () => {
     const css = await res.text()
     const sweep = lookPreset('sweep')!
     expect(css).toContain(lookArtCss({ ...sweep, art: tintArt(sweep.art, '#e4572e') }, '.ob-bd-sweep'))
+    expect(css).not.toContain('.ob-bd-sawtooth')
+    const full = await (await preview({ personalise: '1' }, '/dashboard/welcome/backdrops.css')).text()
+    for (const look of LOOK_PRESETS) expect(full).toContain(lookArtCss(look, '.ob-bd-' + look.id))
   })
 
   it('sketches only a valid page colour', async () => {
@@ -629,7 +632,7 @@ describe('personalising', () => {
     for (const part of ['background', 'colour', 'type', 'logo', 'photo', 'name', 'org', 'bio']) expect(html).toContain(`data-part="${part}"`)
     expect(html).toContain('name="company_url"')
     // Both ways into the chooser should expose the same library.
-    for (const item of LOOK_MEDIA) {
+    for (const item of [...LOOK_PRESETS, ...LOOK_MEDIA]) {
       expect(html).toContain(`name="preset" value="${item.id}"`)
       expect(html).toContain(`data-backdrop="${item.id}"`)
     }
@@ -718,6 +721,8 @@ describe('personalising', () => {
     const html = await res.text()
     expect(html).toContain('Name is required')
     expect(html).toContain(LOOK_CORNERS_ERROR)
+    expect(html).toContain('data-part="photo" open')
+    expect(html).toContain('data-part="type" open')
     expect(html).toContain('value="Typed Co"')
     expect(html).toContain('<div class="db-savebar is-shown" data-save-bar="pz">')
     expect(await row(PERSONA)).toMatchObject({ name: 'Maya Lind', company: 'Lind Studio' })
@@ -773,6 +778,30 @@ describe('the profile in Personalise', () => {
     ])
     return as(id)
   }
+
+  it('shows the saved design in one visual sidebar without loading video in the controls', async () => {
+    const who = await host('ob-visual')
+    const update = await post('/dashboard/personalise', who, {
+      name: 'Alex', preset: 'video-04', font: 'fraunces', corners: 'round', accent: '#a034bc',
+      profile_card: 'folio', avatar_shape: 'arch', meeting_title: 'Coffee & ideas',
+    })
+    expect(update.status).toBe(303)
+    const html = await (await app.fetch(new Request(BASE + '/dashboard/personalise', { headers: { cookie: who.cookie } }))).text()
+    const rows = [...html.matchAll(/<details class="pz-part" data-part="(\w+)"[^>]*>\s*<summary>([\s\S]*?)<\/summary>/g)]
+    expect(rows.map(match => match[1])).toEqual(['background', 'photo', 'card', 'colour', 'type', 'meeting'])
+    expect(html).not.toContain('pz-sections')
+    expect(html).not.toContain('.mp4')
+    const samples = Object.fromEntries(rows.map(match => [match[1], match[2]]))
+    expect(samples.background).toContain('video-04.webp')
+    expect(samples.background).toContain('Halo · Video')
+    expect(samples.photo).toContain('data-shape="arch"')
+    expect(samples.photo).toContain('/avatars/' + avatar)
+    expect(samples.card).toContain('pz-diagram-folio')
+    expect(samples.colour).toContain('#A034BC')
+    expect(samples.type).toContain('Fraunces · Round')
+    expect(samples.meeting).toContain('30<small>min</small>')
+    expect(samples.meeting).toContain('Coffee &amp; ideas')
+  })
 
   it('offers the same four backgrounds during signup, in the website preview and on the published page', async () => {
     const id = 'ob-gallery'
