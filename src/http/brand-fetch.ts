@@ -4,7 +4,9 @@
  * it requests URLs a host typed from our servers:
  *
  *   - every URL, including each redirect hop, passes `siteUrl` (public
- *     names on the standard ports only) before it is requested;
+ *     names on the standard ports only) before it is requested; a public
+ *     name that resolves to a private or loopback address (127.0.0.1.nip.io)
+ *     is not caught here, as Workers' outbound fetch cannot reach those ranges;
  *   - one deadline covers the whole import, and every body is read through
  *     a byte counter — HTML and CSS are cut off at their cap, an image over
  *     the upload limit is refused;
@@ -12,7 +14,7 @@
  *     the logo goes through the same image pipeline as an upload.
  */
 
-import { brandSources, readBrand, siteHeadline, siteName, siteUrl, type Brand } from '../core/domain/brand-import.js'
+import { bareHost, brandSources, readBrand, siteHeadline, siteName, siteUrl, type Brand } from '../core/domain/brand-import.js'
 import { MAX_UPLOAD_BYTES, isAllowedImageType } from '../core/domain/media.js'
 
 const DEADLINE_MS = 8000
@@ -143,7 +145,7 @@ export async function fetchBrand(
       logoKey = null
     }
     const name = siteName(page.text, page.url.href)
-    return { ...brand, site: page.url.hostname.replace(/^www\./, ''), name, headline: siteHeadline(page.text, name), logoKey }
+    return { ...brand, site: bareHost(page.url.href), name, headline: siteHeadline(page.text, name), logoKey }
   } catch {
     // The deadline, a refused connection, a TLS failure: all mean "could not read the site".
     return null

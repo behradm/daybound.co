@@ -27,7 +27,7 @@ import { embedPageScriptTag } from '../embed.js'
 import { embedCarry, embedCss, embedHiddenInputs, type EmbedOptions, type EmbedStep } from '../embed-options.js'
 import { pageCss } from '../styles.js'
 import { lookThemeColor, renderBookingLook } from '../look-render.js'
-import { backgroundImageUrl, lookScheme, parseHexColor, type BookingLook } from '../../core/domain/booking-look.js'
+import { backgroundImageUrl, lookThemeScheme, parseHexColor, type BookingLook } from '../../core/domain/booking-look.js'
 import { lookArtCss, lookFont, lookPreset } from '../../core/domain/look-presets.js'
 import { lookMedia } from '../../core/domain/look-media.js'
 
@@ -112,8 +112,9 @@ export function shellHead(chrome: PageChrome): string {
   const lookCss = look.css
   // The browser's own bar takes the accent, when the page has one.
   const themeColor = chrome.themeColor ?? lookThemeColor(chrome.look) ?? '#0E7C4C'
+  const scheme = lookThemeScheme(chrome.look)
   return `<!doctype html>
-<html lang="en"${chrome.dashboard ? ' data-theme="light"' : chrome.embed?.theme ? ` data-theme="${chrome.embed.theme}"` : lookScheme(chrome.look?.scheme) && !lookPreset(chrome.look?.preset) ? ` data-theme="${lookScheme(chrome.look?.scheme)}"` : ''}>
+<html lang="en"${chrome.dashboard ? ' data-theme="light"' : chrome.embed?.theme ? ` data-theme="${chrome.embed.theme}"` : scheme ? ` data-theme="${scheme}"` : ''}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">

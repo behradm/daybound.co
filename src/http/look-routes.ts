@@ -44,6 +44,7 @@ import {
 } from '../core/domain/booking-look.js'
 import { lookMedia, lookMediaFromForm } from '../core/domain/look-media.js'
 import { lookPreset } from '../core/domain/look-presets.js'
+import { WELCOME_MEETING, firstMeeting, newMeeting } from '../core/domain/onboarding.js'
 import {
   MAX_VIDEO_BYTES,
   VIDEO_CONTENT_TYPE,
@@ -376,7 +377,7 @@ export function mountLookRoutes(app: App, deps: LookRouteDeps): void {
       const repos = c.get('repos')
       const own = owner.team ? await repos.eventTypes.listForTeam(owner.team.id) : await repos.eventTypes.listForUser(owner.host.id)
       const look = lookForRequest(previewLook(owner.fields, new URL(c.req.url).searchParams), c.req.raw.headers)
-      return c.html(lookPreviewPage({ look, host: owner.host, team: owner.team, eventType: own.find((e) => e.active) ?? null, brandName, baseUrl: ports.config.baseUrl, now: ports.clock.now() }), 200, {
+      return c.html(lookPreviewPage({ look, host: owner.host, team: owner.team, eventType: firstMeeting(own) ?? null, brandName, baseUrl: ports.config.baseUrl, now: ports.clock.now() }), 200, {
         ...SAME_ORIGIN_FRAME_HEADERS,
         'cache-control': 'no-store',
       })
@@ -459,26 +460,16 @@ export function lookPreviewPage(d: {
 }): string {
   const tz = d.host.tz
   const shown: EventType = d.eventType ?? {
-    id: 'preview',
-    ownerUserId: d.team ? null : d.host.id,
-    ownerTeamId: d.team ? d.team.id : null,
-    schedulingType: d.team ? 'round_robin' : 'personal',
-    slug: 'preview',
-    title: 'Intro call',
-    description: 'A sample meeting, to show your look. Your own meeting types wear the same design.',
-    durationMinutes: 30,
-    slotIntervalMinutes: null,
-    bufferBeforeMinutes: 0,
-    bufferAfterMinutes: 0,
-    minNoticeMinutes: 0,
-    maxHorizonDays: 60,
-    maxPerDay: null,
-    locationType: 'google_meet',
-    locationValue: null,
-    questions: [],
-    active: true,
+    ...newMeeting({
+      id: 'preview',
+      ownerUserId: d.team ? null : d.host.id,
+      ownerTeamId: d.team ? d.team.id : null,
+      schedulingType: d.team ? 'round_robin' : 'personal',
+      slug: 'preview',
+      title: WELCOME_MEETING.title,
+      description: 'A sample meeting, to show your look. Your own meeting types wear the same design.',
+    }),
     createdAt: d.now,
-    scheduleId: null,
   }
   const eventType = d.meeting ? { ...shown, ...d.meeting } : shown
   // Tomorrow, so the chosen day is never in the past; weekdays ahead have times.

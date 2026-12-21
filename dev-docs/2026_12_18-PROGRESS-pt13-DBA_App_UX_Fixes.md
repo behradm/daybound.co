@@ -1,6 +1,6 @@
 ---
 date_created: 2026-12-18
-date_edited: 2026-12-18
+date_edited: 2026-12-21
 last_session_id: 38968831-ee46-40e1-a233-52ccc0d3cee0
 status: PROGRESS
 series: daybound-booking-app
@@ -12,7 +12,8 @@ progress:
   updated_by: Claude
   summary: >
     Sign-in fixes; four-step onboarding (you, brand, calendar, website) with brand import,
-    brand-tinted backgrounds, edit-on-hover preview and a success page. Pushed to the branch on 18 Dec (not merged); dashboard top nav next.
+    brand-tinted backgrounds, edit-on-hover preview and a success page. Pushed to the branch on 18 Dec (not merged).
+    Uncommitted since: dashboard top bar, overview (bookings tabs, insights, 50/50 boxes, thumbnail cards), Personalise page, availability week view.
 executive_summary: >
   UX fixes for the app (not the landing page). Sign-in page realigned. Accounts not yet onboarded get
   a four-step onboarding beside a live booking-page preview that reads their brand from their website
@@ -47,6 +48,11 @@ App screens, not the landing page. Sign-in first, then onboarding. Advanced conf
 - After the link is read the step does not move on: the preview changes and a snackbar says to hover over the preview to edit. Editable parts: name, role/company, about, photo, logo, meeting name and description, brand colour (calendar), font/corners (time slots), background (outside the card or the cover). The preview's card is inert and lets the pointer through (so guests' links never work in it), so the part under the pointer is found by position, not by the event's target.
 - The meeting shown is the host's first live meeting type (else their first); onboarding renames/describes it on save. A host with none gets one (30 min, Google Meet, slug from its name), so the booking link works from the start.
 - Company name comes from the site (og:site_name / title / domain), so the link is the only thing to type. The description is prefilled with a short default.
+- Dashboard navigation is a top bar (Overview, Availability, Polls); Calendars, Teams, API keys, Settings, Admin and Sign out sit under the profile menu. Bookings and Insights are no longer pages: the overview's bookings have Upcoming / Past / Cancelled tabs with 8 per page, and Insights is a section under them (hidden for a member with no event types). `/dashboard/bookings` and `/dashboard/insights` redirect there, keeping view, period and scope; booking detail pages stay at `/dashboard/bookings/:id`.
+- Overview: "Hello" without the banner, then two equal boxes — event types and bookings. A meeting card is its booking page in miniature (`core/domain/event-thumb.ts`: the host's photo, else colour, else tinted artwork, behind a small card in the look's colours; team meetings get a Daybound print, since the overview does not load team looks), with tags: length, place, team, and bookings in the Insights period. The "Personalise your page" and "Embed all on your website" links are gone; the whole-page embed builder stays at `/dashboard/embed` (from each meeting's Embed and the end of onboarding).
+- Personalise (`/dashboard/personalise`, a button in the top bar): every part of the booking page in a list on the left, one open at a time, beside the onboarding preview; clicking a part of the preview opens it in the list. Same save rules as onboarding (`readDraft` in onboarding-routes.ts); it renames the shown meeting but never creates one, and never touches `onboarded_at`. Photos, videos, headline and note stay in Settings → Appearance. The preview, hover editing and image upload are shared with onboarding in `assets/daybound/look-preview.js` (onboarding.js is now a module).
+- Availability list: "New schedule" is a button by the heading that makes "New schedule" (a copy of the default's hours) and opens its editor, where it is renamed; `/new` takes no name. Default is a switch on each card; the default's is fixed (there is always one), so turning another on is how it moves. Hours are drawn on the editor's 06:00–22:00 axis in the landing page's lavender/violet, no outlines.
+- Personalise has no Cancel: leaving by a link with unsaved changes opens a dialog (Discard / Save changes, which saves and goes to the dashboard via `then=dashboard`); closing the tab falls back to the browser's own prompt.
 - Fonts: the site's family is mapped to the nearest of our 9 self-hosted fonts (`closestFont`), never loaded from the company's CDN, so guests' IPs never reach a font host (GDPR).
 - Corners became a real setting (migration 0029 `booking_corners`, users + teams: sharp / soft / round). It is also in Settings → Appearance ("Font, corners & welcome"), so it can be changed later.
 - The preview is the real `lookPreviewPage` with draft params, in two iframes that cross-fade, not a hand-drawn mock.
@@ -59,9 +65,16 @@ App screens, not the landing page. Sign-in first, then onboarding. Advanced conf
 - typecheck + `npm test` green (90 files, 1779 tests). `cli/` suite not run: nothing under `cli/` or `wrangler.toml` changed.
 - Round 2 (Jarek's review): confirm-page title smaller with the email broken before the @; light/dark Style setting (migration 0030 `booking_scheme`); `onboarded_at`; link-only brand step; Desktop / Mobile / On your website preview.
 - Round 4: hover editing by position (it only reached the background before); meeting name/description editable; black edit outline (white on dark pages); floating-label inputs, tighter spacing; placement options in rows; success page: green check, link as a white card (Open + Copy link), code as a dark HTML block an attribute per line with the embed builder's install advice (now exported as `EMBED_INSTALL_ADVICE`), Go to dashboard as the main button; placement rows are one longer title each; "On your website" only on the last step. typecheck + `npm test` green (91 files, 1823 tests).
+- Round 5 (dashboard, uncommitted): top bar and profile menu; bookings tabs and paging on the overview (`core/domain/paging.ts`, `offset` on `listForHostByStatus`); Insights moved onto the overview. typecheck + `npm test` green (92 files, 1828 tests).
+- Round 7 (uncommitted): every dashboard page is the overview's width (1250px, aligned with the top bar; the editor's and Polls' own caps removed); overview boxes filled, no outline, more padding; timezone beside the date; meetings as rows; Insights note gone; availability list reworked (button, switch, icons, taller chart); Personalise groups in panels with icons, animated rows, back arrow, leave dialog. Every dashboard form now uses onboarding's outlined field with a floating label: CSS only (dashboard.css "Fields, as on onboarding"), labels pulled over the field that follows them, `placeholder=" "` where a field had none; guest pages, sign-in and onboarding untouched. typecheck + `npm test` green (94 files, 1858 tests).
+- Audit (21 Dec, uncommitted): the bonanza-studios `/audit` checklist run on the whole branch, then fixed. Blocker: `resolveVars` in brand-import expanded nested CSS variables exponentially (1 KB → 32 MB), now once per variable with size caps, and the HTML/CSS scans are linear. Also: overview reads run in parallel and Analytics Engine has a 3 s deadline; the website field no longer overwrites newer typing; a touch swipe no longer switches an availability day on; double Continue no longer skips a step; calendar note only when no provider is set up; colour, look-field and new-meeting code shared; onboarding.js/personalise.js share brand logic via look-preview.js; Standard accent is #0E7C4C; dead CSS/icons removed; CHANGELOG entry; `.gitleaks.toml` allowlists the known fake keys (both scans clean). Left: merging the dashboard/onboarding floating-label CSS, onboarding.css vs sign-in.css base, keyboard access to the preview editors, the unused `teams.booking_tint`. typecheck + `npm test` green (94 files, 1872 tests).
+- Round 6 (uncommitted): overview without the banner, 50/50 boxes, thumbnail meeting cards with tags; Personalise page; availability week view and slider editor (separate agent).
 - Round 3: four steps; outlined inputs; Skip beside Continue; calendar step (Google Calendar, Outlook; disabled with a note when the deployment has no credentials, as locally); website step that switches the preview to a sketch of the host's site; success page; tinted backgrounds; edit on hover. typecheck + `npm test` green (91 files, 1815 tests).
 
 ## Open questions
+- Fold Settings → Appearance into Personalise (photos/videos, headline, note, light/dark)?
+- Where should the whole-page embed live now that the overview link is gone?
+- "Rows … no outline for cards" (round 7) was read as the availability rows and blocks; the schedule cards themselves keep their outline.
 - Should existing accounts with an empty profile be nudged to `/dashboard/welcome` (e.g. from the dashboard's "Get set up" list)?
 - Corners in Appearance is a plain select; the fonts there are chips. Match them?
 - Settings → Appearance has no control for the tint; choosing any look there resets it. Add one if hosts ask.
@@ -75,4 +88,6 @@ App screens, not the landing page. Sign-in first, then onboarding. Advanced conf
 ## Conversations
 Read one as conversation only: `python3 ~/.claude/skills/project-docs-structure/digest.py <id>`
 
+- 2026-12-21 · branch audit and fixes (brand-import memory blow-up, overview speed, onboarding and availability bugs, shared code) · `claude --resume 38968831-ee46-40e1-a233-52ccc0d3cee0`
+- 2026-12-18 · dashboard: top bar, bookings + insights on the overview, thumbnail cards, Personalise, availability week view · `claude --resume 38968831-ee46-40e1-a233-52ccc0d3cee0`
 - 2026-12-18 · sign-in layout fixes; onboarding with brand import, corners, style, tinted backgrounds, calendar + website steps, edit on hover, success page · `claude --resume 38968831-ee46-40e1-a233-52ccc0d3cee0`

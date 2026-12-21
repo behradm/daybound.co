@@ -26,6 +26,7 @@ import {
   lookTextFromForm,
   type BookingLook,
 } from '../../src/core/domain/booking-look.js'
+import { tintArt } from '../../src/core/domain/art-tint.js'
 import { LOOK_CORNERS, LOOK_FONTS, LOOK_PRESETS, LOOK_PRESET_IDS, lookFont, lookPreset } from '../../src/core/domain/look-presets.js'
 import {
   MAX_VIDEO_BYTES,
@@ -306,6 +307,8 @@ describe('renderBookingLook — the one place a look becomes markup', () => {
     expect(lookThemeColor(null)).toBeNull()
     expect(lookThemeColor(lookOf({ bookingPreset: 'sawtooth' }))).toBe(lookPreset('sawtooth')!.art.base)
     expect(lookThemeColor(lookOf({ bookingPreset: 'sawtooth', bookingAccent: '#123456' }))).toBe('#123456')
+    expect(lookThemeColor(lookOf({ bookingPreset: 'dune', bookingTint: '#da1249' }))).toBe(tintArt(lookPreset('dune')!.art, '#da1249').base)
+    expect(lookThemeColor(lookOf({ bookingPreset: 'dune', bookingTint: '#da1249' }))).not.toBe(lookPreset('dune')!.art.base)
   })
 })
 

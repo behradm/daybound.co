@@ -311,10 +311,10 @@ beforeEach(() => {
 
 // ---------------------------------------------------------------------------
 
-describe('bookings list', () => {
+describe('bookings on the overview', () => {
   it('shows the upcoming view by default: confirmed, not yet over, co-hosts named', async () => {
     const cookie = await seedSession(ALICE_ID)
-    const html = await (await get('/dashboard/bookings', cookie)).text()
+    const html = await (await get('/dashboard', cookie)).text()
     expect(html).toContain(`/dashboard/bookings/${B_UP}`)
     expect(html).toContain(`/dashboard/bookings/${B_TEAM}`)
     expect(html).toContain('with Bob Host')
@@ -325,32 +325,46 @@ describe('bookings list', () => {
 
   it('the past and cancelled views, each with only its own rows', async () => {
     const cookie = await seedSession(ALICE_ID)
-    const past = await (await get('/dashboard/bookings?view=past', cookie)).text()
+    const past = await (await get('/dashboard?view=past', cookie)).text()
     expect(past).toContain(`/dashboard/bookings/${B_PAST}`)
     expect(past).not.toContain(`/dashboard/bookings/${B_UP}`)
     expect(past).not.toContain(`/dashboard/bookings/${B_CANC}`)
 
-    const cancelled = await (await get('/dashboard/bookings?view=cancelled', cookie)).text()
+    const cancelled = await (await get('/dashboard?view=cancelled', cookie)).text()
     expect(cancelled).toContain(`/dashboard/bookings/${B_CANC}`)
-    expect(cancelled).toContain('Cancelled</span>')
+    expect(cancelled).toContain('aria-current="page">Cancelled</a>')
     expect(cancelled).not.toContain(`/dashboard/bookings/${B_UP}`)
   })
 
   it('a co-host sees the team booking; a member with nothing booked sees the empty state', async () => {
-    const bob = await (await get('/dashboard/bookings', await seedSession(BOB_ID))).text()
+    const bob = await (await get('/dashboard', await seedSession(BOB_ID))).text()
     expect(bob).toContain(`/dashboard/bookings/${B_TEAM}`)
     expect(bob).toContain('with Alice Host')
     expect(bob).not.toContain(`/dashboard/bookings/${B_UP}`)
 
-    const outsider = await (await get('/dashboard/bookings', await seedSession(OUTSIDER_ID))).text()
+    const outsider = await (await get('/dashboard', await seedSession(OUTSIDER_ID))).text()
     expect(outsider).toContain('Nothing booked yet')
     expect(outsider).not.toContain('/dashboard/bookings/bk_')
   })
 
-  it('the home page links each upcoming row to its booking, and to the full list', async () => {
-    const html = await (await get('/dashboard', await seedSession(ALICE_ID))).text()
-    expect(html).toContain(`href="/dashboard/bookings/${B_UP}"`)
-    expect(html).toContain('href="/dashboard/bookings">See all</a>')
+  it('pages a view: a later page shows the rows after the first, and says there were earlier ones', async () => {
+    const cookie = await seedSession(ALICE_ID)
+    // Alice has fewer upcoming bookings than one page, so the second is empty and only goes back.
+    const first = await (await get('/dashboard', cookie)).text()
+    expect(first).not.toContain('class="db-pages"')
+    const second = await (await get('/dashboard?page=2', cookie)).text()
+    expect(second).not.toContain(`/dashboard/bookings/${B_UP}`)
+    expect(second).toContain('rel="prev" href="/dashboard#bookings"')
+    expect(second).not.toContain('rel="next"')
+  })
+
+  it('the old bookings and insights addresses land on the overview, keeping the view or period', async () => {
+    const cookie = await seedSession(ALICE_ID)
+    const bookings = await get('/dashboard/bookings?view=past', cookie)
+    expect(bookings.status).toBe(302)
+    expect(bookings.headers.get('location')).toBe('/dashboard?view=past#bookings')
+    expect((await get('/dashboard/bookings', cookie)).headers.get('location')).toBe('/dashboard#bookings')
+    expect((await get('/dashboard/insights?days=7', cookie)).headers.get('location')).toBe('/dashboard?days=7#insights')
   })
 })
 
@@ -443,7 +457,7 @@ describe('cancel', () => {
 
   it('is a 404 for a stranger, and a 403 without the CSRF token', async () => {
     const stranger = await seedSession(OUTSIDER_ID)
-    const csrf = await csrfFrom('/dashboard/bookings', stranger)
+    const csrf = await csrfFrom('/dashboard', stranger)
     expect((await post(`/dashboard/bookings/${B_TEAM}/cancel`, { csrf }, stranger)).status).toBe(404)
     const alice = await seedSession(ALICE_ID)
     expect((await post(`/dashboard/bookings/${B_TEAM}/cancel`, { note: 'x' }, alice)).status).toBe(403)
@@ -612,7 +626,7 @@ describe('co-hosts', () => {
 
   it('a stranger cannot reach the forms at all', async () => {
     const stranger = await seedSession(OUTSIDER_ID)
-    const csrf = await csrfFrom('/dashboard/bookings', stranger)
+    const csrf = await csrfFrom('/dashboard', stranger)
     const res = await post(`/dashboard/bookings/${B_TEAM}/hosts/add`, { csrf, userId: OUTSIDER_ID }, stranger)
     expect(res.status).toBe(404)
   })

@@ -17,7 +17,7 @@
  * Pure: no Workers imports, so it runs in `test/core`.
  */
 
-import { relativeLuminance, type LookScheme } from './booking-look.js'
+import { hexToHsl, hslToRgb, relativeLuminance, rgbToHex, type LookScheme } from './booking-look.js'
 import { LOOK_FONTS, type LookCorners } from './look-presets.js'
 
 // ---------------------------------------------------------------------------
@@ -25,6 +25,17 @@ import { LOOK_FONTS, type LookCorners } from './look-presets.js'
 // ---------------------------------------------------------------------------
 
 const PRIVATE_SUFFIX = /(^|\.)(localhost|local|internal|intranet|lan|home|corp|home\.arpa|test|invalid|example)$/i
+
+/** A web address as typed, with https:// added when it names no scheme: "acme.com" → "https://acme.com". */
+export function withScheme(raw: string): string {
+  const text = raw.trim()
+  return text === '' || /^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`
+}
+
+/** The page's host name without "www.". */
+export function bareHost(pageUrl: string): string {
+  return new URL(pageUrl).hostname.replace(/^www\./, '')
+}
 
 /**
  * The site address a host typed, as a URL we may request, or null. Adds
@@ -37,7 +48,7 @@ export function siteUrl(raw: string, base?: string): URL | null {
   if (text === '' || text.length > 2048) return null
   let url: URL
   try {
-    url = base ? new URL(text, base) : new URL(/^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`)
+    url = base ? new URL(text, base) : new URL(withScheme(text))
   } catch {
     return null
   }
@@ -61,7 +72,6 @@ function attributes(tag: string): Record<string, string> {
   const out: Record<string, string> = {}
   const re = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g
   let m: RegExpExecArray | null
-  // Skip the tag name itself.
   const body = tag.replace(/^<\s*[a-z0-9-]+/i, '')
   while ((m = re.exec(body))) {
     const name = m[1]!.toLowerCase()
@@ -72,8 +82,49 @@ function attributes(tag: string): Record<string, string> {
   return out
 }
 
+// The page is up to 1.5 MB of someone else's markup, so these scan it once.
+// A pattern like /<link[^>]*>/g would rescan to the end from every "<link"
+// left open — quadratic on a page of them.
+
+/** Each `<name …>` tag's attributes, in page order. */
 function tags(html: string, name: string): Record<string, string>[] {
-  return [...html.matchAll(new RegExp(`<${name}\\b[^>]*>`, 'gi'))].map((m) => attributes(m[0]))
+  const out: Record<string, string>[] = []
+  const open = new RegExp(`<${name}\\b`, 'gi')
+  for (let m = open.exec(html); m; m = open.exec(html)) {
+    const end = html.indexOf('>', m.index)
+    if (end < 0) break
+    out.push(attributes(html.slice(m.index, end + 1)))
+    open.lastIndex = end + 1
+  }
+  return out
+}
+
+interface Found {
+  /** The opening tag. */
+  tag: string
+  inner: string
+  /** The whole element, both tags included. */
+  outer: string
+}
+
+/** Each `<name …>…</name>` element, in page order. */
+function* elements(html: string, name: string): Generator<Found> {
+  const open = new RegExp(`<${name}\\b`, 'gi')
+  const close = new RegExp(`</${name}>`, 'gi')
+  for (let m = open.exec(html); m; m = open.exec(html)) {
+    const tagEnd = html.indexOf('>', m.index)
+    if (tagEnd < 0) return
+    close.lastIndex = tagEnd + 1
+    const end = close.exec(html)
+    if (!end) return
+    yield { tag: html.slice(m.index, tagEnd + 1), inner: html.slice(tagEnd + 1, end.index), outer: html.slice(m.index, close.lastIndex) }
+    open.lastIndex = close.lastIndex
+  }
+}
+
+function firstElement(html: string, name: string): Found | undefined {
+  for (const found of elements(html, name)) return found
+  return undefined
 }
 
 function relTokens(attrs: Record<string, string>): string[] {
@@ -114,8 +165,8 @@ export interface BrandSources {
   logos: string[]
 }
 
-export const MAX_STYLESHEETS = 4
-export const MAX_LOGOS = 4
+const MAX_STYLESHEETS = 4
+const MAX_LOGOS = 4
 
 /**
  * Where a page keeps its CSS and its logo. Logo order: an image marked as
@@ -139,8 +190,8 @@ export function brandSources(html: string, pageUrl: string): BrandSources {
   }
   // The header's logo first. Further down, a "logo" is as likely a
   // customer's or a partner's, so there it must also carry the site's name.
-  const header = /<header\b[\s\S]*?<\/header>/i.exec(html)?.[0] ?? /<nav\b[\s\S]*?<\/nav>/i.exec(html)?.[0] ?? ''
-  const name = new URL(pageUrl).hostname.replace(/^www\./, '').split('.')[0] ?? ''
+  const header = (firstElement(html, 'header') ?? firstElement(html, 'nav'))?.outer ?? ''
+  const name = bareHost(pageUrl).split('.')[0] ?? ''
   for (const [region, inHeader] of [[header, true], [html, false]] as const) {
     for (const img of tags(region, 'img')) {
       if (!looksLikeLogo(img, name, inHeader)) continue
@@ -148,8 +199,10 @@ export function brandSources(html: string, pageUrl: string): BrandSources {
       add(srcset.at(-1) ?? img['src'] ?? img['data-src'])
     }
   }
-  for (const m of html.matchAll(/<script\b[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
-    const logo = /"logo"\s*:\s*(?:"([^"]+)"|\{[^}]*?"(?:url|contentUrl)"\s*:\s*"([^"]+)")/.exec(m[1] ?? '')
+  for (const script of elements(html, 'script')) {
+    if (!/application\/ld\+json/i.test(script.tag)) continue
+    // Bounded, so a script of unclosed "logo":{ cannot make each one scan to the end.
+    const logo = /"logo"\s*:\s*(?:"([^"]+)"|\{[^}]{0,1000}?"(?:url|contentUrl)"\s*:\s*"([^"]+)")/.exec(script.inner)
     if (logo) add((logo[1] ?? logo[2])?.replace(/\\\//g, '/'))
   }
   const icons = tags(html, 'link')
@@ -169,23 +222,42 @@ export function brandSources(html: string, pageUrl: string): BrandSources {
 interface Rule {
   selector: string
   decls: Array<[string, string]>
-  /** The at-rules around it, e.g. "@media (prefers-color-scheme: dark)". */
-  at: string
+  /** Inside an at-rule for a dark mode, e.g. "@media (prefers-color-scheme: dark)". */
+  darkAt: boolean
+}
+
+/** The CSS without its comments; one left open is kept, as browsers would read to its end anyway. */
+function withoutComments(css: string): string {
+  let out = ''
+  let at = 0
+  for (let open = css.indexOf('/*'); open >= 0; open = css.indexOf('/*', at)) {
+    const close = css.indexOf('*/', open + 2)
+    if (close < 0) break
+    out += css.slice(at, open)
+    at = close + 2
+  }
+  return out + css.slice(at)
 }
 
 /** Flat rules from any nesting of at-rules. Linear; anything odd is skipped, never thrown on. */
 function cssRules(css: string): Rule[] {
-  const text = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  const text = withoutComments(css)
   const rules: Rule[] = []
-  const open: string[] = []
+  // Each open block's prelude, and whether it is a dark mode's at-rule.
+  const open: Array<[string, boolean]> = []
+  let darkDepth = 0
   let start = 0
   for (let i = 0; i < text.length; i++) {
     const ch = text[i]
     if (ch === '{') {
-      open.push(text.slice(start, i).trim())
+      const prelude = text.slice(start, i).trim()
+      const dark = prelude.startsWith('@') && DARK_CONTEXT.test(prelude.toLowerCase())
+      open.push([prelude, dark])
+      if (dark) darkDepth++
       start = i + 1
     } else if (ch === '}') {
-      const selector = open.pop()
+      const [selector, dark] = open.pop() ?? [undefined, false]
+      if (dark) darkDepth--
       const body = text.slice(start, i)
       start = i + 1
       if (selector === undefined || selector.startsWith('@') || !body.includes(':')) continue
@@ -195,7 +267,7 @@ function cssRules(css: string): Rule[] {
         if (colon < 1) continue
         decls.push([part.slice(0, colon).trim().toLowerCase(), part.slice(colon + 1).replace(/!important/i, '').trim()])
       }
-      rules.push({ selector: selector.toLowerCase(), decls, at: open.filter((s) => s.startsWith('@')).join(' ').toLowerCase() })
+      rules.push({ selector: selector.toLowerCase(), decls, darkAt: darkDepth > 0 })
     }
   }
   return rules
@@ -207,33 +279,73 @@ function customProperties(rules: Rule[]): Map<string, string> {
   return vars
 }
 
-function resolveVars(value: string, vars: Map<string, string>, depth = 0): string {
-  if (depth > 4 || !value.includes('var(')) return value
-  const resolved = value.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*([^()]*(?:\([^()]*\))?[^()]*))?\)/g, (_, name: string, fallback?: string) =>
-    vars.get(name) ?? fallback?.trim() ?? '',
-  )
-  return resolveVars(resolved, vars, depth + 1)
+const VAR_REF = /var\(\s*(--[\w-]+)\s*(?:,\s*([^()]*(?:\([^()]*\)[^()]*)?))?\)/g
+/** How many variables deep a value is followed: `--a: var(--b)` is one. */
+const VAR_DEPTH = 5
+/** How much longer than written one value may grow as its var()s are filled in. */
+const VAR_GROWTH_MAX = 4096
+/** How much all values of one site may grow together. */
+const VAR_GROWTH_BUDGET = 2_000_000
+
+/** Per set of custom properties: each variable's value once filled in, and the growth left. */
+const varFills = new WeakMap<Map<string, string>, { done: Map<string, string>; budget: number }>()
+
+/**
+ * `value` with each var() filled in: the variable's value, else the
+ * fallback, else nothing. A site's CSS can nest variables that each name
+ * the next many times over, which doubles a value at every level; so each
+ * variable is filled in once per site, a value grows by at most
+ * `VAR_GROWTH_MAX`, and once the site's budget is spent values stay as written.
+ */
+function resolveVars(value: string, vars: Map<string, string>, open: readonly string[] = []): string {
+  if (!value.includes('var(')) return value
+  let fills = varFills.get(vars)
+  if (!fills) varFills.set(vars, (fills = { done: new Map(), budget: VAR_GROWTH_BUDGET }))
+  if (fills.budget <= 0) return value
+  const { done } = fills
+  const variable = (name: string): string | undefined => {
+    const known = done.get(name)
+    if (known !== undefined) return known
+    const raw = vars.get(name)
+    // A variable that names itself, directly or further down, counts as not set.
+    if (raw === undefined || open.includes(name) || open.length >= VAR_DEPTH) return undefined
+    const filled = resolveVars(raw, vars, [...open, name])
+    done.set(name, filled)
+    return filled
+  }
+  const max = value.length + VAR_GROWTH_MAX
+  const fillOnce = (text: string): string => {
+    let out = ''
+    let last = 0
+    for (const m of text.matchAll(VAR_REF)) {
+      const filled = variable(m[1]!) ?? resolveVars((m[2] ?? '').trim(), vars, open)
+      out += text.slice(last, m.index) + filled.slice(0, max)
+      last = m.index + m[0].length
+      if (out.length >= max) return out.slice(0, max)
+    }
+    out += text.slice(last)
+    return out.length > max ? out.slice(0, max) : out
+  }
+  // A var() whose fallback nests two more is only matched once the inner ones are filled in.
+  let out = value
+  for (let pass = 0; pass < VAR_DEPTH && out.includes('var('); pass++) {
+    const next = fillOnce(out)
+    if (next === out) break
+    out = next
+  }
+  fills.budget -= Math.max(0, out.length - value.length)
+  return out
 }
 
 // ---------------------------------------------------------------------------
 // Colour
 // ---------------------------------------------------------------------------
 
-function hex2(n: number): string {
-  return Math.round(Math.min(255, Math.max(0, n))).toString(16).padStart(2, '0')
-}
-
-function hsl(h: number, s: number, l: number): [number, number, number] {
-  const k = (n: number) => (n + h / 30) % 12
-  const a = s * Math.min(l, 1 - l)
-  const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)))
-  return [f(0) * 255, f(8) * 255, f(4) * 255]
-}
-
 /** Every opaque colour written in a value, as "#rrggbb". Named colours are ignored. */
 function colours(value: string): string[] {
   const out: string[] = []
-  for (const m of value.matchAll(/#([0-9a-f]{3,8})\b|rgba?\(([^)]*)\)|hsla?\(([^)]*)\)/gi)) {
+  // Bounded, so a value of unclosed "rgb(" cannot make each one scan to the end.
+  for (const m of value.matchAll(/#([0-9a-f]{3,8})\b|rgba?\(([^)]{0,80})\)|hsla?\(([^)]{0,80})\)/gi)) {
     if (m[1]) {
       const h = m[1].toLowerCase()
       if (h.length === 3 || h.length === 4) {
@@ -250,23 +362,19 @@ function colours(value: string): string[] {
     const num = (p: string, max: number) => (p.endsWith('%') ? (Number.parseFloat(p) / 100) * max : Number.parseFloat(p))
     const rgb: [number, number, number] = m[2]
       ? [num(parts[0]!, 255), num(parts[1]!, 255), num(parts[2]!, 255)]
-      : hsl(Number.parseFloat(parts[0]!), num(parts[1]!, 1), num(parts[2]!, 1))
+      : hslToRgb(Number.parseFloat(parts[0]!), num(parts[1]!, 1), num(parts[2]!, 1))
     if (rgb.some((v) => !Number.isFinite(v))) continue
-    out.push(`#${rgb.map(hex2).join('')}`)
+    out.push(rgbToHex(rgb))
   }
   return out
 }
 
 /** A colour with enough of a hue to be a brand's: not grey, not near white or black. */
 function brandish(hex: string): boolean {
-  const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number]
-  const max = Math.max(r, g, b)
-  const min = Math.min(r, g, b)
-  const l = (max + min) / 2
+  const [, s, l] = hexToHsl(hex)
   if (l < 0.15 || l > 0.85) return false
   // Pure #ff0000, #ffff00, … are highlights and debug colours, not a brand's.
   if (/^#(00|ff){3}$/.test(hex)) return false
-  const s = max === min ? 0 : (max - min) / (1 - Math.abs(2 * l - 1))
   return s >= 0.35
 }
 
@@ -405,15 +513,14 @@ export interface Brand {
  * buttons' typical radius, else its radius custom properties'.
  */
 export function readBrand(html: string, css: string[]): Brand {
-  const inline = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1] ?? '')
+  const inline = [...elements(html, 'style')].map((style) => style.inner)
   const allCss = [...inline, ...css].join('\n')
   const rules = cssRules(allCss)
   const vars = customProperties(rules)
 
   // Colour
   let accent: string | null = null
-  const theme = tags(html, 'meta').find((m) => (m['name'] ?? '').toLowerCase() === 'theme-color')
-  accent = colours(theme?.['content'] ?? '').find(brandish) ?? null
+  accent = colours(meta(html, 'theme-color') ?? '').find(brandish) ?? null
   if (!accent) {
     for (const [name, value] of vars) {
       if (!BRAND_VAR.test(name)) continue
@@ -443,7 +550,8 @@ export function readBrand(html: string, css: string[]): Brand {
     for (const [prop, raw] of rule.decls) {
       if (prop !== 'font-family' && prop !== 'font') continue
       // The shorthand's families follow its size: `700 2rem/1.2 "Inter", sans-serif`.
-      const stack = prop === 'font' ? /\d[\d.]*(?:px|r?em|%|pt|vw|vh)(?:\s*\/\s*[\w.%-]+)?\s+(.+)$/.exec(raw)?.[1] : raw
+      // Bounded and to the end of the value, so no start backtracks over the rest.
+      const stack = prop === 'font' ? /\d[\d.]{0,9}(?:px|r?em|%|pt|vw|vh)(?:\s*\/\s*[\w.%-]+)?\s+([\s\S]+)$/.exec(raw)?.[1] : raw
       if (!stack) continue
       const family = firstFamily(resolveVars(stack, vars))
       if (!family) continue
@@ -468,7 +576,7 @@ export function readBrand(html: string, css: string[]): Brand {
 
   // Background and style
   const page = pageColour(html, rules, vars)
-  const darkOnly = /^\s*(only\s+)?dark\s*$/i.test(tags(html, 'meta').find((m) => (m['name'] ?? '').toLowerCase() === 'color-scheme')?.['content'] ?? '')
+  const darkOnly = /^\s*(only\s+)?dark\s*$/i.test(meta(html, 'color-scheme') ?? '')
   const scheme: LookScheme = page ? (relativeLuminance(page) < DARK_BELOW ? 'dark' : 'light') : darkOnly ? 'dark' : 'light'
 
   return {
@@ -521,7 +629,7 @@ function pageColour(html: string, rules: Rule[], vars: Map<string, string>): str
   const classes = new Set(roots.flatMap((t) => (t['class'] ?? '').toLowerCase().split(/\s+/).filter(Boolean)).map((c) => `.${c}`))
   let found: string | null = null
   for (const rule of rules) {
-    if (!markedDark && (DARK_CONTEXT.test(rule.at) || DARK_CONTEXT.test(rule.selector))) continue
+    if (!markedDark && (rule.darkAt || DARK_CONTEXT.test(rule.selector))) continue
     const page = rule.selector.split(',').some((part) => {
       const s = markedDark ? part.trim().replace(DARK_MARK, '') || 'html' : part.trim()
       return /^(html|body|:root)$/.test(s) || classes.has(s)
@@ -538,7 +646,7 @@ function pageColour(html: string, rules: Rule[], vars: Map<string, string>): str
     const colour = backgroundOf(value, vars)
     if (colour) return colour
   }
-  const theme = colours(tags(html, 'meta').find((m) => (m['name'] ?? '').toLowerCase() === 'theme-color')?.['content'] ?? '')[0]
+  const theme = colours(meta(html, 'theme-color') ?? '')[0]
   return theme && !brandish(theme) ? theme : null
 }
 
@@ -549,7 +657,8 @@ function pageColour(html: string, rules: Rule[], vars: Map<string, string>): str
 /** Text content as shown: tags dropped, entities decoded, whitespace collapsed. */
 function plainText(html: string): string {
   return html
-    .replace(/<[^>]*>/g, ' ')
+    // Up to the next "<" too, or a run of unclosed "<" would rescan to the end from each one.
+    .replace(/<[^<>]*>/g, ' ')
     .replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Math.min(Number(n), 0x10ffff)))
     .replace(/&#x([0-9a-f]+);/gi, (_, n: string) => String.fromCodePoint(Math.min(Number.parseInt(n, 16), 0x10ffff)))
     .replace(/&(amp|quot|apos|lt|gt|nbsp);/gi, (_, e: string) => ({ amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ' })[e.toLowerCase()] ?? '')
@@ -564,7 +673,7 @@ function meta(html: string, key: string): string | null {
 }
 
 function titleParts(html: string): string[] {
-  const title = plainText(/<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? '')
+  const title = plainText(firstElement(html, 'title')?.inner ?? '')
   return title.split(/\s+[|–—·-]\s+|:\s+/).map((p) => p.trim()).filter(Boolean)
 }
 
@@ -578,8 +687,8 @@ const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
  * acme.com), else the domain's name capitalised.
  */
 export function siteName(html: string, pageUrl: string): string {
-  const label = new URL(pageUrl).hostname.replace(/^www\./, '').split('.')[0] ?? ''
-  const host = new URL(pageUrl).hostname.replace(/^www\./, '')
+  const host = bareHost(pageUrl)
+  const label = host.split('.')[0] ?? ''
   const own = meta(html, 'og:site_name') ?? meta(html, 'application-name')
   // "Acme.com" names the domain, not the company.
   if (own && own.length <= NAME_MAX && own.toLowerCase() !== host) return own
@@ -590,7 +699,7 @@ export function siteName(html: string, pageUrl: string): string {
 
 /** What the home page leads with: its first heading, else the rest of its title. Null when neither reads as a headline. */
 export function siteHeadline(html: string, name: string): string | null {
-  const h1 = plainText(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i.exec(html)?.[1] ?? '')
+  const h1 = plainText(firstElement(html, 'h1')?.inner ?? '')
   // Not a heading only screen readers get ("Acme homepage"), nor the name again.
   if (h1.length >= 3 && h1.length <= HEADLINE_MAX && !/home\s?page/i.test(h1) && squash(h1) !== squash(name)) return h1
   const rest = titleParts(html)

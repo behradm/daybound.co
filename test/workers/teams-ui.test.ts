@@ -1213,14 +1213,14 @@ describe('team roles', () => {
     expect(html).toContain('<p class="pu-context-strip">Managing <b>Bob Host</b> · Roles Crew · you are a team admin</p>')
 
     const csrf = await csrfFrom(base, alice)
-    const created = await post(`${base}/new`, { name: 'Support hours', csrf }, alice)
+    const created = await post(`${base}/new`, { csrf }, alice)
     expect(created.status).toBe(302)
     const location = created.headers.get('location') ?? ''
     expect(location.startsWith(`${base}/sch_`)).toBe(true)
 
     const row = await db
-      .prepare('SELECT id, user_id, created_by, updated_by FROM schedules WHERE user_id = ? AND name = ?')
-      .bind(BOB_ID, 'Support hours')
+      .prepare('SELECT id, user_id, created_by, updated_by FROM schedules WHERE id = ? AND user_id = ?')
+      .bind(location.split('/').pop(), BOB_ID)
       .first<{ id: string; user_id: string; created_by: string; updated_by: string }>()
     expect(row?.created_by).toBe(ALICE_ID)
     expect(row?.updated_by).toBe(ALICE_ID)

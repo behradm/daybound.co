@@ -5,7 +5,17 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { brandSources, closestFont, readBrand, siteHeadline, siteName, siteUrl } from '../../src/core/domain/brand-import.js'
+import { brandSources, closestFont, readBrand, siteHeadline, siteName, siteUrl, withScheme } from '../../src/core/domain/brand-import.js'
+
+describe('withScheme', () => {
+  it('adds https:// to an address typed without one, and leaves the rest as typed', () => {
+    expect(withScheme(' yourcompany.com ')).toBe('https://yourcompany.com')
+    expect(withScheme('www.acme.com/about')).toBe('https://www.acme.com/about')
+    expect(withScheme('http://acme.com')).toBe('http://acme.com')
+    expect(withScheme('javascript:alert(1)')).toBe('javascript:alert(1)')
+    expect(withScheme('  ')).toBe('')
+  })
+})
 
 describe('siteUrl', () => {
   it('adds https:// to a bare domain and drops the fragment', () => {
@@ -150,6 +160,64 @@ describe('readBrand', () => {
   it('reads rules inside media queries and survives broken CSS', () => {
     const brand = readBrand('', ['@media (min-width:600px){.btn{background:#0a7d5a;border-radius:4px}}}}{{ .x{color:'])
     expect(brand).toMatchObject({ accent: '#0a7d5a', corners: 'sharp' })
+  })
+
+  it('follows fallbacks nested inside fallbacks, and gives up on variables that name each other', () => {
+    expect(readBrand('', ['.btn{background:var(--a, var(--b, var(--c, #7a3cff)))}']).accent).toBe('#7a3cff')
+    expect(readBrand('', [':root{--a:var(--b);--b:var(--a)}.btn{background:var(--a)}']).accent).toBeNull()
+  })
+})
+
+/**
+ * A site's page and CSS are someone else's text, up to the sizes the
+ * fetcher accepts (http/brand-fetch.ts). Each of these once took seconds
+ * to minutes, or ran out of memory; vitest's timeout fails a test that
+ * gets slow again.
+ */
+describe('readBrand and brandSources on hostile pages', () => {
+  const HTML_MAX = 1_500_000
+  const CSS_MAX = 800_000
+  const fill = (unit: string, size: number) => unit.repeat(Math.floor(size / unit.length))
+  /** `n` variables, each naming the next `k` times: written out, k^n copies of the last. */
+  const nested = (n: number, k: number) => {
+    let css = ':root{'
+    for (let i = 0; i < n; i++) css += `--v${i}:${`var(--v${i + 1}) `.repeat(k)};`
+    return `${css}--v${n}:#123456}.btn{background:var(--v0)}`
+  }
+
+  it('fills in variables that each name the next many times without multiplying them', () => {
+    expect(readBrand('', [nested(3, 20)]).accent).toBe('#123456')
+    expect(readBrand('', [nested(30, 50)])).toMatchObject({ accent: null, corners: null })
+    let radii = `:root{--b:${'x'.repeat(4000)};`
+    for (let i = 0; radii.length < CSS_MAX; i++) radii += `--radius${i}:var(--b) var(--b);`
+    expect(readBrand('', [radii, radii, radii, radii]).corners).toBeNull()
+  })
+
+  it('reads CSS that never closes what it opens', () => {
+    for (const css of [
+      `a{color:var(--a, ${'x'.repeat(CSS_MAX)}}`,
+      `a{color:${fill('rgb(', CSS_MAX)}}`,
+      `a{color:${fill('hsla(', CSS_MAX)}}`,
+      `a{color:${fill('var(--a, x(', CSS_MAX)}}`,
+      `a{font:${fill('1', CSS_MAX)}}`,
+      `a{font:${fill('1px ', CSS_MAX)}\n}`,
+      fill('/* ', CSS_MAX),
+      fill('@a{', CSS_MAX / 2) + fill('x{b:c}', CSS_MAX / 2),
+      fill('{', CSS_MAX / 2) + fill('a:b}', CSS_MAX / 2),
+    ]) {
+      expect(readBrand('', [css, css, css, css]).accent).toBeNull()
+    }
+  })
+
+  it('reads a page of elements that never close', () => {
+    for (const unit of ['<header ', '<nav>', '<link ', '<script application/ld+json>']) {
+      expect(brandSources(fill(unit, HTML_MAX), 'https://acme.com/')).toEqual({ stylesheets: [], logos: [] })
+    }
+    expect(brandSources(`<script type="application/ld+json">${fill('"logo":{', HTML_MAX)}</script>`, 'https://acme.com/').logos).toEqual([])
+    for (const unit of ['<style>', '<meta ']) expect(readBrand(fill(unit, HTML_MAX), []).accent).toBeNull()
+    expect(siteName(fill('<title>', HTML_MAX), 'https://acme.com/')).toBe('Acme')
+    expect(siteHeadline(fill('<h1>', HTML_MAX), 'Acme')).toBeNull()
+    expect(siteHeadline(`<h1>${fill('<', HTML_MAX)}</h1>`, 'Acme')).toBeNull()
   })
 })
 

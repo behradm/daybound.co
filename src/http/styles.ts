@@ -863,23 +863,9 @@ form:has(#locationType option[value="google_meet"]:checked) .pu-loc-wrap{display
   .pu-host-row>div:not(.pu-host-move){grid-column:1/-1}
 }
 /* bookings */
-/* The list's tabs reuse the nav-link underline so "which view am I on"
-   reads the same way "which page am I on" does above it. */
-.pu-tabs{display:flex;gap:1.25rem;flex-wrap:wrap;border-bottom:1px solid var(--pu-line);margin:0 0 1rem}
-.pu-tab{text-decoration:none;color:var(--pu-text-secondary);font-weight:500;padding:.5rem 0;
-  border-bottom:2px solid transparent;margin-bottom:-1px}
-.pu-tab:hover{color:var(--pu-text-primary)}
-.pu-tab[aria-current="page"]{color:var(--pu-text-primary);font-weight:600;border-bottom-color:var(--pu-green-700)}
-/* Rows are cards, not a table: three facts and a badge fit a phone without
-   a scrolling wrapper, and the whole card is one tap target. */
-.pu-bookings{list-style:none;margin:0;padding:0;display:grid;gap:.75rem}
-.pu-booking-row{background:var(--pu-surface-raised);border:1px solid var(--pu-border-subtle);border-radius:var(--pu-radius)}
 .pu-booking-link{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem 1rem;padding:.85rem 1rem;
   color:inherit;text-decoration:none}
 .pu-booking-link:hover{color:inherit}
-.pu-booking-row:hover{border-color:var(--pu-green-700)}
-.pu-booking-link .pu-badge{margin-left:auto}
-.pu-bookings-empty{padding:1.5rem 0}
 /* Facts on the booking page: a label column on wide screens, stacked on a
    phone. The mono time gets its own line so the zone note under it wraps
    without splitting the timestamp. */
@@ -897,7 +883,8 @@ form:has(#locationType option[value="google_meet"]:checked) .pu-loc-wrap{display
 .pu-participant-action{margin:0;margin-left:auto}
 .pu-add-cohost{margin-top:1.25rem;padding-top:1rem;border-top:1px solid var(--pu-line)}
 .pu-add-cohost-row{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
-.pu-add-cohost-row select{flex:1 1 12rem;width:auto}
+.pu-add-cohost-row>div{flex:1 1 12rem}
+.pu-add-cohost-row>div>label{margin-top:0}
 .pu-cancel-form{margin-top:1.25rem;padding-top:1rem;border-top:1px solid var(--pu-line)}
 .pu-cancel-form textarea{min-height:4rem}
 .pu-cancel-form button{margin-top:.75rem}

@@ -3,7 +3,7 @@
   --column-gap: clamp(24px, 5vw, 80px);
   --split: minmax(0, 1.4fr) minmax(280px, 1fr);
   --edge: var(--pu-border-subtle);
-  max-width: 1080px; margin-inline: auto;
+  margin-inline: auto;
   letter-spacing: -.022em;
 }
 .ev-editor [hidden] { display: none !important }
@@ -37,14 +37,7 @@
   font-weight: 530; line-height: 1.35; letter-spacing: -.02em;
   margin: 0 0 9px; padding: 0;
 }
-.ev-optional { font-weight: 410; color: var(--pu-text-secondary); margin-left: 6px; font-size: .835rem }
-.ev-editor :is(input:not([type=hidden],[type=checkbox],[type=radio],[type=file]), textarea, select) {
-  min-height: 47px; font-size: .95rem; line-height: 1.4; letter-spacing: -.014em;
-  padding-inline: 14px; border-radius: 12px; min-width: 0;
-}
-.ev-editor #title { font-size: 1.05rem; min-height: 50px }
-.ev-editor textarea { display: block }
-.ev-editor input::placeholder, .ev-editor textarea::placeholder { color: var(--pu-text-secondary); opacity: .9 }
+.ev-editor :is(input, textarea, select) { min-width: 0 }
 .ev-editor .pu-help { line-height: 1.4; margin-top: 6px; font-size: .83rem }
 .ev-editor :is(select, input):disabled { opacity: .6 }
 
@@ -55,7 +48,7 @@
 .ev-url summary:hover, .ev-underline { color: var(--pu-text-primary) }
 .ev-underline { text-decoration: underline; text-underline-offset: .2em; margin-left: 2px; font-weight: 500 }
 .ev-url[open] .ev-underline:not(:last-child), .ev-url:not([open]) .ev-underline:last-child { display: none }
-.ev-url[open] > label, .ev-editor .pu-loc-wrap label { margin-top: 14px }
+.ev-url[open] > label, .ev-editor .pu-loc-wrap label { margin-top: 24px }
 .ev-editor .pu-loc-wrap:has(.pu-err), .ev-editor .pu-sched-wrap:has(.pu-err) { display: block !important }
 
 .ev-times { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px }
@@ -78,7 +71,10 @@
 .ev-number > :is(span, select) { grid-column: 2; grid-row: 2; z-index: 1 }
 .ev-number > span { pointer-events: none; color: var(--pu-text-secondary); font-size: .85rem; padding-right: 14px }
 .ev-editor .ev-number:has(> span:not(:empty)) > input[type=number] { padding-right: 55px }
-.ev-editor .ev-number > select { font-size: .85rem; min-height: 32px; width: auto; margin: 0 7px; padding: 2px 6px; border: none; background-color: var(--side); border-radius: 7px }
+.ev-editor .ev-number > select {
+  font-size: .85rem; height: 32px; width: auto; margin: 0 7px; padding: 0 25px 0 9px; border: none; border-radius: 7px;
+  background-color: var(--side); background-position: right 13px center, right 8px center; background-size: 4px 4px;
+}
 .ev-editor .ev-number:has(> select) input[type=number] { padding-right: 86px }
 .ev-options { margin-top: 7px; border-top: 1px solid var(--edge) }
 .ev-row { border-bottom: 1px solid var(--edge) }
@@ -104,18 +100,18 @@
 }
 
 /* Questions are edited as a list, without exposing the server's text encoding. */
-.ev-question { padding: 15px; border-radius: 16px; background: var(--side); margin-bottom: 12px }
+.ev-question { --db-field-bg: var(--side); padding: 15px; border-radius: 16px; background: var(--side); margin-bottom: 12px }
 .ev-question-head { gap: 8px; align-items: flex-end; margin-bottom: 16px }
 .ev-question-head > label, .ev-answer > label:first-child { flex: 1; min-width: 0 }
 .ev-question label { margin: 0; font-size: .88rem }
-.ev-question input:not([type=checkbox]), .ev-question select { display: block; margin-top: 7px }
+.ev-question input:not([type=checkbox]), .ev-question select { display: block }
 .ev-answer { gap: 15px; align-items: flex-end; flex-wrap: wrap }
-.ev-answer label:last-child { display: inline-flex; gap: 5px; align-items: center; min-height: 47px }
+.ev-answer label:last-child { display: inline-flex; gap: 5px; align-items: center; min-height: var(--db-field-h) }
 .ev-answer label:first-child { flex-basis: 135px }
 .ev-question [data-choices] { margin-top: 16px }
 .ev-question [data-remove] {
   cursor: pointer; display: grid; place-items: center;
-  background: none; border: 0; color: var(--pu-text-secondary); width: 32px; height: 47px;
+  background: none; border: 0; color: var(--pu-text-secondary); width: 32px; height: var(--db-field-h);
 }
 .ev-question [data-remove]:hover { color: var(--pu-status-danger) }
 .ev-editor [data-add] { display: inline-flex; gap: 6px; padding: 10px 15px; font-size: .87rem }
@@ -198,11 +194,9 @@
   .ev-times button { font-size: .8rem; border-radius: 9px }
   .ev-fields { gap: 20px }
   .ev-rule-grid { gap: 18px 10px }
-  .ev-editor .ev-number label { font-size: .855rem }
   .ev-editor .ev-number input[type=number] { padding-right: 7px; padding-left: 9px }
   .ev-editor .ev-number:has(> select) input[type=number] { padding-right: 77px }
   .ev-editor .ev-number > select { margin-inline: 3px }
-  .ev-editor :is(input:not([type=hidden],[type=checkbox],[type=radio],[type=file]), textarea, select) { font-size: 1rem }
 }
 @media (max-width: 380px) {
   .ev-rule-grid { grid-template-columns: minmax(0, 1fr) }

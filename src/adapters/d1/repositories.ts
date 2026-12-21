@@ -722,26 +722,27 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
       // Same host match as `listForHost`: the primary column OR the
       // co-host list, so a collective booking's second host sees it too.
       const where = `(host_user_id = ? OR host_user_ids_json LIKE '%"' || ? || '"%')`
+      const offset = opts.offset ?? 0
       let rows: Record<string, unknown>[]
       if (opts.view === 'upcoming') {
         rows = await all<Record<string, unknown>>(
           `SELECT * FROM bookings WHERE ${where} AND status = 'confirmed' AND end_utc > ?
-           ORDER BY start_utc ASC LIMIT ?`,
-          hostUserId, hostUserId, opts.now, opts.limit,
+           ORDER BY start_utc ASC LIMIT ? OFFSET ?`,
+          hostUserId, hostUserId, opts.now, opts.limit, offset,
         )
       } else if (opts.view === 'past') {
         rows = await all<Record<string, unknown>>(
           `SELECT * FROM bookings WHERE ${where} AND status = 'confirmed' AND end_utc <= ?
-           ORDER BY start_utc DESC LIMIT ?`,
-          hostUserId, hostUserId, opts.now, opts.limit,
+           ORDER BY start_utc DESC LIMIT ? OFFSET ?`,
+          hostUserId, hostUserId, opts.now, opts.limit, offset,
         )
       } else {
         // `cancelled_at` can be null on rows written before it was stamped
         // reliably; the start is the fallback so those never float to the top.
         rows = await all<Record<string, unknown>>(
           `SELECT * FROM bookings WHERE ${where} AND status = 'cancelled'
-           ORDER BY COALESCE(cancelled_at, start_utc) DESC, start_utc DESC LIMIT ?`,
-          hostUserId, hostUserId, opts.limit,
+           ORDER BY COALESCE(cancelled_at, start_utc) DESC, start_utc DESC LIMIT ? OFFSET ?`,
+          hostUserId, hostUserId, opts.limit, offset,
         )
       }
       return rows.map((r) => mapBooking(r)!).filter(Boolean)

@@ -174,7 +174,7 @@ export function embedBuilderPage(d: EmbedBuilderData): string {
           <label for="embed-text">
             <span ${showIn('button badge')}>Button text</span><span ${showIn('text')}>Link text</span><span ${showIn('launcher')}>Screen reader label</span>
           </label>
-          <input id="embed-text" name="text" maxlength="${TEXT_MAX}" value="${escapeHtml(o.text)}">
+          <input id="embed-text" name="text" maxlength="${TEXT_MAX}" placeholder=" " value="${escapeHtml(o.text)}">
         </div>
         <div class="eb-pair" ${showIn(forStyles('color'))}>
           ${colour('color', 'Button colour', o.color ?? '#0e7c4c')}
@@ -189,8 +189,7 @@ export function embedBuilderPage(d: EmbedBuilderData): string {
         </div>
         <div class="eb-pair">
           <div ${showIn(forStyles('height'))}>
-            <label for="embed-height"><span ${showIn('inline')}>Min. height</span><span ${showIn('iframe')}>Fixed height</span></label>
-            <div class="eb-height"><input id="embed-height" name="height" type="number" min="400" max="2000" step="1" required value="${o.height}"><span>px</span></div>
+            <div class="eb-height"><label for="embed-height"><span ${showIn('inline')}>Min. height</span><span ${showIn('iframe')}>Fixed height</span></label><input id="embed-height" name="height" type="number" min="400" max="2000" step="1" required value="${o.height}"><span>px</span></div>
           </div>
           <div ${showIn(forStyles('position'))}>
             <label for="embed-position">Corner</label>

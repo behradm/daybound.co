@@ -319,22 +319,16 @@ export function createFakeRepositories(): FakeRepositories {
     },
     async listForHostByStatus(hostUserId: string, opts: BookingListOptions) {
       const mine = [...bookings.values()].filter((b) => b.hostUserId === hostUserId || b.hostUserIds.includes(hostUserId))
-      if (opts.view === 'upcoming') {
-        return mine
-          .filter((b) => b.status === 'confirmed' && b.endUtc > opts.now)
-          .sort((a, b) => a.startUtc - b.startUtc)
-          .slice(0, opts.limit)
-      }
-      if (opts.view === 'past') {
-        return mine
-          .filter((b) => b.status === 'confirmed' && b.endUtc <= opts.now)
-          .sort((a, b) => b.startUtc - a.startUtc)
-          .slice(0, opts.limit)
-      }
-      return mine
-        .filter((b) => b.status === 'cancelled')
-        .sort((a, b) => (b.cancelledAt ?? b.startUtc) - (a.cancelledAt ?? a.startUtc))
-        .slice(0, opts.limit)
+      const offset = opts.offset ?? 0
+      const ordered =
+        opts.view === 'upcoming'
+          ? mine.filter((b) => b.status === 'confirmed' && b.endUtc > opts.now).sort((a, b) => a.startUtc - b.startUtc)
+          : opts.view === 'past'
+            ? mine.filter((b) => b.status === 'confirmed' && b.endUtc <= opts.now).sort((a, b) => b.startUtc - a.startUtc)
+            : mine
+                .filter((b) => b.status === 'cancelled')
+                .sort((a, b) => (b.cancelledAt ?? b.startUtc) - (a.cancelledAt ?? a.startUtc))
+      return ordered.slice(offset, offset + opts.limit)
     },
     async setExternalEventIds(bookingId: string, ids: Record<string, string>) {
       const existing = bookings.get(bookingId)

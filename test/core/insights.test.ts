@@ -156,4 +156,16 @@ describe('the Analytics Engine adapter', () => {
     const failing = createAnalyticsEngineInsights({ datasetName: 'x', accountId: 'a', apiToken: 't', fetch: (async () => new Response('nope', { status: 500 })) as typeof globalThis.fetch })
     expect(await failing.query(['et_1'], { days: 7, until: Date.now() })).toBeNull()
   })
+
+  it('gives every query a deadline, and returns null when it passes', async () => {
+    const signals: Array<AbortSignal | null | undefined> = []
+    const timingOut = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      signals.push(init?.signal)
+      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError')
+    }) as typeof globalThis.fetch
+    const port = createAnalyticsEngineInsights({ datasetName: 'x', accountId: 'a', apiToken: 't', fetch: timingOut })
+    expect(await port.query(['et_1'], { days: 7, until: Date.now() })).toBeNull()
+    expect(signals).toHaveLength(1)
+    expect(signals[0]).toBeInstanceOf(AbortSignal)
+  })
 })

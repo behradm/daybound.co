@@ -9,23 +9,21 @@ theme.addEventListener('click', () => {
   try { localStorage.setItem('daybound.theme', root.dataset.theme) } catch { /* Per-page choice only. */ }
 })
 
-// Native disclosures still expose navigation, event actions and selectable URLs without JS.
-const menu = document.querySelector('.db-toggle')
+// Native disclosures still open the account menu and event actions without JS; this closes them like menus.
 const closeOutside = (event) => {
-  const panel = document.querySelector('.db-more[open]')
-  if (panel && !panel.contains(event.target)) panel.open = false
-  if (menu.open && !event.target.closest('.pu-dash-header')) menu.open = false
+  for (const panel of document.querySelectorAll('.db-more[open], .db-me[open]')) {
+    if (!panel.contains(event.target)) panel.open = false
+  }
 }
 document.addEventListener('click', closeOutside)
 document.addEventListener('focusin', closeOutside)
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return
-  const panel = document.querySelector('.db-more[open], .db-toggle[open]')
+  const panel = document.querySelector('.db-more[open], .db-me[open]')
   if (!panel) return
   panel.open = false
   panel.querySelector('summary').focus()
 })
-matchMedia('(max-width: 900px)').addEventListener('change', () => { menu.open = false })
 
 for (const button of document.querySelectorAll('.db-copy')) {
   button.hidden = false

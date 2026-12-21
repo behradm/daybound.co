@@ -743,21 +743,22 @@ describe('availability — named schedules', () => {
     const cookie = await seedSession(AVAIL_HOST_ID)
     const csrf = await availCsrf(cookie)
 
-    const res = await post('/dashboard/availability/new', { name: 'Evenings', csrf }, cookie)
+    const res = await post('/dashboard/availability/new', { csrf }, cookie)
     expect(res.status).toBe(302)
     const location = res.headers.get('location') ?? ''
     expect(location).toMatch(/^\/dashboard\/availability\/sch_/)
 
     const edit = await app.fetch(new Request(`${BASE}${location}`, { headers: { cookie } }))
     expect(edit.status).toBe(200)
-    expect(await edit.text()).toContain('Evenings')
   })
 
-  it('rejects an empty name', async () => {
+  it('names a schedule created without a name, to be renamed in its editor', async () => {
     const cookie = await seedSession(AVAIL_HOST_ID)
     const csrf = await availCsrf(cookie)
-    const res = await post('/dashboard/availability/new', { name: '', csrf }, cookie)
-    expect(res.status).toBe(400)
+    const res = await post('/dashboard/availability/new', { csrf }, cookie)
+    expect(res.status).toBe(302)
+    const edit = await app.fetch(new Request(`${BASE}${res.headers.get('location')}`, { headers: { cookie } }))
+    expect(await edit.text()).toContain('value="New schedule"')
   })
 
   it('saves weekly hours and overrides for a specific schedule', async () => {
@@ -1011,10 +1012,10 @@ describe('availability — named schedules', () => {
     const cookie = await seedSession(AVAIL_HOST_ID)
     let csrf = await availCsrf(cookie)
 
-    const longName = 'x'.repeat(120)
-    const create = await post('/dashboard/availability/new', { name: longName, csrf }, cookie)
+    const create = await post('/dashboard/availability/new', { csrf }, cookie)
     expect(create.status).toBe(302)
     const longId = (create.headers.get('location') ?? '').split('/').pop()!
+    await db.prepare('UPDATE schedules SET name = ? WHERE id = ?').bind('x'.repeat(120), longId).run()
 
     csrf = await availCsrf(cookie)
     const dup = await post(`/dashboard/availability/${longId}/duplicate`, { csrf }, cookie)
@@ -1056,7 +1057,7 @@ describe('availability — named schedules', () => {
     const cookie = await seedSession(AVAIL_HOST_ID)
     let csrf = await availCsrf(cookie)
 
-    const create = await post('/dashboard/availability/new', { name: 'In use', csrf }, cookie)
+    const create = await post('/dashboard/availability/new', { csrf }, cookie)
     const scheduleId = (create.headers.get('location') ?? '').split('/').pop()!
 
     await db.prepare('UPDATE event_types SET schedule_id = ? WHERE id = ?').bind(scheduleId, AVAIL_EVENT_ID).run()

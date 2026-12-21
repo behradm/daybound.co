@@ -1,0 +1,14 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fake keys for tests and local development, and an invite token from a local test run"
+regexes = [
+  '''^dGVzdC1zaWduaW5nLWtleS0zMi1ieXRlcy1sb25nLi4[=h]$''',
+  '''^dGVzdC1lbmNyeXB0aW9uLWtleS0zMi1ieXRlcy0hI(SE=|Q==)$''',
+  '''^ZGV2LW9ubHktZW5jcnlwdGlvbi1rZXktMzItYnl0ZXM=$''',
+  '''^ZGV2LW9ubHktc2lnbmluZy1rZXktLTMyLWJ5dGVzISE=$''',
+  '''^VfLZrMYdOXidwhzY0KvZ_Em9PjReyaOMyrLPrIgcaBM$''',
+  '''^abc123-thumb\.webp$''',
+  '''^0123456789abcdef0123456789abcdef$''',
+]

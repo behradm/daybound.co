@@ -80,6 +80,7 @@ const LIMITED = 'usr_ob_limited'
 const SKIPPER = 'usr_ob_skipper'
 const CONNECTOR = 'usr_ob_connector'
 const MEETER = 'usr_ob_meeter'
+const PERSONA = 'usr_ob_persona'
 
 async function as(userId: string): Promise<{ cookie: string; csrf: string }> {
   const token = crypto_.randomToken(32)
@@ -132,12 +133,14 @@ beforeAll(async () => {
     db.prepare(user).bind(SKIPPER, 'ob-skipper@example.test', 'ob-skipper', 'UTC', 'ob-skipper', 'member', NOW),
     db.prepare(user).bind(CONNECTOR, 'ob-connector@example.test', 'ob-connector', 'UTC', 'ob-connector', 'member', NOW),
     db.prepare(user).bind(MEETER, 'ob-meeter@example.test', 'ob-meeter', 'UTC', 'ob-meeter', 'member', NOW),
+    db.prepare(user).bind(PERSONA, 'ob-persona@example.test', 'ob-persona', 'UTC', 'ob-persona', 'member', NOW),
     db.prepare(claim).bind('ob-maya', 'user', MAYA, NOW),
     db.prepare(claim).bind('ob-noah', 'user', NOAH, NOW),
     db.prepare(claim).bind('ob-limited', 'user', LIMITED, NOW),
     db.prepare(claim).bind('ob-skipper', 'user', SKIPPER, NOW),
     db.prepare(claim).bind('ob-connector', 'user', CONNECTOR, NOW),
     db.prepare(claim).bind('ob-meeter', 'user', MEETER, NOW),
+    db.prepare(claim).bind('ob-persona', 'user', PERSONA, NOW),
     db.prepare("UPDATE users SET booking_preset = 'ribbon', booking_bg_color = '#fcebe6' WHERE id = ?").bind(MAYA),
     db
       .prepare('INSERT INTO event_types (id,owner_user_id,owner_team_id,scheduling_type,slug,title,duration_minutes,created_at) VALUES (?,?,?,?,?,?,?,?)')
@@ -219,6 +222,19 @@ describe('the onboarding page', () => {
     // A host with no meeting yet is shown the one onboarding will make, editable in the preview.
     expect(html).toContain(`<input type="hidden" name="meeting_title" value="${WELCOME_MEETING.title}"`)
     expect(html).toContain('<template data-editor="meeting">')
+  })
+
+  it('says calendars aren’t set up only when no provider is', async () => {
+    const who = await as(NOAH)
+    const available = vi.spyOn(calendars, 'available').mockReturnValue(['google'])
+    try {
+      const html = await (await app.fetch(new Request(`${BASE}/dashboard/welcome`, { headers: { cookie: who.cookie } }))).text()
+      expect(html).toContain('name="connect" value="google">')
+      expect(html).toContain('name="connect" value="microsoft" disabled')
+      expect(html).not.toContain('aren’t set up on this server yet')
+    } finally {
+      available.mockRestore()
+    }
   })
 
   it('shows a host who has a meeting their own', async () => {
@@ -543,7 +559,7 @@ describe('the last page', () => {
     expect(html).toContain('href="/dashboard/embed?style=inline"')
     expect(await done('badge')).toContain(attr('color', '#e4572e'))
     expect(html).toContain('<a class="primary" href="/dashboard">Go to dashboard</a>')
-    expect(html).toContain('<a class="ob-secondary" href="/dashboard/settings">Customize more</a>')
+    expect(html).toContain('<a class="ob-secondary" href="/dashboard/personalise">Customize more</a>')
   })
 
   it('a plain link needs no code, and an unknown choice is the floating button', async () => {
@@ -557,5 +573,93 @@ describe('the last page', () => {
     expect(copied).toContain('\n  data-style="button"')
     const code = embedSnippet(BASE, '/ob-maya', { ...DEFAULT_SNIPPET_OPTIONS, style: 'button', color: '#e4572e' })
     expect(copied.replace(/\s+/g, ' ')).toBe(code.replace(/\s+/g, ' '))
+  })
+})
+
+describe('personalising', () => {
+  const page = async (who: { cookie: string }, query = '') =>
+    app.fetch(new Request(`${BASE}/dashboard/personalise${query}`, { headers: { cookie: who.cookie } }))
+  const meetings = async (owner: string) =>
+    (await db.prepare('SELECT title, description FROM event_types WHERE owner_user_id = ?').bind(owner).all()).results
+  const { scheme: _scheme, ...look } = profile
+
+  it('needs a session', async () => {
+    const res = await app.fetch(new Request(`${BASE}/dashboard/personalise`))
+    expect(res.status).toBe(302)
+  })
+
+  it('lists every part of the page with its controls, beside the preview, and is linked from the top bar', async () => {
+    const who = await as(PERSONA)
+    const html = await (await page(who)).text()
+    for (const part of ['background', 'colour', 'type', 'logo', 'photo', 'name', 'org', 'bio']) expect(html).toContain(`data-part="${part}"`)
+    expect(html).toContain('name="company_url"')
+    expect(html).toContain('role="tooltip"')
+    expect(html).toContain('<script type="module" src="/daybound/personalise.js"></script>')
+    expect(html).toContain('src="/dashboard/welcome/preview?view=desktop"')
+    // No meeting yet: nothing here would make one.
+    expect(html).not.toContain('data-part="meeting"')
+    const dashboard = await (await app.fetch(new Request(`${BASE}/dashboard/availability`, { headers: { cookie: who.cookie } }))).text()
+    expect(dashboard).toContain('<a class="db-personalise" href="/dashboard/personalise">')
+  })
+
+  it('saves the profile and look, leaves onboarding as it was, and comes back with a note', async () => {
+    const who = await as(PERSONA)
+    const res = await post('/dashboard/personalise', who, { ...look, meeting_title: 'Never made', meeting_description: '' })
+    expect(res.status).toBe(303)
+    expect(res.headers.get('location')).toBe('/dashboard/personalise?saved=1')
+    expect(await row(PERSONA)).toMatchObject({
+      name: 'Maya Lind',
+      company_url: 'https://lind.studio',
+      booking_preset: 'dune',
+      booking_tint: '#e4572e',
+      booking_corners: 'round',
+      booking_scheme: null,
+      onboarded_at: null,
+    })
+    expect(await meetings(PERSONA)).toEqual([])
+    expect(await (await page(who, '?saved=1')).text()).toContain('<body class="ob-pz" data-saved>')
+  })
+
+  it('saves and goes to the dashboard when the save came from the leave dialog', async () => {
+    const who = await as(PERSONA)
+    expect(await (await page(who)).text()).toContain('<button type="submit" class="primary" form="pz" name="then" value="dashboard">')
+    const res = await post('/dashboard/personalise', who, { ...look, then: 'dashboard' })
+    expect(res.status).toBe(303)
+    expect(res.headers.get('location')).toBe('/dashboard')
+  })
+
+  it('leaves a choice it was not sent as it was', async () => {
+    const who = await as(PERSONA)
+    const { preset: _preset, corners: _corners, tint: _tint, ...rest } = look
+    expect((await post('/dashboard/personalise', who, rest)).status).toBe(303)
+    expect(await row(PERSONA)).toMatchObject({ booking_preset: 'dune', booking_corners: 'round' })
+  })
+
+  it('renames and describes the meeting the host has', async () => {
+    const who = await as(PERSONA)
+    await db
+      .prepare('INSERT INTO event_types (id,owner_user_id,owner_team_id,scheduling_type,slug,title,duration_minutes,created_at) VALUES (?,?,?,?,?,?,?,?)')
+      .bind('et_ob_persona', PERSONA, null, 'personal', 'call', 'Call', 30, NOW)
+      .run()
+    expect(await (await page(who)).text()).toContain('data-part="meeting"')
+    await post('/dashboard/personalise', who, { ...look, meeting_title: 'Discovery call', meeting_description: 'Half an hour.' })
+    expect(await meetings(PERSONA)).toEqual([{ title: 'Discovery call', description: 'Half an hour.' }])
+  })
+
+  it('refuses the whole save when one field is wrong, and keeps what was typed', async () => {
+    const who = await as(PERSONA)
+    const res = await post('/dashboard/personalise', who, { ...look, name: ' ', company: 'Typed Co', corners: 'blobby' })
+    expect(res.status).toBe(400)
+    const html = await res.text()
+    expect(html).toContain('Name is required')
+    expect(html).toContain(LOOK_CORNERS_ERROR)
+    expect(html).toContain('value="Typed Co"')
+    expect(await row(PERSONA)).toMatchObject({ name: 'Maya Lind', company: 'Lind Studio' })
+  })
+
+  it('checks the CSRF token', async () => {
+    const who = await as(PERSONA)
+    const res = await post('/dashboard/personalise', { ...who, csrf: 'forged' }, look)
+    expect(res.status).toBe(403)
   })
 })

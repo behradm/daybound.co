@@ -26,7 +26,7 @@ export function pollExtras(draft: { places: string; invitees: string }): string 
     <p>${hint}</p>
     <div data-plain>
       <label for="${key}">${instructions}</label>
-      <textarea id="${key}" name="${key}" maxlength="${guests ? 10000 : 1000}" rows="3">${escapeHtml(draft[key])}</textarea>
+      <textarea id="${key}" name="${key}" maxlength="${guests ? 10000 : 1000}" rows="3" placeholder=" ">${escapeHtml(draft[key])}</textarea>
     </div>
     <template>
       <div class="pl-entry" role="group">

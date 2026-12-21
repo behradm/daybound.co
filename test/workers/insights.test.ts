@@ -187,10 +187,10 @@ describe('insights', () => {
     insights.at = null
 
     const cookie = await seedSession(HOST_ID)
-    const res = await app.fetch(new Request(`${BASE}/dashboard/insights?days=7`, { headers: { cookie } }))
+    const res = await app.fetch(new Request(`${BASE}/dashboard?days=7`, { headers: { cookie } }))
     expect(res.status).toBe(200)
     const html = await res.text()
-    expect(html).toContain('<h1>Insights</h1>')
+    expect(html).toContain('<h2 id="insights-h">Insights</h2>')
     expect(html).toContain('aria-current="page">7 days</a>')
     // Intro: 20 views, 4 picked a time, 1 booked (the cancelled one still counts as booked that day), 1 rescheduled, 1 cancelled; 2 bookings → 10% conversion.
     expect(html).toMatch(/<td>Intro call<\/td>\s*<td class="pu-num">20<\/td><td class="pu-num">4<\/td>\s*<td class="pu-num"><strong>2<\/strong><\/td>\s*<td class="pu-num">10%<\/td>\s*<td class="pu-num">1<\/td>\s*<td class="pu-num">1<\/td>/)
@@ -206,18 +206,18 @@ describe('insights', () => {
 
   it('an admin can widen to the whole instance; without a readable view store the page stands on bookings', async () => {
     const cookie = await seedSession(ADMIN)
-    const mine = await (await app.fetch(new Request(`${BASE}/dashboard/insights`, { headers: { cookie } }))).text()
+    const mine = await (await app.fetch(new Request(`${BASE}/dashboard`, { headers: { cookie } }))).text()
     expect(mine).toContain('Admin only')
     expect(mine).not.toContain('Intro call')
     expect(mine).toContain('whole instance')
-    const all = await (await app.fetch(new Request(`${BASE}/dashboard/insights?scope=instance&days=30`, { headers: { cookie } }))).text()
+    const all = await (await app.fetch(new Request(`${BASE}/dashboard?scope=instance&days=30`, { headers: { cookie } }))).text()
     expect(all).toContain('Intro call <span class="pu-muted">— Ins Host</span>')
     expect(all).toContain('Crew call <span class="pu-muted">— Ins Crew</span>')
     expect(all).toContain('Admin only')
 
     insights.readable = false
     try {
-      const noViews = await (await app.fetch(new Request(`${BASE}/dashboard/insights?scope=instance`, { headers: { cookie } }))).text()
+      const noViews = await (await app.fetch(new Request(`${BASE}/dashboard?scope=instance`, { headers: { cookie } }))).text()
       expect(noViews).toContain('cannot be read back yet')
       expect(noViews).toContain('INSIGHTS_API_TOKEN')
       expect(noViews).not.toContain('Conversion')

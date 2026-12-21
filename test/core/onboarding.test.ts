@@ -6,15 +6,20 @@
 
 import { describe, expect, it } from 'vitest'
 import { tintArt, tintColor } from '../../src/core/domain/art-tint.js'
-import { LOOK_COLOR_ERROR, LOOK_PRESET_ERROR, lookOf } from '../../src/core/domain/booking-look.js'
+import { LOOK_COLOR_ERROR, LOOK_CORNERS_ERROR, LOOK_FONT_ERROR, LOOK_PRESET_ERROR, LOOK_SCHEME_ERROR, lookOf } from '../../src/core/domain/booking-look.js'
 import { lookPreset } from '../../src/core/domain/look-presets.js'
 import {
   MEETING_DESCRIPTION_ERROR,
   MEETING_TITLE_ERROR,
   NEUTRAL_TINT,
   WELCOME_BACKDROPS,
+  WELCOME_MEETING,
   brandLook,
+  draftMeeting,
+  firstMeeting,
   meetingSlug,
+  newMeeting,
+  plainCanvas,
   welcomeLookChanges,
   welcomeMeeting,
   welcomePlacement,
@@ -101,6 +106,15 @@ describe('the look choices onboarding saves', () => {
     expect(welcomeLookChanges({}, { bookingPreset: 'dune' }).patch).toEqual({})
   })
 
+  it('takes the font, corners and light or dark by the look editor’s rules', () => {
+    expect(welcomeLookChanges({ scheme: ' dark ', font: '', corners: 'round' }, {}).patch).toEqual({ bookingScheme: 'dark', bookingFont: null, bookingCorners: 'round' })
+    expect(welcomeLookChanges({ scheme: 'dim', font: 'comic', corners: 'jagged' }, {}).errors).toEqual({
+      scheme: LOOK_SCHEME_ERROR,
+      font: LOOK_FONT_ERROR,
+      corners: LOOK_CORNERS_ERROR,
+    })
+  })
+
   it('places the booking page as a floating button unless another known choice was made', () => {
     expect(welcomePlacement('inline')).toBe('inline')
     expect(welcomePlacement('link')).toBe('link')
@@ -126,5 +140,38 @@ describe('the meeting onboarding names', () => {
     expect(meetingSlug('Intro call', reserved)).toBe('intro-call')
     expect(meetingSlug('Dashboard', reserved)).toBe('meeting')
     expect(meetingSlug('☕', reserved)).toBe('meeting')
+  })
+
+  it('previews the draft capped, with the welcome name for an empty one, and nothing when neither was sent', () => {
+    expect(draftMeeting({ title: null, description: null })).toBeNull()
+    expect(draftMeeting({ title: '  ', description: null })).toEqual({ title: WELCOME_MEETING.title, description: '' })
+    expect(draftMeeting({ title: 'x'.repeat(130), description: ' Hi ' })).toEqual({ title: 'x'.repeat(120), description: 'Hi' })
+  })
+
+  it('is the owner’s first live meeting, else their first', () => {
+    const meeting = (id: string, active: boolean) => ({ ...newMeeting({ id, ownerUserId: 'u', ownerTeamId: null, schedulingType: 'personal', slug: id, title: id, description: '' }), active, createdAt: 0 })
+    expect(firstMeeting([meeting('a', false), meeting('b', true)])?.id).toBe('b')
+    expect(firstMeeting([meeting('a', false), meeting('b', false)])?.id).toBe('a')
+    expect(firstMeeting([])).toBeUndefined()
+  })
+
+  it('starts a new meeting at half an hour on Google Meet, bookable up to 60 days ahead', () => {
+    expect(newMeeting({ id: 'evt_1', ownerUserId: 'u', ownerTeamId: null, schedulingType: 'personal', slug: 'intro-call', ...WELCOME_MEETING })).toMatchObject({
+      title: WELCOME_MEETING.title,
+      durationMinutes: 30,
+      maxHorizonDays: 60,
+      locationType: 'google_meet',
+      active: true,
+      scheduleId: null,
+    })
+  })
+})
+
+describe('the preview’s canvas', () => {
+  it('shows the panel through only when the page has nothing of its own behind the card', () => {
+    expect(plainCanvas(null)).toBe(true)
+    expect(plainCanvas(lookOf({ bookingAccent: '#da1249', bookingFont: 'fraunces' }))).toBe(true)
+    expect(plainCanvas(lookOf({ bookingPreset: 'sweep' }))).toBe(false)
+    expect(plainCanvas(lookOf({ bookingBackground: '#f4ecd8' }))).toBe(false)
   })
 })

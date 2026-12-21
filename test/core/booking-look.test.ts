@@ -8,10 +8,19 @@ import {
   accentPalette,
   backgroundImageUrl,
   bookingLookFor,
+  LOOK_CORNERS_ERROR,
+  LOOK_FONT_ERROR,
   contrastRatio,
+  hexToHsl,
+  hexToRgb,
+  hslToRgb,
+  lookChoiceFromForm,
   lookColorsFromForm,
   lookOf,
+  lookTextFromForm,
+  lookThemeScheme,
   parseHexColor,
+  rgbToHex,
   textOn,
   type BookingLook,
 } from '../../src/core/domain/booking-look.js'
@@ -208,6 +217,28 @@ describe('shellHead', () => {
     expect(html.indexOf('--pu-green-fill:#1a73e8')).toBeGreaterThan(html.indexOf('</style>'))
     expect(html).toContain('<meta name="theme-color" content="#1a73e8">')
   })
+
+  it('pins the page to the owner’s light or dark, except under a ready-made look, which keeps its own', () => {
+    expect(lookThemeScheme(null)).toBeNull()
+    expect(lookThemeScheme({ scheme: 'dark' })).toBe('dark')
+    expect(lookThemeScheme({ scheme: 'dark', preset: 'sweep' })).toBeNull()
+    expect(lookThemeScheme({ preset: 'not-a-look', scheme: 'light' })).toBe('light')
+    const look = { accent: null, background: null, backgroundImageKey: null, scheme: 'dark' } as const
+    expect(shellHead({ ...chrome, look })).toContain('<html lang="en" data-theme="dark">')
+    expect(shellHead({ ...chrome, look: { ...look, preset: 'sweep' } })).toContain('<html lang="en">')
+  })
+})
+
+describe('colour conversions', () => {
+  it('goes between hex, RGB and HSL and back', () => {
+    expect(hexToRgb('#1a73e8')).toEqual([26, 115, 232])
+    expect(rgbToHex([26, 115.4, 300])).toBe('#1a73ff')
+    for (const hex of ['#1a73e8', '#da1249', '#808080', '#000000', '#ffffff', '#f4ecd8']) {
+      const [h, s, l] = hexToHsl(hex)
+      expect(rgbToHex(hslToRgb(h, s, l))).toBe(hex)
+    }
+    expect(hexToHsl('#ff0000')).toEqual([0, 1, 0.5])
+  })
 })
 
 describe('the settings form', () => {
@@ -243,5 +274,19 @@ describe('the settings form', () => {
       patch: { bookingBackground: null },
     })
     expect(lookColorsFromForm({ remove: 'everything' }, {})).toEqual({ ok: true, patch: {} })
+  })
+
+  it('takes a font, corner style or light/dark only from its list; empty clears it', () => {
+    expect(lookChoiceFromForm('font', ' fraunces ')).toEqual({ ok: true, value: 'fraunces' })
+    expect(lookChoiceFromForm('corners', '')).toEqual({ ok: true, value: null })
+    expect(lookChoiceFromForm('scheme', 'dim')).toMatchObject({ ok: false })
+    expect(lookTextFromForm({ font: 'comic', corners: 'jagged', scheme: 'dark' })).toEqual({
+      ok: false,
+      errors: { font: LOOK_FONT_ERROR, corners: LOOK_CORNERS_ERROR },
+    })
+    expect(lookTextFromForm({ font: null, scheme: 'light' })).toEqual({
+      ok: true,
+      patch: { bookingFont: null, bookingScheme: 'light', bookingHeadline: null, bookingNote: null },
+    })
   })
 })

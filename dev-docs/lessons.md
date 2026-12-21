@@ -1,6 +1,9 @@
 # Lessons Learned — Daybound
 > Entries dated ≤ 2026-12-16 are compressed one-liners; full narratives in dev-docs/lessons-archive.md.
 
+### 2026-12-18 — On touch screens Chrome moves a tap onto a nearby button
+The availability editor's × sat next to a range's end handle; under real touch input Chrome moved taps on the handle onto the ×, so dragging the end deleted the range. The × is now hidden on touch screens. Test drag handles with `Input.dispatchTouchEvent` (the headless runner's touch drag step), not only with the mouse.
+
 ### 2026-12-18 — booking.css has its own radii; a look token alone does not reach them
 Onboarding's "Round" corners set `--pu-radius` to 22px, yet the preview's time slots stayed at 10px: pt11's `assets/daybound/booking.css` hard-codes slot, list and card radii. They now read `--pu-corner`, `--pu-corner-lg` and `--pu-corner-card` (today's values as fallbacks). Check a look change with `getComputedStyle` on a real slot, not only the token's value.
 

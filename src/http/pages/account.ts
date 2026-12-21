@@ -32,8 +32,9 @@ export function accountDataSection(d: { csrf: string; email: string; errors: Rec
     </div>
     <form method="post" action="/dashboard/settings/delete-account">
       <input type="hidden" name="csrf" value="${escapeHtml(d.csrf)}">
-      <label for="${CONFIRM_EMAIL_FIELD}">Type <code>${escapeHtml(d.email)}</code> to confirm</label>
-      <input id="${CONFIRM_EMAIL_FIELD}" name="${CONFIRM_EMAIL_FIELD}" type="email" autocomplete="off" required aria-required="true"${err ? ` aria-describedby="err-${DELETE_ERROR_KEY}"` : ''}>
+      <p id="confirm-hint" class="db-delete-hint">To confirm, type <code>${escapeHtml(d.email)}</code>.</p>
+      <label for="${CONFIRM_EMAIL_FIELD}">Your sign-in email</label>
+      <input id="${CONFIRM_EMAIL_FIELD}" name="${CONFIRM_EMAIL_FIELD}" type="email" autocomplete="off" required aria-required="true" placeholder=" " aria-describedby="confirm-hint${err ? ` err-${DELETE_ERROR_KEY}` : ''}">
       ${err ? `<p class="pu-err" id="err-${DELETE_ERROR_KEY}" role="alert">${escapeHtml(err)}</p>` : ''}
       <div style="margin-top:1rem"><button class="pu-btn pu-btn-danger" type="submit">Delete my account</button></div>
     </form>

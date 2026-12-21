@@ -89,11 +89,16 @@ export interface BookingLook {
   note?: string
 }
 
-export const LOOK_SCHEMES = ['light', 'dark'] as const
+const LOOK_SCHEMES = ['light', 'dark'] as const
 export type LookScheme = (typeof LOOK_SCHEMES)[number]
 
 export function lookScheme(value: unknown): LookScheme | null {
   return LOOK_SCHEMES.find((s) => s === value) ?? null
+}
+
+/** The light or dark a page is pinned to: the owner's choice, except under a ready-made look, which keeps its own. */
+export function lookThemeScheme(look: Pick<BookingLook, 'scheme' | 'preset'> | null | undefined): LookScheme | null {
+  return lookPreset(look?.preset) ? null : lookScheme(look?.scheme)
 }
 
 export const HEADLINE_MAX = 80
@@ -211,21 +216,44 @@ export function lookForRequest(look: BookingLook | null, headers: { get(name: st
 }
 
 // ---------------------------------------------------------------------------
-// Colour arithmetic — WCAG 2 relative luminance and contrast ratio
+// Colour arithmetic — conversions, WCAG 2 relative luminance and contrast ratio
 // ---------------------------------------------------------------------------
 
-function rgb(hex: string): [number, number, number] {
+/** "#rrggbb" as red, green and blue, 0–255. */
+export function hexToRgb(hex: string): [number, number, number] {
   const n = Number.parseInt(hex.slice(1), 16)
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
 }
 
-function toHex([r, g, b]: [number, number, number]): string {
+/** Red, green and blue, 0–255 (rounded and clamped), as "#rrggbb". */
+export function rgbToHex([r, g, b]: [number, number, number]): string {
   return `#${[r, g, b].map((v) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, '0')).join('')}`
+}
+
+/** "#rrggbb" as hue (0–360), saturation and lightness (0–1). */
+export function hexToHsl(hex: string): [h: number, s: number, l: number] {
+  const [r, g, b] = hexToRgb(hex).map((c) => c / 255) as [number, number, number]
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  const l = (max + min) / 2
+  if (max === min) return [0, 0, l]
+  const d = max - min
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
+  const h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4
+  return [h * 60, s, l]
+}
+
+/** Hue (0–360), saturation and lightness (0–1) as red, green and blue, 0–255, unrounded. */
+export function hslToRgb(h: number, s: number, l: number): [number, number, number] {
+  const k = (n: number) => (n + h / 30) % 12
+  const a = s * Math.min(l, 1 - l)
+  const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)))
+  return [f(0) * 255, f(8) * 255, f(4) * 255]
 }
 
 /** WCAG 2 relative luminance, 0 (black) to 1 (white). */
 export function relativeLuminance(hex: string): number {
-  const [r, g, b] = rgb(hex).map((c) => {
+  const [r, g, b] = hexToRgb(hex).map((c) => {
     const s = c / 255
     return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
   }) as [number, number, number]
@@ -246,7 +274,7 @@ export function over(top: string, alpha: number, under: string): string {
 
 /** `color` as `rgba()` text at `alpha`. Only ever called with a validated "#rrggbb". */
 export function rgba(hex: string, alpha: number): string {
-  const [r, g, b] = rgb(hex)
+  const [r, g, b] = hexToRgb(hex)
   return alpha >= 1 ? hex : `rgba(${r},${g},${b},${Math.round(alpha * 100) / 100})`
 }
 
@@ -266,9 +294,9 @@ export function readableOnAll(color: string, surfaces: string[], toward: string,
 
 /** `a` moved toward `b` by `t` (0 = a, 1 = b), per sRGB channel. */
 export function mixHex(a: string, b: string, t: number): string {
-  const ca = rgb(a)
-  const cb = rgb(b)
-  return toHex([0, 1, 2].map((i) => ca[i]! + (cb[i]! - ca[i]!) * t) as [number, number, number])
+  const ca = hexToRgb(a)
+  const cb = hexToRgb(b)
+  return rgbToHex([0, 1, 2].map((i) => ca[i]! + (cb[i]! - ca[i]!) * t) as [number, number, number])
 }
 
 /** White, and the brand's near-black ink — the text colours on an accent fill. */
@@ -431,6 +459,19 @@ export function lookPresetFromForm(
 
 export type LookTextField = 'font' | 'corners' | 'scheme' | 'headline' | 'note'
 
+const LOOK_CHOICES = {
+  font: { known: lookFont, error: LOOK_FONT_ERROR },
+  corners: { known: lookCorners, error: LOOK_CORNERS_ERROR },
+  scheme: { known: lookScheme, error: LOOK_SCHEME_ERROR },
+} as const
+
+/** A font, corner style or light/dark as a form sends it: empty clears it, anything not on its list is refused. */
+export function lookChoiceFromForm(field: keyof typeof LOOK_CHOICES, raw: string): { ok: true; value: string | null } | { ok: false; error: string } {
+  const value = raw.trim()
+  if (value === '') return { ok: true, value: null }
+  return LOOK_CHOICES[field].known(value) ? { ok: true, value } : { ok: false, error: LOOK_CHOICES[field].error }
+}
+
 /**
  * The font, corners, style and welcome text a submitted form asks for. An
  * empty field clears it; corners and style left out of the submit (an older
@@ -449,23 +490,16 @@ export function lookTextFromForm(input: {
   const errors: Partial<Record<LookTextField, string>> = {}
   const patch: Pick<LookFields, 'bookingFont' | 'bookingCorners' | 'bookingScheme' | 'bookingHeadline' | 'bookingNote'> = {}
 
-  const font = (input.font ?? '').trim()
-  if (font === '') patch.bookingFont = null
-  else if (lookFont(font)) patch.bookingFont = font
-  else errors.font = LOOK_FONT_ERROR
-
-  if (input.corners !== undefined && input.corners !== null) {
-    const corners = input.corners.trim()
-    if (corners === '') patch.bookingCorners = null
-    else if (lookCorners(corners)) patch.bookingCorners = corners
-    else errors.corners = LOOK_CORNERS_ERROR
-  }
-
-  if (input.scheme !== undefined && input.scheme !== null) {
-    const scheme = input.scheme.trim()
-    if (scheme === '') patch.bookingScheme = null
-    else if (lookScheme(scheme)) patch.bookingScheme = scheme
-    else errors.scheme = LOOK_SCHEME_ERROR
+  const choices = [
+    ['font', 'bookingFont', input.font ?? ''],
+    ['corners', 'bookingCorners', input.corners],
+    ['scheme', 'bookingScheme', input.scheme],
+  ] as const
+  for (const [field, key, raw] of choices) {
+    if (raw === undefined || raw === null) continue
+    const choice = lookChoiceFromForm(field, raw)
+    if (choice.ok) patch[key] = choice.value
+    else errors[field] = choice.error
   }
 
   const text = (raw: string | null | undefined, max: number, multiline: boolean, field: 'headline' | 'note', key: 'bookingHeadline' | 'bookingNote', error: string) => {

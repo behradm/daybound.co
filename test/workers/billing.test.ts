@@ -490,7 +490,7 @@ describe('when Stripe has cancelled: the public booking page closes, calmly', ()
 describe('the past-due banner and the Customer Portal', () => {
   it('a past-due account keeps working, with a banner on every dashboard page', async () => {
     const who = await as(LATE.id)
-    for (const path of ['/dashboard', '/dashboard/bookings', '/dashboard/settings']) {
+    for (const path of ['/dashboard', '/dashboard/availability', '/dashboard/settings']) {
       const res = await get(on, path, who.cookie)
       expect(res.status).toBe(200)
       const html = await res.text()

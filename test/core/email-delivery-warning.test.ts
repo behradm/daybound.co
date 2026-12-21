@@ -17,6 +17,7 @@
 import { describe, expect, it } from 'vitest'
 import type { User } from '../../src/core/domain/types.js'
 import { dashboardHome, settingsPage } from '../../src/http/pages/dashboard.js'
+import { EMPTY_OVERVIEW } from './overview-fixture.js'
 
 const user: User = {
   id: 'u_host',
@@ -36,7 +37,7 @@ const base = { brandName: 'Punctual', user, csrf: 'tok' }
 const home = {
   ...base,
   eventTypes: [],
-  upcomingBookings: [],
+  ...EMPTY_OVERVIEW,
   baseUrl: 'https://punctual.test',
   hasCalendarConnection: false,
   defaultSchedule: null,

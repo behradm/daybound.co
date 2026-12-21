@@ -1,20 +1,23 @@
 /**
- * Insights: the booking funnel for the signed-in host — or, for an admin,
- * the whole instance. Numbers first, then one small chart, then the table
- * and the sources. No client script: the chart is inline SVG.
+ * Insights on the overview: the booking funnel for the signed-in host — or,
+ * for an admin, the whole instance. Numbers first, then one small chart,
+ * then the table and the sources. No client script: the chart is inline SVG.
  */
 
-import type { DashboardChrome } from './dashboard.js'
 import type { InsightsReport, InsightsRow } from '../../core/domain/insights.js'
 import { INSIGHT_PERIODS } from '../../core/domain/insights.js'
 import { escapeHtml } from './booking.js'
 
-export interface InsightsPageData extends DashboardChrome {
+export interface InsightsSectionData {
   report: InsightsReport
   /** 'mine' or, for an admin, 'instance'. */
   scope: 'mine' | 'instance'
   /** Views are being recorded (binding present) — decides which hint to show when they cannot be read. */
   viewsEnabled: boolean
+  /** Only an admin may widen the numbers to the whole instance. */
+  isAdmin: boolean
+  /** The overview's address with another period or scope, keeping its other choices. */
+  href(change: { days?: number; scope?: 'mine' | 'instance' }): string
 }
 
 function pct(v: number | null): string {
@@ -66,22 +69,21 @@ function row(r: InsightsRow, scope: 'mine' | 'instance', hasViews: boolean): str
 </tr>`
 }
 
-export function insightsPage(d: InsightsPageData): string {
+/** The overview's numbers: totals and a chart for the period, then each event type and where visitors came from. */
+export function insightsSection(d: InsightsSectionData): string {
   const { report } = d
   const t = report.totals
-  const base = `/dashboard/insights?scope=${d.scope}`
   const periods = INSIGHT_PERIODS.map((days) => {
     const current = days === report.period.days ? ' aria-current="page"' : ''
-    return `<a class="pu-tab" href="${base}&days=${days}"${current}>${days} days</a>`
-  }).join('\n    ')
-  const scopes =
-    d.user.role === 'admin'
-      ? `<p class="pu-muted" style="font-size:.875rem;margin:.25rem 0 0">Showing: ${
-          d.scope === 'mine'
-            ? `<strong>my event types</strong> · <a href="/dashboard/insights?scope=instance&days=${report.period.days}">whole instance</a>`
-            : `<a href="/dashboard/insights?scope=mine&days=${report.period.days}">my event types</a> · <strong>whole instance</strong>`
-        }</p>`
-      : ''
+    return `<a href="${d.href({ days })}"${current}>${days} days</a>`
+  }).join('')
+  const scopes = d.isAdmin
+    ? `<p class="db-ins-scope">Showing ${
+        d.scope === 'mine'
+          ? `<strong>my event types</strong> · <a href="${d.href({ scope: 'instance' })}">whole instance</a>`
+          : `<a href="${d.href({ scope: 'mine' })}">my event types</a> · <strong>whole instance</strong>`
+      }</p>`
+    : ''
   const viewsNote = report.hasViews
     ? ''
     : d.viewsEnabled
@@ -105,42 +107,31 @@ export function insightsPage(d: InsightsPageData): string {
 </table></div>`
   const sources =
     report.hasViews && report.sources.length > 0
-      ? `<section class="pu-card" aria-label="Sources" style="margin-top:1.25rem">
-  <h2>Where visitors came from</h2>
+      ? `<section class="pu-card" aria-labelledby="ins-sources">
+  <h3 id="ins-sources">Where visitors came from</h3>
   <p class="pu-muted" style="font-size:.8125rem">Referring site, or the <code>utm_source</code> on the link. Direct visits and visits from this site are not listed.</p>
   <table class="pu-dash-table" style="min-width:0"><tbody>${report.sources
     .map((s) => `<tr><td>${escapeHtml(s.source)}</td><td class="pu-num">${n(s.count)}</td></tr>`)
     .join('')}</tbody></table>
 </section>`
       : ''
-  return (
-    shellTopFor(d) +
-    `<h1>Insights</h1>
-<p class="pu-muted" style="font-size:.8125rem;margin-top:-.5rem">Visitors are counted once per page load; crawlers and link previews are left out.</p>
-${scopes}
-<nav class="pu-tabs" aria-label="Period">
-    ${periods}
-</nav>
-${viewsNote}
-<section class="pu-card" aria-label="Totals">
-  <div class="pu-ins-kpis">${kpis}</div>
-  ${report.hasViews ? chart(report) : ''}
-</section>
-<section class="pu-card" aria-label="By event type" style="margin-top:1.25rem">
-  <h2>By event type</h2>
-  ${table}
-</section>
-${sources}` +
-    shellBottomFor(d)
-  )
-}
-
-// The dashboard shell helpers are module-private in dashboard.ts; a thin
-// indirection keeps this page in its own file without widening that API.
-import { dashboardShell } from './dashboard.js'
-function shellTopFor(d: InsightsPageData): string {
-  return dashboardShell.top(d, 'Insights', 'insights')
-}
-function shellBottomFor(d: InsightsPageData): string {
-  return dashboardShell.bottom(d.brandName)
+  return `<section class="db-insights" id="insights" aria-labelledby="insights-h">
+  <div class="db-section-heading">
+    <h2 id="insights-h">Insights</h2>
+    <nav class="db-seg" aria-label="Period">${periods}</nav>
+  </div>
+  ${scopes}
+  ${viewsNote}
+  <div class="pu-card db-ins-totals">
+    <div class="pu-ins-kpis">${kpis}</div>
+    ${report.hasViews ? chart(report) : ''}
+  </div>
+  <div class="db-ins-more">
+    <section class="pu-card" aria-labelledby="ins-types">
+      <h3 id="ins-types">By event type</h3>
+      ${table}
+    </section>
+    ${sources}
+  </div>
+</section>`
 }

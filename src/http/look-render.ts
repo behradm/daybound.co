@@ -53,7 +53,7 @@ import {
 } from '../core/domain/booking-look.js'
 import { lookMedia } from '../core/domain/look-media.js'
 import { tintedPreset } from '../core/domain/art-tint.js'
-import { LOOK_KEYFRAMES, LOOK_PRESETS, lookArtCss, lookCorners, lookFont, lookPreset, type LookFont, type LookPreset } from '../core/domain/look-presets.js'
+import { LOOK_KEYFRAMES, LOOK_PRESETS, lookArtCss, lookCorners, lookFont, type LookFont, type LookPreset } from '../core/domain/look-presets.js'
 
 const LATIN =
   'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD'
@@ -366,7 +366,7 @@ export function renderBookingLook(look: BookingLook | null | undefined, opts: { 
 /** The colour the browser's own bar takes: the owner's accent, else a ready-made look's page colour. */
 export function lookThemeColor(look: BookingLook | null | undefined): string | null {
   if (!look) return null
-  return parseHexColor(look.accent) ?? lookPreset(look.preset)?.art.base ?? null
+  return parseHexColor(look.accent) ?? tintedPreset(look)?.art.base ?? null
 }
 
 // ---------------------------------------------------------------------------

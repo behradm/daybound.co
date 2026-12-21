@@ -625,6 +625,8 @@ export interface BookingListOptions {
   now: number
   /** Cap on rows, so a busy host's history cannot become a full scan. */
   limit: number
+  /** Rows to skip, for a later page. */
+  offset?: number
 }
 
 /** `upcoming`/`past`/`cancelled` as on the dashboard; `all` is every status, newest start first. */

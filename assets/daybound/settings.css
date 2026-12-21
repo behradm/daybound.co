@@ -61,8 +61,7 @@
 .db-profile-submit { display: flex; align-items: center; gap: 20px; flex-wrap: wrap }
 .db-jump { display: none; font-size: .86rem }
 .db-description, .db-choices { grid-column: 1 / -1 }
-.db-description label { display: flex; justify-content: space-between; align-items: baseline }
-.db-description label .pu-muted { font-weight: 400; font-size: .79rem; font-variant-numeric: tabular-nums }
+.db-count { display: block; margin-top: 6px; text-align: right; font-size: .79rem; color: var(--pu-text-secondary); font-variant-numeric: tabular-nums }
 .db-choices { margin: 0; padding: 0; border: 0; container-type: inline-size }
 .db-choices legend { padding: 0; font-size: .9rem; font-weight: 520; letter-spacing: -.025em }
 .db-choices > div { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: clamp(6px,1.7cqw,14px); margin-top: 10px }
@@ -153,6 +152,7 @@
 #notifications .pu-channel-add, .db-delete { border-top: 1px solid var(--pu-line); padding-top: 16px; margin-top: 20px }
 #notifications ul { padding-top: 16px !important }
 .db-delete summary { color: var(--pu-status-danger) }
+.db-delete-hint { margin: 0 }
 .db-sessions { flex-wrap: wrap; margin-top: 20px }
 #account #your-data > p:last-of-type { margin-bottom: 0 }
 .db-passkeys { list-style: none; padding: 0; margin: 16px 0 0 }

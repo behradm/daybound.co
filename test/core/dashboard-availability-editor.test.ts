@@ -225,16 +225,29 @@ describe('scheduleForm weekly editor', () => {
     expect(two).not.toContain('clear both its times')
   })
 
-  it('labels the overrides box with the format above it and both forms in the placeholder', () => {
+  it('heads the overrides box with the format above it and both forms in the placeholder', () => {
     const html = scheduleForm({ ...chrome, schedule })
-    const label = html.indexOf('Date overrides — one per line')
+    const heading = html.indexOf('Date overrides</h2>')
     const hint = html.indexOf('<code>2026-12-31 10:00-14:00</code>')
-    const box = html.indexOf('<textarea id="overrides"')
-    expect(label).toBeGreaterThan(-1)
-    expect(hint).toBeGreaterThan(label)
+    const box = html.indexOf('<label for="overrides">Overrides, one per line</label>\n    <textarea id="overrides"')
+    expect(heading).toBeGreaterThan(-1)
+    expect(hint).toBeGreaterThan(heading)
     expect(box).toBeGreaterThan(hint)
     expect(html).toContain('placeholder="2026-12-24&#10;2026-12-31 10:00-14:00"')
     expect(html).toContain('placeholder="Start typing a city, e.g. Europe/Kyiv"')
+  })
+
+  it('lays the week out from Monday, each day with a timeline on one shared axis', () => {
+    const html = scheduleForm({ ...chrome, schedule })
+    expect([...html.matchAll(/class="pu-day-row" data-day="(\d)"/g)].map((m) => m[1])).toEqual(['1', '2', '3', '4', '5', '6', '0'])
+    expect(html.match(/<div class="sc-track" aria-hidden="true">/g)).toHaveLength(7)
+    expect(html).toContain('data-axis="360 1320"')
+    expect(html).toContain('<span style="left:0%">6:00</span>')
+  })
+
+  it('widens the timeline to hours typed outside the usual day', () => {
+    const html = scheduleForm({ ...chrome, schedule, weeklyDraft: draftWeek({ enabled: true, ranges: [{ start: '05:00', end: '23:59' }] }) })
+    expect(html).toContain('data-axis="240 1440"')
   })
 
   it('carries the on-behalf context strip when a team admin is editing', () => {
@@ -256,8 +269,26 @@ describe('schedulesPage', () => {
     expect(html).toContain('<option value="" selected>Default (Working hours)</option>')
     expect(html).toContain('<option value="sch_1">Working hours</option>')
     expect(html).not.toContain('(default)')
-    // Team events sit below the new-schedule form: the list, then creating, then tuning.
-    expect(html.indexOf('<h2>New schedule</h2>')).toBeLessThan(html.indexOf('aria-label="Team events"'))
+    // Creating sits at the top, beside the heading; team events come after the list.
+    expect(html.indexOf('action="/dashboard/availability/new"')).toBeLessThan(html.indexOf('<article'))
+    expect(html).not.toContain('id="schedule-name"')
+  })
+
+  it('draws each schedule as a week from Monday, with the hours in words beneath', () => {
+    const weekly = emptyWeek()
+    weekly[1] = [{ startMinute: 540, endMinute: 1020 }]
+    weekly[0] = [{ startMinute: 600, endMinute: 720 }]
+    const html = schedulesPage({ ...chrome, schedules: [{ ...schedule, weekly }] })
+    expect([...html.matchAll(/<li(?: class="is-off")?><span>(\w+)<\/span>/g)].map((m) => m[1])).toEqual([
+      'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun',
+    ])
+    // On the editor's 06:00–22:00 axis, so the hours sit in the day around them.
+    const lines = [0, 18.75, 37.5, 56.25, 75, 93.75].map((top) => `<s style="top:${top}%"></s>`).join('')
+    expect(html).toContain(`<li><span>Mon</span><div>${lines}<i style="top:18.75%;height:50%"><b>09:00–17:00</b></i></div></li>`)
+    expect(html).toContain(`<li class="is-off"><span>Tue</span><div>${lines}</div></li>`)
+    expect(html).toContain(`<li><span>Sun</span><div>${lines}<i style="top:25%;height:12.5%"><b>10:00–12:00</b></i></div></li>`)
+    expect(html).toContain('<a class="sc-glance" href="/dashboard/availability/sch_1" tabindex="-1" aria-hidden="true">')
+    expect(html).toMatch(/<p class="sc-caption"><svg[^]*?<\/svg>2 days\/week &middot; ~10h total &middot; America\/New_York<\/p>/)
   })
 
   it('badges provenance neutrally and shows the context strip on a member\'s page', () => {
@@ -265,5 +296,13 @@ describe('schedulesPage', () => {
     expect(html).toContain('<p class="pu-context-strip">Managing <b>Grace Hopper</b> · Support Crew · you are a team admin</p>')
     expect(html).toContain('<span class="pu-badge pu-badge-neutral" title="A team admin created this schedule on your behalf">set up by Alice Ivanova</span>')
     expect(html).toContain('<div class="pu-card-title">')
+  })
+
+  it('switches the default on for one schedule, fixed while it is the only one, and on for another by a click', () => {
+    const lone = schedulesPage({ ...chrome, schedules: [schedule] })
+    expect(lone).toMatch(/title="Your only schedule is the default">\s*<input class="pu-switch-input" type="checkbox" checked disabled>/)
+    const two = schedulesPage({ ...chrome, schedules: [schedule, evenings] })
+    expect(two).toMatch(/action="\/dashboard\/availability\/sch_2\/set-default">[^]*?<input class="pu-switch-input" type="checkbox" onchange="this.form.submit\(\)">/)
+    expect(two).not.toContain('pu-badge">Default')
   })
 })

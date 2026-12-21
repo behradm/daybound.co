@@ -217,7 +217,7 @@ function questionBuilder() {
   const add = find('[data-add]')
   function sync() {
     const lines = [...list.children].map((row, i) => {
-      row.querySelector('.ev-question-head span').textContent = i + 1
+      row.querySelector('.ev-question-head span span').textContent = i + 1
       row.querySelector('[data-remove]').setAttribute('aria-label', 'Remove question ' + (i + 1))
       const label = row.querySelector('[data-label]')
       const type = row.querySelector('[data-type]').value

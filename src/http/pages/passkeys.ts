@@ -86,7 +86,7 @@ export function passkeysSection(d: {
       ${csrf}
       <input type="hidden" name="response" value="">
       <label for="passkey-name">Name</label>
-      <input id="passkey-name" name="name" value="${escapeHtml(d.panel.defaultName)}" maxlength="${PASSKEY_NAME_MAX}" autocomplete="off">
+      <input id="passkey-name" name="name" placeholder=" " value="${escapeHtml(d.panel.defaultName)}" maxlength="${PASSKEY_NAME_MAX}" autocomplete="off">
       <div style="margin-top:.75rem"><button class="pu-btn" type="submit">Add a passkey</button></div>
       <p class="pu-err" role="alert" data-passkey-error hidden></p>
     </form>

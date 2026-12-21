@@ -50,6 +50,7 @@ import { HOME_INTRO_MAX, HOME_TITLE_MAX, type HomeSettings } from '../../core/do
 import { CHANNEL_EVENTS, type NotificationChannel } from '../../core/domain/chat-notify.js'
 import { guestsOf, meetingFor } from '../../core/domain/group-meeting.js'
 import { DIGEST_HOURS } from '../../core/domain/digest.js'
+import { EDITOR_HOURS, MONDAY_FIRST, axisPercent, hourTicks, weekAxis, windowSpan } from '../../core/domain/week-view.js'
 import type { ZoneTraffic } from '../../adapters/insights/zone-analytics.js'
 import { slotStateClassName } from '../../core/slot-state.js'
 import { slugify } from '../../core/domain/booking-service.js'
@@ -65,8 +66,11 @@ import { AVATAR_SHAPES, PROFILE_CARDS, PROFILE_DESCRIPTION_MAX } from '../../cor
 import { LOOK_MEDIA } from '../../core/domain/look-media.js'
 import { avatarHtml, businessCard, businessCardStyle, escapeHtml, hostsSentence, joinNames, logoHtml, shellFoot, shellHead } from './booking.js'
 import { HEADLINE_MAX, LOOK_PICKER_DEFAULTS, NOTE_MAX, lookLogoUrl, lookOf, lookVideoUrl, parseHexColor, type BookingLook, type LookFields } from '../../core/domain/booking-look.js'
-import { LOOK_CORNERS, LOOK_FONTS, LOOK_PRESETS, lookFont, lookPreset } from '../../core/domain/look-presets.js'
+import { LOOK_CORNERS, LOOK_FONTS, LOOK_PRESETS, lookArtCss, lookFont, lookPreset } from '../../core/domain/look-presets.js'
+import { eventThumb, type EventThumb } from '../../core/domain/event-thumb.js'
 import { lookTilesCss } from '../look-render.js'
+import { DEFAULT_INSIGHT_DAYS } from '../../core/domain/insights.js'
+import { insightsSection, type InsightsSectionData } from './insights.js'
 
 // ---------------------------------------------------------------------------
 // Chrome
@@ -75,29 +79,24 @@ import { lookTilesCss } from '../look-render.js'
 /** Form field carrying the double-submit token. Routes read the same name. */
 export const CSRF_FIELD = 'csrf'
 
-export type NavKey = 'events' | 'bookings' | 'polls' | 'insights' | 'availability' | 'teams' | 'connections' | 'keys' | 'settings' | 'admin'
+export type NavKey = 'events' | 'polls' | 'availability' | 'teams' | 'connections' | 'keys' | 'settings' | 'admin'
 
-const NAV: ReadonlyArray<{ group: string; links: { key: NavKey; href: string; label: string }[] }> = [
-  {
-    group: 'Workspace',
-    links: [
-      { key: 'events', href: '/dashboard', label: 'Overview' },
-      { key: 'bookings', href: '/dashboard/bookings', label: 'Bookings' },
-      { key: 'availability', href: '/dashboard/availability', label: 'Availability' },
-      { key: 'polls', href: '/dashboard/polls', label: 'Polls' },
-      { key: 'insights', href: '/dashboard/insights', label: 'Insights' },
-    ],
-  },
-  {
-    group: 'Manage',
-    links: [
-      { key: 'connections', href: '/dashboard/connections', label: 'Calendars' },
-      { key: 'teams', href: '/dashboard/teams', label: 'Teams' },
-      { key: 'keys', href: '/dashboard/api-keys', label: 'API keys' },
-      { key: 'settings', href: '/dashboard/settings', label: 'Settings' },
-      { key: 'admin', href: '/dashboard/admin', label: 'Admin' },
-    ],
-  },
+type NavLink = { key: NavKey; href: string; label: string }
+
+/** The top bar. Bookings and insights live on the overview. */
+const NAV: ReadonlyArray<NavLink> = [
+  { key: 'events', href: '/dashboard', label: 'Overview' },
+  { key: 'availability', href: '/dashboard/availability', label: 'Availability' },
+  { key: 'polls', href: '/dashboard/polls', label: 'Polls' },
+]
+
+/** Under the profile menu, each with its icon: the account and how it is wired up. */
+const ACCOUNT_NAV: ReadonlyArray<NavLink & { key: Exclude<NavKey, 'events'> }> = [
+  { key: 'connections', href: '/dashboard/connections', label: 'Calendars' },
+  { key: 'teams', href: '/dashboard/teams', label: 'Teams' },
+  { key: 'keys', href: '/dashboard/api-keys', label: 'API keys' },
+  { key: 'settings', href: '/dashboard/settings', label: 'Settings' },
+  { key: 'admin', href: '/dashboard/admin', label: 'Admin' },
 ]
 
 /** Common shape of every authenticated page. */
@@ -167,38 +166,38 @@ export function csrfField(csrf: string): string {
  */
 function shellTop(chrome: DashboardChrome, title: string, active: NavKey | null, overview = false): string {
   const { user, brandName } = chrome
-  const links = NAV.map(({ group, links }) => {
-    const items = links.filter((item) => item.key !== 'admin' || user.role === 'admin')
-      .map(({ key, href, label }) => {
-        const current = key === active ? ' aria-current="page"' : ''
-        return `<div class="db-destination"><a class="pu-nav-link" href="${href}"${current}>${label}</a>${appIcon(key, 19)}</div>`
-      }).join('\n')
-    return `<div class="db-group"><p>${group}</p>${items}</div>`
-  }).join('\n')
+  const current = (key: NavKey) => (key === active ? ' aria-current="page"' : '')
+  const links = NAV.map(({ key, href, label }) => `<a class="pu-nav-link" href="${href}"${current(key)}>${label}</a>`).join('\n      ')
+  const account = ACCOUNT_NAV.filter((item) => item.key !== 'admin' || user.role === 'admin')
+  const accountLinks = account
+    .map(({ key, href, label }) => `<a href="${href}"${current(key)}>${appIcon(key, 18)}${label}</a>`)
+    .join('\n        ')
+  const name = user.name.trim()
 
   return (
     shellHead({ title: `${title} · ${brandName}`, brandName, themeColor: '#faf9f6', dashboard: active === 'settings' ? 'settings' : true }) +
     `<a class="db-skip" href="#workspace">Skip to content</a>
 <header class="pu-dash-header">
-  <a class="db-brand" href="/dashboard"><img src="/daybound/mark.svg" width="29" height="27" alt="">${escapeHtml(brandName.toLowerCase())}</a>
-  <details class="db-toggle">
-    <summary aria-controls="db-rail"><span class="pu-sr">Dashboard menu</span>${appIcon('menu', 24)}${appIcon('close', 24)}</summary>
-  </details>
-  <div id="db-rail">
+  <div class="db-bar">
+    <a class="db-brand" href="/dashboard"><img src="/daybound/mark.svg" width="26" height="24" alt="">${escapeHtml(brandName.toLowerCase())}</a>
     <nav class="pu-nav" aria-label="Dashboard">
       ${links}
     </nav>
-    <div class="db-account">
-      <a href="/dashboard/settings">
-        ${avatarHtml({ key: user.avatarKey, name: user.name, size: 36, alt: '' })}
-        <span><strong>${escapeHtml(user.name.trim() || 'Your profile')}</strong>
-        <span class="pu-sr">Signed in as </span><span>${escapeHtml(user.email)}</span></span>
-      </a>
-      <form class="pu-dash-signout" method="post" action="/logout">
-        ${csrfField(chrome.csrf)}
-        <button type="submit" title="Sign out">${appIcon('logout')}<span class="pu-sr">Sign out</span></button>
-      </form>
-    </div>
+    <a class="db-personalise" href="/dashboard/personalise">${appIcon('brush', 17)}<span>Personalise</span></a>
+    <details class="db-me${account.some((item) => item.key === active) ? ' db-me-here' : ''}">
+      <summary>
+        ${avatarHtml({ key: user.avatarKey, name: user.name, size: 32, alt: '' })}
+        <span class="pu-sr">${name ? `Account menu for ${escapeHtml(name)}` : 'Account menu'}</span><span class="db-me-name" aria-hidden="true">${escapeHtml(name.split(/\s+/)[0] || 'Account')}</span>${appIcon('next', 14)}
+      </summary>
+      <div class="db-me-menu">
+        <p class="db-me-who"><strong>${escapeHtml(name || 'Your profile')}</strong><span><span class="pu-sr">Signed in as </span>${escapeHtml(user.email)}</span></p>
+        ${accountLinks}
+        <form class="pu-dash-signout" method="post" action="/logout">
+          ${csrfField(chrome.csrf)}
+          <button type="submit">${appIcon('logout', 18)}Sign out</button>
+        </form>
+      </div>
+    </details>
   </div>
 </header>
 <div class="db-page${overview ? ' db-overview' : ''}">
@@ -390,10 +389,13 @@ function providerLabel(p: CalendarProviderName): string {
 // Home — event types and what is coming up
 // ---------------------------------------------------------------------------
 
-export interface UpcomingBooking {
-  booking: Booking
-  /** Resolved by the route; a deleted event type leaves the id as the label. */
-  eventTitle: string
+/** One page of the overview's bookings, in one of the three views. */
+export interface OverviewBookings {
+  view: BookingListView
+  rows: BookingListRow[]
+  page: number
+  /** There is a page after this one. */
+  more: boolean
 }
 
 /**
@@ -420,7 +422,8 @@ export interface DashboardHomeData extends DashboardChrome {
   /** Render the heading and timezone at the instant used to select bookings. */
   now?: number
   eventTypes: EventTypeListItem[]
-  upcomingBookings: UpcomingBooking[]
+  bookings: OverviewBookings
+  insights: Omit<InsightsSectionData, 'href' | 'isAdmin'>
   /** Public origin, so the copyable URL is the one a guest would receive. */
   baseUrl: string
   notice?: string
@@ -444,49 +447,43 @@ export function dashboardHome(d: DashboardHomeData): string {
     { kind: 'user', user: d.user },
     d.eventTypes.map((row) => row.eventType),
   ).length > 0
+  const thumb = eventThumb(lookOf(d.user))
+  const art = thumb.backdrop?.kind === 'art'
+    ? `<style>${lookArtCss(thumb.backdrop.preset, '.db-thumb-art')}.db-thumb-art{--k:${thumb.backdrop.preset.art.tileK * 1.6}px}</style>`
+    : ''
   const events = d.eventTypes.length === 0
     ? setupChecklist(d)
-    : `<div class="db-section-heading">
-      <h2>Event types</h2>
+    : `<section class="db-box" aria-labelledby="events-h">
+    <div class="db-section-heading">
+      <h2 id="events-h">Event types</h2>
       <a class="pu-btn" href="/dashboard/event-types/new">${appIcon('plus')}New event type</a>
     </div>
-    <div class="db-event-list">${d.eventTypes.map((item, index) => eventTypeCard(d, item, index)).join('\n')}</div>`
+    ${art}<div class="db-event-list">${d.eventTypes.map((item, index) => eventTypeCard(d, item, index, thumb)).join('\n')}</div>
+  </section>`
 
-  const formatSlot = bookingFormatter(d.user.tz, 'short')
-  const upcoming = d.upcomingBookings.length === 0
-    ? `<div class="db-clear">${appIcon('bookings', 27)}<strong>Nothing booked yet.</strong>
-        <span>New bookings will appear here.</span></div>`
-    : `<ul class="pu-upcoming">${d.upcomingBookings.map((u) => upcomingRow(u, formatSlot)).join('\n')}</ul>`
+  const href = (change: Partial<OverviewState>, anchor: string) => overviewHref(overviewState(d), change, anchor)
+  const showInsights = d.eventTypes.length > 0 || d.user.role === 'admin'
 
   return (
     shellTop(d, 'Dashboard', 'events', true) +
     (d.notice ? notice(d.notice) : '') +
-    `<div class="db-welcome">
-    <p>${escapeHtml(date)}</p>
-    <h1>${firstName ? `Hello, ${escapeHtml(firstName)}.` : 'Welcome.'}</h1>
+    `<div class="db-hello">
+    <div>
+      <p>${escapeHtml(date)}<span class="db-zone" title="Times in ${escapeHtml(d.user.tz)}">${appIcon('globe', 15)}${escapeHtml(d.user.tz)} (${escapeHtml(offsetLabel(now, d.user.tz))})</span></p>
+      <h1>${firstName ? `Hello, ${escapeHtml(firstName)}.` : 'Welcome.'}</h1>
+    </div>
     ${published ? `<div class="db-profile">
       <a href="${escapeHtml(profile)}" target="_blank" rel="noopener" title="Open your booking page">${escapeHtml(profile.replace(/^https?:\/\//i, ''))} ${appIcon('preview', 15)}</a>
       ${quickCopy(profile, 'your booking page')}
-    </div>` : `<a class="db-customize" href="/dashboard/settings#appearance">Personalise your booking page ${appIcon('next', 14)}</a>`}
+    </div>` : ''}
   </div>
   <div class="db-columns">
-    <section aria-label="Event types">
-      ${events}
-      <div class="db-tools">
-        ${published ? `<span>${appIcon('brush')}<a href="/dashboard/settings#appearance">Personalise your page</a></span>` : ''}
-        <span>${appIcon('embed')}<a href="/dashboard/embed">Embed all on your website</a></span>
-      </div>
-    </section>
-    <section class="db-agenda" aria-label="Upcoming bookings">
-      <div class="db-section-heading">
-        <h2>Upcoming</h2>
-        <a href="/dashboard/bookings">See all</a>
-      </div>
-      ${upcoming}
-      <p class="db-zone" title="Times in ${escapeHtml(d.user.tz)}">${appIcon('globe', 15)}
-        ${escapeHtml(d.user.tz)} (${escapeHtml(offsetLabel(now, d.user.tz))})</p>
-    </section>
+    ${events}
+    ${agenda(d, href)}
   </div>` +
+    (showInsights
+      ? insightsSection({ ...d.insights, isAdmin: d.user.role === 'admin', href: (change) => href(change, 'insights') })
+      : '') +
     shellBottom(d.brandName)
   )
 }
@@ -542,7 +539,7 @@ function setupChecklist(d: DashboardHomeData): string {
       </li>`,
     )
     .join('\n      ')
-  return `<section class="pu-card" aria-labelledby="setup-title">
+  return `<section class="db-box" aria-labelledby="setup-title">
   <div class="db-setup-heading">
     <h2 id="setup-title">Get set up</h2>
     <span class="pu-muted">${steps.filter((step) => step.done).length} of ${steps.length} complete</span>
@@ -605,12 +602,41 @@ function quickCopy(url: string, label: string): string {
 
 const COVERS = ['ribbon', 'tide', 'solar', 'prism', 'grove'] as const
 
-function eventTypeCard(d: DashboardHomeData, item: EventTypeListItem, index: number): string {
+/**
+ * The meeting's booking page in miniature: the host's background behind a
+ * small card, as a guest first sees it. A team's meeting wears the team's
+ * look, which the overview does not load, so it gets one of the prints.
+ */
+function eventThumbnail(d: DashboardHomeData, item: EventTypeListItem, index: number, thumb: EventThumb): string {
+  const et = item.eventType
+  const own = et.ownerTeamId ? null : thumb.backdrop
+  const backdrop = !own
+    ? `<div class="db-thumb-bg" style="background-image:url(/daybound/${COVERS[index % COVERS.length]}.svg)"></div>`
+    : own.kind === 'art'
+      ? '<div class="db-thumb-bg db-thumb-art"><i></i><i></i><i></i></div>'
+      : own.kind === 'image'
+        ? `<div class="db-thumb-bg" style="background-image:url(&quot;${escapeHtml(own.url)}&quot;)"></div>`
+        : `<div class="db-thumb-bg" style="background:${own.colour}"></div>`
+  const colours = own ? thumb : eventThumb(null)
+  const logo = lookLogoUrl(d.user.bookingLogoKey)
+  const mark = et.logoKey
+    ? logoHtml({ key: et.logoKey, shape: et.logoShape, name: et.title, size: 26, alt: '' })
+    : logo && !et.ownerTeamId
+      ? `<img class="db-mini-logo" src="${logo}" alt="" height="26">`
+      : avatarHtml({ key: d.user.avatarKey, name: d.user.name, size: 26, alt: '' })
+  const who = item.teamName ?? (d.user.company || d.user.name)
+  return `<div class="db-thumb" aria-hidden="true">
+    ${backdrop}
+    <div class="db-mini" style="--mini-card:${colours.card};--mini-ink:${colours.ink};--mini-soft:${colours.soft};--mini-accent:${colours.accent}">
+      <div class="db-mini-head">${mark}<p>${who ? `<span>${escapeHtml(who)}</span>` : ''}<b>${escapeHtml(et.title)}</b></p></div>
+      <p class="db-mini-days"><i></i><i class="on"></i><i></i><i></i><i></i></p>
+    </div>
+  </div>`
+}
+
+function eventTypeCard(d: DashboardHomeData, item: EventTypeListItem, index: number, thumb: EventThumb): string {
   const et = item.eventType
   const name = escapeHtml(et.title)
-  const logo = et.logoKey
-    ? logoHtml({ key: et.logoKey, shape: et.logoShape, name: et.title, size: 48, alt: '' })
-    : `<img class="db-print" width="56" height="56" src="/daybound/${COVERS[index % COVERS.length]}.svg" alt="">`
   const url = `${trimSlash(d.baseUrl)}/${encodeURIComponent(item.ownerSlug)}/${encodeURIComponent(et.slug)}`
   const editor = `/dashboard/event-types/${encodeURIComponent(et.id)}`
   const edit = item.canEdit === false
@@ -618,15 +644,19 @@ function eventTypeCard(d: DashboardHomeData, item: EventTypeListItem, index: num
     : `<a href="${editor}">Edit</a><a href="${editor}/embed">Embed</a>`
   const title = item.canEdit === false ? name : `<a href="${editor}" title="Edit ${name}">${name}</a>`
   const location = et.locationType === 'custom_link' ? 'Online' : locationLabel(et)
-  const teamDetails = item.teamName && item.teamName !== location
-    ? `${item.teamName} · ${schedulingLabel(et)}`
-    : schedulingLabel(et)
-  const team = item.teamName ? `<li>${escapeHtml(teamDetails)}</li>` : ''
-  return `<article class="pu-card pu-et-card">
-  <div class="db-cover">${logo}</div>
-  <div class="pu-et-head">
+  const counted = d.insights.report.rows.find((row) => row.eventType.id === et.id)
+  const tags = [
+    `${et.durationMinutes} min`,
+    location,
+    ...(item.teamName ? [item.teamName !== location ? `${item.teamName} · ${schedulingLabel(et)}` : schedulingLabel(et)] : []),
+    ...(counted ? [`${counted.booked} booked in ${d.insights.report.period.days} days`] : []),
+  ]
+  return `<article class="db-et">
+  ${eventThumbnail(d, item, index, thumb)}
+  <div class="db-et-body">
+  <div class="db-et-head">
     <h3>${title}${et.active ? '' : '<span class="db-hidden">Hidden</span>'}</h3>
-    <div class="pu-et-actions">
+    <div class="db-et-actions">
       ${et.active ? quickCopy(url, et.title) : ''}
       <details class="db-more" name="event-actions">
         <summary title="Event options">${appIcon('more', 20)}<span class="pu-sr">Options for ${name}</span></summary>
@@ -638,18 +668,17 @@ function eventTypeCard(d: DashboardHomeData, item: EventTypeListItem, index: num
       </details>
     </div>
   </div>
-  <ul class="pu-meta pu-et-meta">
-    <li>${et.durationMinutes} min</li><li>${escapeHtml(location)}</li>${team}
-  </ul>
+  <ul class="db-tags">${tags.map((tag) => `<li>${escapeHtml(tag)}</li>`).join('')}</ul>
+  </div>
 </article>`
 }
 
 // Reuse formatters across a host's list. Dates and start times must cross
 // midnight together, especially if the guest booked from a different zone.
-function bookingFormatter(timeZone: string, weekday: 'short' | 'long') {
+function bookingFormatter(timeZone: string) {
   const month = new Intl.DateTimeFormat('en-US', { timeZone, month: 'short' })
   const day = new Intl.DateTimeFormat('en-US', { timeZone, day: 'numeric' })
-  const week = new Intl.DateTimeFormat('en-US', { timeZone, weekday })
+  const week = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' })
   const clock = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' })
   return (ts: number) => ({
     date: `<time class="db-date" datetime="${new Date(ts).toISOString()}"><span>${escapeHtml(month.format(ts))}</span>${escapeHtml(day.format(ts))}</time>`,
@@ -658,15 +687,78 @@ function bookingFormatter(timeZone: string, weekday: 'short' | 'long') {
   })
 }
 
-function upcomingRow(u: UpcomingBooking, formatSlot: ReturnType<typeof bookingFormatter>): string {
-  const b = u.booking
+/** What the overview's address carries: the bookings view and page, the insights period and scope. */
+interface OverviewState {
+  view: BookingListView
+  page: number
+  days: number
+  scope: 'mine' | 'instance'
+}
+
+function overviewState(d: DashboardHomeData): OverviewState {
+  return { view: d.bookings.view, page: d.bookings.page, days: d.insights.report.period.days, scope: d.insights.scope }
+}
+
+/** The overview with one choice changed and the rest kept; defaults stay out of the address. */
+function overviewHref(state: OverviewState, change: Partial<OverviewState>, anchor: string): string {
+  const next = { ...state, ...change }
+  const query = new URLSearchParams()
+  if (next.view !== 'upcoming') query.set('view', next.view)
+  if (next.page > 1) query.set('page', String(next.page))
+  if (next.days !== DEFAULT_INSIGHT_DAYS) query.set('days', String(next.days))
+  if (next.scope !== 'mine') query.set('scope', next.scope)
+  const search = query.toString()
+  return escapeHtml(`/dashboard${search ? `?${search}` : ''}#${anchor}`)
+}
+
+const BOOKING_VIEWS: ReadonlyArray<{ key: BookingListView; label: string; empty: string; hint: string }> = [
+  { key: 'upcoming', label: 'Upcoming', empty: 'Nothing booked yet.', hint: 'New bookings will appear here.' },
+  { key: 'past', label: 'Past', empty: 'No meetings have happened yet.', hint: 'Meetings move here once they are over.' },
+  { key: 'cancelled', label: 'Cancelled', empty: 'Nothing has been cancelled.', hint: 'Cancelled bookings will appear here.' },
+]
+
+/**
+ * Every booking the signed-in host attends, one view and one page at a time.
+ * Tabs and pages are links, so the list works without scripts and each view
+ * has an address.
+ */
+function agenda(d: DashboardHomeData, href: (change: Partial<OverviewState>, anchor: string) => string): string {
+  const { view, rows, page, more } = d.bookings
+  const active = BOOKING_VIEWS.find((v) => v.key === view) ?? BOOKING_VIEWS[0]!
+  const tabs = BOOKING_VIEWS.map((v) => {
+    const current = v.key === view ? ' aria-current="page"' : ''
+    return `<a href="${href({ view: v.key, page: 1 }, 'bookings')}"${current}>${v.label}</a>`
+  }).join('')
+  const formatSlot = bookingFormatter(d.user.tz)
+  const list = rows.length === 0
+    ? `<div class="db-clear">${appIcon('bookings', 27)}<strong>${escapeHtml(active.empty)}</strong>
+        <span>${escapeHtml(active.hint)}</span></div>`
+    : `<ul class="pu-upcoming">${rows.map((row) => agendaRow(row, formatSlot)).join('\n')}</ul>`
+  const pages = page > 1 || more
+    ? `<nav class="db-pages" aria-label="Pages of ${active.label.toLowerCase()} bookings">
+        ${page > 1 ? `<a rel="prev" href="${href({ page: page - 1 }, 'bookings')}">${appIcon('next', 14)}Previous</a>` : '<span></span>'}
+        <span>Page ${page}</span>
+        ${more ? `<a rel="next" href="${href({ page: page + 1 }, 'bookings')}">Next${appIcon('next', 14)}</a>` : '<span></span>'}
+      </nav>`
+    : ''
+  return `<section class="db-box db-agenda" id="bookings" aria-labelledby="bookings-h">
+      <h2 class="pu-sr" id="bookings-h">Bookings</h2>
+      <nav class="db-section-heading db-views" aria-label="Bookings">${tabs}</nav>
+      ${list}
+      ${pages}
+    </section>`
+}
+
+function agendaRow(row: BookingListRow, formatSlot: ReturnType<typeof bookingFormatter>): string {
+  const b = row.booking
   const when = formatSlot(b.startUtc)
+  const coHosts = row.coHostNames.length > 0 ? ` · with ${escapeHtml(joinNames(row.coHostNames))}` : ''
   return `<li>
     <a class="pu-booking-link" href="/dashboard/bookings/${encodeURIComponent(b.id)}">
       ${when.date}
       <span class="db-appointment">
         <strong>${escapeHtml(b.guestName)}</strong>
-        <span>${when.weekday}, ${when.time} · ${escapeHtml(u.eventTitle)}</span>
+        <span>${when.weekday}, ${when.time} · ${escapeHtml(row.eventTitle)}${coHosts}</span>
         <span class="pu-sr">${escapeHtml(b.guestEmail)}</span>
       </span>${appIcon('next', 16)}
     </a>
@@ -866,10 +958,10 @@ export function eventTypeForm(d: EventTypeFormData): string {
   const openOnError = (...ids: string[]): string => ids.some((id) => errors[id]) ? ' open' : ''
   const feedback = (id: string) => describedBy(id, errors) + autofocusAttr(id, errors)
   const numberField = (
-    id: string, label: string, help: string, attrs: string, value: number | null | undefined, unit = 'min',
+    id: string, label: string, help: string, attrs: string, value: number | null | undefined, unit = 'min', placeholder = ' ',
   ): string => `<div class="ev-number">
         <label for="${id}">${label}</label>
-        <input id="${id}" name="${id}" type="number" ${attrs}
+        <input id="${id}" name="${id}" type="number" ${attrs} placeholder="${placeholder}"
                value="${escapeHtml(String(value ?? ''))}"${feedback(id)}>
         ${fieldError(id, errors)}
         <span aria-hidden="true">${unit}</span>
@@ -910,7 +1002,7 @@ export function eventTypeForm(d: EventTypeFormData): string {
         <details class="ev-url"${openOnError('slug')}>
           <summary>${appIcon('connections', 15)}<span data-url>Booking link</span><span class="ev-underline">Edit</span><span class="ev-underline">Done</span></summary>
           <label for="slug">Custom link ending</label>
-          <input id="slug" name="slug" maxlength="60" pattern="[a-z0-9\\-]+" autocapitalize="off" spellcheck="false"
+          <input id="slug" name="slug" maxlength="60" pattern="[a-z0-9\\-]+" autocapitalize="off" spellcheck="false" placeholder=" "
                  value="${escapeHtml(et?.slug ?? '')}"${feedback('slug')}>
           ${fieldError('slug', errors)}
           <p class="pu-help"><span data-address>Booked at <code>/${escapeHtml(prefix)}/${slugPreview}</code>.</span>
@@ -933,13 +1025,13 @@ export function eventTypeForm(d: EventTypeFormData): string {
         ${fieldError('locationType', errors)}
         <div class="pu-loc-wrap">
           <label for="locationValue">Location details</label>
-          <input id="locationValue" name="locationValue" maxlength="500" value="${escapeHtml(et?.locationValue ?? '')}"${feedback('locationValue')}>
+          <input id="locationValue" name="locationValue" maxlength="500" placeholder=" " value="${escapeHtml(et?.locationValue ?? '')}"${feedback('locationValue')}>
           ${fieldError('locationValue', errors)}
           <noscript><p class="pu-help">Enter your meeting URL, phone number or address.</p></noscript>
         </div>
       </fieldset>
       <div>
-        <label for="description">Description <span class="ev-optional">Optional</span></label>
+        <label for="description">Description <span class="db-optional">Optional</span></label>
         <textarea id="description" name="description" rows="3" maxlength="2000" placeholder="What should guests expect?"${feedback('description')}>${escapeHtml(et?.description ?? '')}</textarea>
         ${fieldError('description', errors)}
       </div>
@@ -965,7 +1057,7 @@ export function eventTypeForm(d: EventTypeFormData): string {
               ${numberField('bufferBeforeMinutes', 'Buffer before', 'Time for preparation.', 'min="0" max="240" step="5"', et?.bufferBeforeMinutes ?? 0)}
               ${numberField('bufferAfterMinutes', 'Buffer after', 'Time to wrap up.', 'min="0" max="240" step="5"', et?.bufferAfterMinutes ?? 0)}
               ${numberField('slotIntervalMinutes', 'Start times every', 'Leave blank to match duration.', 'min="5" max="1440" step="5"', et?.slotIntervalMinutes)}
-              ${numberField('maxPerDay', 'Daily limit', 'Maximum bookings per host.', 'min="1" max="100" placeholder="Unlimited"', et?.maxPerDay, '')}
+              ${numberField('maxPerDay', 'Daily limit', 'Maximum bookings per host.', 'min="1" max="100"', et?.maxPerDay, '', 'Unlimited')}
             </div>
             <p class="ev-example" data-example hidden></p>
           </fieldset>
@@ -989,18 +1081,18 @@ export function eventTypeForm(d: EventTypeFormData): string {
               <template>
                 <div class="ev-question">
                   <div class="ev-question-head">
-                    <label>Question <span></span><input data-label required maxlength="200" placeholder="What company are you with?"></label>
+                    <label><span>Question <span></span></span><input data-label required maxlength="200" placeholder="What company are you with?"></label>
                     <button type="button" data-remove title="Remove question">${appIcon('close')}</button>
                   </div>
                   <div class="ev-answer">
-                    <label>Answer type<select data-type>
+                    <label><span>Answer type</span><select data-type>
                       <option value="text">Short answer</option>
                       <option value="textarea">Long answer</option>
                       <option value="select">Dropdown</option>
                     </select></label>
                     <label><input type="checkbox" data-required> Required</label>
                   </div>
-                  <label data-choices hidden>Choices, separated by commas<input placeholder="Sales, Support, Other"></label>
+                  <label data-choices hidden><span>Choices, separated by commas</span><input placeholder="Sales, Support, Other"></label>
                 </div>
               </template>
             </div>
@@ -1360,6 +1452,36 @@ function scheduleSummary(s: Schedule): string {
   return `${activeDays} day${activeDays === 1 ? '' : 's'}/week &middot; ~${hours}h total &middot; ${escapeHtml(s.timezone)}`
 }
 
+function hourLabel(minute: number): string {
+  return `${minute / 60}:00`
+}
+
+/**
+ * A schedule's week as a small calendar, Monday first. The chart is a mouse
+ * shortcut to the editor, hidden from assistive tech: the caption under it
+ * says the same in words, and the card's Edit button is the keyboard path.
+ */
+function weekGlance(s: Schedule, href: string): string {
+  const axis = weekAxis(s.weekly, EDITOR_HOURS)
+  const ticks = hourTicks(axis, 6).map((m) => ({ top: axisPercent(axis, m), label: hourLabel(m) }))
+  const hours = ticks.map((t) => `<li style="top:${t.top}%">${t.label}</li>`).join('')
+  const lines = ticks.map((t) => `<s style="top:${t.top}%"></s>`).join('')
+  const days = MONDAY_FIRST.map((day) => {
+    const windows = s.weekly[day]!
+    const blocks = windows
+      .map((w) => {
+        const { offset, size } = windowSpan(axis, w)
+        return `<i style="top:${offset}%;height:${size}%"><b>${minutesToTime(w.startMinute)}–${minutesToTime(w.endMinute)}</b></i>`
+      })
+      .join('')
+    return `<li${windows.length === 0 ? ' class="is-off"' : ''}><span>${SHORT_DAYS[day]}</span><div>${lines}${blocks}</div></li>`
+  }).join('')
+  return `<a class="sc-glance" href="${href}" tabindex="-1" aria-hidden="true">
+    <ol class="sc-glance-hours">${hours}</ol>
+    <ol class="sc-glance-days">${days}</ol>
+  </a>`
+}
+
 /**
  * Whose schedules a page is about. Absent = the signed-in user's own. Set
  * when a team admin is on a member's availability page (core/domain/teams.ts):
@@ -1391,8 +1513,6 @@ export interface SchedulesPageData extends DashboardChrome {
    * renders as "a team admin".
    */
   creatorNames?: Record<string, string>
-  /** Echo of a failed "new schedule" submit. */
-  nameValue?: string
   errors?: Record<string, string>
   notice?: string
 }
@@ -1433,31 +1553,39 @@ export function schedulesPage(d: SchedulesPageData): string {
       // offered at all: an admin sets availability up, the member decides
       // what of theirs goes away.
       const canDelete = !d.scope && !s.isDefault && d.schedules.length > 1
-      return `<article class="pu-card">
-  <div class="pu-card-title">
-    <h2>${escapeHtml(s.name)}</h2>${s.isDefault ? '<span class="pu-badge">Default</span>' : ''}${setUpByBadge(s, subject.id, d.creatorNames)}
-    <a href="${base}/${id}" class="pu-btn pu-btn-ghost pu-card-title-action" style="padding:.3rem .6rem;font-size:.8125rem;margin-left:auto">Edit</a>
-  </div>
-  <p class="pu-muted" style="font-size:.8125rem;margin:.5rem 0 0">${scheduleSummary(s)}</p>
-  ${fieldError(`schedule-${s.id}`, errors)}
-  <div style="display:flex;gap:.5rem;margin-top:.75rem;flex-wrap:wrap">
-    <form method="post" action="${base}/${id}/duplicate" style="margin:0">
+      const track = '<span class="pu-switch-track" aria-hidden="true"><span class="pu-switch-thumb"></span></span>'
+      // The default can only be handed on, never switched off: there is always one.
+      const defaultSwitch = s.isDefault
+        ? `<label class="pu-switch sc-default" title="${d.schedules.length === 1 ? 'Your only schedule is the default' : 'Switch on another schedule to make it the default'}">
+      <input class="pu-switch-input" type="checkbox" checked disabled>${track}Default</label>`
+        : `<form method="post" action="${base}/${id}/set-default">
       ${csrfField(d.csrf)}
-      <button class="pu-btn pu-btn-ghost" type="submit" style="padding:.3rem .6rem;font-size:.8125rem">Duplicate</button>
-    </form>
-    ${
-      s.isDefault
-        ? ''
-        : `<form method="post" action="${base}/${id}/set-default" style="margin:0">
-      ${csrfField(d.csrf)}
-      <button class="pu-btn pu-btn-ghost" type="submit" style="padding:.3rem .6rem;font-size:.8125rem">Set as default</button>
+      <label class="pu-switch sc-default"><input class="pu-switch-input" type="checkbox" onchange="this.form.submit()">${track}Default</label>
+      <noscript><button class="pu-btn pu-btn-ghost" type="submit">Set as default</button></noscript>
     </form>`
-    }
+      return `<article class="pu-card sc-card">
+  <div class="sc-card-head">
+    <div class="pu-card-title">
+      <h2>${escapeHtml(s.name)}</h2>${setUpByBadge(s, subject.id, d.creatorNames)}
+      <p class="sc-caption">${appIcon('availability', 15)}${weeklyHoursSummary(s)}</p>
+    </div>
+    <div class="sc-card-actions">
+      <a href="${base}/${id}" class="pu-btn pu-btn-ghost">${appIcon('edit', 15)}Edit</a>
+      <form method="post" action="${base}/${id}/duplicate">
+        ${csrfField(d.csrf)}
+        <button class="pu-btn pu-btn-ghost" type="submit">${appIcon('copy', 15)}Duplicate</button>
+      </form>
+    </div>
+  </div>
+  ${weekGlance(s, `${base}/${id}`)}
+  ${fieldError(`schedule-${s.id}`, errors)}
+  <div class="sc-card-foot">
+    ${defaultSwitch}
     ${
       canDelete
-        ? `<form method="post" action="${base}/${id}/delete" style="margin:0">
+        ? `<form method="post" action="${base}/${id}/delete">
       ${csrfField(d.csrf)}
-      <button class="pu-btn pu-btn-ghost" type="submit" style="padding:.3rem .6rem;font-size:.8125rem">Delete</button>
+      <button class="pu-btn pu-btn-ghost" type="submit">Delete</button>
     </form>`
         : ''
     }
@@ -1472,9 +1600,7 @@ export function schedulesPage(d: SchedulesPageData): string {
   ${contextStrip(d.scope)}
   <p class="pu-muted">${escapeHtml(subject.name || subject.slug)} sees every schedule here on their own Availability page,
     marked with who set it up, and can change it at any time.</p>`
-    : `<h1>Availability</h1>
-  <p class="pu-muted">Each of your event types draws its hours from one of these schedules &mdash;
-    assign a specific one from the event type's own edit page, or leave it on the default.</p>`
+    : `<h1>Availability</h1>`
 
   // The follow-the-default option says WHICH schedule that is right now, so
   // a host with three schedules does not have to scroll up to check. The
@@ -1517,22 +1643,18 @@ export function schedulesPage(d: SchedulesPageData): string {
 
   return (
     shellTop(d, d.scope ? `${subject.name || subject.slug} · Availability` : 'Availability', d.scope ? 'teams' : 'availability') +
+    '<link rel="stylesheet" href="/daybound/schedule.css">' +
     (d.notice ? notice(d.notice) : '') +
     `<section aria-label="Availability schedules">
-  ${heading}
+  <div class="sc-page-head">
+    <div>${heading}</div>
+    <form method="post" action="${base}/new" title="Starts as a copy of ${whose} default schedule's hours">
+      ${csrfField(d.csrf)}
+      <button class="pu-btn" type="submit">${appIcon('plus', 17)}New schedule</button>
+    </form>
+  </div>
   ${d.scope ? '' : utcDefaultCallout(d.schedules, base)}
-  <div style="display:grid;gap:1rem">${cards}</div>
-  <form class="pu-card" method="post" action="${base}/new" style="margin-top:1.5rem">
-    ${csrfField(d.csrf)}
-    <h2>New schedule</h2>
-    <label for="schedule-name">Name</label>
-    <input id="schedule-name" name="name" required aria-required="true" maxlength="120"
-           placeholder="Evenings" value="${escapeHtml(d.nameValue ?? '')}"${describedBy('schedule-name', errors)}>
-    ${fieldError('schedule-name', errors)}
-    <p class="pu-muted" style="font-size:.8125rem;margin:.25rem 0 0">
-      Starts as a copy of ${whose} default schedule's hours &mdash; edit it after creating.</p>
-    <div style="margin-top:1.25rem"><button class="pu-btn" type="submit">Create schedule</button></div>
-  </form>
+  <div class="sc-cards">${cards}</div>
   ${teamEvents}
 </section>` +
     shellBottom(d.brandName)
@@ -1589,12 +1711,17 @@ export function scheduleForm(d: ScheduleFormData): string {
   const subjectName = d.scope ? d.scope.subject.name || d.scope.subject.slug : ''
   const banner = d.scope ? contextStrip(d.scope) : ''
   const draft = d.weeklyDraft ?? weeklyDraftFromSchedule(d.schedule.weekly)
-  const rows = DAY_NAMES.map((name, index) => dayRow(index, name, draft[index]!, errors)).join('\n    ')
+  const axis = weekAxis(parseWeeklyDraft(draft).weekly, EDITOR_HOURS)
+  const ticks = hourTicks(axis, 9).map((m) => ({ at: axisPercent(axis, m), label: hourLabel(m) }))
+  const gridLines = ticks.map((t) => `<i style="left:${t.at}%"></i>`).join('')
+  const rows = MONDAY_FIRST.map((index) => dayRow(index, DAY_NAMES[index]!, draft[index]!, errors, gridLines)).join('\n    ')
 
   const zones = [...new Set([d.schedule.timezone, ...COMMON_ZONES])]
 
   return (
     shellTop(d, `${d.schedule.name} · Availability`, d.scope ? 'teams' : 'availability') +
+    `<link rel="stylesheet" href="/daybound/schedule.css">
+<script type="module" src="/daybound/schedule.js"></script>` +
     (d.notice ? notice(d.notice) : '') +
     `<p><a href="${base}" class="pu-muted">&larr; ${d.scope ? `${escapeHtml(subjectName)}&rsquo;s schedules` : 'All schedules'}</a></p>
 <section class="pu-card" aria-label="Edit schedule">
@@ -1603,7 +1730,7 @@ export function scheduleForm(d: ScheduleFormData): string {
   <form method="post" action="${base}/${id}">
     ${csrfField(d.csrf)}
     <!-- Implicit submission (pressing Enter in any field) activates the FIRST
-         submit button in tree order — without this, that would be Sunday's
+         submit button in tree order — without this, that would be Monday's
          "+ Add range" button, silently appending an empty row instead of
          saving. formnovalidate matches the real Save button below: every
          field is validated server-side with fieldError output regardless. -->
@@ -1614,26 +1741,30 @@ export function scheduleForm(d: ScheduleFormData): string {
            value="${escapeHtml(d.nameValue ?? d.schedule.name)}"${describedBy('schedule-name', errors)}>
     ${fieldError('schedule-name', errors)}
 
-    <label for="timezone" style="margin-top:1rem">Timezone</label>
+    <label for="timezone">Timezone</label>
     <input id="timezone" name="timezone" list="pu-zones" required aria-required="true" class="pu-tz-input"
            placeholder="Start typing a city, e.g. Europe/Kyiv" autocomplete="off"
            value="${escapeHtml(d.schedule.timezone)}"${describedBy('timezone', errors)}>
+    ${fieldError('timezone', errors)}
+    <p class="pu-muted sc-note sc-zone-note">
+      ${d.scope ? 'The' : 'Your'} weekly hours below are read in this zone, so they follow ${d.scope ? 'the host' : 'you'} through daylight saving.</p>
     <datalist id="pu-zones">
       ${zones.map((z) => `<option value="${escapeHtml(z)}"></option>`).join('\n      ')}
     </datalist>
-    <p class="pu-muted" style="font-size:.8125rem;margin:.25rem 0 0">
-      ${d.scope ? 'The' : 'Your'} weekly hours below are read in this zone, so they follow ${d.scope ? 'the host' : 'you'} through daylight saving.</p>
-    ${fieldError('timezone', errors)}
 
-    <h2 style="margin-top:1.5rem">Weekly hours</h2>
-    <p class="pu-muted" style="font-size:.8125rem">
-      Turn a day on and set one or more ranges — add a second for a lunch break.</p>
-    <div class="pu-week-editor">${rows}</div>
+    <h2 class="sc-title">Weekly hours</h2>
+    <div class="pu-week-editor sc-week" data-axis="${axis.startMinute} ${axis.endMinute}" data-max="${MAX_RANGES_PER_DAY}">
+      <div class="sc-head"><p class="pu-muted" data-live-hint="Drag along a day to add hours. Drag a bar or its edges to change them, or click it to type exact times.">
+        Turn a day on and set one or more ranges — add a second for a lunch break.</p></div>
+      <div class="sc-hours" aria-hidden="true"><div>${ticks.map((t) => `<span style="left:${t.at}%">${t.label}</span>`).join('')}</div></div>
+      ${rows}
+    </div>
 
-    <label for="overrides" style="margin-top:1.5rem;font-family:var(--pu-font-display);font-size:1.125rem">Date overrides — one per line</label>
-    <p class="pu-muted" style="font-size:.8125rem;margin:0 0 .4rem">
+    <h2 class="sc-title">Date overrides</h2>
+    <p class="pu-muted sc-note">
       A date on its own is a day off. A date with a time range replaces that day's weekly hours
       entirely: <code>2026-12-24</code> or <code>2026-12-31 10:00-14:00</code>.</p>
+    <label for="overrides">Overrides, one per line</label>
     <textarea id="overrides" name="overrides" class="pu-overrides" rows="5"
               placeholder="2026-12-24&#10;2026-12-31 10:00-14:00"${describedBy('overrides', errors)}>${escapeHtml(d.overridesText ?? formatOverrides(d.schedule.overrides))}</textarea>
     ${fieldError('overrides', errors)}
@@ -1717,8 +1848,11 @@ function minutesToTimeInput(minutes: number): string {
  * The switch and the ranges are siblings inside `.pu-day-row`, not nested —
  * `:has()` in styles.ts is what shows/hides the ranges off the checkbox's
  * `:checked` state, and that needs no JavaScript at all to work.
+ *
+ * `.sc-track` stays empty and hidden until schedule.js draws the ranges on it
+ * as draggable bars; the time inputs remain what the form posts.
  */
-function dayRow(index: number, name: string, day: WeeklyDayDraft, errors: Record<string, string>): string {
+function dayRow(index: number, name: string, day: WeeklyDayDraft, errors: Record<string, string>, gridLines: string): string {
   const fid = `day-${index}`
   const ranges = day.ranges.length > 0 ? day.ranges : [{ start: '', end: '' }]
   const canAddMore = day.ranges.length < MAX_RANGES_PER_DAY
@@ -1739,12 +1873,13 @@ function dayRow(index: number, name: string, day: WeeklyDayDraft, errors: Record
     )
     .join('\n      ')
 
-  return `<div class="pu-day-row">
+  return `<div class="pu-day-row" data-day="${index}">
     <label class="pu-switch">
       <input type="checkbox" name="${fid}-enabled" class="pu-switch-input"${day.enabled ? ' checked' : ''}>
       <span class="pu-switch-track" aria-hidden="true"><span class="pu-switch-thumb"></span></span>
       <span class="pu-day-name">${escapeHtml(name)}</span>
     </label>
+    <div class="sc-track" aria-hidden="true">${gridLines}</div>
     <div class="pu-day-ranges">
       ${rangeRows}
       ${
@@ -1887,11 +2022,11 @@ export function teamsPage(d: TeamsPageData): string {
     ${csrfField(d.csrf)}
     <h2>Create a team</h2>
     <label for="team-name">Name</label>
-    <input id="team-name" name="name" required aria-required="true" maxlength="120"
+    <input id="team-name" name="name" required aria-required="true" maxlength="120" placeholder=" "
            value="${escapeHtml(d.nameValue ?? '')}"${describedBy('team-name', errors)}>
     ${fieldError('team-name', errors)}
     <label for="team-slug">URL slug</label>
-    <input id="team-slug" name="slug" required aria-required="true" maxlength="40" pattern="[a-z0-9\-]+"
+    <input id="team-slug" name="slug" required aria-required="true" maxlength="40" pattern="[a-z0-9\-]+" placeholder=" "
            value="${escapeHtml(d.slugValue ?? '')}"${describedBy('team-slug', errors)}>
     ${fieldError('team-slug', errors)}
     <p class="pu-muted" style="font-size:.8125rem;margin:.25rem 0 0">
@@ -2055,13 +2190,13 @@ function teamCard(d: TeamsPageData, view: TeamView): string {
     <div class="pu-grid" style="grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));gap:0 1rem">
       <div>
         <label for="email-${escapeHtml(team.id)}">Invite by email</label>
-        <input id="email-${escapeHtml(team.id)}" name="email" type="email" required aria-required="true"
+        <input id="email-${escapeHtml(team.id)}" name="email" type="email" required aria-required="true" placeholder=" "
                inputmode="email" value="${escapeHtml(add.email)}"${describedBy(`email-${team.id}`, errors)}>
         ${fieldError(`email-${team.id}`, errors)}
       </div>
       <div>
         <label for="weight-${escapeHtml(team.id)}">Round-robin weight</label>
-        <input id="weight-${escapeHtml(team.id)}" name="weight" type="number" min="1" max="100"
+        <input id="weight-${escapeHtml(team.id)}" name="weight" type="number" min="1" max="100" placeholder=" "
                value="${escapeHtml(add.weight)}"${describedBy(`weight-${team.id}`, errors)}>
         ${fieldError(`weight-${team.id}`, errors)}
       </div>
@@ -2088,13 +2223,13 @@ function teamCard(d: TeamsPageData, view: TeamView): string {
       <div class="pu-grid" style="grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));gap:0 1rem">
         <div>
           <label for="team-name-${escapeHtml(team.id)}">Name</label>
-          <input id="team-name-${escapeHtml(team.id)}" name="name" required aria-required="true" maxlength="120"
+          <input id="team-name-${escapeHtml(team.id)}" name="name" required aria-required="true" maxlength="120" placeholder=" "
                  value="${escapeHtml(edit.name)}"${describedBy(`team-name-${team.id}`, errors)}>
           ${fieldError(`team-name-${team.id}`, errors)}
         </div>
         <div>
           <label for="team-slug-${escapeHtml(team.id)}">URL slug</label>
-          <input id="team-slug-${escapeHtml(team.id)}" name="slug" required aria-required="true" maxlength="40" pattern="[a-z0-9\\-]+"
+          <input id="team-slug-${escapeHtml(team.id)}" name="slug" required aria-required="true" maxlength="40" pattern="[a-z0-9\\-]+" placeholder=" "
                  value="${escapeHtml(edit.slug)}"${describedBy(`team-slug-${team.id}`, errors)}>
           ${fieldError(`team-slug-${team.id}`, errors)}
           <p class="pu-muted" style="font-size:.8125rem;margin:.25rem 0 0">Changing it breaks every booking link already shared — there is no redirect from /${escapeHtml(team.slug)}.</p>
@@ -2927,7 +3062,6 @@ export function lookPanel(o: {
     <p class="db-group-title" style="font-weight:600;margin:0">Font and welcome text</p>
     <div class="db-typeset">
       <div>
-        <label for="${escapeHtml(fontFieldId)}" class="db-native">Font</label>
         <div class="db-type-preview db-enhanced"><button type="button" data-cycle="-1" aria-label="Previous font">←</button>
           <button type="button" data-cycle="1" aria-label="Try the next font">Aa</button>
           <button type="button" data-cycle="1" aria-label="Next font">→</button>
@@ -2937,40 +3071,41 @@ export function lookPanel(o: {
           ${LOOK_FONTS.map(f => `<button type="button" data-font-choice="${f.id}" title="${escapeHtml(f.feel)}"
              style="font-family:${escapeHtml(f.display)};font-weight:${f.displayWeight}">${escapeHtml(f.name)}</button>`).join('')}
         </div>
+        <label for="${escapeHtml(fontFieldId)}" class="db-native">Font</label>
         <select id="${escapeHtml(fontFieldId)}" name="font" class="db-native" data-look-live${describedBy(fontFieldId, o.errors)}>
           <option value=""${fontId === '' ? ' selected' : ''}>${presetFont ? `From the look (${escapeHtml(presetFont.name)})` : 'Standard'}</option>
           ${LOOK_FONTS.map((f) => `<option value="${f.id}"${fontId === f.id ? ' selected' : ''}>${escapeHtml(f.name)} — ${escapeHtml(f.feel)}</option>`).join('\n          ')}
         </select>
-        <p class="pu-muted" style="${hint}">Headings and names. All fonts are served from this site.</p>
         ${fieldError(fontFieldId, o.errors)}
-        <label for="${escapeHtml(cornersId)}" style="margin-top:1rem">Corners</label>
+        <p class="pu-muted" style="${hint}">Headings and names. All fonts are served from this site.</p>
+        <label for="${escapeHtml(cornersId)}">Corners</label>
         <select id="${escapeHtml(cornersId)}" name="corners" data-look-live${describedBy(cornersId, o.errors)}>
           <option value=""${look?.corners ? '' : ' selected'}>${preset ? 'From the look' : 'Standard'}</option>
           ${LOOK_CORNERS.map((c) => `<option value="${c.id}"${look?.corners === c.id ? ' selected' : ''}>${c.name}</option>`).join('\n          ')}
         </select>
-        <p class="pu-muted" style="${hint}">Buttons, times and the booking card.</p>
         ${fieldError(cornersId, o.errors)}
-        <label for="${escapeHtml(schemeId)}" style="margin-top:1rem">Style</label>
+        <p class="pu-muted" style="${hint}">Buttons, times and the booking card.</p>
+        <label for="${escapeHtml(schemeId)}">Style</label>
         <select id="${escapeHtml(schemeId)}" name="scheme" data-look-live${describedBy(schemeId, o.errors)}>
           <option value=""${look?.scheme ? '' : ' selected'}>Automatic</option>
           <option value="light"${look?.scheme === 'light' ? ' selected' : ''}>Light</option>
           <option value="dark"${look?.scheme === 'dark' ? ' selected' : ''}>Dark</option>
         </select>
-        <p class="pu-muted" style="${hint}">${preset ? 'Ready-made looks keep their own style.' : 'Automatic follows each guest’s own light or dark setting.'}</p>
         ${fieldError(schemeId, o.errors)}
+        <p class="pu-muted" style="${hint}">${preset ? 'Ready-made looks keep their own style.' : 'Automatic follows each guest’s own light or dark setting.'}</p>
       </div>
       <div style="min-width:0">
         <label for="${escapeHtml(headlineId)}">Welcome headline</label>
-        <input id="${escapeHtml(headlineId)}" name="headline" maxlength="${HEADLINE_MAX}" data-look-live
+        <input id="${escapeHtml(headlineId)}" name="headline" maxlength="${HEADLINE_MAX}" data-look-live placeholder=" "
                value="${escapeHtml(look?.headline ?? '')}"${describedBy(headlineId, o.errors)}>
-        <p class="pu-muted" style="${hint}">Large, at the top of the booking page. Up to ${HEADLINE_MAX} characters.</p>
         ${fieldError(headlineId, o.errors)}
+        <p class="pu-muted" style="${hint}">Large, at the top of the booking page. Up to ${HEADLINE_MAX} characters.</p>
       </div>
     </div>
     <label for="${escapeHtml(noteId)}">Welcome note</label>
-    <textarea id="${escapeHtml(noteId)}" name="note" maxlength="${NOTE_MAX}" rows="3" data-look-live${describedBy(noteId, o.errors)}>${escapeHtml(look?.note ?? '')}</textarea>
-    <p class="pu-muted" style="${hint}">A short note under the headline. Plain text, up to ${NOTE_MAX} characters.</p>
+    <textarea id="${escapeHtml(noteId)}" name="note" maxlength="${NOTE_MAX}" rows="3" data-look-live placeholder=" "${describedBy(noteId, o.errors)}>${escapeHtml(look?.note ?? '')}</textarea>
     ${fieldError(noteId, o.errors)}
+    <p class="pu-muted" style="${hint}">A short note under the headline. Plain text, up to ${NOTE_MAX} characters.</p>
     <div style="margin-top:.75rem"><button class="pu-btn pu-btn-ghost db-native" type="submit">Save font and welcome text</button></div>
   </form>`
 
@@ -3099,14 +3234,14 @@ export function settingsPage(d: SettingsPageData): string {
             ${fieldError('name', errors)}
           </div>
           <div>
-            <label for="job_title">Position</label>
-            <input id="job_title" name="job_title" maxlength="120" placeholder="Optional"
+            <label for="job_title">Position <span class="db-optional">Optional</span></label>
+            <input id="job_title" name="job_title" maxlength="120" placeholder=" "
                    value="${escapeHtml(jobTitleValue)}"${describedBy('job_title', errors)}>
             ${fieldError('job_title', errors)}
           </div>
           <div>
-            <label for="company">Company</label>
-            <input id="company" name="company" maxlength="120" placeholder="Optional"
+            <label for="company">Company <span class="db-optional">Optional</span></label>
+            <input id="company" name="company" maxlength="120" placeholder=" "
                    value="${escapeHtml(companyValue)}"${describedBy('company', errors)}>
             ${fieldError('company', errors)}
           </div>
@@ -3117,10 +3252,11 @@ export function settingsPage(d: SettingsPageData): string {
             ${fieldError('company_url', errors)}
           </div>
           <div class="db-description">
-            <label for="profile_description">Description <span class="pu-muted" data-bio-count>${description.length} / ${PROFILE_DESCRIPTION_MAX}</span></label>
+            <label for="profile_description">Description</label>
             <textarea name="profile_description" id="profile_description" rows="3" maxlength="${PROFILE_DESCRIPTION_MAX}"
               placeholder="Introduce yourself and what you’d love to meet about."${describedBy('profile_description', errors)}>${escapeHtml(description)}</textarea>
             ${fieldError('profile_description', errors)}
+            <span class="db-count" data-bio-count>${description.length} / ${PROFILE_DESCRIPTION_MAX}</span>
           </div>
           ${cardChoices('profile_card', 'Profile card')}
           ${cardChoices('avatar_shape', 'Photo shape')}
@@ -3149,10 +3285,10 @@ export function settingsPage(d: SettingsPageData): string {
             <form method="post" action="/dashboard/settings">
               ${csrfField(d.csrf)}
               <label for="slug">Slug</label>
-              <input id="slug" name="slug" required aria-required="true" minlength="2" maxlength="40" pattern="[a-z0-9\\-]+"
+              <input id="slug" name="slug" required aria-required="true" minlength="2" maxlength="40" pattern="[a-z0-9\\-]+" placeholder=" "
                      value="${escapeHtml(slugValue)}"${describedBy('slug', errors)}>
-              <p class="pu-muted">Use 2&ndash;40 lowercase letters, numbers or hyphens.</p>
               ${fieldError('slug', errors)}
+              <p class="pu-muted">Use 2&ndash;40 lowercase letters, numbers or hyphens.</p>
               <button class="pu-btn" type="submit">Save slug</button>
             </form>
           </details>
@@ -3416,74 +3552,6 @@ export interface BookingListRow {
   coHostNames: string[]
 }
 
-export interface BookingsPageData extends DashboardChrome {
-  view: BookingListView
-  rows: BookingListRow[]
-  /** True when the list was cut at the cap, so the page can say so. */
-  truncated: boolean
-}
-
-const BOOKING_VIEWS: ReadonlyArray<{ key: BookingListView; label: string; empty: string }> = [
-  { key: 'upcoming', label: 'Upcoming', empty: 'Nothing booked yet. New bookings appear here as guests pick times.' },
-  { key: 'past', label: 'Past', empty: 'No meetings have happened yet.' },
-  { key: 'cancelled', label: 'Cancelled', empty: 'Nothing has been cancelled.' },
-]
-
-/**
- * Every booking the signed-in host attends, one view at a time. Tabs are
- * links (`?view=`), rows are cards rather than a table: a table wider than
- * a phone would need to scroll inside the card, and the row has only four
- * things to say.
- */
-export function bookingsPage(d: BookingsPageData): string {
-  const tabs = BOOKING_VIEWS.map((v) => {
-    const current = v.key === d.view ? ' aria-current="page"' : ''
-    return `<a class="pu-tab" href="/dashboard/bookings?view=${v.key}"${current}>${v.label}</a>`
-  }).join('\n    ')
-  const active = BOOKING_VIEWS.find((v) => v.key === d.view) ?? BOOKING_VIEWS[0]!
-
-  const formatSlot = bookingFormatter(d.user.tz, 'long')
-  const list =
-    d.rows.length === 0
-      ? `<p class="pu-muted pu-bookings-empty">${escapeHtml(active.empty)}</p>`
-      : `<ul class="pu-bookings">
-    ${d.rows.map((row) => bookingListRow(row, formatSlot)).join('\n    ')}
-  </ul>` +
-        (d.truncated
-          ? `<p class="pu-muted" style="font-size:.8125rem;margin-top:.75rem">Showing the first ${d.rows.length}.</p>`
-          : '')
-
-  return (
-    shellTop(d, 'Bookings', 'bookings') +
-    `<h1>Bookings</h1>
-<p class="pu-muted" style="font-size:.8125rem;margin-top:-.5rem">Times in ${escapeHtml(d.user.tz)} (${escapeHtml(offsetLabel(Date.now(), d.user.tz))})</p>
-<nav class="pu-tabs" aria-label="Bookings">
-    ${tabs}
-</nav>
-<section aria-label="${escapeHtml(active.label)} bookings">
-  ${list}
-</section>` +
-    shellBottom(d.brandName)
-  )
-}
-
-function bookingListRow(row: BookingListRow, formatSlot: ReturnType<typeof bookingFormatter>): string {
-  const b = row.booking
-  const when = formatSlot(b.startUtc)
-  const coHosts =
-    row.coHostNames.length > 0
-      ? `<span class="pu-muted">with ${escapeHtml(joinNames(row.coHostNames))}</span>`
-      : ''
-  return `<li class="pu-booking-row">
-      <a class="pu-booking-link" href="/dashboard/bookings/${encodeURIComponent(b.id)}">
-        ${when.date}
-        <span class="db-appointment db-when"><strong>${when.time}</strong><span>${when.weekday}</span></span>
-        <span class="db-appointment"><strong>${escapeHtml(b.guestName)}</strong><span>${escapeHtml(row.eventTitle)} ${coHosts}</span></span>
-        ${statusBadge(b)}
-      </a>
-    </li>`
-}
-
 /** Confirmed is the green dot; cancelled the danger ring; moved is neutral — the replacement carries the green. */
 function statusBadge(b: Booking): string {
   const cls =
@@ -3606,8 +3674,8 @@ export function hostBookingPage(data: HostBookingPageData): string {
   const questionLabels = new Map((d.eventType?.questions ?? []).map((q) => [q.id, q.label]))
 
   return (
-    shellTop(d, title, 'bookings') +
-    `<p class="pu-muted" style="margin:0 0 .5rem;font-size:.875rem"><a href="/dashboard/bookings">&larr; Bookings</a></p>
+    shellTop(d, title, 'events') +
+    `<p class="pu-muted" style="margin:0 0 .5rem;font-size:.875rem"><a href="/dashboard#bookings">&larr; Bookings</a></p>
 ${d.notice ? notice(d.notice) : ''}
 ${d.error ? `<p class="pu-err" role="alert">${escapeHtml(d.error)}</p>` : ''}
 <div class="pu-grid" style="grid-template-columns:1fr">
@@ -3697,14 +3765,14 @@ function participantsSection(d: HostBookingPageData, path: string): string {
     d.canChangeHosts && d.addable.length > 0
       ? `<form method="post" action="${path}/hosts/add" class="pu-add-cohost">
       ${csrfField(d.csrf)}
-      <label for="cohost">Add a co-host</label>
       <div class="pu-add-cohost-row">
+        <div><label for="cohost">Add a co-host</label>
         <select id="cohost" name="userId" required>
           <option value="">Choose a team member</option>
           ${d.addable
             .map((u) => `<option value="${escapeHtml(u.id)}">${escapeHtml(u.name || u.slug)}</option>`)
             .join('\n          ')}
-        </select>
+        </select></div>
         <button class="pu-btn pu-btn-ghost" type="submit">Add</button>
       </div>
     </form>`
@@ -3742,7 +3810,7 @@ function actionsSection(d: HostBookingPageData, path: string, confirmed: boolean
     <form method="post" action="${path}/cancel" class="pu-cancel-form"
           onsubmit="return confirm('Cancel this booking? The guest will be emailed.')">
       ${csrfField(d.csrf)}
-      <label for="note">Note to the guest <span class="pu-muted">(optional)</span></label>
+      <label for="note">Note to the guest <span class="db-optional">Optional</span></label>
       <textarea id="note" name="note" rows="3" maxlength="500" placeholder="Something came up — sorry for the short notice."></textarea>
       <p class="pu-help">Sent to ${escapeHtml(d.booking.guestName)} with the cancellation. The time is released.</p>
       <button class="pu-btn pu-btn-ghost pu-btn-ghost-danger" type="submit">Cancel booking</button>
@@ -3835,7 +3903,7 @@ export function hostReschedulePage(d: HostReschedulePageData): string {
   }
 
   return (
-    shellTop(d, `Reschedule · ${title}`, 'bookings') +
+    shellTop(d, `Reschedule · ${title}`, 'events') +
     `<p class="pu-muted" style="margin:0 0 .5rem;font-size:.875rem"><a href="${path}">&larr; ${escapeHtml(title)} with ${escapeHtml(b.guestName)}</a></p>
 <h1>Reschedule</h1>
 ${body}` +
@@ -4098,7 +4166,7 @@ function homepageForm(d: AdminPageData, errors: Record<string, string>): string 
         ${fieldError('home-contact', errors)}
       </div>
     </div>
-    <label for="home-intro" style="margin-top:.75rem">Intro</label>
+    <label for="home-intro">Intro</label>
     <textarea id="home-intro" name="intro" rows="4" maxlength="${HOME_INTRO_MAX}" placeholder="A sentence or two about who you are and what these meetings are for. Blank line between paragraphs; links and addresses become clickable."${describedBy('home-intro', errors)}>${escapeHtml(h.intro)}</textarea>
     ${fieldError('home-intro', errors)}
     <p style="font-weight:600;margin:1rem 0 .25rem">Booking links <span class="pu-muted" style="font-weight:400">— shown in the order ticked; one can be featured at the top</span></p>
@@ -4143,7 +4211,7 @@ function trafficSection(d: AdminPageData): string {
             return `<tr>${cell}<td class="pu-num" style="width:5.5rem">${v.toLocaleString('en-US')}</td></tr>`
           })
           .join('')}</tbody></table>`
-  return `<p class="pu-muted" style="margin-top:0">Every browser request Cloudflare served for this host, crawlers included, ${escapeHtml(t.since)} → ${escapeHtml(t.until)}. People-only numbers are on <a href="/dashboard/insights">Insights</a>.</p>
+  return `<p class="pu-muted" style="margin-top:0">Every browser request Cloudflare served for this host, crawlers included, ${escapeHtml(t.since)} → ${escapeHtml(t.until)}. People-only numbers are on <a href="/dashboard#insights">Insights</a>.</p>
   <p style="margin:.25rem 0 .5rem"><span class="pu-ins-kpi-value">${t.total.toLocaleString('en-US')}</span> <span class="pu-muted">requests in 14 days</span></p>
   <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Requests per day" style="display:block;width:100%;height:80px">${bars}</svg>
   <div class="pu-grid" style="grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:1rem;margin-top:1rem">

@@ -1,7 +1,8 @@
 /**
  * Onboarding's rules: the look a host's website gives their booking page,
- * the look choices as one patch, the first meeting, and where the booking
- * page can go on their website.
+ * the look choices as one patch, the first meeting (and the settings every
+ * new meeting starts with), and where the booking page can go on their
+ * website.
  *
  * The look patch has the same rules for the live preview and the final
  * save, so the preview never shows something the save would refuse or
@@ -17,22 +18,21 @@
 
 import {
   LOOK_COLOR_ERROR,
-  LOOK_CORNERS_ERROR,
-  LOOK_FONT_ERROR,
   LOOK_PRESET_ERROR,
-  LOOK_SCHEME_ERROR,
+  lookChoiceFromForm,
   lookColorsFromForm,
-  lookScheme,
   parseHexColor,
+  type BookingLook,
   type LookFields,
   type LookScheme,
 } from './booking-look.js'
 import type { Brand } from './brand-import.js'
 import { slugify } from './booking-service.js'
-import { lookCorners, lookFont, lookPreset } from './look-presets.js'
+import { lookPreset } from './look-presets.js'
 import { THUMB_KEY_PATTERN } from './media.js'
+import type { EventType } from './types.js'
 
-export type WelcomeLookPatch = Pick<
+type WelcomeLookPatch = Pick<
   LookFields,
   'bookingAccent' | 'bookingBackground' | 'bookingScheme' | 'bookingPreset' | 'bookingTint' | 'bookingFont' | 'bookingCorners' | 'bookingLogoKey'
 >
@@ -93,11 +93,12 @@ export function welcomeLookChanges(
     if (colours.ok) Object.assign(patch, colours.patch)
     else errors['accent'] = colours.errors.accent ?? LOOK_COLOR_ERROR
   }
-  if (given(input.scheme)) {
-    const scheme = input.scheme.trim()
-    if (scheme === '') patch.bookingScheme = null
-    else if (lookScheme(scheme)) patch.bookingScheme = scheme
-    else errors['scheme'] = LOOK_SCHEME_ERROR
+  for (const [field, key] of [['scheme', 'bookingScheme'], ['font', 'bookingFont'], ['corners', 'bookingCorners']] as const) {
+    const raw = input[field]
+    if (!given(raw)) continue
+    const choice = lookChoiceFromForm(field, raw)
+    if (choice.ok) patch[key] = choice.value
+    else errors[field] = choice.error
   }
   if (given(input.preset)) {
     const preset = input.preset.trim()
@@ -111,18 +112,6 @@ export function welcomeLookChanges(
     if (tint === '') patch.bookingTint = null
     else if (parseHexColor(tint)) patch.bookingTint = parseHexColor(tint)
     else errors['tint'] = LOOK_COLOR_ERROR
-  }
-  if (given(input.font)) {
-    const font = input.font.trim()
-    if (font === '') patch.bookingFont = null
-    else if (lookFont(font)) patch.bookingFont = font
-    else errors['font'] = LOOK_FONT_ERROR
-  }
-  if (given(input.corners)) {
-    const corners = input.corners.trim()
-    if (corners === '') patch.bookingCorners = null
-    else if (lookCorners(corners)) patch.bookingCorners = corners
-    else errors['corners'] = LOOK_CORNERS_ERROR
   }
   if (given(input.logoKey)) {
     const key = input.logoKey.trim()
@@ -173,8 +162,48 @@ export function welcomeMeeting(input: { title?: string | null; description?: str
   return { meeting: Object.keys(errors).length > 0 ? null : { title, description }, errors }
 }
 
+/** The meeting's name and description as the preview is sent them, capped; null when it was sent neither. */
+export function draftMeeting(input: { title: string | null; description: string | null }): { title: string; description: string } | null {
+  if (input.title === null && input.description === null) return null
+  return {
+    title: (input.title ?? '').trim().slice(0, MEETING_TITLE_MAX) || WELCOME_MEETING.title,
+    description: (input.description ?? '').trim().slice(0, MEETING_DESCRIPTION_MAX),
+  }
+}
+
 /** The new meeting's address under the host's: from its name, or "meeting" when that gives none or one the router needs. */
 export function meetingSlug(title: string, reserved: ReadonlySet<string>): string {
   const slug = slugify(title)
   return slug === '' || reserved.has(slug) ? 'meeting' : slug
+}
+
+/** The meeting onboarding and the look previews show: the owner's first live one, else their first. */
+export function firstMeeting(own: EventType[]): EventType | undefined {
+  return own.find((e) => e.active) ?? own[0]
+}
+
+/** A new meeting as every one starts: half an hour on Google Meet, bookable up to 60 days ahead. */
+export function newMeeting(
+  fields: Pick<EventType, 'id' | 'ownerUserId' | 'ownerTeamId' | 'schedulingType' | 'slug' | 'title' | 'description'>,
+): Omit<EventType, 'createdAt'> {
+  return {
+    ...fields,
+    durationMinutes: 30,
+    slotIntervalMinutes: null,
+    bufferBeforeMinutes: 0,
+    bufferAfterMinutes: 0,
+    minNoticeMinutes: 0,
+    maxHorizonDays: 60,
+    maxPerDay: null,
+    locationType: 'google_meet',
+    locationValue: null,
+    questions: [],
+    active: true,
+    scheduleId: null,
+  }
+}
+
+/** A page with nothing of its own behind the card, so the preview panel it is shown in can show through. */
+export function plainCanvas(look: BookingLook | null): boolean {
+  return !look || !(look.background || look.preset || look.backgroundImageKey || look.media || look.videoKey)
 }

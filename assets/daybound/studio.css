@@ -29,8 +29,7 @@
 .db-pairs button { aspect-ratio: 1; padding: 0; font: 520 18px/1 var(--pu-font-ui); letter-spacing: -.06em; border: 0; border-radius: 10px }
 .db-pairs button:hover, .db-swatches button:hover::before { outline: 1px solid currentColor; outline-offset: 2px }
 .db-colours .db-paint { margin-top: 22px }
-.db-tint { display: flex; align-items: center; gap: 9px; border: 1px solid var(--pu-line); border-radius: 12px; padding: 6px 12px 6px 6px }
-.db-tint:focus-within { border-color: var(--pu-border-focus) }
+.db-tint { display: flex; align-items: center; gap: 9px; min-height: var(--db-field-h); border: 1px solid var(--pu-field-border); border-radius: 14px; padding: 0 14px 0 8px }
 .db-tint input[type=color] { display: block; width: 36px; height: 36px; flex: none; padding: 0; border: none; cursor: pointer; border-radius: 7px; overflow: hidden }
 .db-tint ::-webkit-color-swatch-wrapper { padding: 0 }
 .db-tint ::-webkit-color-swatch { border: 1px solid #0001; border-radius: 7px }

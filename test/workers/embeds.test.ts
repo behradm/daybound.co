@@ -436,10 +436,10 @@ describe('dashboard: embed all meeting types', () => {
     )
   })
 
-  it('is linked from the dashboard home', async () => {
+  it('is linked from the end of onboarding', async () => {
     const ports = makePorts()
     const page = await seedBookable('alllink')
     const cookie = await seedSession(ports, page.userId)
-    expect(await (await fetchVia(ports, '/dashboard', { headers: { cookie } })).text()).toContain('href="/dashboard/embed">Embed all on your website</a>')
+    expect(await (await fetchVia(ports, '/dashboard/welcome/done?how=badge', { headers: { cookie } })).text()).toContain('href="/dashboard/embed?style=badge"')
   })
 })

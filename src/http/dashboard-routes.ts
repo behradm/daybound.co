@@ -98,7 +98,6 @@ import { hostUsers, hostsForReschedule, resolveHosts as resolveEventTypeHosts, t
 import { hostGate } from '../adapters/billing-service.js'
 import { changeBookingHosts } from '../core/domain/booking-hosts.js'
 import { saveCalendarConnection } from './calendar-connect.js'
-import { insightsPage } from './pages/insights.js'
 import { mountPollDashboard } from './poll-routes.js'
 import { mountAccountRoutes } from './account-routes.js'
 import { mountPasskeyRoutes } from './passkey-routes.js'
@@ -109,7 +108,8 @@ import { DELETE_ERROR_KEY } from './pages/account.js'
 import { CHANNEL_EVENTS, channelAad, parseChannelEvents, parseDestination, type ChannelConfig, type NotificationChannel } from '../core/domain/chat-notify.js'
 import { postChatMessage } from '../adapters/chat.js'
 import { parseDigestHour } from '../core/domain/digest.js'
-import { buildInsightsReport, periodFrom, periodStart } from '../core/domain/insights.js'
+import { buildInsightsReport, periodFrom, periodStart, type InsightsReport } from '../core/domain/insights.js'
+import { BOOKINGS_PER_PAGE, pageNumber, pageWindow } from '../core/domain/paging.js'
 import { HOME_CONTACT, HOME_EVENT_TYPES, HOME_FEATURED, HOME_INTRO, HOME_INTRO_MAX, HOME_KEYS, HOME_MODE, HOME_TITLE, HOME_TITLE_MAX, HOME_WEBSITE, isEmailAddress, parseHomeSettings } from '../core/domain/home.js'
 import { notifyNewHosts as notifyNewHostsShared } from './host-notifications.js'
 import { MAX_DECODED_PIXELS,
@@ -134,7 +134,6 @@ import {
   schedulesPage,
   scheduleForm,
   bookingDetailPage,
-  bookingsPage,
   connectionsPage,
   dashboardHome,
   hostBookingPage,
@@ -169,7 +168,6 @@ import {
   type TeamEventChoice,
   type TeamsPageData,
   type EventTypeFormData,
-  type UpcomingBooking,
   type WeeklyDayDraft,
   SIGNED_IN_AGAIN_NOTICE,
 } from './pages/dashboard.js'
@@ -202,8 +200,6 @@ const RESERVED_SLUGS = new Set([
   'logout',
 ])
 
-/** How far ahead the dashboard lists bookings. */
-const UPCOMING_WINDOW_MS = 30 * 24 * 60 * 60 * 1000
 
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000
 
@@ -774,20 +770,20 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       }
     }
 
-    const bookings = await repos.bookings.listForHost(user.id, {
-      start: now,
-      end: now + UPCOMING_WINDOW_MS,
-    })
-    const titles = new Map(eventTypes.map((item) => [item.eventType.id, item.eventType.title]))
-    const upcomingBookings: UpcomingBooking[] = bookings
-      .filter((b) => b.status === 'confirmed' && b.startUtc >= now)
-      .map((booking) => ({ booking, eventTitle: titles.get(booking.eventTypeId) ?? 'Meeting' }))
+    const view = bookingView(c.req.query('view'))
+    const page = pageNumber(c.req.query('page'))
+    const found = await repos.bookings.listForHostByStatus(user.id, { view, now, ...pageWindow(page, BOOKINGS_PER_PAGE) })
 
-    // Only the empty home reads these — but they are cheap, and loading them
-    // conditionally is how the checklist would one day render against stale
-    // assumptions when the condition changes.
-    const hasCalendarConnection = (await repos.connections.listForUser(user.id)).length > 0
-    const defaultSchedule = await repos.availability.forUser(user.id)
+    // Connections and the default schedule: only the empty home reads these —
+    // but they are cheap, and loading them conditionally is how the checklist
+    // would one day render against stale assumptions when the condition changes.
+    const [rows, connections, defaultSchedule, insights] = await Promise.all([
+      bookingListRows(c, found.slice(0, BOOKINGS_PER_PAGE)),
+      repos.connections.listForUser(user.id),
+      repos.availability.forUser(user.id),
+      overviewInsights(c, now, eventTypes),
+    ])
+    const hasCalendarConnection = connections.length > 0
 
     return c.html(
       dashboardHome({
@@ -798,7 +794,8 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         emailDelivery,
         ...(emailProblem ? { emailProblem } : {}),
         eventTypes,
-        upcomingBookings,
+        bookings: { view, rows, page, more: found.length > BOOKINGS_PER_PAGE },
+        insights,
         baseUrl: ports.config.baseUrl,
         hasCalendarConnection,
         defaultSchedule,
@@ -1573,18 +1570,6 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     if (!(await csrfOk(c, form))) return csrfRejected(c)
 
     const repos = c.get('repos')
-    const name = String(form.get('name') ?? '').trim()
-    if (name === '' || name.length > 120) {
-      return c.html(
-        schedulesPage({
-          ...(await schedulesData(c, who)),
-          nameValue: name,
-          errors: { 'schedule-name': 'Required, up to 120 characters' },
-        }),
-        400,
-      )
-    }
-
     // Starts as a copy of the default's hours — a blank week is a worse
     // starting point than "the same as what already works," and the host
     // edits it immediately after on its own page anyway.
@@ -1594,7 +1579,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       {
         id: `sch_${ports.crypto.randomToken(12)}`,
         userId: who.subject.id,
-        name,
+        name: 'New schedule',
         isDefault: false,
         timezone: base.timezone,
         weekly: base.weekly,
@@ -3497,8 +3482,6 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   // Dashboard — bookings
   // ===========================================================================
 
-  /** Rows per list view. One more is fetched, to know whether to say "showing the first N". */
-  const BOOKINGS_LIST_LIMIT = 100
   /** How far ahead the host's reschedule picker looks. */
   const RESCHEDULE_HORIZON_MS = 14 * 24 * 60 * 60 * 1000
 
@@ -3509,55 +3492,44 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
    */
   mountPollDashboard(app, { ports, slots, requireSession, csrfOk, csrfRejected, advanceBookmark, notFound })
 
-  app.get('/dashboard/insights', requireSession, async (c) => {
+  /**
+   * The overview's numbers, for the period and scope in its address. Only an
+   * admin may widen them to every event type on the instance. `mine` is the
+   * signed-in user's own and their teams' event types, as the home already read them.
+   */
+  async function overviewInsights(
+    c: Ctx,
+    now: number,
+    mine: EventTypeListItem[],
+  ): Promise<{ report: InsightsReport; scope: 'mine' | 'instance'; viewsEnabled: boolean }> {
     const repos = c.get('repos')
     const user = c.get('user')
-    const period = periodFrom(c.req.query('days'), ports.clock.now())
+    const period = periodFrom(c.req.query('days'), now)
     const scope: 'mine' | 'instance' = user.role === 'admin' && c.req.query('scope') === 'instance' ? 'instance' : 'mine'
-    const eventTypes: Array<{ eventType: EventType; ownerName: string }> = []
-    if (scope === 'instance') {
-      for (const item of await repos.eventTypes.listActiveWithOwners()) eventTypes.push({ eventType: item.eventType, ownerName: item.owner.name })
-    } else {
-      for (const eventType of await repos.eventTypes.listForUser(user.id)) eventTypes.push({ eventType, ownerName: user.name || user.slug })
-      for (const team of await userTeams(c)) {
-        for (const eventType of await repos.eventTypes.listForTeam(team.id)) eventTypes.push({ eventType, ownerName: team.name })
-      }
-    }
+    const eventTypes: Array<{ eventType: EventType; ownerName: string }> =
+      scope === 'instance'
+        ? (await repos.eventTypes.listActiveWithOwners()).map((item) => ({ eventType: item.eventType, ownerName: item.owner.name }))
+        : mine.map(({ eventType, teamName }) => ({ eventType, ownerName: teamName ?? (user.name || user.slug) }))
     const ids = eventTypes.map((e) => e.eventType.id)
     const [bookings, views] = await Promise.all([
       repos.bookings.statsForEventTypes(ids, { start: periodStart(period), end: period.until }),
       ports.insights?.canRead ? ports.insights.query(ids, period).catch(() => null) : Promise.resolve(null),
     ])
-    return c.html(
-      insightsPage({
-        brandName,
-        user,
-        csrf: c.get('csrf'),
-        emailDelivery,
-        ...(emailProblem ? { emailProblem } : {}),
-        report: buildInsightsReport({ period, eventTypes, bookings, views }),
-        scope,
-        viewsEnabled: ports.insights?.enabled ?? false,
-      }),
-    )
-  })
+    return { report: buildInsightsReport({ period, eventTypes, bookings, views }), scope, viewsEnabled: ports.insights?.enabled ?? false }
+  }
 
-  app.get('/dashboard/bookings', requireSession, async (c) => {
+  /**
+   * Each booking with its meeting's title and the other attending hosts'
+   * names, each id looked up once: a hundred bookings of one event type is
+   * one read, not a hundred.
+   */
+  async function bookingListRows(c: Ctx, bookings: Booking[]): Promise<BookingListRow[]> {
     const repos = c.get('repos')
     const user = c.get('user')
-    const view = bookingView(c.req.query('view'))
-    const found = await repos.bookings.listForHostByStatus(user.id, {
-      view,
-      now: ports.clock.now(),
-      limit: BOOKINGS_LIST_LIMIT + 1,
-    })
-
-    // Titles and co-host names are looked up once per distinct id, not per
-    // row: a hundred bookings of one event type is one read, not a hundred.
     const titles = new Map<string, string>()
     const names = new Map<string, string>()
     const rows: BookingListRow[] = []
-    for (const booking of found.slice(0, BOOKINGS_LIST_LIMIT)) {
+    for (const booking of bookings) {
       let title = titles.get(booking.eventTypeId)
       if (title === undefined) {
         title = (await repos.eventTypes.byId(booking.eventTypeId))?.title ?? 'Meeting'
@@ -3576,19 +3548,22 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       }
       rows.push({ booking, eventTitle: title, coHostNames })
     }
+    return rows
+  }
 
-    return c.html(
-      bookingsPage({
-        brandName,
-        user,
-        csrf: c.get('csrf'),
-        emailDelivery,
-        ...(emailProblem ? { emailProblem } : {}),
-        view,
-        rows,
-        truncated: found.length > BOOKINGS_LIST_LIMIT,
-      }),
-    )
+  // Bookings and insights were pages of their own; old links land on the overview.
+  app.get('/dashboard/insights', requireSession, (c) => {
+    const query = new URLSearchParams()
+    for (const key of ['days', 'scope']) {
+      const value = c.req.query(key)
+      if (value) query.set(key, value)
+    }
+    return c.redirect(`/dashboard${query.size ? `?${query}` : ''}#insights`, 302)
+  })
+
+  app.get('/dashboard/bookings', requireSession, (c) => {
+    const view = bookingView(c.req.query('view'))
+    return c.redirect(`/dashboard${view === 'upcoming' ? '' : `?view=${view}`}#bookings`, 302)
   })
 
   interface HostBookingAccess {

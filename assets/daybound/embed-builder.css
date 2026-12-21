@@ -103,20 +103,16 @@
 .eb-fields { display: grid; gap: 16px }
 .eb-pair { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end }
 .eb-pair > div { flex: 1 1 135px; min-width: 0 }
-.eb input:not([type=checkbox],[type=radio]), .eb select {
-  display: block; min-width: 0; height: 43px; padding: 0 11px;
-  border-radius: 11px; font-size: .91rem;
-}
+.eb input:not([type=checkbox],[type=radio]), .eb select { display: block; min-width: 0 }
 .eb-check { display: flex !important; gap: 9px; margin: 0 !important; align-items: flex-start; cursor: pointer }
 .eb-check input { flex: none; height: 16px; width: 16px !important; margin: 2px 0 0; cursor: pointer }
 .eb-height { position: relative }
-.eb-height span { position: absolute; right: 12px; top: 11px; color: var(--pu-text-secondary); font-size: .85rem; pointer-events: none }
-.eb #embed-height { padding-right: 36px }
+.eb-height > span { position: absolute; right: 16px; top: 50%; translate: 0 -50%; color: var(--pu-text-secondary); font-size: .85rem; pointer-events: none }
+.eb #embed-height { padding-right: 40px }
 .eb-colour {
-  display: flex; align-items: center; border: 1px solid var(--pu-field-border); border-radius: 11px;
-  padding-inline: 8px; background: var(--pu-paper); gap: 7px; height: 43px;
+  display: flex; align-items: center; border: 1px solid var(--pu-field-border); border-radius: 14px;
+  padding-inline: 14px; gap: 8px; height: var(--db-field-h);
 }
-.eb-colour:focus-within { outline: 2px solid var(--pu-border-focus); box-shadow: var(--pu-ring) }
 .eb .eb-colour input[type=color] {
   appearance: none; width: 26px; height: 26px; border: 0; flex: none; padding: 0;
   overflow: hidden; border-radius: 50%; cursor: pointer;
@@ -160,7 +156,6 @@
   .eb-mini { max-width: 111px; margin: auto }
   .eb-sizes button { padding: 6px 9px }
   .eb-target, .eb .eb-advice { font-size: .87rem }
-  .eb input:not([type=checkbox],[type=radio]), .eb select { font-size: 1rem }
   .eb-back { margin-bottom: 13px }
   .eb-actions { flex-direction: row-reverse }
 }

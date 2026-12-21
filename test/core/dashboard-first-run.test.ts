@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Schedule, User } from '../../src/core/domain/types.js'
 import { dashboardHome, type DashboardHomeData } from '../../src/http/pages/dashboard.js'
+import { EMPTY_OVERVIEW } from './overview-fixture.js'
 
 const user: User = {
   id: 'u_host',
@@ -44,7 +45,7 @@ function home(overrides: Partial<DashboardHomeData> = {}): string {
     csrf: 'tok',
     emailDelivery: 'brevo',
     eventTypes: [],
-    upcomingBookings: [],
+    ...EMPTY_OVERVIEW,
     baseUrl: 'https://punctual.test',
     hasCalendarConnection: false,
     defaultSchedule: schedule(),
@@ -84,7 +85,6 @@ describe('first-run checklist', () => {
     expect(html).toContain('Hello, &lt;Grace&gt;.')
     expect(html).toContain('2 of 4 complete')
     expect(html).not.toContain('data-copy="https://punctual.test/grace"')
-    expect(html).toContain('href="/dashboard/settings#appearance"')
     expect(home({ user: { ...user, name: '  ' } })).toContain('<h1>Welcome.</h1>')
   })
 

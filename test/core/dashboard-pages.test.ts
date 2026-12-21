@@ -52,11 +52,20 @@ describe('dashboard chrome', () => {
     expect(html).toContain('<form class="pu-dash-signout" method="post" action="/logout">')
   })
 
-  it('uses a single role-aware dashboard menu and leaves public login alone', () => {
+  it('puts the pages in a top bar and the account under the profile menu, role-aware, and leaves public login alone', () => {
     const html = apiKeysPage({ ...chrome, keys: [] })
     expect(html.match(/<nav class="pu-nav"/g)).toHaveLength(1)
-    expect(html).toContain('aria-controls="db-rail"')
-    expect(html).toContain('href="/dashboard/api-keys" aria-current="page"')
+    const bar = html.slice(html.indexOf('<nav class="pu-nav"'), html.indexOf('</nav>'))
+    expect(bar).toContain('href="/dashboard/availability"')
+    expect(bar).toContain('href="/dashboard/polls"')
+    expect(bar).not.toContain('/dashboard/bookings')
+    expect(bar).not.toContain('/dashboard/insights')
+    // Account pages sit in the menu, which shows where you are.
+    const menu = html.slice(html.indexOf('<details class="db-me'), html.indexOf('</details>'))
+    expect(menu).toContain('<details class="db-me db-me-here">')
+    expect(menu).toContain('href="/dashboard/api-keys" aria-current="page"')
+    for (const page of ['connections', 'teams', 'settings']) expect(menu).toContain(`href="/dashboard/${page}"`)
+    expect(menu).toContain('action="/logout"')
     expect(html).not.toContain('href="/dashboard/admin"')
     expect(html).toContain('href="/daybound/dashboard.css"')
     expect(html).toContain('src="/daybound/dashboard.js"')

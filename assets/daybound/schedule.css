@@ -1,0 +1,139 @@
+/* Availability: the week glance on each schedule card and the editor's day timelines. */
+/* The landing page's hours: lavender blocks with violet type, no outlines. */
+.sc-glance, .sc-week {
+  --sc-fill: #e7e8ff;
+  --sc-text: #4234a0;
+  --sc-accent: #4234a0;
+  --sc-ground: var(--pu-paper-dim);
+  --sc-grid: color-mix(in srgb, var(--pu-ink-950) 7%, transparent);
+  --sc-off: repeating-linear-gradient(-45deg, transparent 0 6px, color-mix(in srgb, var(--pu-ink-950) 6%, transparent) 6px 7px);
+}
+:root[data-theme=dark] :is(.sc-glance, .sc-week) { --sc-fill: #2c2a5e; --sc-text: #d4d0ff; --sc-accent: #a9a2ff }
+
+/* List */
+.sc-page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px }
+.sc-page-head > form { flex: none; margin-top: clamp(4px, 1vw, 12px) }
+.sc-page-head .pu-btn, .sc-card-actions .pu-btn { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap }
+.sc-cards { display: grid; gap: 1rem; margin-top: 1.25rem }
+.sc-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px }
+.sc-card-head .pu-card-title { min-width: 0 }
+.sc-card-actions { display: flex; flex: none; gap: 6px }
+.sc-card-actions form { margin: 0 }
+.sc-card-actions .pu-btn { padding: .35rem .75rem .35rem .6rem; font-size: .8125rem }
+.sc-caption { display: flex; flex-basis: 100%; align-items: center; gap: 6px; margin: 4px 0 0; font-size: .8125rem; color: var(--pu-text-secondary) }
+.sc-caption svg { flex: none }
+.sc-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px }
+.sc-card-foot form { margin: 0 }
+.sc-card-foot .pu-btn { padding: .3rem .6rem; font-size: .8125rem }
+.sc-default { font-size: .875rem; font-weight: 520 }
+.sc-default:has(:disabled) { cursor: default; color: var(--pu-text-secondary) }
+.sc-default:has(:disabled) .pu-switch-track { opacity: .55 }
+
+.sc-glance { display: grid; grid-template-columns: 2.6rem minmax(0, 1fr); column-gap: 10px; margin-top: 18px; color: inherit; text-decoration: none }
+.sc-glance ol { margin: 0; padding: 0; list-style: none }
+.sc-glance-hours { position: relative; margin-top: 24px !important; height: 196px; font-size: .7rem; color: var(--pu-text-secondary); font-variant-numeric: tabular-nums }
+.sc-glance-hours li { position: absolute; right: 0; line-height: 1; transform: translateY(-50%) }
+.sc-glance-hours li:first-child { transform: none }
+.sc-glance-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px }
+.sc-glance-days span { display: block; height: 24px; font-size: .75rem; font-weight: 520; text-align: center; color: var(--pu-text-primary) }
+.sc-glance-days div { position: relative; height: 196px; border-radius: 12px; background: var(--sc-ground); overflow: hidden }
+.sc-glance-days s { position: absolute; left: 0; right: 0; height: 1px; background: var(--sc-grid) }
+.sc-glance-days i {
+  position: absolute; left: 4px; right: 4px; min-height: 4px; display: flex; justify-content: center; padding-top: 6px;
+  border-radius: 8px; background: var(--sc-fill); font-style: normal; container-type: size; transition: filter .16s
+}
+.sc-glance-days b { font-size: .68rem; font-weight: 540; line-height: 1.2; color: var(--sc-text); text-align: center; font-variant-numeric: tabular-nums }
+@container (max-width: 66px) or (max-height: 30px) { .sc-glance-days b { display: none } }
+.sc-glance-days .is-off span { font-weight: 450; color: var(--pu-text-secondary) }
+.sc-glance-days .is-off div { background: var(--sc-off), var(--sc-ground) }
+.sc-glance:hover .sc-glance-days i { filter: brightness(.97) saturate(1.2) }
+
+/* Editor */
+.sc-title { margin-top: 1.5rem }
+.sc-note { margin: 0; font-size: .8125rem }
+.sc-zone-note { margin-top: .4rem }
+
+/* One timeline per day, on a shared axis */
+.sc-week { --sc-name: 9.5rem; gap: 0 }
+.sc-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 32px; margin-bottom: 10px }
+.sc-head p { margin: 0; font-size: .8125rem }
+.sc-copy { padding: 4px 12px; font-size: .8rem; white-space: nowrap }
+.sc-copy[hidden] { display: none }
+.sc-week:not(.sc-live) :is(.sc-hours, .sc-track) { display: none }
+
+.sc-hours, .sc-live .pu-day-row { display: grid; grid-template-columns: var(--sc-name) minmax(0, 1fr); column-gap: 16px; align-items: center }
+.sc-hours > div { grid-column: 2; position: relative; height: 18px; font-size: .72rem; color: var(--pu-text-secondary); font-variant-numeric: tabular-nums }
+.sc-hours span { position: absolute; bottom: 2px; transform: translateX(-50%); white-space: nowrap }
+
+.sc-live .pu-day-row { position: relative; padding: 5px 0; border: 0 }
+.sc-live .pu-day-row .pu-switch { min-height: 0; margin: 0 }
+.sc-live .pu-day-ranges { grid-column: 2; margin: 10px 0 6px }
+/* Out of sight but still in the tab order: focusing a time input, or
+   clicking a bar, opens that day's inputs under its timeline. */
+.sc-live .pu-day-row:not(.is-open) .pu-day-ranges:not(:focus-within, :has(.pu-err)) {
+  position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap
+}
+
+.sc-track {
+  position: relative; height: 40px; border-radius: 12px; background: var(--sc-ground);
+  cursor: crosshair; touch-action: pan-y; user-select: none; -webkit-user-select: none
+}
+.sc-track > i { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--sc-grid) }
+.pu-day-row:has(.pu-switch-input:not(:checked)) .sc-track { background: var(--sc-off), var(--sc-ground); cursor: pointer }
+.pu-day-row:has(.pu-switch-input:not(:checked)) .sc-track::after {
+  content: "Unavailable"; position: absolute; inset: 0; width: fit-content; height: fit-content; margin: auto;
+  padding: 2px 10px; border-radius: 99px; background: var(--pu-paper); font-size: .78rem; color: var(--pu-text-secondary)
+}
+.pu-day-row:has(.pu-switch-input:not(:checked)) .sc-bar { display: none }
+
+.sc-bar {
+  position: absolute; top: 4px; bottom: 4px; display: flex; align-items: center; justify-content: center; min-width: 8px;
+  border-radius: 8px; background: var(--sc-fill); color: var(--sc-text);
+  font-size: .78rem; font-weight: 520; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: grab;
+  container-type: inline-size
+}
+.sc-bar.is-dragging { cursor: grabbing; z-index: 2; box-shadow: 0 0 0 3px color-mix(in srgb, var(--sc-accent) 22%, transparent) }
+.sc-bar b { padding: 0 14px; overflow: hidden; font-weight: inherit; pointer-events: none }
+.sc-grip { position: absolute; top: -4px; bottom: -4px; width: 16px; cursor: ew-resize }
+.sc-grip-start { left: -7px }
+.sc-grip-end { right: -7px }
+.sc-grip::after {
+  content: ""; position: absolute; top: 50%; left: 50%; width: 4px; height: 16px; border-radius: 2px;
+  background: var(--sc-accent); transform: translate(-50%, -50%); opacity: 0; transition: opacity .15s
+}
+.sc-del {
+  position: absolute; z-index: 1; top: -9px; right: -9px; display: grid; place-items: center; width: 20px; height: 20px; padding: 0;
+  border: 1px solid var(--pu-line); border-radius: 50%; background: var(--pu-paper); color: var(--pu-text-secondary);
+  font: 500 13px/1 var(--pu-font-ui); cursor: pointer; opacity: 0; transition: opacity .15s
+}
+.sc-del:hover { color: var(--pu-ink-950); background: var(--hover, var(--pu-paper-dim)) }
+.sc-bar:hover .sc-del, .sc-bar:hover .sc-grip::after, .sc-bar.is-dragging .sc-grip::after { opacity: 1 }
+.sc-bar.is-dragging .sc-del { opacity: 0 }
+/* On touch the × would steal taps meant for the end handle beside it; a tap
+   on the bar opens its times, with Remove, instead. */
+@media (hover: none) {
+  .sc-grip::after { opacity: 1 }
+  .sc-del { display: none }
+}
+@container (max-width: 100px) {
+  .sc-bar b { display: none }
+  .sc-bar.is-dragging b {
+    display: block; position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); padding: 3px 8px;
+    border-radius: 6px; background: var(--pu-ink-950); color: var(--pu-paper)
+  }
+}
+
+@media (max-width: 640px) {
+  .sc-hours, .sc-live .pu-day-row { grid-template-columns: minmax(0, 1fr); row-gap: 8px }
+  .sc-hours > div, .sc-live .pu-day-ranges { grid-column: 1 }
+  .sc-live .pu-day-row { padding: 7px 0 }
+  .sc-hours span:nth-child(even) { visibility: hidden }
+  .sc-hours span:first-child { transform: none }
+  .sc-hours span:last-child { transform: translateX(-100%) }
+  .sc-track { height: 44px }
+  .sc-glance { grid-template-columns: 2.2rem minmax(0, 1fr); column-gap: 6px }
+  .sc-glance-days { gap: 4px }
+  .sc-glance-days i { left: 2px; right: 2px }
+  .sc-page-head .pu-btn { padding-inline: 12px }
+  .sc-card-head { flex-wrap: wrap }
+}
