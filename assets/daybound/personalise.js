@@ -83,10 +83,7 @@ import { watchChanges } from './save-bar.js'
     const id = location.hash.slice(1)
     const target = error?.closest('details') || (id === 'booking-link' ? bookingLink :
       row(id === 'profile' ? 'photo' : id === 'look' ? 'background' : id))
-    if (!target) {
-      if (id === 'meeting') form.querySelector('[data-add-meeting]')?.focus()
-      return
-    }
+    if (!target) return
     target.open = true
     if (error) error.scrollIntoView({ block: 'center' })
     else if (target === bookingLink) slug.focus()
@@ -265,7 +262,7 @@ import { watchChanges } from './save-bar.js'
     }
     event.preventDefault()
     away = link.href
-    leave.querySelector('[name=then]').value = link.matches('[data-add-meeting]') ? 'meeting' : link.closest('.pz-library-note') ? 'uploads' : 'dashboard'
+    leave.querySelector('[name=then]').value = link.closest('.pz-library-note') ? 'uploads' : 'dashboard'
     leave.showModal()
   })
   leave.querySelector('[data-discard]').addEventListener('click', () => {
@@ -398,10 +395,7 @@ import { watchChanges } from './save-bar.js'
   function edit(picked, iframe, scale) {
     preview.hideNote()
     const item = row(picked.kind)
-    if (!item) {
-      if (picked.kind === 'meeting') form.querySelector('[data-add-meeting]')?.focus()
-      return
-    }
+    if (!item) return
     // Keep the mobile preview still when editing in a popup.
     if (picked.kind === 'card' || picked.kind === 'photo') {
       item.open = true

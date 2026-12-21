@@ -623,7 +623,7 @@ describe('personalising', () => {
     for (const shape of AVATAR_SHAPES) expect(html).toContain(`name="avatar_shape" value="${shape}"`)
     for (const font of LOOK_FONTS) expect(html).toContain(`name="font" value="${font.id}"`)
     expect(html).toContain('data-remove-photo')
-    expect(html).toContain('data-add-meeting href="/dashboard/event-types/new"')
+    expect(html).not.toContain('/dashboard/event-types/new')
   })
 
   it('lists every part of the page with its controls, beside the preview, and is linked from the top bar', async () => {
@@ -640,11 +640,13 @@ describe('personalising', () => {
     expect(html).toContain('<script type="module" src="/daybound/personalise.js"></script>')
     // Clicking the preview edits in place, with onboarding's boxes; the way back reads like the editors'.
     expect(html).toContain('<div class="ob-pop" role="dialog" aria-label="Edit" hidden></div>')
-    for (const kind of ['name', 'org', 'bio', 'meeting', 'logo', 'background', 'colour', 'type']) expect(html).toContain(`<template data-editor="${kind}">`)
+    for (const kind of ['name', 'org', 'bio', 'logo', 'background', 'colour', 'type']) expect(html).toContain(`<template data-editor="${kind}">`)
     expect(html).toMatch(/<a class="pz-back" href="\/dashboard"><svg[^>]*>[^]*?<\/svg> Dashboard<\/a>/)
     expect(html).toContain('src="/dashboard/welcome/preview?view=desktop&amp;personalise=1"')
     // No meeting yet: nothing here would make one.
     expect(html).not.toContain('data-part="meeting"')
+    expect(html).not.toContain('data-editor="meeting"')
+    expect(html).not.toContain('Create your first event type')
     const dashboard = await (await app.fetch(new Request(`${BASE}/dashboard/availability`, { headers: { cookie: who.cookie } }))).text()
     expect(dashboard).toContain('<a class="db-personalise" href="/dashboard/personalise">')
   })
@@ -687,7 +689,7 @@ describe('personalising', () => {
     for (const [then, destination] of [
       ['dashboard', '/dashboard'],
       ['uploads', '/dashboard/settings#background-media'],
-      ['meeting', '/dashboard/event-types/new'],
+      ['meeting', '/dashboard/personalise?saved=1'],
       ['https://elsewhere.test/', '/dashboard/personalise?saved=1'],
     ] as const) {
       const res = await post('/dashboard/personalise', who, { ...look, then })
@@ -709,7 +711,10 @@ describe('personalising', () => {
       .prepare('INSERT INTO event_types (id,owner_user_id,owner_team_id,scheduling_type,slug,title,duration_minutes,created_at) VALUES (?,?,?,?,?,?,?,?)')
       .bind('et_ob_persona', PERSONA, null, 'personal', 'call', 'Call', 30, NOW)
       .run()
-    expect(await (await page(who)).text()).toContain('data-part="meeting"')
+    const html = await (await page(who)).text()
+    expect(html).toContain('data-part="meeting"')
+    expect(html).toContain('data-editor="meeting"')
+    expect(html).not.toContain('/dashboard/event-types/new')
     await post('/dashboard/personalise', who, { ...look, meeting_title: 'Discovery call', meeting_description: 'Half an hour.' })
     expect(await meetings(PERSONA)).toEqual([{ title: 'Discovery call', description: 'Half an hour.' }])
   })

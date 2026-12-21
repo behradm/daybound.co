@@ -315,7 +315,6 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
     if (draft.meeting) await saveMeeting(c, user, draft.meeting, false)
     await advanceBookmark(c)
     const then = form.get('then')
-    if (then === 'meeting') return c.redirect('/dashboard/event-types/new', 303)
     if (then === 'uploads') return c.redirect('/dashboard/settings#background-media', 303)
     if (then === 'dashboard') return c.redirect('/dashboard', 303)
     return c.redirect('/dashboard/personalise?saved=1', 303)

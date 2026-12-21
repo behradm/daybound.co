@@ -274,7 +274,7 @@ function previewFrame(o: { link: string; src: string; view: 'desktop' | 'site'; 
  * A `data-bind` control writes to the form field of that name; the rest are
  * wired by onboarding.js.
  */
-function editors(gallery?: string): string {
+function editors(gallery?: string, editMeeting = true): string {
   const backdrops = WELCOME_BACKDROPS.map((id) => {
     const preset = lookPreset(id)
     return preset ? `<button type="button" class="ob-bd ob-bd-${id}" data-backdrop="${id}" title="${escapeHtml(preset.name)}"><i></i><i></i><i></i></button>` : ''
@@ -283,7 +283,7 @@ function editors(gallery?: string): string {
   <div class="ob-pop" role="dialog" aria-label="Edit" hidden></div>
   <template data-editor="name"><div class="ob-q"><label for="pop-name">Your name</label><input id="pop-name" data-bind="name" maxlength="120" placeholder=" "></div></template>
   <template data-editor="org"><div class="ob-q"><label for="pop-job">Your role</label><input id="pop-job" data-bind="job_title" maxlength="120" placeholder="Founder"></div><div class="ob-q"><label for="pop-company">Company</label><input id="pop-company" data-bind="company" maxlength="120" placeholder=" "></div></template>
-  <template data-editor="meeting"><div class="ob-q"><label for="pop-meeting">Meeting name</label><input id="pop-meeting" data-bind="meeting_title" maxlength="${MEETING_TITLE_MAX}" required placeholder=" "></div><div class="ob-q"><label for="pop-meeting-about">Description</label><textarea id="pop-meeting-about" data-bind="meeting_description" maxlength="${MEETING_DESCRIPTION_MAX}" rows="4" placeholder=" "></textarea></div></template>
+  ${editMeeting ? `<template data-editor="meeting"><div class="ob-q"><label for="pop-meeting">Meeting name</label><input id="pop-meeting" data-bind="meeting_title" maxlength="${MEETING_TITLE_MAX}" required placeholder=" "></div><div class="ob-q"><label for="pop-meeting-about">Description</label><textarea id="pop-meeting-about" data-bind="meeting_description" maxlength="${MEETING_DESCRIPTION_MAX}" rows="4" placeholder=" "></textarea></div></template>` : ''}
   <template data-editor="bio"><div class="ob-q"><label for="pop-about">About you</label><textarea id="pop-about" data-bind="profile_description" maxlength="${PROFILE_DESCRIPTION_MAX}" rows="4" placeholder=" "></textarea></div></template>
   <template data-editor="logo"><p class="ob-pop-title">Logo</p><div class="ob-pop-row"><button type="button" class="ob-pop-btn" data-upload="logo">Upload logo</button><button type="button" class="ob-pop-btn" data-remove-logo>Remove</button></div></template>
   <template data-editor="background"><p class="ob-pop-title">Background</p>${gallery ?? `${starterBackgrounds()}<div class="ob-bds">${backdrops}</div><button type="button" class="ob-pop-link" data-backdrop="">No background</button>`}</template>
@@ -345,7 +345,7 @@ export function personalisePage(d: PersonalisePageData): string {
       choice(field, id, titleCase(id), id === selected, `<i class="pz-diagram pz-diagram-${id}" aria-hidden="true">${layouts ? '<i></i><i></i><i></i>' : '<b></b>'}</i>`),
     ).join('')}</div>`
   }
-  // Six visible rows. Each summary is also a sample of the selection inside it.
+  // Each summary is also a sample of the selection inside it.
   const part = (kind: string, label: string, summary: string, sample: string, body: string, open: string) =>
     `<details class="pz-part" data-part="${kind}"${open}>
       <summary>
@@ -491,10 +491,7 @@ export function personalisePage(d: PersonalisePageData): string {
         <div class="ob-q"><label for="pz-meeting">Meeting name</label><input id="pz-meeting" name="meeting_title" required maxlength="${MEETING_TITLE_MAX}" placeholder=" " value="${escapeHtml(v('meeting_title', d.meeting.title))}"${invalid('meeting_title')}></div>
         <div class="ob-q"><label for="pz-meeting-about">Description</label><textarea id="pz-meeting-about" name="meeting_description" maxlength="${MEETING_DESCRIPTION_MAX}" rows="4" placeholder=" "${invalid('meeting_description')}>${escapeHtml(v('meeting_description', d.meeting.description))}</textarea></div>
         ${err('meeting_title', 'meeting_description')}`, failed('meeting_title', 'meeting_description'))
-        : `<a class="pz-new-meeting" data-add-meeting href="/dashboard/event-types/new">
-          <span class="pz-sample" aria-hidden="true">${appIcon('bookings', 23)}</span>
-          <span class="pz-caption">Meeting<span>Create your first event type</span></span>${appIcon('plus', 17)}
-        </a>`}
+        : ''}
     </section>
     <p class="pz-tip">${appIcon('views', 16)} Click the preview to edit your page directly.</p>
   </form>
@@ -520,7 +517,7 @@ export function personalisePage(d: PersonalisePageData): string {
   <aside class="ob-preview" aria-label="Preview of your booking page">
     ${previewFrame({ link: d.link, src: '/dashboard/welcome/preview?view=desktop&personalise=1', view: 'desktop', switcher: true })}
   </aside>
-  ${editors(gallery(true))}
+  ${editors(gallery(true), !!d.meeting)}
 </body></html>`
 }
 

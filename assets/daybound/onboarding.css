@@ -353,7 +353,7 @@ h1 + .ob-out { margin-top: 36px }
   box-shadow: 0 1px 3px #24190606, 0 0 0 1px #24190608;
 }
 .pz-part:not(:last-child) { border-bottom: 1px solid #eeede8 }
-.pz-part summary, .pz-new-meeting {
+.pz-part summary {
   display: grid; grid-template-columns: 64px minmax(0, 1fr) 18px; align-items: center; gap: 16px;
   min-height: clamp(72px, 9.4vh, 86px); list-style: none; cursor: pointer; text-decoration: none;
   padding: 10px 8px; margin-inline: -8px; border-radius: 14px; scroll-margin-block: 16px 92px;
@@ -365,7 +365,7 @@ h1 + .ob-out { margin-top: 36px }
   display: block; margin-top: 4px; font-size: 14px; line-height: 1.35; letter-spacing: -.015em;
   font-weight: 415; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.pz-part summary > svg, .pz-new-meeting > svg {
+.pz-part summary > svg {
   color: var(--muted); transition: transform .24s cubic-bezier(.2,.7,.2,1), color .2s;
 }
 .pz-part summary > svg { transform: rotate(90deg) }
@@ -404,10 +404,9 @@ h1 + .ob-out { margin-top: 36px }
   padding: 5px 7px 6px; border-top: 7px solid var(--pz-ink); font-variant-numeric: tabular-nums;
 }
 .pz-duration small { font-size: 10px; font-weight: 480; letter-spacing: -.01em }
-.pz-new-meeting .pz-sample { background: var(--paper); border-radius: 11px }
 @media (hover: hover) {
-  :is(.pz-part:not([open]) summary, .pz-new-meeting):hover { background: var(--paper) }
-  :is(.pz-part summary, .pz-new-meeting):hover .pz-sample { transform: scale(1.05) }
+  .pz-part:not([open]) summary:hover { background: var(--paper) }
+  .pz-part summary:hover .pz-sample { transform: scale(1.05) }
 }
 /* Only animate the controls. Animating row heights moves a later row out
    from under a pointer when the previous row closes on a small screen. */
@@ -602,7 +601,7 @@ h1 + .ob-out { margin-top: 36px }
   .pz-palette { gap: 0 }
   .pz-styles { gap: 4px }
   .pz-sec { padding-inline: 12px }
-  .pz-part summary, .pz-new-meeting { gap: 11px; grid-template-columns: 54px minmax(0,1fr) 16px }
+  .pz-part summary { gap: 11px; grid-template-columns: 54px minmax(0,1fr) 16px }
   .pz-sample { height: 41px }
   .pz-file { gap: 6px }
   .pz-file .ob-pop-btn { padding-inline: 9px; font-size: 13px }

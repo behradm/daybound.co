@@ -132,7 +132,9 @@ export async function storeImage(file, kind, csrf) {
 }
 
 export function lookPreview(frame, { draft = null, pick = null } = {}) {
-  const editableParts = frame.closest('.ob-pz') ? [...PARTS, ['.db-person', 'card', 'Change profile card']] : PARTS
+  // A sample meeting shows the layout without offering an edit that cannot be saved.
+  const editableParts = PARTS.filter(([, kind]) => kind !== 'meeting' || document.querySelector('template[data-editor="meeting"]'))
+  if (frame.closest('.ob-pz')) editableParts.push(['.db-person', 'card', 'Change profile card'])
   const switcher = frame.querySelector('.ob-views')
   let front = frame.querySelector('iframe')
   let back = front.cloneNode()
