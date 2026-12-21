@@ -204,8 +204,15 @@ export interface HolidaySettingsRepository {
   forUsers(userIds: string[]): Promise<Map<string, HolidaySettings>>
   /** The host's own choices. Never touches the detected country. */
   save(userId: string, settings: Pick<HolidaySettings, 'enabled' | 'country' | 'region' | 'keepOpen'>, now: number): Promise<void>
-  /** What the Calendars page found in the host's calendar list. */
-  saveDetected(userId: string, country: string | null, from: string | null, now: number): Promise<void>
+  /**
+   * What was found in the host's calendar list: a country and the calendar
+   * it came from, null for "looked, none followed", or undefined for "could
+   * not read every list" (the earlier finding is kept). Always records the
+   * time of the look.
+   */
+  saveDetected(userId: string, found: { country: string; from: string } | null | undefined, now: number): Promise<void>
+  /** Hosts with a calendar connection whose calendar list was never looked at. */
+  usersNeverChecked(limit: number): Promise<string[]>
 }
 
 /** Passkey storage (migration 0023). */

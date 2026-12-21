@@ -11,7 +11,6 @@ import type { User } from '../core/domain/types.js'
 import {
   countryName,
   DEFAULT_HOLIDAY_SETTINGS,
-  detectCountryFromCalendars,
   holidayCountries,
   holidayRegions,
   isKnownCountry,
@@ -36,37 +35,19 @@ export interface HolidayDashboardDeps {
 }
 
 /**
- * The "Public holidays" card for the Calendars page. Also records a country
- * found in the host's calendar list (a Google holiday calendar they follow),
- * so the booking page can use it without listing calendars on every view.
- * Only calendar names are read — never event contents.
+ * The "Public holidays" card for the Calendars page. Reads the stored
+ * country; the caller has already refreshed it from the calendar lists
+ * (adapters/holiday-detection.ts).
  */
 export async function holidaySectionFor(
   ports: EnginePorts,
   repos: Repositories,
   user: User,
   csrf: string,
-  /** The calendar lists already fetched for the page; empty when a list failed. */
-  calendarLists: Array<Array<{ id: string; name: string }>>,
   saved: boolean,
 ): Promise<string> {
   const now = ports.clock.now()
-  let settings = (await repos.holidays.forUser(user.id)) ?? DEFAULT_HOLIDAY_SETTINGS
-  const listed = calendarLists.filter((l) => l.length > 0)
-  // Only update from lists that actually loaded: a provider having a bad
-  // minute must not wipe a country found earlier.
-  if (listed.length > 0) {
-    const found = detectCountryFromCalendars(listed.flat())
-    const country = found?.country ?? null
-    const from = found?.from ?? null
-    if (country !== settings.detectedCountry || from !== settings.detectedFrom) {
-      await repos.holidays.saveDetected(user.id, country, from, now).catch((err: unknown) => {
-        console.warn('[daybound] could not record the detected holiday country:', err instanceof Error ? err.message : String(err))
-      })
-      settings = { ...settings, detectedCountry: country, detectedFrom: from }
-    }
-  }
-
+  const settings = (await repos.holidays.forUser(user.id)) ?? DEFAULT_HOLIDAY_SETTINGS
   const schedule = await repos.availability.forUser(user.id)
   const tz = schedule?.timezone ?? user.tz
   const resolved = resolveHolidayCountry(settings, tz)
@@ -116,8 +97,13 @@ export function mountHolidayDashboard(app: App, deps: HolidayDashboardDeps): voi
     const shown = new Set(
       resolved.country ? publicHolidaysBetween(resolved.country, resolved.region, today, yearOn).map((h) => h.date) : [],
     )
-    const ticked = form.getAll('keep').map(String).filter((d) => shown.has(d))
-    const kept = current.keepOpen.filter((d) => d >= today && !shown.has(d))
+    // The keep-open boxes are only on the page while holidays are on and a
+    // country is known. A save without them (holidays switched off, say)
+    // leaves the earlier choices exactly as they were: switching off and on
+    // again must not forget them.
+    const listed = form.get('keep_listed') === '1'
+    const ticked = listed ? form.getAll('keep').map(String).filter((d) => shown.has(d)) : []
+    const kept = listed ? current.keepOpen.filter((d) => d >= today && !shown.has(d)) : current.keepOpen
 
     await repos.holidays.save(
       user.id,

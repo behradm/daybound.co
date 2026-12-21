@@ -411,6 +411,9 @@ export function createFakeRepositories(): FakeRepositories {
       async forUser() {
         return null
       },
+      async usersNeverChecked() {
+        return []
+      },
       async forUsers() {
         return new Map()
       },

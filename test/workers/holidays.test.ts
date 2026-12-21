@@ -5,7 +5,8 @@
  */
 
 import { env } from 'cloudflare:test'
-import { beforeAll, describe, expect, it } from 'vitest'
+import Holidays from 'date-holidays'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { buildRouter } from '../../src/http/router.js'
 import { createCoordinator } from '../../src/adapters/coordinator.js'
@@ -13,6 +14,7 @@ import { createD1Repositories } from '../../src/adapters/d1/repositories.js'
 import { createWebCrypto } from '../../src/adapters/crypto/webcrypto.js'
 import { createR2BlobStorage } from '../../src/adapters/storage/r2-blob.js'
 import { createSlotService, dayRange } from '../../src/engine.js'
+import { backfillHolidayCountries } from '../../src/adapters/holiday-detection.js'
 import { SESSION_ABSOLUTE_TTL_MS, SESSION_COOKIE_NAME, SESSION_TTL_MS } from '../../src/core/domain/auth-service.js'
 import { holidayCountries, publicHolidaysInYear } from '../../src/core/holidays/holidays.js'
 import { createFakeEmailSender, createFakeRateLimiter, fakeConfig } from '../../src/testing/fakes.js'
@@ -34,12 +36,13 @@ const crypto_ = createWebCrypto({ keys: { 1: key(1) }, currentVersion: 1, signin
 let calendarList: Array<{ id: string; name: string; primary: boolean }> = []
 let busy: Array<{ start: number; end: number }> = []
 let unreachable = false
+let listCalls = 0
 const provider = {
   async getBusy() {
     if (unreachable) throw new Error('provider down')
     return busy
   },
-  async listCalendars() { return calendarList },
+  async listCalendars() { listCalls++; return calendarList },
   async createEvent() { return { id: 'ev' } },
   async updateEvent() {},
   async deleteEvent() {},
@@ -146,15 +149,35 @@ describe('public holidays close the booking page', () => {
   })
 
   it('a holiday the host keeps open takes bookings; the others stay closed', async () => {
-    expect((await post('/dashboard/holidays', [['enabled', '1'], ['country', ''], ['keep', '2026-12-28']])).status).toBe(302)
+    expect((await post('/dashboard/holidays', [['enabled', '1'], ['country', ''], ['keep_listed', '1'], ['keep', '2026-12-28']])).status).toBe(302)
     expect(await offeredOn('2026-12-28')).toBe(16)
     expect(await offeredOn('2026-12-25')).toBe(0)
     // A date that is not one of the listed holidays is never stored.
-    await post('/dashboard/holidays', [['enabled', '1'], ['country', ''], ['keep', '2026-12-29'], ['keep', '2026-12-28']])
+    await post('/dashboard/holidays', [['enabled', '1'], ['country', ''], ['keep_listed', '1'], ['keep', '2026-12-29'], ['keep', '2026-12-28']])
     const row = await db.prepare('SELECT keep_open_json FROM holiday_settings WHERE user_id = ?').bind(HOST).first<{ keep_open_json: string }>()
     expect(JSON.parse(row!.keep_open_json)).toEqual(['2026-12-28'])
-    await post('/dashboard/holidays', [['enabled', '1'], ['country', '']])
+    await post('/dashboard/holidays', [['enabled', '1'], ['country', ''], ['keep_listed', '1']])
     expect(await offeredOn('2026-12-28')).toBe(0)
+  })
+
+  it('switching off and on again keeps the days kept open (Codex round 1)', async () => {
+    const keepOpen = async () =>
+      JSON.parse((await db.prepare('SELECT keep_open_json AS k FROM holiday_settings WHERE user_id = ?').bind(HOST).first<{ k: string }>())!.k) as string[]
+    await post('/dashboard/holidays', [['enabled', '1'], ['country', ''], ['keep_listed', '1'], ['keep', '2026-12-28']])
+    expect(await keepOpen()).toEqual(['2026-12-28'])
+    // Off: the page's form carries no keep-open boxes (nor their marker) ...
+    await post('/dashboard/holidays', [['country', '']])
+    const offPage = await (await get('/dashboard/connections')).text()
+    expect(offPage).not.toContain('name="keep_listed"')
+    expect(offPage).not.toContain('name="keep"')
+    // ... so switching on again posts none either, and the choice survives.
+    await post('/dashboard/holidays', [['enabled', '1'], ['country', '']])
+    expect(await keepOpen()).toEqual(['2026-12-28'])
+    expect(await offeredOn('2026-12-28')).toBe(16)
+    expect(await offeredOn('2026-12-25')).toBe(0)
+    // With the boxes on the page, unticking really removes it.
+    await post('/dashboard/holidays', [['enabled', '1'], ['country', ''], ['keep_listed', '1']])
+    expect(await keepOpen()).toEqual([])
   })
 
   it('a picked country and region replace the automatic one', async () => {
@@ -218,6 +241,105 @@ describe('the Calendars page', () => {
     const res = await app.fetch(new Request(`${BASE}/dashboard/holidays`, { method: 'POST', body: form, headers: { cookie }, redirect: 'manual' }))
     expect(res.status).toBe(403)
     expect(await offeredOn('2026-12-28')).toBe(0)
+  })
+})
+
+describe('the country is found without opening the Calendars page (Codex round 1)', () => {
+  const GERMAN = { id: 'en.german#holiday@group.v.calendar.google.com', name: 'Holidays in Germany', primary: false }
+  const detected = async (user: string) =>
+    db.prepare('SELECT detected_country AS c, detected_from AS f, detected_checked_at AS t FROM holiday_settings WHERE user_id = ?').bind(user).first<{ c: string | null; f: string | null; t: number | null }>()
+
+  it('saving calendar choices refreshes it', async () => {
+    calendarList = [{ id: 'host@holiday.test', name: 'host@holiday.test', primary: true }, GERMAN]
+    expect((await post('/dashboard/connections/conn_holiday', [['read', 'primary'], ['write', 'primary']])).status).toBe(302)
+    expect(await detected(HOST)).toMatchObject({ c: 'DE', f: 'Holidays in Germany' })
+    expect(await offeredOn('2026-12-28')).toBe(16)
+    calendarList = [{ id: 'host@holiday.test', name: 'host@holiday.test', primary: true }]
+    await post('/dashboard/connections/conn_holiday', [['read', 'primary'], ['write', 'primary']])
+    expect(await detected(HOST)).toMatchObject({ c: null, f: null })
+    expect(await offeredOn('2026-12-28')).toBe(0)
+  })
+
+  it('the scheduled job looks once at every host who connected before pt13', async () => {
+    const OLD = 'usr_holiday_old'
+    await db.batch([
+      db.prepare('INSERT INTO users (id,email,name,tz,slug,created_at) VALUES (?,?,?,?,?,?)').bind(OLD, 'old@holiday.test', 'Old Host', TZ, 'holiday-old', NOW),
+      db.prepare("INSERT INTO calendar_connections (id,user_id,provider,provider_account_email,encrypted_tokens,calendar_ids_read_json,calendar_id_write,sync_status,created_at) VALUES ('conn_old',?,'google','old@holiday.test','x','[\"primary\"]','primary','ok',?)").bind(OLD, NOW),
+    ])
+    expect(await detected(OLD)).toBeNull()
+    calendarList = [GERMAN]
+    listCalls = 0
+    await backfillHolidayCountries(ports)
+    expect(await detected(OLD)).toMatchObject({ c: 'DE', f: 'Holidays in Germany', t: NOW })
+    expect(listCalls).toBe(1) // HOST was already looked at; only OLD is listed
+    // Once: the next run lists nothing.
+    listCalls = 0
+    await backfillHolidayCountries(ports)
+    expect(listCalls).toBe(0)
+    calendarList = [{ id: 'host@holiday.test', name: 'host@holiday.test', primary: true }]
+  })
+
+  it('a calendar list that fails keeps the earlier country and never blocks booking', async () => {
+    calendarList = [GERMAN]
+    await post('/dashboard/connections/conn_holiday', [['read', 'primary'], ['write', 'primary']])
+    expect((await detected(HOST))?.c).toBe('DE')
+    const original = provider.listCalendars
+    provider.listCalendars = async () => { throw new Error('provider down') }
+    try {
+      const res = await post('/dashboard/connections/conn_holiday', [['read', 'primary'], ['write', 'primary']])
+      expect(res.status).toBe(302)
+      expect((await detected(HOST))?.c).toBe('DE')
+      expect(await offeredOn('2026-12-28')).toBe(16)
+      expect(await offeredOn('2026-12-25')).toBe(0)
+    } finally {
+      provider.listCalendars = original
+      calendarList = [{ id: 'host@holiday.test', name: 'host@holiday.test', primary: true }]
+      await post('/dashboard/connections/conn_holiday', [['read', 'primary'], ['write', 'primary']])
+    }
+  })
+})
+
+describe('a failure in the holiday lookup fails open', () => {
+  it('booking times show as normal, holidays not applied', async () => {
+    const broken = {
+      ...ports,
+      repositories: (scope: RequestScope) => {
+        const r = createD1Repositories(db, scope)
+        return { ...r, holidays: { ...r.holidays, async forUser() { throw new Error('holiday table unreadable') } } }
+      },
+    } as EnginePorts
+    const repos = createD1Repositories(db, { consistency: 'bookmark' })
+    const s = await createSlotService(broken).forEventType({
+      eventType: (await repos.eventTypes.byId(ET))!,
+      hostUsers: [(await repos.users.byId(HOST))!],
+      range: dayRange('2026-12-28', TZ),
+      scope: { consistency: 'bookmark' },
+    })
+    expect(s.length).toBe(16)
+    const page = await (await buildRouter(broken, createSlotService(broken)).fetch(
+      new Request(`${BASE}/holiday-host/call?date=2026-12-28&tz=Europe%2FLondon`),
+    )).text()
+    expect(page).not.toContain('No times available on this day')
+  })
+})
+
+describe('a failure inside the holiday library fails open', () => {
+  it('booking times show as normal, and the failure is logged', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const lib = vi.spyOn(Holidays.prototype, 'getHolidays').mockImplementation(() => { throw new Error('library broke') })
+    // A country no other test looked up, so nothing is cached in this isolate.
+    await createD1Repositories(db, { consistency: 'bookmark' }).holidays.save(HOST, { enabled: true, country: 'IS', region: null, keepOpen: [] }, NOW)
+    try {
+      // 25.12 is a public holiday in Iceland and a working Friday here.
+      expect(await offeredOn('2026-12-25')).toBe(16)
+      expect(log).toHaveBeenCalled()
+    } finally {
+      lib.mockRestore()
+      log.mockRestore()
+    }
+    // The library working again, the same day closes: the test above was real.
+    expect(await offeredOn('2026-12-25')).toBe(0)
+    await post('/dashboard/holidays', [['enabled', '1'], ['country', '']])
   })
 })
 

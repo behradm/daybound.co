@@ -101,6 +101,7 @@ import { saveCalendarConnection } from './calendar-connect.js'
 import { insightsPage } from './pages/insights.js'
 import { mountPollDashboard } from './poll-routes.js'
 import { holidaySectionFor, mountHolidayDashboard } from './holiday-routes.js'
+import { detectHolidayCountry } from '../adapters/holiday-detection.js'
 import { mountAccountRoutes } from './account-routes.js'
 import { mountPasskeyRoutes } from './passkey-routes.js'
 import { accessWords, sendAccountChangeAlert } from './security-alerts.js'
@@ -743,6 +744,8 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       provider,
       { ...tokens, accountEmail: emailFromIdToken(tokens.idToken, provider) ?? '' },
     )
+    // pt13: a newly connected account may follow a holiday calendar.
+    await detectHolidayCountry(ports, repos, auth.user.id)
     await repos.sessions.touch(auth.session.idHash, auth.session.expiresAt, repos.bookmark())
     return c.redirect('/dashboard/connections?connected=1', 302)
   }
@@ -2496,13 +2499,15 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const connections = await c.get('repos').connections.listForUser(user.id)
 
     const views: ConnectionView[] = []
+    const lists: Array<Array<{ id: string; name: string }> | null> = []
     for (const connection of connections) {
-      const { calendars, problem } = await listCalendarsSafely(connection)
+      const { calendars, problem, failed } = await listCalendarsSafely(connection)
       views.push({ connection, calendars, ...(problem ? { problem } : {}) })
+      lists.push(failed ? null : calendars)
     }
-    const holidaySection = await holidaySectionFor(
-      ports, c.get('repos'), user, c.get('csrf'), views.map((v) => v.calendars), c.req.query('holidays') === 'saved',
-    )
+    // pt13: the lists are in hand, so the stored holiday country is refreshed.
+    await detectHolidayCountry(ports, c.get('repos'), user.id, lists)
+    const holidaySection = await holidaySectionFor(ports, c.get('repos'), user, c.get('csrf'), c.req.query('holidays') === 'saved')
 
     return c.html(
       connectionsPage({
@@ -2538,6 +2543,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const write = writeRaw === '' ? null : writeRaw
 
     await repos.connections.updateCalendars(existing.id, { read, write })
+    await detectHolidayCountry(ports, repos, c.get('user').id)
     await advanceBookmark(c)
     return c.redirect('/dashboard/connections', 302)
   })
@@ -2548,6 +2554,8 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const existing = await ownedConnection(c)
     if (!existing) return notFound(c)
     await c.get('repos').connections.delete(existing.id)
+    // pt13: the holiday calendar may have been in the account just removed.
+    await detectHolidayCountry(ports, c.get('repos'), c.get('user').id)
     await advanceBookmark(c)
     return c.redirect('/dashboard/connections', 302)
   })
@@ -2565,7 +2573,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
    */
   async function listCalendarsSafely(
     connection: CalendarConnection,
-  ): Promise<{ calendars: Array<{ id: string; name: string; primary: boolean }>; problem?: string }> {
+  ): Promise<{ calendars: Array<{ id: string; name: string; primary: boolean }>; problem?: string; failed?: true }> {
     try {
       return { calendars: await ports.calendars.get(connection.provider).listCalendars(connection) }
     } catch (err) {
@@ -2578,7 +2586,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       // Only a setup failure is shown to the host, because only its `howToFix`
       // is written for them and actionable by them. A raw provider body on the
       // page would be noise they cannot do anything about, so it stays in the log.
-      return { calendars: [], ...(needsSetup(err) ? { problem: err.howToFix } : {}) }
+      return { calendars: [], failed: true, ...(needsSetup(err) ? { problem: err.howToFix } : {}) }
     }
   }
 

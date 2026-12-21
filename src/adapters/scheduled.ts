@@ -10,6 +10,7 @@ import { guestsOf, meetingFor, seenBy } from '../core/domain/group-meeting.js'
 import type { EnginePorts } from '../ports.js'
 import { reconcileBilling } from './billing-service.js'
 import { alertUnfinished } from './contract-service.js'
+import { backfillHolidayCountries } from './holiday-detection.js'
 import type { Booking, EventType, User } from '../core/domain/types.js'
 
 const MINUTE = 60_000
@@ -22,6 +23,8 @@ export async function runScheduledTasks(ports: EnginePorts, now: number): Promis
     ['prune-locks', pruneLocks(ports, now)],
     ['reminders', sendReminders(ports, now)],
     ['digests', sendDigests(ports, now)],
+    // pt13: the holiday country of hosts who connected a calendar before it.
+    ['holiday-countries', backfillHolidayCountries(ports)],
   ]
   if (ports.config.telemetryEnabled) tasks.push(['telemetry', sendTelemetry(ports, now)])
   // pt9: seat counts follow the teams; a deleted account's subscription is cancelled.

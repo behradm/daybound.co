@@ -4,7 +4,10 @@
  */
 
 import Holidays from 'date-holidays'
+import { execFileSync } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { TIMEZONE_COUNTRY } from '../../src/core/holidays/timezone-countries.js'
 import {
   closedHolidayDates,
   countryFromGoogleHolidayCalendarId,
@@ -128,6 +131,37 @@ describe('which country applies', () => {
     expect(countryFromTimezone('America/New_York')).toBe('US')
     expect(countryFromTimezone('UTC')).toBeNull()
     expect(countryFromTimezone('Not/AZone')).toBeNull()
+  })
+
+  it('never gives a zone another country\'s holidays (Codex round 1: Qatar had become Bahrain)', () => {
+    expect(countryFromTimezone('Asia/Qatar')).toBeNull()
+    expect(countryFromTimezone('Asia/Bahrain')).toBe('BH')
+    expect(countryFromTimezone('Asia/Kuwait')).toBeNull()
+    expect(countryFromTimezone('Europe/Vatican')).toBe('VA')
+    expect(countryFromTimezone('Europe/Busingen')).toBe('DE')
+    expect(countryFromTimezone('Asia/Calcutta')).toBe('IN')
+    const qatar = resolveHolidayCountry(settings(), 'Asia/Qatar')
+    expect(qatar).toMatchObject({ country: null, source: 'none' })
+    expect(qatar.explanation).toContain('Pick one')
+    // Every country in the map is one the library has holidays for.
+    const known = new Set(holidayCountries().map((c) => c.code))
+    for (const [zone, c] of Object.entries(TIMEZONE_COUNTRY)) expect(known.has(c), zone).toBe(true)
+    // Every zone the time-zone picker offers is either mapped to its own
+    // country or deliberately absent; none falls through to a guess.
+    for (const zone of Intl.supportedValuesOf('timeZone')) {
+      const c = countryFromTimezone(zone)
+      expect(c === null || known.has(c), zone).toBe(true)
+    }
+  })
+
+  it('the checked-in map is exactly what the generator makes from the IANA zone.tab', () => {
+    const tab = '/usr/share/zoneinfo/zone.tab'
+    if (!existsSync(tab)) return
+    const fresh = execFileSync(process.execPath, ['scripts/gen-timezone-countries.mjs', tab], { encoding: 'utf8' })
+    // Same zone→country for every zone the tab names (a newer tab may add zones).
+    const parse = (src: string) => Object.fromEntries([...src.matchAll(/'([^']+)': '([A-Z]{2})'/g)].map((m) => [m[1], m[2]]))
+    const ours = parse(readFileSync('src/core/holidays/timezone-countries.ts', 'utf8'))
+    for (const [zone, c] of Object.entries(parse(fresh))) expect(ours[zone], zone).toBe(c)
   })
 
   it('order: chosen, then calendar, then time zone, then none', () => {

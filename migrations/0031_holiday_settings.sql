@@ -9,9 +9,14 @@
 --   region            the holiday library's state/region code within
 --                     `country` (e.g. ENG, BY); only used with a picked country
 --   detected_country  the country of a Google holiday calendar the host
---                     follows, found when the Calendars page lists their
---                     calendars; NULL = none found
+--                     follows; NULL = none found. Found when a calendar is
+--                     connected or reconnected, when calendar choices are
+--                     saved, when the Calendars page lists the calendars, and
+--                     once for every existing host by the scheduled job
 --   detected_from     that calendar's display name, to tell the host why
+--   detected_checked_at  when the calendar list was last looked at; NULL =
+--                     never, which is what the scheduled job's one-time
+--                     check for existing hosts picks up
 --   keep_open_json    JSON array of YYYY-MM-DD holiday dates the host keeps
 --                     open (works on)
 --
@@ -25,6 +30,7 @@ CREATE TABLE IF NOT EXISTS holiday_settings (
   region            TEXT,
   detected_country  TEXT,
   detected_from     TEXT,
+  detected_checked_at INTEGER,
   keep_open_json    TEXT NOT NULL DEFAULT '[]',
   updated_at        INTEGER NOT NULL
 );

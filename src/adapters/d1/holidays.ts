@@ -62,17 +62,40 @@ export function createHolidaySettingsRepository(session: D1DatabaseSession): Hol
         .bind(userId, s.enabled ? 1 : 0, s.country, s.region, JSON.stringify(s.keepOpen), now)
         .run()
     },
-    async saveDetected(userId, country, from, now) {
-      await session
+    async saveDetected(userId, found, now) {
+      // `found` undefined = the list could not be read completely: keep the
+      // country found earlier, only record that a look was attempted.
+      const stmt = found === undefined
+        ? session
+            .prepare(
+              `INSERT INTO holiday_settings (user_id, detected_checked_at, updated_at) VALUES (?1, ?2, ?2)
+               ON CONFLICT(user_id) DO UPDATE SET detected_checked_at = excluded.detected_checked_at`,
+            )
+            .bind(userId, now)
+        : session
+            .prepare(
+              `INSERT INTO holiday_settings (user_id, detected_country, detected_from, detected_checked_at, updated_at)
+               VALUES (?1, ?2, ?3, ?4, ?4)
+               ON CONFLICT(user_id) DO UPDATE SET
+                 detected_country = excluded.detected_country, detected_from = excluded.detected_from,
+                 detected_checked_at = excluded.detected_checked_at, updated_at = excluded.updated_at`,
+            )
+            .bind(userId, found?.country ?? null, found?.from ?? null, now)
+      await stmt.run()
+    },
+    async usersNeverChecked(limit) {
+      // Hosts with a calendar connection whose calendar list was never
+      // looked at: every host that existed before pt13, once each.
+      const rows = await session
         .prepare(
-          `INSERT INTO holiday_settings (user_id, detected_country, detected_from, updated_at)
-           VALUES (?1, ?2, ?3, ?4)
-           ON CONFLICT(user_id) DO UPDATE SET
-             detected_country = excluded.detected_country, detected_from = excluded.detected_from,
-             updated_at = excluded.updated_at`,
+          `SELECT DISTINCT cc.user_id AS user_id FROM calendar_connections cc
+           LEFT JOIN holiday_settings hs ON hs.user_id = cc.user_id
+           WHERE hs.detected_checked_at IS NULL
+           ORDER BY cc.user_id LIMIT ?1`,
         )
-        .bind(userId, country, from, now)
-        .run()
+        .bind(limit)
+        .all<Row>()
+      return (rows.results ?? []).map((r) => String(r['user_id']))
     },
   }
 }

@@ -76,10 +76,27 @@ export async function resolveSchedule(
       const assigned = await repos.availability.byId(userId, scheduleId)
       return assigned ?? repos.availability.forUser(userId)
     })(),
-    repos.holidays.forUser(userId),
+    // A failed read of the holiday settings must not take the booking page
+    // down with it: 'failed' makes the step below skip holidays.
+    repos.holidays.forUser(userId).then(
+      (v): HolidaySettings | null | 'failed' => v,
+      (err: unknown) => failed(err),
+    ),
   ])
   if (!schedule) return null
-  return withHolidays(schedule, holidaySettings ?? DEFAULT_HOLIDAY_SETTINGS, now)
+  if (holidaySettings === 'failed') return schedule
+  try {
+    return withHolidays(schedule, holidaySettings ?? DEFAULT_HOLIDAY_SETTINGS, now)
+  } catch (err) {
+    // Fail open: normal working hours, holidays not closed, and a log line.
+    failed(err)
+    return schedule
+  }
+}
+
+function failed(err: unknown): 'failed' {
+  console.error('[daybound] public holidays skipped, booking times shown without them:', err instanceof Error ? err.message : String(err))
+  return 'failed'
 }
 
 /**

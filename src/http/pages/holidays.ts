@@ -77,7 +77,8 @@ export function holidaySection(d: HolidaySectionData): string {
     ? `<p class="pu-muted">No country yet, so no holidays are closed. Pick your country above.</p>`
     : rows === ''
       ? `<p class="pu-muted">No public holidays in the next 12 months.</p>`
-      : `<fieldset style="border:0;padding:0;margin:1rem 0 0">
+      : `<input type="hidden" name="keep_listed" value="1">
+    <fieldset style="border:0;padding:0;margin:1rem 0 0">
       <legend style="font-size:.875rem;font-weight:600;padding:0">Public holidays in the next 12 months</legend>
       <p class="pu-muted" style="font-size:.8125rem;margin:.25rem 0 .5rem">Closed on your booking page. Tick a day to keep it open and take bookings.</p>
       ${rows}
