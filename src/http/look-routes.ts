@@ -44,6 +44,7 @@ import {
 } from '../core/domain/booking-look.js'
 import { lookMedia, lookMediaFromForm } from '../core/domain/look-media.js'
 import { lookPreset } from '../core/domain/look-presets.js'
+import { WELCOME_MEETING, firstMeeting, newMeeting } from '../core/domain/onboarding.js'
 import {
   MAX_VIDEO_BYTES,
   VIDEO_CONTENT_TYPE,
@@ -279,7 +280,7 @@ export function mountLookRoutes(app: App, deps: LookRouteDeps): void {
       if (!(await csrfOk(c, form))) return csrfRejected(c)
       const owner = await resolve(c)
       if (!owner) return notFound(c)
-      const result = lookTextFromForm({ font: str(form, 'font'), headline: str(form, 'headline'), note: str(form, 'note') })
+      const result = lookTextFromForm({ font: str(form, 'font'), corners: str(form, 'corners'), scheme: str(form, 'scheme'), headline: str(form, 'headline'), note: str(form, 'note') })
       if (!result.ok) {
         const errors: Record<string, string> = {}
         for (const [field, message] of Object.entries(result.errors)) if (message) errors[`look-${field}${owner.suffix}`] = message
@@ -287,7 +288,7 @@ export function mountLookRoutes(app: App, deps: LookRouteDeps): void {
       }
       await owner.update(result.patch)
       await advanceBookmark(c)
-      return owner.page(result.patch, { notice: `${owner.label}Font and welcome text saved.` })
+      return owner.page(result.patch, { notice: `${owner.label}Font, style and welcome text saved.` })
     })
 
     // ---- logo ----
@@ -376,7 +377,7 @@ export function mountLookRoutes(app: App, deps: LookRouteDeps): void {
       const repos = c.get('repos')
       const own = owner.team ? await repos.eventTypes.listForTeam(owner.team.id) : await repos.eventTypes.listForUser(owner.host.id)
       const look = lookForRequest(previewLook(owner.fields, new URL(c.req.url).searchParams), c.req.raw.headers)
-      return c.html(lookPreviewPage({ look, host: owner.host, team: owner.team, eventType: own.find((e) => e.active) ?? null, brandName, baseUrl: ports.config.baseUrl, now: ports.clock.now() }), 200, {
+      return c.html(lookPreviewPage({ look, host: owner.host, team: owner.team, eventType: firstMeeting(own) ?? null, brandName, baseUrl: ports.config.baseUrl, now: ports.clock.now() }), 200, {
         ...SAME_ORIGIN_FRAME_HEADERS,
         'cache-control': 'no-store',
       })
@@ -418,7 +419,7 @@ function designChanges(input: URLSearchParams | FormData, suffix = '') {
     if (media.ok) Object.assign(patch, media.patch)
     else error('media', media.error)
   }
-  for (const [field, key] of [['font', 'bookingFont'], ['headline', 'bookingHeadline'], ['note', 'bookingNote']] as const) {
+  for (const [field, key] of [['font', 'bookingFont'], ['corners', 'bookingCorners'], ['scheme', 'bookingScheme'], ['headline', 'bookingHeadline'], ['note', 'bookingNote']] as const) {
     const value = input.get(field)
     if (value === null) continue
     if (typeof value !== 'string') {
@@ -452,30 +453,25 @@ export function lookPreviewPage(d: {
   brandName: string
   baseUrl: string
   now: number
+  /** No page colour of its own, so the panel it is shown in shows through. */
+  transparent?: boolean
+  /** The meeting's name and description as onboarding is editing them. */
+  meeting?: { title: string; description: string }
 }): string {
   const tz = d.host.tz
-  const eventType: EventType = d.eventType ?? {
-    id: 'preview',
-    ownerUserId: d.team ? null : d.host.id,
-    ownerTeamId: d.team ? d.team.id : null,
-    schedulingType: d.team ? 'round_robin' : 'personal',
-    slug: 'preview',
-    title: 'Intro call',
-    description: 'A sample meeting, to show your look. Your own meeting types wear the same design.',
-    durationMinutes: 30,
-    slotIntervalMinutes: null,
-    bufferBeforeMinutes: 0,
-    bufferAfterMinutes: 0,
-    minNoticeMinutes: 0,
-    maxHorizonDays: 60,
-    maxPerDay: null,
-    locationType: 'google_meet',
-    locationValue: null,
-    questions: [],
-    active: true,
+  const shown: EventType = d.eventType ?? {
+    ...newMeeting({
+      id: 'preview',
+      ownerUserId: d.team ? null : d.host.id,
+      ownerTeamId: d.team ? d.team.id : null,
+      schedulingType: d.team ? 'round_robin' : 'personal',
+      slug: 'preview',
+      title: WELCOME_MEETING.title,
+      description: 'A sample meeting, to show your look. Your own meeting types wear the same design.',
+    }),
     createdAt: d.now,
-    scheduleId: null,
   }
+  const eventType = d.meeting ? { ...shown, ...d.meeting } : shown
   // Tomorrow, so the chosen day is never in the past; weekdays ahead have times.
   const selectedDate = localDateString(d.now + DAY_MS, tz)
   const month = selectedDate.slice(0, 7)
@@ -507,7 +503,7 @@ export function lookPreviewPage(d: {
     shellHead({ title: 'Preview', brandName: d.brandName, look: d.look, welcome: true }) +
     eventHeader(data) +
     `<div class="pu-grid">${monthGrid(data)}${slotList(data)}</div>` +
-    '<style>.pu-wrap,.pu-foot{pointer-events:none}</style>' +
+    `<style>.pu-wrap,.pu-foot{pointer-events:none}${d.transparent ? 'html,body{background:transparent}' : ''}</style>` +
     '<script>document.addEventListener("DOMContentLoaded",function(){var w=document.querySelector(".pu-wrap"),f=document.querySelector(".pu-foot");if(w)w.inert=true;if(f)f.inert=true})</script>' +
     shellFoot(true, false, d.team ? null : d.host.company)
   )

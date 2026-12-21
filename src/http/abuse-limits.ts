@@ -53,6 +53,13 @@ export const API_AUTH_FAILURE_IP_LIMIT: AbuseLimit = { limit: 30, windowSeconds:
  */
 export const MCP_SETTINGS_USER_LIMIT: AbuseLimit = { limit: 120, windowSeconds: 3600 }
 
+/**
+ * Onboarding's brand import: company websites read per user. Each import
+ * makes our servers request a page, its stylesheets and a few images, so a
+ * host retrying a typo is fine and a script walking a list of sites is not.
+ */
+export const BRAND_IMPORT_USER_LIMIT: AbuseLimit = { limit: 12, windowSeconds: 3600 }
+
 /** Webhooks one user may register. */
 export const MAX_WEBHOOKS_PER_USER = 10
 

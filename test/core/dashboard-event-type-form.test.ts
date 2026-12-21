@@ -18,6 +18,8 @@ import {
   parseQuestions,
   questionsParseError,
 } from '../../src/http/pages/dashboard.js'
+import { EMPTY_OVERVIEW } from './overview-fixture.js'
+import { buildInsightsReport } from '../../src/core/domain/insights.js'
 
 const user: User = {
   id: 'u_host',
@@ -99,6 +101,30 @@ function control(html: string, id: string): string {
   return new RegExp(`<(?:input|select|textarea) id="${id}"[^>]*>`).exec(html)?.[0] ?? ''
 }
 
+describe('eventTypeForm — the page around the form', () => {
+  it('leaves the top bar out and puts visibility and Embed beside the title', () => {
+    const html = eventTypeForm({ ...base, eventType })
+    expect(html).not.toContain('<header class="pu-dash-header">')
+    const header = html.slice(html.indexOf('<div class="ev-header">'), html.indexOf('<form method="post"'))
+    expect(header).toContain('id="active" name="active"')
+    expect(header).toContain(`href="/dashboard/event-types/${eventType.id}/embed"`)
+  })
+
+  it('raises Save and Cancel only once something changed, except on a new or sent-back draft', () => {
+    const edit = eventTypeForm({ ...base, eventType })
+    expect(edit).toContain('<div class="db-savebar" data-save-bar="event-editor">')
+    expect(edit).toContain(`<a href="/dashboard/event-types/${eventType.id}">Cancel</a>`)
+    expect(eventTypeForm(base)).toContain('<div class="db-savebar is-shown" data-save-bar="event-editor">')
+    expect(eventTypeForm({ ...base, eventType, errors: { title: 'Required' } })).toContain('<div class="db-savebar is-shown"')
+    expect(edit).toContain('Save changes<span data-save-count aria-hidden="true"></span></button>')
+  })
+
+  it('confirms a save that came back here in a snack', () => {
+    expect(eventTypeForm({ ...base, eventType, saved: true })).toMatch(/<p class="db-snack" role="status"><svg[^>]*>.*<\/svg>Changes saved<\/p>/s)
+    expect(eventTypeForm({ ...base, eventType })).not.toContain('db-snack')
+  })
+})
+
 describe('eventTypeForm — the address a guest will use', () => {
   it('previews the TEAM slug for a team-owned event type', () => {
     const html = eventTypeForm({ ...base, eventType: teamEvent, teams: [support], hostChoices })
@@ -175,7 +201,7 @@ describe('eventTypeForm — structure', () => {
     expect(html).not.toContain('Grace <test>')
     expect(html).toContain('<details class="ev-preview" open hidden>')
     expect(html).toContain('type="submit" form="event-editor">Create event type')
-    expect(html).toContain('id="active" name="active" type="checkbox" value="1" checked')
+    expect(html).toContain('id="active" name="active" type="checkbox" value="1" form="event-editor" checked')
   })
 
   it('keeps question editing optional and posts the same escaped text with or without the row editor', () => {
@@ -440,7 +466,7 @@ describe('dashboardHome — event type cards', () => {
   const home = {
     ...base,
     baseUrl: 'https://punctual.test',
-    upcomingBookings: [],
+    ...EMPTY_OVERVIEW,
     hasCalendarConnection: true,
     defaultSchedule: null,
     eventTypes: [
@@ -453,7 +479,6 @@ describe('dashboardHome — event type cards', () => {
     const html = dashboardHome(home)
     expect(html).toContain('data-copy="https://punctual.test/grace"')
     expect(html).toContain('data-copy="https://punctual.test/grace/intro"')
-    expect(html).toContain('href="/dashboard/settings#appearance"')
     expect(html).not.toContain('data-copy="https://punctual.test/support/support-call"')
 
     const teamOnly = dashboardHome({
@@ -463,7 +488,52 @@ describe('dashboardHome — event type cards', () => {
     expect(teamOnly).not.toContain('data-copy="https://punctual.test/grace"')
     expect(teamOnly).toContain('data-copy="https://punctual.test/support/support-call"')
     expect(teamOnly).not.toContain('href="/dashboard/event-types/evt_team')
-    expect(teamOnly).toContain('href="/dashboard/embed"')
+  })
+
+  it('greets without a banner and keeps personalising in the top bar', () => {
+    const html = dashboardHome(home)
+    expect(html).toContain('<div class="db-hello">')
+    expect(html).not.toContain('db-welcome')
+    expect(html).toContain('<a class="db-personalise" href="/dashboard/personalise">')
+    expect(html).not.toContain('href="/dashboard/settings#appearance"')
+    expect(html).not.toContain('href="/dashboard/embed"')
+  })
+
+  it('puts the date under the title, and New event type beside the booking link rather than in the box', () => {
+    const html = dashboardHome(home)
+    const hello = html.slice(html.indexOf('<div class="db-hello">'), html.indexOf('<div class="db-columns">'))
+    expect(hello.indexOf('<h1>')).toBeLessThan(hello.indexOf('<span class="db-zone"'))
+    expect(hello).toMatch(/<div class="db-profile">[^]*data-copy="https:\/\/punctual.test\/grace"[^]*<a class="pu-btn db-add" href="\/dashboard\/event-types\/new">/)
+    expect(html.match(/db-add/g)).toHaveLength(1)
+  })
+
+  it('tags each meeting with its length, place, team and bookings in the period', () => {
+    const period = EMPTY_OVERVIEW.insights.report.period
+    const report = buildInsightsReport({
+      period,
+      eventTypes: [{ eventType, ownerName: 'Grace' }, { eventType: teamEvent, ownerName: 'Support Crew' }],
+      bookings: [{ eventTypeId: eventType.id, day: new Date(period.until - 86_400_000).toISOString().slice(0, 10), booked: 3, cancelled: 0, rescheduled: 0 }],
+      views: null,
+    })
+    const html = dashboardHome({ ...home, insights: { ...home.insights, report } })
+    expect(html).toContain(`<li>${eventType.durationMinutes} min</li>`)
+    expect(html).toContain('<li>3 booked in 30 days</li>')
+    expect(html).toContain('<li>0 booked in 30 days</li>')
+    expect(html).toContain('<li>Support Crew · ')
+    // An admin's instance-wide numbers leave hidden meetings out: no count rather than a wrong 0.
+    const partial = buildInsightsReport({ period, eventTypes: [{ eventType, ownerName: 'Grace' }], bookings: [], views: null })
+    expect(dashboardHome({ ...home, insights: { ...home.insights, report: partial } }).match(/ booked in 30 days/g)).toHaveLength(1)
+  })
+
+  it('draws the host’s own look behind their meetings, and a print behind the team’s', () => {
+    const html = dashboardHome({ ...home, user: { ...home.user, bookingPreset: 'dune', bookingAccent: '#cc3300' } })
+    expect(html).toMatch(/<style>[^<]*\.db-thumb-art/)
+    expect(html).toContain('<div class="db-thumb-bg db-thumb-art"><i></i><i></i><i></i></div>')
+    expect(html).toContain('--mini-accent:#cc3300')
+    expect(html).toContain('style="background-image:url(/daybound/tide.svg)"')
+    const plain = dashboardHome(home)
+    expect(plain).not.toContain('db-thumb-art')
+    expect(plain).toContain('style="background-image:url(/daybound/ribbon.svg)"')
   })
 
   it('escapes event names in the menu, button and heading', () => {
@@ -484,8 +554,8 @@ describe('dashboardHome — event type cards', () => {
 
   it('puts Edit and Preview in the header beside the badges, and drops the decorative dot', () => {
     const html = dashboardHome(home)
-    const card = html.slice(html.indexOf('<article class="pu-card pu-et-card">'), html.indexOf('</article>'))
-    const head = card.slice(card.indexOf('class="pu-et-head"'), card.indexOf('class="pu-meta'))
+    const card = html.slice(html.indexOf('<article class="db-et">'), html.indexOf('</article>'))
+    const head = card.slice(card.indexOf('class="db-et-head"'), card.indexOf('class="db-tags"'))
     expect(head).toContain('>Edit</a>')
     expect(head).toContain('>Preview</a>')
     expect(card).not.toContain('pu-dot')

@@ -1,0 +1,50 @@
+/* Cancel and Save for a long form, risen from the bottom once the form has
+   changes (save-bar.js); always up without scripts. Saving says so in a
+   snack in the same place. Both are inverted, so dark on a light page.
+   Shared by the dashboard and Personalise, which has none of the dashboard's
+   tokens: hence the fallbacks. */
+.db-savebar {
+  --sb-ink: var(--pu-ink-950, #141412); --sb-paper: var(--pu-paper, #fff);
+  position: fixed; z-index: 15; inset: auto 0 0; padding-bottom: clamp(14px, 2vw, 24px); pointer-events: none
+}
+.db-snack { --sb-ink: var(--pu-ink-950, #141412); --sb-paper: var(--pu-paper, #fff) }
+.db-savebar > div, .db-snack {
+  display: flex; align-items: center; width: fit-content; max-width: calc(100% - var(--gutter, 16px)*2); margin-inline: auto;
+  border-radius: 99px; background: var(--sb-ink); color: var(--sb-paper);
+  box-shadow: 0 18px 50px #211d1338, 0 2px 8px #211d131a
+}
+.db-savebar > div { gap: 4px; padding: 6px; pointer-events: auto; transition: transform .34s cubic-bezier(.2,.8,.2,1), opacity .22s }
+.db-savebar a { padding: 9px 14px; border-radius: 99px; font-size: .875rem; font-weight: 510; text-decoration: none; color: inherit; opacity: .78 }
+.db-savebar a:hover { opacity: 1; background: color-mix(in srgb, var(--sb-paper) 12%, transparent) }
+.db-savebar button {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 40px; margin: 0; padding: 0 18px; border: 0; border-radius: 99px;
+  background: var(--sb-paper); color: var(--sb-ink); font: inherit; font-size: .875rem; font-weight: 540; cursor: pointer
+}
+.db-savebar button:hover { background: color-mix(in srgb, var(--sb-paper) 86%, var(--sb-ink)) }
+.db-savebar :focus-visible { outline: 2px solid var(--sb-paper); outline-offset: 2px }
+.db-savebar [data-save-count] {
+  display: grid; place-items: center; min-width: 20px; height: 20px; margin-right: -8px; padding-inline: 6px; border-radius: 99px;
+  background: var(--sb-ink); color: var(--sb-paper); font-size: .75rem; font-weight: 560; font-variant-numeric: tabular-nums
+}
+.db-savebar [data-save-count]:empty { display: none }
+body:has(.db-savebar.is-shown) .pu-dash-foot { padding-bottom: 96px }
+@media (scripting: enabled) {
+  .db-savebar:not(.is-shown) { visibility: hidden; transition: visibility 0s .34s }
+  .db-savebar:not(.is-shown) > div { transform: translateY(calc(100% + 40px)); opacity: 0 }
+}
+.db-snack {
+  position: fixed; z-index: 16; inset: auto 0 clamp(14px, 2vw, 24px); gap: 10px; padding: 12px 20px 12px 16px;
+  font-size: .875rem; font-weight: 510; pointer-events: none; animation: db-snack 4s cubic-bezier(.2,.8,.2,1) both
+}
+.db-snack svg { flex: none; color: #8fe3b4 }
+:root[data-theme=dark] .db-snack svg { color: #17845a }
+body:has(.db-savebar.is-shown) .db-snack { display: none }
+@keyframes db-snack {
+  from { opacity: 0; transform: translateY(24px) }
+  8%, 88% { opacity: 1; transform: none }
+  to { opacity: 0; visibility: hidden }
+}
+@media (prefers-reduced-motion: reduce) {
+  .db-savebar, .db-savebar > div { transition: none }
+  @keyframes db-snack { from, 88% { opacity: 1 } to { opacity: 0; visibility: hidden } }
+}

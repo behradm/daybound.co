@@ -1,0 +1,683 @@
+/**
+ * Onboarding end to end under the real Workers runtime: where a sign-in
+ * lands until onboarding is finished or skipped, saving the profile and
+ * brand in one go (and refusing it whole), the photo stored as it is chosen,
+ * the brand read from a company website through a stubbed network, the URLs
+ * that are never fetched, the live preview and the sketch of the host's
+ * website.
+ */
+
+import { env } from 'cloudflare:test'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+
+import { buildRouter } from '../../src/http/router.js'
+import { createD1Repositories } from '../../src/adapters/d1/repositories.js'
+import { createR2BlobStorage } from '../../src/adapters/storage/r2-blob.js'
+import { createWebCrypto } from '../../src/adapters/crypto/webcrypto.js'
+import { createSlotService } from '../../src/engine.js'
+import { SESSION_ABSOLUTE_TTL_MS, SESSION_COOKIE_NAME, SESSION_TTL_MS } from '../../src/core/domain/auth-service.js'
+import { tintArt } from '../../src/core/domain/art-tint.js'
+import { LOOK_CORNERS_ERROR, LOOK_PICKER_DEFAULTS, LOOK_PRESET_ERROR, LOOK_SCHEME_ERROR } from '../../src/core/domain/booking-look.js'
+import { lookArtCss, lookPreset } from '../../src/core/domain/look-presets.js'
+import { MEETING_TITLE_ERROR, WELCOME_DESCRIPTION, WELCOME_MEETING } from '../../src/core/domain/onboarding.js'
+import { THUMB_KEY_PATTERN, fitKeyFor } from '../../src/core/domain/media.js'
+import { createFakeEmailSender, createFakeRateLimiter, fakeConfig } from '../../src/testing/fakes.js'
+import type { BlobCache, CalendarProviders, EnginePorts, HostCoordinator, QueuePort } from '../../src/ports.js'
+import { redeemLink } from './redeem-link.js'
+import { DEFAULT_SNIPPET_OPTIONS, embedSnippet } from '../../src/http/embed-snippets.js'
+import { EMBED_INSTALL_ADVICE } from '../../src/http/pages/embed-builder.js'
+
+const db = env.DB
+const BASE = 'https://punctual.test'
+const NOW = Date.now()
+
+// The same real 6x4 PNG as logos.test.ts — photon decodes it for real.
+const PNG_6X4_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAYAAAAEAQMAAACXytwAAAAAA1BMVEUzVe4BKQB9AAAAC0lEQVQI12NggAAAAAgAAS8g3TEAAAAASUVORK5CYII='
+const pngBytes = () => Uint8Array.from(atob(PNG_6X4_BASE64), (c) => c.charCodeAt(0))
+
+const crypto_ = createWebCrypto({
+  keys: { 1: 'dGVzdC1lbmNyeXB0aW9uLWtleS0zMi1ieXRlcy0hISE=' },
+  currentVersion: 1,
+  signingKey: 'dGVzdC1zaWduaW5nLWtleS0zMi1ieXRlcy1sb25nLi4=',
+})
+const calendars: CalendarProviders = {
+  get() {
+    throw new Error('test: no calendar provider is configured')
+  },
+  available: () => [],
+}
+const blobCache: BlobCache = { async get() { return null }, async put() {} }
+const queue: QueuePort = { async send() {}, async sendBatch() {} }
+const coordinator = new Proxy({} as HostCoordinator, {
+  get(_t, prop) {
+    return () => {
+      throw new Error(`test: coordinator.${String(prop)} is not stubbed`)
+    }
+  },
+})
+const rateLimiter = createFakeRateLimiter()
+const ports: EnginePorts = {
+  repositories: (scope) => createD1Repositories(db, scope),
+  calendars,
+  oauth: { forProvider: () => null, redirectUri: (name, purpose) => `${BASE}/auth/${name}/callback?purpose=${purpose}` },
+  email: createFakeEmailSender(),
+  crypto: crypto_,
+  cache: { async get() { return null }, async put() {}, async delete() {} },
+  blobCache,
+  blobStorage: createR2BlobStorage(env.AVATARS),
+  clock: { now: () => Date.now() },
+  queue,
+  coordinator,
+  rateLimiter,
+  config: fakeConfig({ baseUrl: BASE }),
+}
+const app = buildRouter(ports, createSlotService(ports))
+
+const MAYA = 'usr_ob_maya'
+const NOAH = 'usr_ob_noah'
+const LIMITED = 'usr_ob_limited'
+const SKIPPER = 'usr_ob_skipper'
+const CONNECTOR = 'usr_ob_connector'
+const MEETER = 'usr_ob_meeter'
+const PERSONA = 'usr_ob_persona'
+
+async function as(userId: string): Promise<{ cookie: string; csrf: string }> {
+  const token = crypto_.randomToken(32)
+  const idHash = await crypto_.hash(token)
+  await db
+    .prepare('INSERT INTO sessions (id_hash,user_id,expires_at,absolute_expires_at,bookmark,created_at) VALUES (?,?,?,?,?,?)')
+    .bind(idHash, userId, NOW + SESSION_TTL_MS, NOW + SESSION_ABSOLUTE_TTL_MS, null, NOW)
+    .run()
+  return { cookie: `${SESSION_COOKIE_NAME}=${token}`, csrf: await crypto_.hash(`csrf|${idHash}`) }
+}
+
+async function post(path: string, who: { cookie: string; csrf: string }, body: Record<string, string | File>): Promise<Response> {
+  const form = new FormData()
+  form.append('csrf', who.csrf)
+  for (const [k, v] of Object.entries(body)) form.append(k, v)
+  return app.fetch(new Request(`${BASE}${path}`, { method: 'POST', body: form, headers: { cookie: who.cookie } }))
+}
+
+const row = (id: string) =>
+  db
+    .prepare(
+      'SELECT name, job_title, company, company_url, profile_description, avatar_key, booking_accent, booking_bg_color, booking_scheme, booking_preset, booking_tint, booking_font, booking_corners, booking_logo_key, onboarded_at FROM users WHERE id = ?',
+    )
+    .bind(id)
+    .first<Record<string, string | number | null>>()
+
+const profile = {
+  name: 'Maya Lind',
+  job_title: 'Founder',
+  company: 'Lind Studio',
+  company_url: 'https://lind.studio',
+  profile_description: 'Brand strategy for small teams.',
+  accent: '#e4572e',
+  preset: 'dune',
+  tint: '#e4572e',
+  scheme: 'light',
+  font: 'fraunces',
+  corners: 'round',
+  avatar_key: '',
+  logo_key: '',
+}
+
+beforeAll(async () => {
+  const user = 'INSERT INTO users (id,email,name,tz,slug,role,created_at) VALUES (?,?,?,?,?,?,?)'
+  const claim = 'INSERT INTO slug_claims (slug,kind,owner_id,created_at) VALUES (?,?,?,?)'
+  await db.batch([
+    db.prepare(user).bind(MAYA, 'ob-maya@example.test', 'ob-maya', 'UTC', 'ob-maya', 'member', NOW),
+    db.prepare(user).bind(NOAH, 'ob-noah@example.test', 'ob-noah', 'UTC', 'ob-noah', 'member', NOW),
+    db.prepare(user).bind(LIMITED, 'ob-limited@example.test', 'ob-limited', 'UTC', 'ob-limited', 'member', NOW),
+    db.prepare(user).bind(SKIPPER, 'ob-skipper@example.test', 'ob-skipper', 'UTC', 'ob-skipper', 'member', NOW),
+    db.prepare(user).bind(CONNECTOR, 'ob-connector@example.test', 'ob-connector', 'UTC', 'ob-connector', 'member', NOW),
+    db.prepare(user).bind(MEETER, 'ob-meeter@example.test', 'ob-meeter', 'UTC', 'ob-meeter', 'member', NOW),
+    db.prepare(user).bind(PERSONA, 'ob-persona@example.test', 'ob-persona', 'UTC', 'ob-persona', 'member', NOW),
+    db.prepare(claim).bind('ob-maya', 'user', MAYA, NOW),
+    db.prepare(claim).bind('ob-noah', 'user', NOAH, NOW),
+    db.prepare(claim).bind('ob-limited', 'user', LIMITED, NOW),
+    db.prepare(claim).bind('ob-skipper', 'user', SKIPPER, NOW),
+    db.prepare(claim).bind('ob-connector', 'user', CONNECTOR, NOW),
+    db.prepare(claim).bind('ob-meeter', 'user', MEETER, NOW),
+    db.prepare(claim).bind('ob-persona', 'user', PERSONA, NOW),
+    db.prepare("UPDATE users SET booking_preset = 'ribbon', booking_bg_color = '#fcebe6' WHERE id = ?").bind(MAYA),
+    db
+      .prepare('INSERT INTO event_types (id,owner_user_id,owner_team_id,scheduling_type,slug,title,duration_minutes,created_at) VALUES (?,?,?,?,?,?,?,?)')
+      .bind('et_ob_maya', MAYA, null, 'personal', 'intro', 'Intro', 30, NOW),
+  ])
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+async function seedLink(email: string): Promise<string> {
+  const token = crypto_.randomToken(32)
+  await createD1Repositories(db, { consistency: 'bookmark' }).sessions.createMagicLink({
+    tokenHash: await crypto_.hash(token),
+    email,
+    expiresAt: Date.now() + 60_000,
+    createdAt: Date.now(),
+  })
+  return token
+}
+
+describe('where a sign-in lands', () => {
+  it('is onboarding, for new and existing accounts alike, until it is finished or skipped', async () => {
+    const first = await redeemLink(app, BASE, await seedLink('ob-new@example.test'))
+    expect(first.status).toBe(302)
+    expect(first.headers.get('location')).toBe('/dashboard/welcome')
+    const again = await redeemLink(app, BASE, await seedLink('ob-new@example.test'))
+    expect(again.headers.get('location')).toBe('/dashboard/welcome')
+    const existing = await redeemLink(app, BASE, await seedLink('ob-skipper@example.test'))
+    expect(existing.headers.get('location')).toBe('/dashboard/welcome')
+  })
+
+  it('is the dashboard once onboarding was skipped, which saves nothing else', async () => {
+    const who = await as(SKIPPER)
+    const skipped = await post('/dashboard/welcome/skip', who, {})
+    expect(skipped.status).toBe(303)
+    expect(skipped.headers.get('location')).toBe('/dashboard')
+    const after = await row(SKIPPER)
+    expect(after?.['onboarded_at']).toEqual(expect.any(Number))
+    expect(after).toMatchObject({ name: 'ob-skipper', company: null, profile_description: null, booking_scheme: null })
+    const res = await redeemLink(app, BASE, await seedLink('ob-skipper@example.test'))
+    expect(res.headers.get('location')).toBe('/dashboard')
+  })
+
+  it('skipping checks the CSRF token', async () => {
+    const who = await as(NOAH)
+    expect((await post('/dashboard/welcome/skip', { ...who, csrf: 'wrong' }, {})).status).toBe(403)
+    expect((await row(NOAH))?.['onboarded_at']).toBeNull()
+  })
+})
+
+describe('the onboarding page', () => {
+  it('needs a session', async () => {
+    const res = await app.fetch(new Request(`${BASE}/dashboard/welcome`))
+    expect(res.status).toBe(302)
+    expect(res.headers.get('location')).toBe('/login')
+  })
+
+  it('asks for a photo, a name, a few words, a website, a calendar and a place on the website, carries the brand in hidden fields, and shows the preview', async () => {
+    const who = await as(NOAH)
+    const res = await app.fetch(new Request(`${BASE}/dashboard/welcome`, { headers: { cookie: who.cookie } }))
+    expect(res.status).toBe(200)
+    const html = await res.text()
+    for (const name of ['name', 'job_title', 'avatar', 'company_url', 'profile_description']) expect(html).toContain(`name="${name}"`)
+    for (const name of ['company', 'logo_key', 'accent', 'tint', 'preset', 'scheme', 'font', 'corners']) expect(html).toContain(`<input type="hidden" name="${name}"`)
+    for (const how of ['badge', 'button', 'inline', 'link']) expect(html).toContain(`<input type="radio" name="how" value="${how}"`)
+    // No calendar provider is configured here, so the buttons are there but off.
+    expect(html).toContain('name="connect" value="google" disabled')
+    expect(html).toContain('name="connect" value="microsoft" disabled')
+    expect(html).toContain('aren’t set up on this server yet')
+    // The description is ready to keep as it is.
+    expect(html).toContain(`>${WELCOME_DESCRIPTION.replace('’', '’')}</textarea>`)
+    expect(html).toContain('src="/dashboard/welcome/preview?view=desktop"')
+    expect(html).toContain('formaction="/dashboard/welcome/skip"')
+    expect(html).toContain('href="/dashboard/welcome/backdrops.css?tint="')
+    // The website view belongs to the last step; the script shows it there.
+    expect(html).toContain('data-view="site" aria-pressed="false" hidden')
+    // A host with no meeting yet is shown the one onboarding will make, editable in the preview.
+    expect(html).toContain(`<input type="hidden" name="meeting_title" value="${WELCOME_MEETING.title}"`)
+    expect(html).toContain('<template data-editor="meeting">')
+  })
+
+  it('says calendars aren’t set up only when no provider is', async () => {
+    const who = await as(NOAH)
+    const available = vi.spyOn(calendars, 'available').mockReturnValue(['google'])
+    try {
+      const html = await (await app.fetch(new Request(`${BASE}/dashboard/welcome`, { headers: { cookie: who.cookie } }))).text()
+      expect(html).toContain('name="connect" value="google">')
+      expect(html).toContain('name="connect" value="microsoft" disabled')
+      expect(html).not.toContain('aren’t set up on this server yet')
+    } finally {
+      available.mockRestore()
+    }
+  })
+
+  it('shows a host who has a meeting their own', async () => {
+    const who = await as(MAYA)
+    const html = await (await app.fetch(new Request(`${BASE}/dashboard/welcome`, { headers: { cookie: who.cookie } }))).text()
+    expect(html).toContain('<input type="hidden" name="meeting_title" value="Intro"')
+  })
+})
+
+describe('saving', () => {
+  it('keeps the profile and brand, marks the account onboarded, shows the code for the chosen place, and the booking page wears it all', async () => {
+    const who = await as(MAYA)
+    const res = await post('/dashboard/welcome', who, { ...profile, how: 'inline' })
+    expect(res.status).toBe(303)
+    expect(res.headers.get('location')).toBe('/dashboard/welcome/done?how=inline')
+    const saved = await row(MAYA)
+    expect(saved).toMatchObject({
+      name: 'Maya Lind',
+      job_title: 'Founder',
+      company: 'Lind Studio',
+      company_url: 'https://lind.studio',
+      profile_description: 'Brand strategy for small teams.',
+      booking_accent: '#e4572e',
+      // The page colour would hide the background, so it goes.
+      booking_bg_color: null,
+      booking_scheme: 'light',
+      booking_preset: 'dune',
+      booking_tint: '#e4572e',
+      booking_font: 'fraunces',
+      booking_corners: 'round',
+      booking_logo_key: null,
+    })
+    expect(saved?.['onboarded_at']).toEqual(expect.any(Number))
+    const page = await (await app.fetch(new Request(`${BASE}/ob-maya/intro`))).text()
+    const dune = lookPreset('dune')!
+    // The ready-made look's artwork, drawn in the brand colour.
+    expect(page).toContain(lookArtCss({ ...dune, art: tintArt(dune.art, '#e4572e') }, '.pu-look-bg'))
+    expect(page).not.toContain(lookArtCss(dune, '.pu-look-bg'))
+    expect(page).toContain('Maya Lind')
+  })
+
+  it('refuses the whole save when one field is wrong, and keeps what was typed', async () => {
+    const who = await as(NOAH)
+    const res = await post('/dashboard/welcome', who, { ...profile, name: '  ', company: 'Typed Co', corners: 'blobby', scheme: 'sepia' })
+    expect(res.status).toBe(400)
+    const html = await res.text()
+    expect(html).toContain('Name is required')
+    expect(html).toContain(LOOK_CORNERS_ERROR)
+    expect(html).toContain(LOOK_SCHEME_ERROR)
+    expect(html).toContain('value="Typed Co"')
+    expect(await row(NOAH)).toMatchObject({ name: 'ob-noah', company: null, booking_corners: null, booking_accent: null, onboarded_at: null })
+  })
+
+  it('refuses a ready-made look it does not know', async () => {
+    const who = await as(NOAH)
+    const res = await post('/dashboard/welcome', who, { ...profile, preset: 'not-a-look' })
+    expect(res.status).toBe(400)
+    expect(await res.text()).toContain(LOOK_PRESET_ERROR)
+    expect((await row(NOAH))?.['booking_preset']).toBeNull()
+  })
+
+  it('saves what was entered before connecting a calendar, and keeps the account in onboarding', async () => {
+    const who = await as(CONNECTOR)
+    const res = await post('/dashboard/welcome', who, { ...profile, name: 'Cal Connor', connect: 'google' })
+    expect(res.status).toBe(303)
+    expect(res.headers.get('location')).toBe('/auth/google/start?purpose=calendar&then=welcome')
+    expect(await row(CONNECTOR)).toMatchObject({ name: 'Cal Connor', booking_preset: 'dune', onboarded_at: null })
+  })
+
+  const meetings = async (owner: string) =>
+    (await db.prepare('SELECT id, slug, title, description, active FROM event_types WHERE owner_user_id = ?').bind(owner).all()).results
+
+  it('makes the meeting it showed for a host with none, so the booking link works from the start', async () => {
+    const who = await as(MEETER)
+    const meeting = { meeting_title: 'Strategy call', meeting_description: 'Thirty minutes on where your brand goes next.' }
+    expect((await post('/dashboard/welcome', who, { ...profile, ...meeting })).status).toBe(303)
+    expect(await meetings(MEETER)).toEqual([expect.objectContaining({ slug: 'strategy-call', title: 'Strategy call', description: meeting.meeting_description, active: 1 })])
+    const page = await app.fetch(new Request(`${BASE}/ob-meeter/strategy-call`))
+    expect(page.status).toBe(200)
+    expect(await page.text()).toContain(meeting.meeting_description)
+    // Going through again changes that meeting rather than adding one.
+    await post('/dashboard/welcome', who, { ...profile, ...meeting, meeting_description: 'Half an hour.' })
+    expect(await meetings(MEETER)).toEqual([expect.objectContaining({ slug: 'strategy-call', description: 'Half an hour.' })])
+  })
+
+  it('renames and describes the meeting a host already has', async () => {
+    const who = await as(MAYA)
+    await post('/dashboard/welcome', who, { ...profile, meeting_title: 'First chat', meeting_description: 'Say hello.' })
+    expect(await meetings(MAYA)).toEqual([expect.objectContaining({ id: 'et_ob_maya', slug: 'intro', title: 'First chat', description: 'Say hello.' })])
+  })
+
+  it('refuses a meeting without a name', async () => {
+    const who = await as(NOAH)
+    const res = await post('/dashboard/welcome', who, { ...profile, meeting_title: '  ', meeting_description: '' })
+    expect(res.status).toBe(400)
+    expect(await res.text()).toContain(MEETING_TITLE_ERROR)
+    expect(await meetings(NOAH)).toEqual([])
+  })
+
+  it('does not save the picker’s untouched default colour as an override', async () => {
+    const who = await as(NOAH)
+    const res = await post('/dashboard/welcome', who, { ...profile, name: 'Noah', accent: LOOK_PICKER_DEFAULTS.accent, preset: '', tint: '', scheme: '', font: '', corners: '' })
+    expect(res.status).toBe(303)
+    expect(await row(NOAH)).toMatchObject({ name: 'Noah', booking_accent: null, booking_preset: null, booking_tint: null, booking_scheme: null, booking_font: null, booking_corners: null })
+  })
+
+  it('only points the account at images that are stored', async () => {
+    const who = await as(NOAH)
+    const res = await post('/dashboard/welcome', who, { ...profile, avatar_key: `${'a'.repeat(64)}-thumb.webp`, logo_key: 'not-a-key' })
+    expect(res.status).toBe(400)
+    const html = await res.text()
+    expect(html).toContain('Upload the photo again.')
+    expect(html).toContain('Upload the logo again.')
+  })
+
+  it('stores a photo as it is chosen, and the save points the account at it', async () => {
+    const who = await as(NOAH)
+    const photo = (await (
+      await post('/dashboard/welcome/image', who, { file: new File([pngBytes()], 'p.png', { type: 'image/png' }) })
+    ).json()) as { ok: boolean; key: string; url: string }
+    expect(photo.ok).toBe(true)
+    expect(photo.key).toMatch(THUMB_KEY_PATTERN)
+    expect(photo.url).toBe(`/avatars/${encodeURIComponent(photo.key)}`)
+    // Stored, not yet the account's.
+    expect((await row(NOAH))?.['avatar_key']).toBeNull()
+
+    const res = await post('/dashboard/welcome', who, { ...profile, name: 'Noah', avatar_key: photo.key })
+    expect(res.status).toBe(303)
+    expect((await row(NOAH))?.['avatar_key']).toBe(photo.key)
+  })
+
+  it('stores a logo with its uncropped rendering, for the editor in the preview', async () => {
+    const who = await as(NOAH)
+    const logo = (await (
+      await post('/dashboard/welcome/image', who, { kind: 'logo', file: new File([pngBytes()], 'l.png', { type: 'image/png' }) })
+    ).json()) as { ok: boolean; key: string; url: string }
+    expect(logo.ok).toBe(true)
+    expect(logo.url).toBe(`/avatars/${encodeURIComponent(fitKeyFor(logo.key))}`)
+    expect(await env.AVATARS.head(fitKeyFor(logo.key))).not.toBeNull()
+  })
+
+  it('refuses an image that is not one', async () => {
+    const who = await as(NOAH)
+    const res = await post('/dashboard/welcome/image', who, { file: new File([new Uint8Array([1, 2, 3])], 'x.png', { type: 'image/png' }) })
+    expect(res.status).toBe(400)
+    expect(((await res.json()) as { ok: boolean }).ok).toBe(false)
+  })
+
+  it('checks the CSRF token', async () => {
+    const who = await as(NOAH)
+    const res = await post('/dashboard/welcome', { ...who, csrf: 'wrong' }, profile)
+    expect(res.status).toBe(403)
+  })
+})
+
+describe('reading the brand from a website', () => {
+  const site = (pages: Record<string, () => Response>) => {
+    const requested: string[] = []
+    vi.stubGlobal('fetch', async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      requested.push(url)
+      const page = pages[url]
+      return page ? page() : new Response('missing', { status: 404 })
+    })
+    return requested
+  }
+  const html = (body: string) => () => new Response(body, { headers: { 'content-type': 'text/html; charset=utf-8' } })
+
+  it('follows redirects and returns the name, headline, colour, background, style, closest font, corners and a stored logo', async () => {
+    const requested = site({
+      'https://lind.studio/': () => new Response(null, { status: 301, headers: { location: 'https://www.lind.studio/' } }),
+      'https://www.lind.studio/': html(
+        '<title>Lind Studio — Brand strategy for small teams</title><meta name="theme-color" content="#E4572E">' +
+          '<link rel="stylesheet" href="/site.css"><link rel="apple-touch-icon" href="/touch.png">',
+      ),
+      'https://www.lind.studio/site.css': () =>
+        new Response('h1{font-family:"Playfair Display",serif}.btn{border-radius:999px}', { headers: { 'content-type': 'text/css' } }),
+      'https://www.lind.studio/touch.png': () => new Response(pngBytes(), { headers: { 'content-type': 'image/png' } }),
+    })
+    const who = await as(NOAH)
+    const res = await post('/dashboard/welcome/brand', who, { url: 'lind.studio' })
+    expect(res.status).toBe(200)
+    const brand = (await res.json()) as Record<string, unknown>
+    expect(brand).toMatchObject({
+      ok: true,
+      site: 'lind.studio',
+      name: 'Lind Studio',
+      headline: 'Brand strategy for small teams',
+      accent: '#e4572e',
+      // A light site: a calm background drawn in the brand colour.
+      preset: 'sweep',
+      tint: '#e4572e',
+      scheme: 'light',
+      siteBackground: '#ffffff',
+      font: 'instrument',
+      fontName: 'Instrument Serif',
+      corners: 'round',
+    })
+    expect(brand['logoKey']).toMatch(THUMB_KEY_PATTERN)
+    expect(await env.AVATARS.head(fitKeyFor(String(brand['logoKey'])))).not.toBeNull()
+    expect(requested).toEqual([
+      'https://lind.studio/',
+      'https://www.lind.studio/',
+      'https://www.lind.studio/site.css',
+      'https://www.lind.studio/touch.png',
+    ])
+  })
+
+  it('never requests a private address, typed or redirected to', async () => {
+    const requested = site({
+      'https://lind.studio/': () => new Response(null, { status: 302, headers: { location: 'http://127.0.0.1:8787/admin' } }),
+    })
+    const who = await as(NOAH)
+    for (const url of ['http://localhost:8787', 'https://10.0.0.1/', 'lind.studio']) {
+      const brand = (await (await post('/dashboard/welcome/brand', who, { url })).json()) as { ok: boolean }
+      expect(brand.ok).toBe(false)
+    }
+    expect(requested).toEqual(['https://lind.studio/'])
+  })
+
+  it('is rate limited per account', async () => {
+    rateLimiter.deny('onboarding:brand:user')
+    const requested = site({})
+    const who = await as(LIMITED)
+    const res = await post('/dashboard/welcome/brand', who, { url: 'lind.studio' })
+    expect(res.status).toBe(429)
+    expect(requested).toEqual([])
+  })
+})
+
+describe('the preview', () => {
+  // An account with nothing saved, so only the draft shows.
+  const preview = async (query: Record<string, string>, path = '/dashboard/welcome/preview') => {
+    const who = await as(LIMITED)
+    return app.fetch(new Request(`${BASE}${path}?${new URLSearchParams(query)}`, { headers: { cookie: who.cookie } }))
+  }
+
+  it('shows the draft profile and look, framed by this site only, and ignores values it would not save', async () => {
+    const res = await preview({ name: 'Noah Draft', company: 'Draft Co', about: 'Talk to me about gardens.', accent: '#2f6fed', corners: 'sharp', scheme: 'dark', font: 'not-a-font' })
+    expect(res.status).toBe(200)
+    expect(res.headers.get('x-frame-options')).toBe('SAMEORIGIN')
+    const html = await res.text()
+    expect(html).toContain('Noah Draft')
+    expect(html).toContain('Draft Co')
+    expect(html).toContain('Talk to me about gardens.')
+    expect(html).toContain('data-theme="dark"')
+    expect(html).toContain('--pu-radius:3px;--pu-radius-lg:4px')
+    expect(html).not.toContain('not-a-font')
+    // Nothing was saved.
+    expect((await row(LIMITED))?.['booking_corners']).toBeNull()
+  })
+
+  it('shows the meeting as named and described in the draft, and a sample name when the name is blank', async () => {
+    const html = await (await preview({ meeting_title: 'Portfolio review', meeting_description: 'Bring two projects.' })).text()
+    expect(html).toContain('<h1>Portfolio review</h1>')
+    expect(html).toContain('Bring two projects.')
+    expect(await (await preview({ meeting_title: ' ', meeting_description: '' })).text()).toContain(`<h1>${WELCOME_MEETING.title}</h1>`)
+  })
+
+  it('lets the panel show through on the computer view only, and only when the page has no background of its own', async () => {
+    const through = 'html,body{background:transparent}'
+    expect(await (await preview({ view: 'desktop', preset: '' })).text()).toContain(through)
+    expect(await (await preview({ view: 'mobile' })).text()).not.toContain(through)
+    expect(await (await preview({ view: 'desktop', preset: 'sweep', tint: '#2f6fed' })).text()).not.toContain(through)
+  })
+
+  it('sketches the website with the booking button, escaping what came from the site', async () => {
+    const res = await preview(
+      { company: 'Lind Studio', headline: '<img src=x onerror=alert(1)> Brand strategy', page: '#08090a', scheme: 'dark', accent: '#e4572e' },
+      '/dashboard/welcome/site',
+    )
+    expect(res.status).toBe(200)
+    expect(res.headers.get('x-frame-options')).toBe('SAMEORIGIN')
+    const html = await res.text()
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt; Brand strategy')
+    expect(html).not.toContain('<img src=x')
+    expect(html).toContain('Lind Studio')
+    expect(html).toContain('background:#08090a')
+    expect(html).toContain('class="floating"')
+    expect(html).toMatch(/<iframe src="\/dashboard\/welcome\/preview\?[^"]*view=popup/)
+  })
+
+  it('sketches the booking page as a button in the page, or in the page itself', async () => {
+    const button = await (await preview({ how: 'button' }, '/dashboard/welcome/site')).text()
+    expect(button).toContain('<label class="book" for="open">Book a meeting</label>')
+    expect(button).not.toContain('class="floating"')
+    const inline = await (await preview({ how: 'inline' }, '/dashboard/welcome/site')).text()
+    expect(inline).toMatch(/<div class="embed"><iframe src="\/dashboard\/welcome\/preview\?[^"]*view=popup/)
+    expect(inline).not.toContain('class="floating"')
+  })
+
+  it('draws the background choices in one colour', async () => {
+    const res = await preview({ tint: '#e4572e' }, '/dashboard/welcome/backdrops.css')
+    expect(res.headers.get('content-type')).toContain('text/css')
+    const css = await res.text()
+    const sweep = lookPreset('sweep')!
+    expect(css).toContain(lookArtCss({ ...sweep, art: tintArt(sweep.art, '#e4572e') }, '.ob-bd-sweep'))
+  })
+
+  it('sketches only a valid page colour', async () => {
+    const html = await (await preview({ page: 'red;}body{display:none', scheme: 'light' }, '/dashboard/welcome/site')).text()
+    expect(html).toContain('background:#ffffff')
+    expect(html).not.toContain('}body{display:none')
+  })
+})
+
+describe('the last page', () => {
+  const attr = (name: string, value: string) => `<span class="ob-c-attr">data-${name}</span>=<span class="ob-c-str">"${value}"</span>`
+  const done = async (how: string) => {
+    const who = await as(MAYA)
+    return (await app.fetch(new Request(`${BASE}/dashboard/welcome/done?how=${how}`, { headers: { cookie: who.cookie } }))).text()
+  }
+
+  it('gives the booking link and the code for the chosen place, in the brand colour, and where to go next', async () => {
+    const html = await done('inline')
+    expect(html).toContain('punctual.test/<b>ob-maya</b>')
+    expect(html).toContain(`data-copy-text="${BASE}/ob-maya"`)
+    // Text to copy, not fields to fill.
+    expect(html).not.toMatch(/<input|<textarea/)
+    expect(html).toContain(attr('style', 'inline'))
+    expect(html).toContain('<h1 tabindex="-1">You’re all set, here’s your booking link</h1>\n      <div class="ob-out">\n        <div class="ob-link">')
+    expect(html).not.toContain(EMBED_INSTALL_ADVICE.inline)
+    expect(html).not.toContain('Your booking link</p>')
+    expect(await done('badge')).toContain(attr('color', '#e4572e'))
+    expect(html).toContain('<a class="primary" href="/dashboard">Go to dashboard</a>')
+    expect(html).toContain('<a class="ob-secondary" href="/dashboard/personalise">Customize more</a>')
+  })
+
+  it('a plain link needs no code, and an unknown choice is the floating button', async () => {
+    expect(await done('link')).not.toContain('id="ob-code"')
+    expect(await done('launcher')).toContain(attr('style', 'badge'))
+  })
+
+  it('shows the code an attribute to a line, still the same tag to copy', async () => {
+    const shown = /<pre id="ob-code">([\s\S]*?)<\/pre>/.exec(await done('button'))![1]!
+    const copied = shown.replace(/<[^>]+>/g, '').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&amp;', '&')
+    expect(copied).toContain('\n  data-style="button"')
+    const code = embedSnippet(BASE, '/ob-maya', { ...DEFAULT_SNIPPET_OPTIONS, style: 'button', color: '#e4572e' })
+    expect(copied.replace(/\s+/g, ' ')).toBe(code.replace(/\s+/g, ' '))
+  })
+})
+
+describe('personalising', () => {
+  const page = async (who: { cookie: string }, query = '') =>
+    app.fetch(new Request(`${BASE}/dashboard/personalise${query}`, { headers: { cookie: who.cookie } }))
+  const meetings = async (owner: string) =>
+    (await db.prepare('SELECT title, description FROM event_types WHERE owner_user_id = ?').bind(owner).all()).results
+  const { scheme: _scheme, ...look } = profile
+
+  it('needs a session', async () => {
+    const res = await app.fetch(new Request(`${BASE}/dashboard/personalise`))
+    expect(res.status).toBe(302)
+  })
+
+  it('lists every part of the page with its controls, beside the preview, and is linked from the top bar', async () => {
+    const who = await as(PERSONA)
+    const html = await (await page(who)).text()
+    for (const part of ['background', 'colour', 'type', 'logo', 'photo', 'name', 'org', 'bio']) expect(html).toContain(`data-part="${part}"`)
+    expect(html).toContain('name="company_url"')
+    expect(html).toContain('role="tooltip"')
+    expect(html).toContain('<script type="module" src="/daybound/personalise.js"></script>')
+    // Clicking the preview edits in place, with onboarding's boxes; the way back reads like the editors'.
+    expect(html).toContain('<div class="ob-pop" role="dialog" aria-label="Edit" hidden></div>')
+    for (const kind of ['name', 'org', 'bio', 'meeting', 'logo', 'background', 'colour', 'type']) expect(html).toContain(`<template data-editor="${kind}">`)
+    expect(html).toMatch(/<a class="pz-back" href="\/dashboard"><svg[^>]*>[^]*?<\/svg> Dashboard<\/a>/)
+    expect(html).toContain('src="/dashboard/welcome/preview?view=desktop"')
+    // No meeting yet: nothing here would make one.
+    expect(html).not.toContain('data-part="meeting"')
+    const dashboard = await (await app.fetch(new Request(`${BASE}/dashboard/availability`, { headers: { cookie: who.cookie } }))).text()
+    expect(dashboard).toContain('<a class="db-personalise" href="/dashboard/personalise">')
+  })
+
+  it('saves the profile and look, leaves onboarding as it was, and comes back with a note', async () => {
+    const who = await as(PERSONA)
+    const res = await post('/dashboard/personalise', who, { ...look, meeting_title: 'Never made', meeting_description: '' })
+    expect(res.status).toBe(303)
+    expect(res.headers.get('location')).toBe('/dashboard/personalise?saved=1')
+    expect(await row(PERSONA)).toMatchObject({
+      name: 'Maya Lind',
+      company_url: 'https://lind.studio',
+      booking_preset: 'dune',
+      booking_tint: '#e4572e',
+      booking_corners: 'round',
+      booking_scheme: null,
+      onboarded_at: null,
+    })
+    expect(await meetings(PERSONA)).toEqual([])
+    const saved = await (await page(who, '?saved=1')).text()
+    expect(saved).toContain('<body class="ob-pz" data-saved>')
+    expect(saved).toContain('Saved. Guests see the new look now</p>')
+    expect(await (await page(who)).text()).not.toContain('db-snack')
+  })
+
+  it('saves from the same bar as the other editors, down until something changes', async () => {
+    const html = await (await page(await as(PERSONA))).text()
+    expect(html).toContain('<link rel="stylesheet" href="/daybound/save-bar.css">')
+    expect(html).toContain('<div class="db-savebar" data-save-bar="pz">')
+    expect(html).toContain('<a href="/dashboard/personalise">Cancel</a>')
+    expect(html).toContain('<button class="pu-btn" type="submit" form="pz">Save changes<span data-save-count')
+    expect(html).not.toContain('pz-save')
+  })
+
+  it('saves and goes to the dashboard when the save came from the leave dialog', async () => {
+    const who = await as(PERSONA)
+    expect(await (await page(who)).text()).toContain('<button type="submit" class="primary" form="pz" name="then" value="dashboard">')
+    const res = await post('/dashboard/personalise', who, { ...look, then: 'dashboard' })
+    expect(res.status).toBe(303)
+    expect(res.headers.get('location')).toBe('/dashboard')
+  })
+
+  it('leaves a choice it was not sent as it was', async () => {
+    const who = await as(PERSONA)
+    const { preset: _preset, corners: _corners, tint: _tint, ...rest } = look
+    expect((await post('/dashboard/personalise', who, rest)).status).toBe(303)
+    expect(await row(PERSONA)).toMatchObject({ booking_preset: 'dune', booking_corners: 'round' })
+  })
+
+  it('renames and describes the meeting the host has', async () => {
+    const who = await as(PERSONA)
+    await db
+      .prepare('INSERT INTO event_types (id,owner_user_id,owner_team_id,scheduling_type,slug,title,duration_minutes,created_at) VALUES (?,?,?,?,?,?,?,?)')
+      .bind('et_ob_persona', PERSONA, null, 'personal', 'call', 'Call', 30, NOW)
+      .run()
+    expect(await (await page(who)).text()).toContain('data-part="meeting"')
+    await post('/dashboard/personalise', who, { ...look, meeting_title: 'Discovery call', meeting_description: 'Half an hour.' })
+    expect(await meetings(PERSONA)).toEqual([{ title: 'Discovery call', description: 'Half an hour.' }])
+  })
+
+  it('refuses the whole save when one field is wrong, and keeps what was typed', async () => {
+    const who = await as(PERSONA)
+    const res = await post('/dashboard/personalise', who, { ...look, name: ' ', company: 'Typed Co', corners: 'blobby' })
+    expect(res.status).toBe(400)
+    const html = await res.text()
+    expect(html).toContain('Name is required')
+    expect(html).toContain(LOOK_CORNERS_ERROR)
+    expect(html).toContain('value="Typed Co"')
+    expect(html).toContain('<div class="db-savebar is-shown" data-save-bar="pz">')
+    expect(await row(PERSONA)).toMatchObject({ name: 'Maya Lind', company: 'Lind Studio' })
+  })
+
+  it('checks the CSRF token', async () => {
+    const who = await as(PERSONA)
+    const res = await post('/dashboard/personalise', { ...who, csrf: 'forged' }, look)
+    expect(res.status).toBe(403)
+  })
+})

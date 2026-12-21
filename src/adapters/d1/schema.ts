@@ -54,11 +54,16 @@ export const users = sqliteTable(
     // The rest of the look (migration 0021): ready-made look id, font id, logo, video, welcome text.
     bookingPreset: text('booking_preset'),
     bookingFont: text('booking_font'),
+    bookingCorners: text('booking_corners'),
+    bookingScheme: text('booking_scheme'),
+    bookingTint: text('booking_tint'),
     bookingLogoKey: text('booking_logo_key'),
     bookingVideoKey: text('booking_video_key'),
     bookingMedia: text('booking_media'),
     bookingHeadline: text('booking_headline'),
     bookingNote: text('booking_note'),
+    // When onboarding was finished or skipped (migration 0030).
+    onboardedAt: integer('onboarded_at'),
     createdAt: integer('created_at').notNull(),
   },
   (t) => [uniqueIndex('users_email_idx').on(t.email), uniqueIndex('users_slug_idx').on(t.slug)],
@@ -82,6 +87,9 @@ export const teams = sqliteTable(
     // The rest of the look (migration 0021): ready-made look id, font id, logo, video, welcome text.
     bookingPreset: text('booking_preset'),
     bookingFont: text('booking_font'),
+    bookingCorners: text('booking_corners'),
+    bookingScheme: text('booking_scheme'),
+    bookingTint: text('booking_tint'),
     bookingLogoKey: text('booking_logo_key'),
     bookingVideoKey: text('booking_video_key'),
     bookingMedia: text('booking_media'),

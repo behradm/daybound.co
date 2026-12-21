@@ -519,7 +519,7 @@ describe('leaving a team', () => {
 
     // The meeting they still host is still theirs: listed, openable, cancellable.
     const cookie = await seedSession(BOB.id)
-    expect(await (await get('/dashboard/bookings', cookie)).text()).toContain('Gia Guest')
+    expect(await (await get('/dashboard', cookie)).text()).toContain('Gia Guest')
     const detail = await get('/dashboard/bookings/bk_inv_bob', cookie)
     expect(detail.status).toBe(200)
     const csrf = csrfIn(await detail.text())

@@ -207,7 +207,42 @@ describe('scheduleForm weekly editor', () => {
 
   it('marks the real Save button formnovalidate, so a hidden disabled-day time input can never block submission', () => {
     const html = scheduleForm({ brandName: 'Punctual', user, csrf: 'tok', emailDelivery: 'brevo', schedule })
-    expect(html).toContain('<button class="pu-btn" type="submit" formnovalidate>Save schedule</button>')
+    expect(html).toContain('<button class="pu-btn" type="submit" form="schedule-editor" formnovalidate>Save schedule<span data-save-count aria-hidden="true"></span></button>')
+  })
+
+  it('keeps Save and Cancel in a bar that rises on a change, already up when a round trip holds unsaved hours', () => {
+    const saved = scheduleForm({ ...chrome, schedule })
+    expect(saved).toContain('<div class="db-savebar" data-save-bar="schedule-editor">')
+    expect(saved).toContain('<a href="/dashboard/availability/sch_1">Cancel</a>')
+    expect(saved).toContain('<form method="post" action="/dashboard/availability/sch_1" id="schedule-editor">')
+    const draft = scheduleForm({ ...chrome, schedule, weeklyDraft: draftWeek({ enabled: true, ranges: [{ start: '09:00', end: '17:00' }] }) })
+    expect(draft).toContain('<div class="db-savebar is-shown" data-save-bar="schedule-editor">')
+    expect(saved).not.toContain('Unsaved changes')
+  })
+
+  it('confirms a save in a snack rather than a notice above the form', () => {
+    const html = scheduleForm({ ...chrome, schedule, notice: 'Schedule saved' })
+    expect(html).toMatch(/<p class="db-snack" role="status"><svg[^>]*>.*<\/svg>Schedule saved<\/p>/s)
+    expect(html).not.toContain('<p class="pu-notice"')
+  })
+
+  it('leaves the top bar out, with a way back to the list', () => {
+    const html = scheduleForm({ ...chrome, schedule })
+    expect(html).not.toContain('<header class="pu-dash-header">')
+    expect(html).toContain('<div class="db-page db-detail">')
+    expect(html).toContain('<a class="sc-back" href="/dashboard/availability">')
+  })
+
+  it('puts the Default switch beside the title: fixed on the default, a field of the form on another', () => {
+    const own = scheduleForm({ ...chrome, schedule: { ...schedule, isDefault: true } })
+    expect(own).toMatch(/<label class="pu-switch sc-default" title="Switch on another schedule to make it the default">\s*<input class="pu-switch-input" type="checkbox" checked disabled>/)
+    expect(own).not.toContain('pu-badge">Default')
+    const other = scheduleForm({ ...chrome, schedule: { ...schedule, isDefault: false } })
+    expect(other).toContain('<input class="pu-switch-input" type="checkbox" name="default">')
+    expect(other).toMatch(/name="default">\s*<span class="pu-switch-track"[^]*?<\/span><\/span>Make default<\/label>/)
+    expect(own).toMatch(/checked disabled>\s*<span class="pu-switch-track"[^]*?<\/span><\/span>Default<\/label>/)
+    expect(scheduleForm({ ...chrome, schedule: { ...schedule, isDefault: false }, makeDefault: true }))
+      .toContain('<input class="pu-switch-input" type="checkbox" name="default" checked>')
   })
 
   it('offers a Remove per range only once a day has more than one', () => {
@@ -225,16 +260,27 @@ describe('scheduleForm weekly editor', () => {
     expect(two).not.toContain('clear both its times')
   })
 
-  it('labels the overrides box with the format above it and both forms in the placeholder', () => {
+  it('labels the overrides box like the other fields, with both forms in its placeholder and no zone note', () => {
     const html = scheduleForm({ ...chrome, schedule })
-    const label = html.indexOf('Date overrides — one per line')
-    const hint = html.indexOf('<code>2026-12-31 10:00-14:00</code>')
-    const box = html.indexOf('<textarea id="overrides"')
-    expect(label).toBeGreaterThan(-1)
-    expect(hint).toBeGreaterThan(label)
-    expect(box).toBeGreaterThan(hint)
+    expect(html).toContain('<label for="overrides" class="sc-overrides">Date overrides</label>\n    <textarea id="overrides"')
+    expect(html).not.toContain('Date overrides</h2>')
+    expect(html).not.toContain('A date on its own is a day off.')
+    expect(html).not.toContain('read in this zone')
     expect(html).toContain('placeholder="2026-12-24&#10;2026-12-31 10:00-14:00"')
     expect(html).toContain('placeholder="Start typing a city, e.g. Europe/Kyiv"')
+  })
+
+  it('lays the week out from Monday, each day with a timeline on one shared axis', () => {
+    const html = scheduleForm({ ...chrome, schedule })
+    expect([...html.matchAll(/class="pu-day-row" data-day="(\d)"/g)].map((m) => m[1])).toEqual(['1', '2', '3', '4', '5', '6', '0'])
+    expect(html.match(/<div class="sc-track" aria-hidden="true">/g)).toHaveLength(7)
+    expect(html).toContain('data-axis="360 1320"')
+    expect(html).toContain('<span style="left:0%">6:00</span>')
+  })
+
+  it('widens the timeline to hours typed outside the usual day', () => {
+    const html = scheduleForm({ ...chrome, schedule, weeklyDraft: draftWeek({ enabled: true, ranges: [{ start: '05:00', end: '23:59' }] }) })
+    expect(html).toContain('data-axis="240 1440"')
   })
 
   it('carries the on-behalf context strip when a team admin is editing', () => {
@@ -256,8 +302,27 @@ describe('schedulesPage', () => {
     expect(html).toContain('<option value="" selected>Default (Working hours)</option>')
     expect(html).toContain('<option value="sch_1">Working hours</option>')
     expect(html).not.toContain('(default)')
-    // Team events sit below the new-schedule form: the list, then creating, then tuning.
-    expect(html.indexOf('<h2>New schedule</h2>')).toBeLessThan(html.indexOf('aria-label="Team events"'))
+    // Creating sits at the top, beside the heading; team events come after the list.
+    expect(html.indexOf('action="/dashboard/availability/new"')).toBeLessThan(html.indexOf('<article'))
+    expect(html).not.toContain('id="schedule-name"')
+  })
+
+  it('draws each schedule as the editor does, a row per day from Monday, with the hours in words above', () => {
+    const weekly = emptyWeek()
+    weekly[1] = [{ startMinute: 540, endMinute: 1020 }]
+    weekly[0] = [{ startMinute: 600, endMinute: 720 }]
+    const html = schedulesPage({ ...chrome, schedules: [{ ...schedule, weekly }] })
+    expect([...html.matchAll(/<li(?: class="is-off")?><span class="sc-day">(\w+)<span>(\w*)<\/span><\/span>/g)].map((m) => `${m[1]}${m[2]}`)).toEqual([
+      'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday',
+    ])
+    // On the editor's 06:00–22:00 axis, so the hours sit in the day around them.
+    const lines = [0, 12.5, 25, 37.5, 50, 62.5, 75, 87.5, 100].map((at) => `<i style="left:${at}%"></i>`).join('')
+    expect(html).toContain(`<div class="sc-track">${lines}<span class="sc-bar" style="left:18.75%;width:50%"><b>09:00–17:00</b></span></div>`)
+    expect(html).toContain(`<li class="is-off"><span class="sc-day">Tue<span>sday</span></span><div class="sc-track">${lines}</div></li>`)
+    expect(html).toContain(`<span class="sc-bar" style="left:25%;width:12.5%"><b>10:00–12:00</b></span>`)
+    expect(html).toContain('<span style="left:0%">6:00</span>')
+    expect(html).toContain('<a class="sc-glance" href="/dashboard/availability/sch_1" tabindex="-1" aria-hidden="true">')
+    expect(html).toMatch(/<p class="sc-caption"><svg[^]*?<\/svg>2 days\/week &middot; ~10h total &middot; America\/New_York<\/p>/)
   })
 
   it('badges provenance neutrally and shows the context strip on a member\'s page', () => {
@@ -265,5 +330,15 @@ describe('schedulesPage', () => {
     expect(html).toContain('<p class="pu-context-strip">Managing <b>Grace Hopper</b> · Support Crew · you are a team admin</p>')
     expect(html).toContain('<span class="pu-badge pu-badge-neutral" title="A team admin created this schedule on your behalf">set up by Alice Ivanova</span>')
     expect(html).toContain('<div class="pu-card-title">')
+  })
+
+  it('switches the default on for one schedule, fixed while it is the only one, and on for another by a click', () => {
+    const lone = schedulesPage({ ...chrome, schedules: [schedule] })
+    expect(lone).toMatch(/title="Your only schedule is the default">\s*<input class="pu-switch-input" type="checkbox" checked disabled>/)
+    const two = schedulesPage({ ...chrome, schedules: [schedule, evenings] })
+    expect(two).toMatch(/action="\/dashboard\/availability\/sch_2\/set-default">[^]*?<input class="pu-switch-input" type="checkbox" onchange="this.form.submit\(\)">.*Make default<\/label>/)
+    expect(lone).toMatch(/checked disabled>.*Default<\/label>/)
+    expect(two).not.toContain('pu-badge">Default')
+    expect(two).toMatch(/action="\/dashboard\/availability\/sch_2\/delete">[^]*?type="submit"><svg[^>]*>[^]*?<\/svg>Delete<\/button>/)
   })
 })

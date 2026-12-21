@@ -1,0 +1,410 @@
+@font-face {
+  font-family: Inter; font-weight: 100 900; font-display: swap;
+  src: url(/fonts/inter-variable.woff2) format("woff2");
+}
+:root {
+  --paper: #faf9f6; --ink: #141412; --muted: #605f5a; --faint: #9a9993; --line: #cecdc7; --soft: #efeee9; --panel: #f0efea;
+  --focus: #553adf; --error: #a52319; --error-line: #b03125;
+  --edge: clamp(40px, 6.5vw, 128px);
+  font-family: Inter, "Helvetica Neue", Arial, sans-serif;
+  letter-spacing: -.025em; color: var(--ink); background: var(--paper);
+  -webkit-font-smoothing: antialiased;
+}
+* { box-sizing: border-box }
+body, h1, p, form { margin: 0 }
+[hidden] { display: none !important }
+body {
+  min-height: 100vh; min-height: 100svh;
+  display: grid; grid-template-columns: 1fr 1fr;
+  grid-template-areas: "brand preview" "form preview";
+  grid-template-rows: auto 1fr;
+}
+button, input, textarea { font: inherit; letter-spacing: inherit; color: inherit }
+button, a, label { -webkit-tap-highlight-color: transparent }
+button, a { cursor: pointer; touch-action: manipulation }
+a { color: inherit; text-underline-offset: .17em }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px }
+::selection { color: var(--ink); background: #ffd651 }
+
+header {
+  grid-area: brand; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: clamp(30px, 5vh, 68px) var(--edge) 0;
+}
+.pu-mark {
+  display: inline-flex; gap: 9px; align-items: center;
+  text-decoration: none; font-size: 32px; letter-spacing: -.068em; font-weight: 690; line-height: 1.1;
+}
+.pu-mark span { display: none }
+.pu-mark::before { content: ""; flex: 0 0 34px; height: 32px; background: url(/daybound/mark.svg) center / contain no-repeat }
+.ob-skip { border: 0; background: none; padding: 6px 4px; margin-left: 6px; font-size: 16px; color: var(--muted); text-decoration: none }
+.ob-skip:hover { color: var(--ink); text-decoration: underline; text-underline-offset: .17em }
+
+main { grid-area: form; padding: clamp(28px, 7vh, 110px) var(--edge) 56px; min-width: 0 }
+.ob { width: min(100%, 540px) }
+.ob-progress { display: none }
+.js .ob-progress { display: flex; gap: 6px; margin-bottom: clamp(24px, 4.5vh, 52px) }
+.ob-progress i { flex: 1; height: 4px; border-radius: 4px; background: #e3e2dc; transition: background .3s }
+.ob-progress i.on { background: var(--ink) }
+
+.ob-step + .ob-step { margin-top: 64px; padding-top: 48px; border-top: 1px solid #e3e2dc }
+.js .ob-step + .ob-step { margin-top: 0; padding-top: 0; border: 0 }
+.js .ob-step:not(.on) { display: none }
+.js .ob-step.on { animation: ob-in .4s cubic-bezier(.2, .7, .2, 1) both }
+@keyframes ob-in { from { opacity: 0; transform: translateY(14px) } }
+
+h1 { font-size: 48px; line-height: 1.05; letter-spacing: -.06em; font-weight: 560; text-wrap: balance }
+h1:focus { outline: 0 }
+
+/*
+ * Questions: an outlined field a size up from the sign-in page's, its label
+ * inside as the placeholder until the field has focus or a value, then
+ * floating onto the border.
+ */
+.ob-q { position: relative; margin-top: 14px }
+.ob-drop + .ob-q, .ob-drop + .ob-err + .ob-q { margin-top: 20px }
+h1 + .ob-q { margin-top: 28px }
+.ob-q > label {
+  position: absolute; z-index: 1; left: 13px; top: 30px; max-width: calc(100% - 26px); padding: 0 5px;
+  transform: translateY(-50%); font-size: 16px; line-height: 1.2; color: var(--muted); pointer-events: none;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 4px;
+  transition: top .18s ease, font-size .18s ease, color .18s ease, background-color .18s ease;
+}
+.ob-q:has(:focus) > label, .ob-q:has(input:not(:placeholder-shown), textarea:not(:placeholder-shown), select) > label {
+  top: 0; font-size: 14px; font-weight: 520; background: var(--field-bg, var(--paper));
+}
+.ob-q:has(:focus) > label { color: var(--ink) }
+.ob-q:has([aria-invalid=true]) > label { color: var(--error) }
+.ob-q input:not(:focus)::placeholder, .ob-q textarea:not(:focus)::placeholder { color: transparent }
+.ob-optional { color: var(--faint); margin-left: 3px }
+.ob-count { display: block; margin-top: 6px; text-align: right; font-size: 12px; color: var(--faint) }
+.ob-q input, .ob-q textarea, .ob-q select {
+  display: block; width: 100%; height: 60px; padding: 0 18px; border: 1px solid var(--line); border-radius: 14px;
+  background: transparent; font-size: 18px; letter-spacing: -.02em; color: var(--ink); transition: border-color .2s, box-shadow .2s;
+}
+.ob-q select {
+  appearance: none; padding-right: 44px; cursor: pointer; background-repeat: no-repeat; background-size: 5px 5px;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right 24px center, right 19px center;
+}
+.ob-q textarea { height: auto; min-height: calc(2lh + 36px); padding: 18px 18px 16px; resize: none; field-sizing: content; font-size: 16px; line-height: 1.45 }
+.ob-q input::placeholder, .ob-q textarea::placeholder { color: #a3a29c }
+.ob-q :is(input, textarea, select):focus { outline: 0; border-color: var(--ink); box-shadow: 0 0 0 3px rgb(22 20 17 / 9%) }
+[aria-invalid=true] { border-color: var(--error-line) !important }
+.ob-field { position: relative; display: block }
+.ob-field input { padding-right: 52px }
+.ob-spin {
+  display: none; position: absolute; right: 20px; top: 50%; width: 18px; height: 18px; margin-top: -9px;
+  border-radius: 50%; border: 2px solid #d5d4ce; border-top-color: var(--ink); animation: ob-spin .8s linear infinite;
+}
+.ob-reading .ob-spin { display: block }
+@keyframes ob-spin { to { transform: rotate(1turn) } }
+.ob-err { margin-top: 10px; font-size: 14px; color: var(--error) }
+
+.primary {
+  text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  min-height: 54px; min-width: 160px; border-radius: 30px; padding: 12px 28px; border: 0;
+  background: var(--ink); color: #fff; font-size: 16px; font-weight: 540; transition: background .2s, transform .2s, opacity .2s;
+}
+.primary:hover { background: #302f2c }
+.primary:active { transform: scale(.985) }
+.ob-nav { display: flex; align-items: center; gap: 14px; margin-top: clamp(24px, 4vh, 44px) }
+.ob-back {
+  display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; padding: 0;
+  border: 1px solid var(--line); background: none; font-size: 20px; transition: background .2s;
+}
+.ob-back:hover { background: var(--soft) }
+.ob-busy { opacity: .55; pointer-events: none }
+
+/* The photo: one field to drop onto or click. */
+.ob-drop {
+  position: relative; display: flex; align-items: center; gap: 18px; margin-top: clamp(22px, 3.4vh, 38px); padding: 12px 22px 12px 12px;
+  border: 1.5px dashed var(--line); border-radius: 22px; cursor: pointer; transition: border-color .2s, background .2s;
+}
+.ob-drop:hover, .ob-drop.ob-over { border-color: var(--ink); background: #fff }
+.ob-drop:focus-within { outline: 3px solid var(--focus); outline-offset: 3px }
+.ob-drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; font-size: 0 }
+.ob-avatar {
+  flex: none; width: 64px; height: 64px; border-radius: 50%; overflow: hidden;
+  display: grid; place-items: center; background: #ecebfb; color: #2c2a6b; font-size: 32px; font-weight: 600;
+}
+.ob-avatar img { width: 100%; height: 100%; object-fit: cover }
+.ob-drop-text { display: grid; gap: 4px; font-size: 14px; line-height: 1.45; color: var(--muted) }
+.ob-drop-text b { font-size: 16px; font-weight: 560; color: var(--ink) }
+
+/* Calendars: one button per provider, its logo first. */
+.ob-cals { display: grid; gap: 12px; margin-top: clamp(28px, 4.2vh, 42px) }
+.ob-cal {
+  display: flex; align-items: center; gap: 14px; width: 100%; height: 64px; padding: 0 20px; margin: 0;
+  border: 1px solid var(--line); border-radius: 14px; background: transparent; font-size: 16px; font-weight: 520; text-align: left;
+  transition: border-color .2s, background .2s;
+}
+button.ob-cal:hover:not(:disabled) { border-color: var(--ink); background: #fff }
+.ob-cal:disabled { opacity: .45; cursor: not-allowed }
+.ob-cal svg { flex: none }
+.ob-cal b { margin-left: auto; font-size: 14px; font-weight: 560; color: #0e6b43 }
+.ob-cal b::before { content: "✓ " }
+.ob-cal.is-on { background: #fff }
+.ob-note { margin-top: 14px; font-size: 14px; line-height: 1.5; color: var(--muted) }
+
+/* Where it goes on the website: a card per choice, each with a sketch of it. */
+.ob-hows { display: grid; gap: 10px; margin: clamp(24px, 3.6vh, 38px) 0 0; padding: 0; border: 0; min-width: 0 }
+.pu-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap }
+.ob-how {
+  position: relative; display: grid; grid-template-columns: 104px 1fr; align-items: center; gap: 16px;
+  padding: 12px 18px 12px 12px; border: 1px solid var(--line); border-radius: 16px; cursor: pointer;
+  transition: border-color .2s, background .2s, box-shadow .2s;
+}
+.ob-how:hover { border-color: #9d9c96 }
+.ob-how:has(:checked) { border-color: var(--ink); background: #fff; box-shadow: 0 0 0 1px var(--ink) }
+.ob-how:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 3px }
+.ob-how input { position: absolute; opacity: 0; pointer-events: none }
+.ob-how b { font-size: 16px; font-weight: 540; line-height: 1.3 }
+.ob-how i { position: relative; display: block; height: 60px; border-radius: 9px; background: var(--soft); overflow: hidden }
+.ob-how i::before { content: ""; position: absolute; left: 12px; top: 12px; width: 46%; height: 6px; border-radius: 3px; background: #d6d5cf; box-shadow: 0 12px 0 #e0dfd9, 0 24px 0 -1px #e0dfd9 }
+.ob-how i::after { content: ""; position: absolute; background: var(--ink) }
+.ob-how-badge::after { right: 10px; bottom: 9px; width: 36px; height: 13px; border-radius: 99px }
+.ob-how-button::after { left: 12px; bottom: 9px; width: 40px; height: 12px; border-radius: 99px }
+.ob-how-inline::after { right: 10px; top: 10px; bottom: 10px; width: 38%; border-radius: 6px; background: #fff; box-shadow: inset 0 0 0 1.5px var(--ink) }
+.ob-how-link::after { left: 12px; bottom: 11px; width: 54%; height: 4px; border-radius: 2px; background: #2a6dff }
+
+/* The preview: the real booking page in a warm panel that stays put while the form scrolls. */
+.ob-preview {
+  grid-area: preview; position: sticky; top: 0; height: 100vh; height: 100svh;
+  padding: clamp(12px, 1.25vw, 24px) clamp(12px, 1.25vw, 24px) clamp(12px, 1.25vw, 24px) 0;
+}
+.ob-frame { position: relative; height: 100%; border-radius: 28px; overflow: hidden; background: var(--panel); isolation: isolate }
+/* A new render loads in the frame on top, fades in, then becomes the one underneath. */
+.ob-frame iframe {
+  position: absolute; left: 50%; top: 50%; z-index: 1; border: 0; transform-origin: 50% 50%; background: transparent;
+  transform: translate(-50%, -50%);
+}
+.ob-frame iframe.ob-next { z-index: 2; opacity: 0; pointer-events: none }
+.ob-frame iframe.ob-next.ob-ready { opacity: 1; transition: opacity .3s ease }
+.ob-frame[data-view=mobile] iframe { top: calc(50% + 22px); border-radius: 46px; background: #fafaf7; box-shadow: 0 0 0 11px #161614, 0 40px 90px rgb(40 32 20 / 22%) }
+.ob-browser {
+  position: absolute; z-index: 1; top: 76px; left: 24px; right: 24px; height: 38px;
+  display: flex; align-items: center; gap: 7px; padding: 0 14px; border-radius: 14px 14px 0 0;
+  background: #fff; border-bottom: 1px solid #ebeae5; box-shadow: 0 -1px 0 #e6e5df inset;
+}
+.ob-frame:not([data-view=site]) .ob-browser { display: none }
+.ob-browser i { width: 10px; height: 10px; border-radius: 50%; background: #e0dfd9 }
+.ob-browser span {
+  margin: 0 auto; transform: translateX(-24px); min-width: 40%; padding: 4px 14px; border-radius: 8px;
+  background: var(--panel); font-size: 12px; color: var(--muted); text-align: center;
+}
+.ob-frame[data-view=site] iframe { box-shadow: 0 30px 80px rgb(40 32 20 / 14%) }
+.ob-views {
+  position: absolute; z-index: 3; top: 16px; left: 50%; transform: translateX(-50%);
+  display: flex; gap: 2px; padding: 4px; border-radius: 99px;
+  background: rgb(255 255 255 / 82%); backdrop-filter: blur(14px); box-shadow: 0 1px 4px rgb(0 0 0 / 8%);
+}
+.ob-views button {
+  border: 0; background: none; padding: 7px 14px; border-radius: 99px; font-size: 14px; font-weight: 530; white-space: nowrap;
+  color: var(--muted); transition: background .2s, color .2s;
+}
+.ob-views button:hover { color: var(--ink) }
+.ob-views [aria-pressed=true] { background: var(--ink); color: #fff }
+.ob-views [data-view=site]:not([aria-pressed=true]) { animation: ob-new 1.2s ease 2 }
+@keyframes ob-new { 50% { background: #ffe8a3; color: var(--ink) } }
+
+.ob-done .ob-browser { top: 24px }
+
+/* A note over the preview, in the dark of the buttons. */
+.ob-snack {
+  position: absolute; z-index: 4; left: 50%; bottom: 22px; max-width: calc(100% - 48px); width: max-content;
+  display: flex; align-items: center; gap: 10px; padding: 12px 10px 12px 16px; border-radius: 16px;
+  background: var(--ink); color: #fff; font-size: 14px; line-height: 1.4; box-shadow: 0 14px 40px rgb(20 18 14 / 28%);
+  opacity: 0; transform: translate(-50%, 12px); transition: opacity .25s, transform .25s;
+}
+.ob-snack.on { opacity: 1; transform: translate(-50%, 0) }
+.ob-snack svg { flex: none; color: #8fe3b4 }
+.ob-snack button { flex: none; width: 28px; height: 28px; border: 0; border-radius: 50%; background: none; color: #bdbcb6; font-size: 20px; line-height: 1 }
+.ob-snack button:hover { background: rgb(255 255 255 / 10%); color: #fff }
+
+/* Editing a part of the preview. */
+.ob-pop {
+  position: fixed; z-index: 50; width: min(300px, calc(100vw - 32px)); padding: 16px; display: grid; gap: 12px;
+  border-radius: 18px; background: #fff; border: 1px solid #e6e5df; box-shadow: 0 22px 60px rgb(20 18 14 / 18%);
+  animation: ob-pop .18s ease both;
+}
+@keyframes ob-pop { from { opacity: 0; transform: translateY(-4px) } }
+/* The fields are onboarding's own (.ob-q), on white. */
+.ob-pop, .pz-sec { --field-bg: #fff }
+.ob-pop .ob-q, .pz-body .ob-q { margin-top: 0 }
+.ob-pop-row .ob-q { flex: 1; min-width: 0 }
+.ob-pop-title { font-size: 14px; font-weight: 540; color: var(--muted) }
+.ob-pop-row { display: flex; gap: 8px; align-items: center }
+.ob-pop-btn { height: 40px; padding: 0 16px; border-radius: 99px; border: 1px solid var(--line); background: none; font-size: 14px; font-weight: 520 }
+.ob-pop-btn:hover { background: var(--soft) }
+.ob-pop-link { justify-self: start; border: 0; background: none; padding: 2px 0; font-size: 14px; color: var(--muted); text-decoration: underline; text-underline-offset: .17em }
+.ob-pop input[type=color], .pz-body input[type=color] {
+  flex: none; width: 60px; height: 60px; padding: 5px; border: 1px solid var(--line); border-radius: 14px; background: transparent; cursor: pointer
+}
+.ob-bds { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px }
+.ob-bd { height: 38px; padding: 0; border: 0; border-radius: 8px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 8%) }
+.ob-bd[aria-pressed=true] { outline: 2px solid var(--ink); outline-offset: 2px }
+.ob-seg { display: flex; gap: 2px; padding: 3px; border-radius: 99px; background: var(--soft) }
+.ob-seg button { flex: 1; height: 34px; border: 0; border-radius: 99px; background: none; font-size: 14px; font-weight: 530; color: var(--muted) }
+.ob-seg [aria-pressed=true] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / 10%) }
+
+/* The last page: what to copy, as text to take rather than fields to fill. */
+.ob-tick {
+  display: grid; place-items: center; width: 52px; height: 52px; margin: 4px 0 24px; border-radius: 50%;
+  background: #1f9d55; color: #fff; box-shadow: 0 0 0 8px rgb(31 157 85 / 14%);
+  animation: ob-tick .5s cubic-bezier(.2, .9, .3, 1.3) both;
+}
+@keyframes ob-tick { from { transform: scale(.4); opacity: 0 } }
+.ob-out { margin-top: 28px }
+h1 + .ob-out { margin-top: 36px }
+.ob-out-label { margin: 0 0 12px; font-size: 14px; font-weight: 560 }
+.ob-copy {
+  flex: none; display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 14px; border-radius: 99px;
+  border: 0; font-size: 14px; font-weight: 540; white-space: nowrap; transition: background .2s;
+}
+.ob-copy svg { flex: none }
+
+.ob-link {
+  display: flex; align-items: center; gap: 6px; min-height: 60px; padding: 0 11px 0 20px;
+  border: 1px solid #e2e1db; border-radius: 16px; background: #fff; box-shadow: 0 1px 2px rgb(20 20 18 / 4%);
+}
+.ob-link-url { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; color: var(--muted); user-select: all }
+.ob-link-url b { font-weight: 560; color: var(--ink) }
+.ob-link-open { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; color: var(--muted); transition: background .2s, color .2s }
+.ob-link-open:hover { background: var(--soft); color: var(--ink) }
+.ob-link .ob-copy { background: var(--ink); color: #fff }
+.ob-link .ob-copy:hover { background: #302f2c }
+
+.ob-code { border-radius: 16px; background: #1c1c1a; color: #e9e8e2; overflow: hidden }
+.ob-code-bar {
+  display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 20px;
+  border-bottom: 1px solid rgb(255 255 255 / 8%); font-size: 12px; font-weight: 560; letter-spacing: .04em; color: #9a9993;
+}
+.ob-code .ob-copy { height: 32px; padding: 0 12px; background: none; color: #e9e8e2; font-size: 14px; letter-spacing: 0 }
+.ob-code .ob-copy:hover { background: rgb(255 255 255 / 9%) }
+.ob-code pre {
+  margin: 0; padding: 16px 20px 18px; overflow-x: auto; white-space: pre;
+  font: 14px/1.7 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0; user-select: all;
+}
+.ob-c-tag { color: #f4f3ee }
+.ob-c-attr { color: #a5a49d }
+.ob-c-str { color: #ffd27a }
+
+.ob-done main { padding-top: clamp(24px, 4.5vh, 80px) }
+.ob-done .ob-nav { margin-top: 36px }
+.ob-secondary {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 54px; padding: 12px 26px;
+  border: 1px solid var(--line); border-radius: 30px; font-size: 16px; font-weight: 540; text-decoration: none; transition: background .2s;
+}
+.ob-secondary:hover { background: var(--soft) }
+
+/* Personalise: the parts of the page in a list, one open at a time, beside the preview. */
+.ob-pz { --pz-col: 520px; grid-template-columns: var(--pz-col) 1fr }
+.ob-pz header { padding-top: clamp(24px, 3.4vh, 40px); padding-inline: clamp(24px, 3vw, 48px) }
+.pz-back { display: flex; align-items: center; width: fit-content; gap: 5px; font-size: 14px; color: var(--muted); text-decoration: none }
+.pz-back:hover { color: var(--ink) }
+.pz-back svg { transform: rotate(180deg) }
+.ob-pz main { padding: clamp(22px, 3.6vh, 44px) clamp(24px, 3vw, 48px) 0 }
+.pz { display: flex; flex-direction: column; min-height: 100%; padding-bottom: 96px }
+/* Save and its snack under the list, not across the preview. */
+.ob-pz :is(.db-savebar, .db-snack) { right: calc(100% - var(--pz-col)) }
+.pz-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px }
+.pz-head h1 { font-size: 48px }
+.pz-info { position: relative; display: inline-flex }
+.pz-info button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--faint); cursor: help }
+.pz-info button:hover, .pz-info button:focus-visible { color: var(--ink) }
+.pz-info [role=tooltip] {
+  position: absolute; z-index: 10; left: 50%; top: calc(100% + 10px); width: 260px; padding: 11px 13px; border-radius: 12px;
+  background: var(--ink); color: #fff; font-size: 14px; line-height: 1.45; letter-spacing: -.01em;
+  opacity: 0; visibility: hidden; transform: translate(-50%, -4px); transition: opacity .16s, transform .16s, visibility .16s;
+}
+.pz-info:hover [role=tooltip], .pz-info:focus-within [role=tooltip] { opacity: 1; visibility: visible; transform: translate(-50%, 0) }
+.pz-sec { margin-top: 14px; padding: 16px 18px 2px; border-radius: 20px; background: #fff }
+.pz-head + .pz-sec { margin-top: 18px }
+.pz-group { display: flex; align-items: center; gap: 9px; margin: 0 0 2px; font-size: 14px; font-weight: 560; letter-spacing: -.005em; color: var(--muted) }
+.pz-group svg { color: var(--ink) }
+.pz-part { border-bottom: 1px solid #ecebe6 }
+.pz-part:last-child { border-bottom: 0 }
+.pz-part summary {
+  display: flex; align-items: center; gap: 12px; min-height: 54px; list-style: none; cursor: pointer; font-size: 16px; font-weight: 520;
+}
+.pz-part summary::-webkit-details-marker { display: none }
+.pz-part summary > span { flex: none }
+.pz-part summary em {
+  display: block; flex: 1; min-width: 0; text-align: right; font-style: normal; font-size: 14px; font-weight: 420;
+  color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.pz-part summary svg { flex: none; color: var(--faint); transform: rotate(90deg); transition: transform .28s cubic-bezier(.2, .7, .2, 1) }
+.pz-part[open] summary svg { transform: rotate(-90deg) }
+@supports (interpolate-size: allow-keywords) {
+  .ob-pz { interpolate-size: allow-keywords }
+  .pz-part::details-content {
+    block-size: 0; overflow: clip; opacity: 0;
+    transition: block-size .3s cubic-bezier(.2, .7, .2, 1), opacity .22s, content-visibility .3s allow-discrete;
+  }
+  .pz-part[open]::details-content { block-size: auto; opacity: 1 }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pz-part::details-content { transition: none }
+}
+.pz-part summary:hover em, .pz-part summary:hover svg { color: var(--ink) }
+.pz-body { display: grid; gap: 16px; padding: 10px 0 20px }
+.pz-swatch { display: inline-block; vertical-align: -2px; width: 14px; height: 14px; margin-right: 7px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 12%) }
+.pz-choice { position: relative; cursor: pointer }
+.pz-choice input { position: absolute; opacity: 0; pointer-events: none }
+.pz-bds { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 12px 8px }
+.pz-bds .pz-choice { display: grid; gap: 5px; font-size: 12px; color: var(--muted); text-align: center }
+.pz-bds .ob-bd { display: block; height: 48px; border-radius: 10px }
+.pz-none { background: repeating-linear-gradient(-45deg, #f3f2ee 0 6px, #e9e8e3 6px 12px) }
+.pz-bds :checked + .ob-bd { outline: 2px solid var(--ink); outline-offset: 2px }
+.pz-bds :checked ~ span { color: var(--ink); font-weight: 540 }
+.pz-choice:has(:focus-visible) .ob-bd, .pz-seg .pz-choice:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px }
+.pz-seg .pz-choice { flex: 1; display: grid; place-items: center; height: 34px; border-radius: 99px; font-size: 14px; font-weight: 530; color: var(--muted) }
+.pz-seg .pz-choice:has(:checked) { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / 10%) }
+.pz-file { display: flex; align-items: center; gap: 10px; flex-wrap: wrap }
+.pz-file .ob-pop-btn { display: inline-flex; align-items: center; cursor: pointer }
+.pz-file .ob-pop-btn:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 3px }
+.pz-logo { display: grid; place-items: center; min-width: 48px; height: 48px }
+.pz-logo:empty { display: none }
+.pz-logo img { max-width: 120px; max-height: 44px; object-fit: contain }
+.pz-avatar { width: 48px; height: 48px; font-size: 20px }
+
+.pz-leave { width: min(calc(100% - 32px), 400px); padding: 26px; border: 0; border-radius: 24px; background: #fff; color: var(--ink); box-shadow: 0 24px 60px -12px rgb(20 20 18 / 35%) }
+.pz-leave::backdrop { background: rgb(20 20 18 / 38%) }
+.pz-leave h2 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.04em }
+.pz-leave p { margin: 8px 0 22px; font-size: 16px; line-height: 1.45; color: var(--muted) }
+.pz-leave div { display: flex; gap: 10px }
+.pz-leave button { flex: 1; min-height: 48px; padding-block: 10px; font: inherit; font-size: 16px; font-weight: 540; cursor: pointer }
+.pz-leave .ob-secondary { background: none }
+.pz-leave[open] { animation: pz-in .22s cubic-bezier(.2, .7, .2, 1) }
+@keyframes pz-in { from { opacity: 0; transform: translateY(8px) scale(.98) } }
+
+@media (max-width: 900px) {
+  :root { --edge: clamp(22px, 6vw, 44px) }
+  body { grid-template-columns: 1fr; grid-template-areas: "brand" "form" "preview"; grid-template-rows: auto auto auto }
+  header { padding-top: 23px }
+  .pu-mark { font-size: 24px; gap: 7px }
+  .pu-mark::before { flex-basis: 28px; height: 26px }
+  main { padding-top: 32px; padding-bottom: 32px }
+  .ob { width: min(100%, 560px) }
+  .ob-preview { position: relative; height: 660px; padding: 0 var(--edge) 32px }
+  .ob-pz { grid-template-columns: 1fr }
+  .ob-pz :is(.db-savebar, .db-snack) { right: 0 }
+  .ob-pz header, .ob-pz main { padding-inline: var(--edge) }
+  .ob-frame { border-radius: 22px }
+}
+@media (max-width: 520px) {
+  h1, .pz-head h1 { font-size: 32px }
+  .ob-nav .primary { flex: 1 }
+  .ob-done .ob-nav { flex-direction: column; align-items: stretch; gap: 10px }
+  .ob-how { grid-template-columns: 84px 1fr; gap: 14px; padding: 10px 14px 10px 10px }
+  .ob-how b { font-size: 16px }
+  .ob-link { padding-left: 16px }
+  .ob-link-url { font-size: 16px }
+  .ob-how i { height: 52px }
+  .ob-drop { gap: 14px; padding: 12px 16px 12px 12px }
+  .ob-avatar { font-size: 24px }
+  .ob-views button { padding: 7px 11px }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important }
+}

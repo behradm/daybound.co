@@ -52,7 +52,8 @@ import {
   type BookingLook,
 } from '../core/domain/booking-look.js'
 import { lookMedia } from '../core/domain/look-media.js'
-import { LOOK_KEYFRAMES, LOOK_PRESETS, lookArtCss, lookFont, lookPreset, type LookFont, type LookPreset } from '../core/domain/look-presets.js'
+import { tintedPreset } from '../core/domain/art-tint.js'
+import { LOOK_KEYFRAMES, LOOK_PRESETS, lookArtCss, lookCorners, lookFont, type LookFont, type LookPreset } from '../core/domain/look-presets.js'
 
 const LATIN =
   'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD'
@@ -242,7 +243,10 @@ export function renderBookingLook(look: BookingLook | null | undefined, opts: { 
   if (!look) return EMPTY
   const rules: string[] = []
 
-  const preset = lookPreset(look.preset)
+  const corners = lookCorners(look.corners)
+  const chosen = tintedPreset(look)
+  // Chosen corners replace the look's own radii and nothing else.
+  const preset = chosen && corners ? { ...chosen, radius: corners.radius, radiusLg: corners.radiusLg, radiusCard: corners.radiusCard } : chosen
   const font = lookFont(look.font) ?? (preset ? lookFont(preset.font) : null)
   const accent = parseHexColor(look.accent)
   const background = parseHexColor(look.background)
@@ -293,6 +297,7 @@ export function renderBookingLook(look: BookingLook | null | undefined, opts: { 
       rules.push(`.pu-look-bg{${BACKDROP_BOX}}`)
     }
   } else {
+    if (corners) rules.push(`:root{--pu-radius:${corners.radius}px;--pu-radius-lg:${corners.radiusLg}px}`)
     // No ready-made look: the accent and background rules exactly as they
     // have always been (styles.ts's `bookingLookCss` documents them).
     if (accent) {
@@ -325,6 +330,8 @@ export function renderBookingLook(look: BookingLook | null | undefined, opts: { 
     }
   }
   if (video) rules.push(VIDEO_CSS)
+  // booking.css's own radii, which fall back to its defaults when no corners are chosen.
+  if (corners) rules.push(`:root{--pu-corner:${corners.radius}px;--pu-corner-lg:${corners.radiusLg}px;--pu-corner-card:${corners.radiusCard}px}`)
 
   const hasText = headline !== '' || note !== ''
   const intro =
@@ -359,7 +366,7 @@ export function renderBookingLook(look: BookingLook | null | undefined, opts: { 
 /** The colour the browser's own bar takes: the owner's accent, else a ready-made look's page colour. */
 export function lookThemeColor(look: BookingLook | null | undefined): string | null {
   if (!look) return null
-  return parseHexColor(look.accent) ?? lookPreset(look.preset)?.art.base ?? null
+  return parseHexColor(look.accent) ?? tintedPreset(look)?.art.base ?? null
 }
 
 // ---------------------------------------------------------------------------

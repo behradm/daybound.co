@@ -8,6 +8,25 @@ still change interfaces.
 
 ### Added
 
+- **Onboarding.** A new account, and each existing one once, starts at
+  `/dashboard/welcome`: four steps beside a live preview of the booking
+  page — you (photo, name, role, about), your website, a calendar, and how
+  to show the booking page on your site — ending on a page with the link
+  and embed code. The website is read for the brand: colour, font (mapped
+  to the nearest of the self-hosted fonts, never loaded from the site),
+  corners and logo, applied as a ready-made look recoloured in the brand
+  colour. Every part of the preview can be edited by clicking it. "Skip
+  for now" leaves it for later. Migrations 0029 and 0030.
+- **Personalise.** A button in the dashboard's top bar opens the same
+  preview with every part of the booking page in a list beside it, one
+  open at a time. Leaving with unsaved changes asks whether to save them.
+- **Corners.** Booking pages can have sharp, soft or round corners, set in
+  Personalise or Settings → Appearance.
+- **Availability at a glance.** Each schedule on the Availability page shows
+  its week as a calendar strip, and the editor lets you drag hours on a
+  06:00–22:00 track (the time fields stay for exact times). "New schedule"
+  starts as a copy of the default's hours; the default is a switch on each
+  card.
 - **Ready-made looks for booking pages.** Settings → Booking page look (and
   each team's card) now has ten looks that apply in one click — colours, a
   background drawn in CSS, a font pairing and a card style — with a live
@@ -59,6 +78,13 @@ still change interfaces.
 
 ### Changed
 
+- **Dashboard navigation.** A top bar (Overview, Availability, Polls)
+  replaces the side menu; Calendars, Teams, API keys, Settings and Admin
+  sit under the profile menu. Bookings and Insights are no longer pages of
+  their own: the overview has Upcoming / Past / Cancelled tabs with paging,
+  and Insights below them. `/dashboard/bookings` and `/dashboard/insights`
+  redirect there. Form fields across the dashboard now use the onboarding
+  style, with the label inside the field.
 - **No email to an address that cannot sign in.** With sign-ups closed
   or an allowlist, the sign-in form used to email any address it was
   given — a link that dead-ended on "sign-ups are closed" — which made a

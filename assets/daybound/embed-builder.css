@@ -7,19 +7,19 @@
 }
 .eb-back {
   width: fit-content; max-width: 100%; gap: 5px; margin-bottom: 17px;
-  color: var(--pu-text-secondary); font-size: .86rem; text-decoration: none;
+  color: var(--pu-text-secondary); font-size: .875rem; text-decoration: none;
 }
 .eb-back svg { transform: rotate(180deg) }
 .eb-back:hover, .eb-actions a:hover { color: var(--pu-text-primary); text-decoration: underline }
 .eb-head { flex-wrap: wrap; gap: 16px; justify-content: space-between }
 .eb h1 {
-  margin: 0; font-size: clamp(2rem, 3.6cqi, 3.05rem);
+  margin: 0; font-size: 3rem;
   line-height: 1.1; font-weight: 545; letter-spacing: -.062em;
 }
-.eb-actions { gap: 20px; font-size: .88rem }
+.eb-actions { gap: 20px; font-size: .875rem }
 .eb-actions a { text-decoration: none; font-weight: 475 }
-.eb .pu-btn { justify-content: center; gap: 8px; min-height: 42px; padding: 9px 18px; font-size: .88rem; width: fit-content }
-.eb .eb-target { margin-top: 10px; font-size: .96rem; color: var(--pu-text-secondary) }
+.eb .pu-btn { justify-content: center; gap: 8px; min-height: 42px; padding: 9px 18px; font-size: .875rem; width: fit-content }
+.eb .eb-target { margin-top: 10px; font-size: 1rem; color: var(--pu-text-secondary) }
 .eb-target a { color: var(--pu-text-primary); font-weight: 490; text-decoration-color: var(--pu-field-border) }
 .eb-target a:hover { text-decoration-color: currentColor }
 .eb-target svg { display: inline-block; vertical-align: -1px }
@@ -32,17 +32,17 @@
   gap: 26px var(--eb-gap);
 }
 .eb fieldset { border: 0; padding: 0; margin: 0; min-width: 0 }
-.eb h2, .eb legend { margin: 0; padding: 0; font-size: 1.18rem; font-weight: 555; letter-spacing: -.04em; line-height: 1.3 }
+.eb h2, .eb legend { margin: 0; padding: 0; font-size: 1.125rem; font-weight: 555; letter-spacing: -.04em; line-height: 1.3 }
 .eb legend { width: 100%; padding-bottom: 17px }
 .eb-placement { grid-area: style; min-width: 0 }
 .eb-placement legend { padding-top: 5px }
 .eb-owner { margin-bottom: 19px }
-.eb label { margin: 0 0 6px; font-size: .85rem; font-weight: 505 }
+.eb label { margin: 0 0 6px; font-size: .875rem; font-weight: 505 }
 .eb-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 12px }
 .eb .eb-choice { position: relative; margin: 0; cursor: pointer; min-width: 0 }
 .eb-choice strong {
   display: block; margin-top: 6px; color: var(--pu-text-secondary);
-  font-size: clamp(.76rem, 1.12cqi, .855rem); line-height: 1.32;
+  font-size: .875rem; line-height: 1.32;
   letter-spacing: -.016em; font-weight: 465; text-wrap: balance; text-align: center;
 }
 .eb-mini-frame {
@@ -63,7 +63,7 @@
 .eb-choice input:checked + .eb-mini-frame { border-color: var(--pu-ink-950); box-shadow: inset 0 0 0 1px var(--pu-ink-950) }
 .eb-choice input:checked + .eb-mini-frame > span { opacity: 1; transform: scale(1) }
 .eb-choice input:checked ~ strong { color: var(--pu-text-primary); font-weight: 570 }
-.eb .eb-advice { margin-top: 14px; color: var(--pu-text-secondary); font-size: .885rem; line-height: 1.52 }
+.eb .eb-advice { margin-top: 14px; color: var(--pu-text-secondary); font-size: .875rem; line-height: 1.52 }
 .eb-placement .eb-advice { min-height: 3em }
 
 .eb-preview { grid-area: preview; min-width: 0; position: sticky; top: 24px }
@@ -72,7 +72,7 @@
 .eb-sizes { border-radius: 100px; background: var(--pu-paper-dim); padding: 3px }
 .eb-sizes button, #eb-open {
   display: grid; place-items: center; background: none; border: 0; border-radius: 100px;
-  color: var(--pu-text-secondary); cursor: pointer; font: inherit; font-size: .8rem; font-weight: 500;
+  color: var(--pu-text-secondary); cursor: pointer; font: inherit; font-size: .75rem; font-weight: 500;
   padding: 6px 12px; line-height: 1.35;
 }
 .eb-sizes button[aria-pressed=true] {
@@ -94,7 +94,7 @@
   width: 100%; max-width: min(390px, 100% - 24px); height: calc(100% - 24px);
   border-radius: 16px; box-shadow: 0 4px 25px #17171414, 0 0 0 1px var(--pu-line);
 }
-.eb .eb-caution { align-items: flex-start; gap: 7px; color: var(--pu-text-secondary); font-size: .81rem; margin-top: 11px }
+.eb .eb-caution { align-items: flex-start; gap: 7px; color: var(--pu-text-secondary); font-size: .75rem; margin-top: 11px }
 .eb-caution svg { margin-top: 2px }
 .eb-preview[aria-busy=true] .eb-stage { opacity: .7; pointer-events: none }
 
@@ -103,20 +103,16 @@
 .eb-fields { display: grid; gap: 16px }
 .eb-pair { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end }
 .eb-pair > div { flex: 1 1 135px; min-width: 0 }
-.eb input:not([type=checkbox],[type=radio]), .eb select {
-  display: block; min-width: 0; height: 43px; padding: 0 11px;
-  border-radius: 11px; font-size: .91rem;
-}
+.eb input:not([type=checkbox],[type=radio]), .eb select { display: block; min-width: 0 }
 .eb-check { display: flex !important; gap: 9px; margin: 0 !important; align-items: flex-start; cursor: pointer }
 .eb-check input { flex: none; height: 16px; width: 16px !important; margin: 2px 0 0; cursor: pointer }
 .eb-height { position: relative }
-.eb-height span { position: absolute; right: 12px; top: 11px; color: var(--pu-text-secondary); font-size: .85rem; pointer-events: none }
-.eb #embed-height { padding-right: 36px }
+.eb-height > span { position: absolute; right: 16px; top: 50%; translate: 0 -50%; color: var(--pu-text-secondary); font-size: .875rem; pointer-events: none }
+.eb #embed-height { padding-right: 40px }
 .eb-colour {
-  display: flex; align-items: center; border: 1px solid var(--pu-field-border); border-radius: 11px;
-  padding-inline: 8px; background: var(--pu-paper); gap: 7px; height: 43px;
+  display: flex; align-items: center; border: 1px solid var(--pu-field-border); border-radius: 14px;
+  padding-inline: 14px; gap: 8px; height: var(--db-field-h);
 }
-.eb-colour:focus-within { outline: 2px solid var(--pu-border-focus); box-shadow: var(--pu-ring) }
 .eb .eb-colour input[type=color] {
   appearance: none; width: 26px; height: 26px; border: 0; flex: none; padding: 0;
   overflow: hidden; border-radius: 50%; cursor: pointer;
@@ -125,7 +121,7 @@
 .eb-colour input::-webkit-color-swatch { border: 1px solid #7773; border-radius: 50% }
 .eb-colour input::-moz-color-swatch { border: 1px solid #7773; border-radius: 50% }
 .eb .eb-colour input[type=text] {
-  border: none; padding: 0; height: 38px; font: 400 .8rem var(--pu-font-mono); text-transform: uppercase;
+  border: none; padding: 0; height: 38px; font: 400 .75rem var(--pu-font-mono); text-transform: uppercase;
 }
 .eb-colour input:focus-visible { box-shadow: none; outline: 0 }
 .eb .eb-fields input:invalid, .eb-colour:has(input:invalid) { outline: 1px solid var(--pu-status-danger); outline-offset: 1px }
@@ -135,7 +131,7 @@
 #embed-install .eb-advice { margin-top: 9px }
 #pu-embed-code {
   display: block; background: var(--pu-paper-dim); border: 1px solid var(--pu-line); border-radius: 12px;
-  color: var(--pu-text-primary); font: 400 .79rem/1.52 var(--pu-font-mono);
+  color: var(--pu-text-primary); font: 400 .75rem/1.52 var(--pu-font-mono);
   margin: 15px 0 12px; padding: 13px; overflow-wrap: anywhere;
 }
 #embed-status:not(:empty) {
@@ -159,8 +155,7 @@
   .eb-choices { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 9px }
   .eb-mini { max-width: 111px; margin: auto }
   .eb-sizes button { padding: 6px 9px }
-  .eb-target, .eb .eb-advice { font-size: .87rem }
-  .eb input:not([type=checkbox],[type=radio]), .eb select { font-size: 1rem }
+  .eb-target, .eb .eb-advice { font-size: .875rem }
   .eb-back { margin-bottom: 13px }
   .eb-actions { flex-direction: row-reverse }
 }

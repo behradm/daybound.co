@@ -348,11 +348,15 @@ export interface UserRepository {
         | 'avatarShape'
         | 'role'
         | 'digestHour'
+        | 'onboardedAt'
         | 'bookingAccent'
         | 'bookingBackground'
         | 'bookingBackgroundImageKey'
         | 'bookingPreset'
         | 'bookingFont'
+        | 'bookingCorners'
+        | 'bookingScheme'
+        | 'bookingTint'
         | 'bookingLogoKey'
         | 'bookingVideoKey'
         | 'bookingMedia'
@@ -641,6 +645,8 @@ export interface BookingListOptions {
   now: number
   /** Cap on rows, so a busy host's history cannot become a full scan. */
   limit: number
+  /** Rows to skip, for a later page. */
+  offset?: number
 }
 
 /** `upcoming`/`past`/`cancelled` as on the dashboard; `all` is every status, newest start first. */
@@ -729,7 +735,7 @@ export interface TeamRepository {
       Pick<
         Team,
         | 'name' | 'slug' | 'showName' | 'bookingAccent' | 'bookingBackground' | 'bookingBackgroundImageKey'
-        | 'bookingPreset' | 'bookingFont' | 'bookingLogoKey' | 'bookingVideoKey' | 'bookingMedia' | 'bookingHeadline' | 'bookingNote'
+        | 'bookingPreset' | 'bookingFont' | 'bookingCorners' | 'bookingScheme' | 'bookingTint' | 'bookingLogoKey' | 'bookingVideoKey' | 'bookingMedia' | 'bookingHeadline' | 'bookingNote'
       >
     >,
   ): Promise<boolean>

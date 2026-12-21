@@ -41,7 +41,7 @@ function planCard(d: ChoosePlanData, period: BillingPeriod): string {
       ${csrfField(d.csrf)}
       <input type="hidden" name="period" value="${period}">
       <label for="people-${period}">People</label>
-      <input id="people-${period}" name="people" type="number" min="1" max="999" step="1" value="${d.people}" inputmode="numeric" style="max-width:7rem">
+      <input id="people-${period}" name="people" type="number" min="1" max="999" step="1" placeholder=" " value="${d.people}" inputmode="numeric" style="max-width:7rem">
       <p class="pu-muted" style="font-size:.8125rem">You see everything again, with the price, before you order on the next page.</p>
       <button class="pu-btn" type="submit">${d.trial ? `Start ${TRIAL_DAYS}-day free trial` : 'Continue to payment'}</button>
     </form>

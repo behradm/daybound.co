@@ -21,7 +21,7 @@
  */
 
 import { THUMB_KEY_PATTERN, VIDEO_KEY_PATTERN, backgroundKeyFor, fitKeyFor } from './media.js'
-import { lookFont, lookPreset } from './look-presets.js'
+import { lookCorners, lookFont, lookPreset } from './look-presets.js'
 import { lookMedia } from './look-media.js'
 import type { EventType } from './types.js'
 
@@ -43,6 +43,12 @@ export interface LookFields {
   bookingPreset?: string | null
   /** A font pairing's id; overrides the look's own. */
   bookingFont?: string | null
+  /** A corner style's id (`LOOK_CORNERS`); overrides the look's own. */
+  bookingCorners?: string | null
+  /** 'light' or 'dark'; a page without a ready-made look then ignores the guest's own setting. */
+  bookingScheme?: string | null
+  /** The colour a ready-made look's artwork is redrawn in (core/domain/art-tint.ts). */
+  bookingTint?: string | null
   /** The owner's logo: an uploaded image's thumbnail key. */
   bookingLogoKey?: string | null
   /** The background video's key (`VIDEO_KEY_PATTERN`). */
@@ -68,6 +74,11 @@ export interface BookingLook {
   preset?: string
   /** A font pairing's id — one of `LOOK_FONTS`. */
   font?: string
+  /** A corner style's id — one of `LOOK_CORNERS`. */
+  corners?: string
+  scheme?: LookScheme
+  /** The ready-made look's artwork in this colour; only with `preset`. */
+  tint?: string
   /** The logo's THUMBNAIL key; the page shows its uncropped `-fit.webp` sibling. */
   logoKey?: string
   videoKey?: string
@@ -76,6 +87,18 @@ export interface BookingLook {
   posterOnly?: true
   headline?: string
   note?: string
+}
+
+const LOOK_SCHEMES = ['light', 'dark'] as const
+export type LookScheme = (typeof LOOK_SCHEMES)[number]
+
+export function lookScheme(value: unknown): LookScheme | null {
+  return LOOK_SCHEMES.find((s) => s === value) ?? null
+}
+
+/** The light or dark a page is pinned to: the owner's choice, except under a ready-made look, which keeps its own. */
+export function lookThemeScheme(look: Pick<BookingLook, 'scheme' | 'preset'> | null | undefined): LookScheme | null {
+  return lookPreset(look?.preset) ? null : lookScheme(look?.scheme)
 }
 
 export const HEADLINE_MAX = 80
@@ -117,19 +140,25 @@ export function lookOf(fields: LookFields | null | undefined): BookingLook | nul
   const media = lookMedia(fields.bookingMedia)?.id
   const preset = lookPreset(fields.bookingPreset)?.id
   const font = lookFont(fields.bookingFont)?.id
+  const corners = lookCorners(fields.bookingCorners)?.id
+  const scheme = lookScheme(fields.bookingScheme)
+  const tint = preset ? parseHexColor(fields.bookingTint) : null
   const logo = fields.bookingLogoKey
   const logoKey = typeof logo === 'string' && THUMB_KEY_PATTERN.test(logo) ? logo : undefined
   const video = fields.bookingVideoKey
   const videoKey = typeof video === 'string' && VIDEO_KEY_PATTERN.test(video) ? video : undefined
   const headline = cleanLookText(fields.bookingHeadline, HEADLINE_MAX, false) ?? undefined
   const note = cleanLookText(fields.bookingNote, NOTE_MAX, true) ?? undefined
-  if (!accent && !background && !backgroundImageKey && !preset && !font && !logoKey && !videoKey && !media && !headline && !note) return null
+  if (!accent && !background && !backgroundImageKey && !preset && !font && !corners && !scheme && !logoKey && !videoKey && !media && !headline && !note) return null
   return {
     accent,
     background,
     backgroundImageKey,
     ...(preset ? { preset } : {}),
     ...(font ? { font } : {}),
+    ...(corners ? { corners } : {}),
+    ...(scheme ? { scheme } : {}),
+    ...(tint ? { tint } : {}),
     ...(logoKey ? { logoKey } : {}),
     ...(videoKey ? { videoKey } : {}),
     ...(media ? { media } : {}),
@@ -187,21 +216,44 @@ export function lookForRequest(look: BookingLook | null, headers: { get(name: st
 }
 
 // ---------------------------------------------------------------------------
-// Colour arithmetic — WCAG 2 relative luminance and contrast ratio
+// Colour arithmetic — conversions, WCAG 2 relative luminance and contrast ratio
 // ---------------------------------------------------------------------------
 
-function rgb(hex: string): [number, number, number] {
+/** "#rrggbb" as red, green and blue, 0–255. */
+export function hexToRgb(hex: string): [number, number, number] {
   const n = Number.parseInt(hex.slice(1), 16)
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
 }
 
-function toHex([r, g, b]: [number, number, number]): string {
+/** Red, green and blue, 0–255 (rounded and clamped), as "#rrggbb". */
+export function rgbToHex([r, g, b]: [number, number, number]): string {
   return `#${[r, g, b].map((v) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, '0')).join('')}`
+}
+
+/** "#rrggbb" as hue (0–360), saturation and lightness (0–1). */
+export function hexToHsl(hex: string): [h: number, s: number, l: number] {
+  const [r, g, b] = hexToRgb(hex).map((c) => c / 255) as [number, number, number]
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  const l = (max + min) / 2
+  if (max === min) return [0, 0, l]
+  const d = max - min
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
+  const h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4
+  return [h * 60, s, l]
+}
+
+/** Hue (0–360), saturation and lightness (0–1) as red, green and blue, 0–255, unrounded. */
+export function hslToRgb(h: number, s: number, l: number): [number, number, number] {
+  const k = (n: number) => (n + h / 30) % 12
+  const a = s * Math.min(l, 1 - l)
+  const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)))
+  return [f(0) * 255, f(8) * 255, f(4) * 255]
 }
 
 /** WCAG 2 relative luminance, 0 (black) to 1 (white). */
 export function relativeLuminance(hex: string): number {
-  const [r, g, b] = rgb(hex).map((c) => {
+  const [r, g, b] = hexToRgb(hex).map((c) => {
     const s = c / 255
     return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
   }) as [number, number, number]
@@ -222,7 +274,7 @@ export function over(top: string, alpha: number, under: string): string {
 
 /** `color` as `rgba()` text at `alpha`. Only ever called with a validated "#rrggbb". */
 export function rgba(hex: string, alpha: number): string {
-  const [r, g, b] = rgb(hex)
+  const [r, g, b] = hexToRgb(hex)
   return alpha >= 1 ? hex : `rgba(${r},${g},${b},${Math.round(alpha * 100) / 100})`
 }
 
@@ -242,9 +294,9 @@ export function readableOnAll(color: string, surfaces: string[], toward: string,
 
 /** `a` moved toward `b` by `t` (0 = a, 1 = b), per sRGB channel. */
 export function mixHex(a: string, b: string, t: number): string {
-  const ca = rgb(a)
-  const cb = rgb(b)
-  return toHex([0, 1, 2].map((i) => ca[i]! + (cb[i]! - ca[i]!) * t) as [number, number, number])
+  const ca = hexToRgb(a)
+  const cb = hexToRgb(b)
+  return rgbToHex([0, 1, 2].map((i) => ca[i]! + (cb[i]! - ca[i]!) * t) as [number, number, number])
 }
 
 /** White, and the brand's near-black ink — the text colours on an accent fill. */
@@ -384,6 +436,8 @@ export function lookColorsFromForm(
 
 export const LOOK_PRESET_ERROR = 'Pick one of the looks shown.'
 export const LOOK_FONT_ERROR = 'Pick one of the fonts listed.'
+export const LOOK_CORNERS_ERROR = 'Pick one of the corner styles listed.'
+export const LOOK_SCHEME_ERROR = 'Pick light, dark or automatic.'
 export const LOOK_HEADLINE_ERROR = `Keep the headline to ${HEADLINE_MAX} characters.`
 export const LOOK_NOTE_ERROR = `Keep the note to ${NOTE_MAX} characters.`
 
@@ -396,33 +450,57 @@ export const LOOK_NOTE_ERROR = `Keep the note to ${NOTE_MAX} characters.`
  */
 export function lookPresetFromForm(
   value: unknown,
-): { ok: true; patch: Pick<LookFields, 'bookingPreset' | 'bookingAccent' | 'bookingBackground'> } | { ok: false; error: string } {
+): { ok: true; patch: Pick<LookFields, 'bookingPreset' | 'bookingAccent' | 'bookingBackground' | 'bookingTint'> } | { ok: false; error: string } {
   if (value === '' || value === null || value === undefined) return { ok: true, patch: { bookingPreset: null } }
   const preset = lookPreset(value)
   if (!preset) return { ok: false, error: LOOK_PRESET_ERROR }
-  return { ok: true, patch: { bookingPreset: preset.id, bookingAccent: null, bookingBackground: null } }
+  return { ok: true, patch: { bookingPreset: preset.id, bookingAccent: null, bookingBackground: null, bookingTint: null } }
 }
 
-export type LookTextField = 'font' | 'headline' | 'note'
+export type LookTextField = 'font' | 'corners' | 'scheme' | 'headline' | 'note'
+
+const LOOK_CHOICES = {
+  font: { known: lookFont, error: LOOK_FONT_ERROR },
+  corners: { known: lookCorners, error: LOOK_CORNERS_ERROR },
+  scheme: { known: lookScheme, error: LOOK_SCHEME_ERROR },
+} as const
+
+/** A font, corner style or light/dark as a form sends it: empty clears it, anything not on its list is refused. */
+export function lookChoiceFromForm(field: keyof typeof LOOK_CHOICES, raw: string): { ok: true; value: string | null } | { ok: false; error: string } {
+  const value = raw.trim()
+  if (value === '') return { ok: true, value: null }
+  return LOOK_CHOICES[field].known(value) ? { ok: true, value } : { ok: false, error: LOOK_CHOICES[field].error }
+}
 
 /**
- * The font and welcome text a submitted form asks for. An empty field
- * clears it. One bad value rejects the whole submit — nothing is half-saved.
+ * The font, corners, style and welcome text a submitted form asks for. An
+ * empty field clears it; corners and style left out of the submit (an older
+ * client, the MCP tool) are left alone. One bad value rejects the whole submit — nothing is
+ * half-saved.
  */
 export function lookTextFromForm(input: {
   font?: string | null
+  corners?: string | null
+  scheme?: string | null
   headline?: string | null
   note?: string | null
 }):
-  | { ok: true; patch: Pick<LookFields, 'bookingFont' | 'bookingHeadline' | 'bookingNote'> }
+  | { ok: true; patch: Pick<LookFields, 'bookingFont' | 'bookingCorners' | 'bookingScheme' | 'bookingHeadline' | 'bookingNote'> }
   | { ok: false; errors: Partial<Record<LookTextField, string>> } {
   const errors: Partial<Record<LookTextField, string>> = {}
-  const patch: Pick<LookFields, 'bookingFont' | 'bookingHeadline' | 'bookingNote'> = {}
+  const patch: Pick<LookFields, 'bookingFont' | 'bookingCorners' | 'bookingScheme' | 'bookingHeadline' | 'bookingNote'> = {}
 
-  const font = (input.font ?? '').trim()
-  if (font === '') patch.bookingFont = null
-  else if (lookFont(font)) patch.bookingFont = font
-  else errors.font = LOOK_FONT_ERROR
+  const choices = [
+    ['font', 'bookingFont', input.font ?? ''],
+    ['corners', 'bookingCorners', input.corners],
+    ['scheme', 'bookingScheme', input.scheme],
+  ] as const
+  for (const [field, key, raw] of choices) {
+    if (raw === undefined || raw === null) continue
+    const choice = lookChoiceFromForm(field, raw)
+    if (choice.ok) patch[key] = choice.value
+    else errors[field] = choice.error
+  }
 
   const text = (raw: string | null | undefined, max: number, multiline: boolean, field: 'headline' | 'note', key: 'bookingHeadline' | 'bookingNote', error: string) => {
     if (raw === undefined || raw === null || raw.trim() === '') {

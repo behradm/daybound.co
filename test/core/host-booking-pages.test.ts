@@ -1,6 +1,6 @@
 /**
- * Pure rendering of the host's bookings pages: the list's tabs and empty
- * states, the sentence each `changeBookingHosts` refusal becomes, and the
+ * Pure rendering of the host's bookings pages: the overview list's tabs,
+ * pages and empty states, the sentence each `changeBookingHosts` refusal becomes, and the
  * parts of the booking page that depend on who is looking — the edit link,
  * the co-host forms, the last-host guard on Remove.
  */
@@ -9,12 +9,14 @@ import { describe, expect, it } from 'vitest'
 import type { Booking, EventType, User } from '../../src/core/domain/types.js'
 import type { HostChangeFailure } from '../../src/core/domain/booking-hosts.js'
 import {
-  bookingsPage,
   dashboardHome,
   hostBookingPage,
   hostChangeFailureMessage,
   hostReschedulePage,
+  type DashboardHomeData,
+  type OverviewBookings,
 } from '../../src/http/pages/dashboard.js'
+import { EMPTY_OVERVIEW } from './overview-fixture.js'
 
 const START = Date.UTC(2026, 8, 9, 20, 40, 0)
 
@@ -110,53 +112,53 @@ const page = (patch: Partial<Parameters<typeof hostBookingPage>[0]> = {}) =>
     ...patch,
   })
 
-describe('bookings list', () => {
-  it('uses the same host date on the overview and booking list across midnight', () => {
-    const row = {
-      booking: booking({ startUtc: Date.UTC(2026, 8, 9, 22, 15), guestName: '<Sam>' }),
-      eventTitle: 'Review',
-      coHostNames: [],
-    }
-    const overview = dashboardHome({
-      ...chrome, eventTypes: [], upcomingBookings: [row], baseUrl: 'https://daybound.test',
+describe('bookings on the overview', () => {
+  const overview = (bookings: Partial<OverviewBookings>, extra: Partial<DashboardHomeData> = {}) =>
+    dashboardHome({
+      ...chrome, eventTypes: [], ...EMPTY_OVERVIEW, baseUrl: 'https://daybound.test',
       hasCalendarConnection: false, defaultSchedule: null,
+      bookings: { ...EMPTY_OVERVIEW.bookings, ...bookings },
+      ...extra,
     })
-    const list = bookingsPage({ ...chrome, view: 'upcoming', rows: [row], truncated: false })
-    for (const html of [overview, list]) {
-      expect(html).toContain('<span>Sep</span>10</time>')
-      expect(html).toContain('1:15 AM')
-      expect(html).toContain('&lt;Sam&gt;')
-      expect(html).toContain('href="/dashboard/bookings/bk_1"')
-    }
+
+  it('shows the host\'s date and time across midnight, the co-hosts, and links to the booking', () => {
+    const html = overview({
+      rows: [{
+        booking: booking({ startUtc: Date.UTC(2026, 8, 9, 22, 15), guestName: '<Sam>' }),
+        eventTitle: 'Review',
+        coHostNames: ['Bob Host', 'Dana Host'],
+      }],
+    })
+    expect(html).toContain('<span>Sep</span>10</time>')
+    expect(html).toContain('1:15 AM')
+    expect(html).toContain('&lt;Sam&gt;')
+    expect(html).toContain('with Bob Host and Dana Host')
+    expect(html).toContain('href="/dashboard/bookings/bk_1"')
   })
 
   it('marks the current tab and shows that tab\'s empty state', () => {
-    const upcoming = bookingsPage({ ...chrome, view: 'upcoming', rows: [], truncated: false })
-    expect(upcoming).toContain('href="/dashboard/bookings?view=upcoming" aria-current="page"')
-    expect(upcoming).toContain('Nothing booked yet')
-    expect(upcoming).toContain('<a class="pu-nav-link" href="/dashboard/bookings" aria-current="page">Bookings</a>')
+    const upcoming = overview({ view: 'upcoming' })
+    expect(upcoming).toContain('<a href="/dashboard#bookings" aria-current="page">Upcoming</a>')
+    expect(upcoming).toContain('<a href="/dashboard?view=past#bookings">Past</a>')
+    expect(upcoming).toContain('Nothing booked yet.')
+    expect(upcoming).toContain('<a class="pu-nav-link" href="/dashboard" aria-current="page">Overview</a>')
 
-    const past = bookingsPage({ ...chrome, view: 'past', rows: [], truncated: false })
-    expect(past).toContain('href="/dashboard/bookings?view=past" aria-current="page"')
-    expect(past).toContain('No meetings have happened yet.')
-
-    const cancelled = bookingsPage({ ...chrome, view: 'cancelled', rows: [], truncated: false })
-    expect(cancelled).toContain('Nothing has been cancelled.')
+    expect(overview({ view: 'past' })).toContain('No meetings have happened yet.')
+    expect(overview({ view: 'cancelled' })).toContain('Nothing has been cancelled.')
   })
 
-  it('renders a row in the host\'s zone with the co-hosts and a status badge, and says when the list was cut', () => {
-    const html = bookingsPage({
-      ...chrome,
-      view: 'upcoming',
-      rows: [{ booking: booking(), eventTitle: 'Support call', coHostNames: ['Bob Host', 'Dana Host'] }],
-      truncated: true,
-    })
-    expect(html).toContain('href="/dashboard/bookings/bk_1"')
-    // 20:40 UTC is 23:40 in Kyiv — the host's zone, never the guest's.
-    expect(html).toContain('11:40 PM')
-    expect(html).toContain('with Bob Host and Dana Host')
-    expect(html).toContain('pu-badge pu-badge-dot">Confirmed</span>')
-    expect(html).toContain('Showing the first 1.')
+  it('pages through a view, keeping the insights period in every link', () => {
+    const insights = { ...EMPTY_OVERVIEW.insights, report: { ...EMPTY_OVERVIEW.insights.report, period: { days: 7 as const, until: 0 } } }
+    const first = overview({ view: 'past', more: true }, { insights })
+    expect(first).not.toContain('rel="prev"')
+    expect(first).toContain('rel="next" href="/dashboard?view=past&amp;page=2&amp;days=7#bookings"')
+    const second = overview({ view: 'past', page: 2, more: false }, { insights })
+    expect(second).toContain('rel="prev" href="/dashboard?view=past&amp;days=7#bookings"')
+    expect(second).not.toContain('rel="next"')
+    expect(second).toContain('Page 2')
+    // A tab starts its view again from the first page.
+    expect(second).toContain('<a href="/dashboard?days=7#bookings">Upcoming</a>')
+    expect(overview({ view: 'past' })).not.toContain('db-pages')
   })
 })
 

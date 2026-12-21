@@ -347,7 +347,7 @@ Two features need a paid plan, and both degrade gracefully:
 | `GOOGLE_CLIENT_ID` / `_SECRET` | secret | Your Google OAuth app |
 | `MICROSOFT_CLIENT_ID` / `_SECRET` | secret | Your Microsoft app |
 | `[[send_email]]` | binding | Cloudflare Email Service — no key. Used when neither API key is set. Needs the sending domain onboarded (Compute → Email Service) and Workers Paid; until then guest sends fail while `/health` still reads healthy |
-| `[[analytics_engine_datasets]]` | binding | Page and confirm views for the Insights page (Workers Analytics Engine, free). Shipped on; remove the block to record nothing |
+| `[[analytics_engine_datasets]]` | binding | Page and confirm views for Insights on the dashboard overview (Workers Analytics Engine, free). Shipped on; remove the block to record nothing |
 | `INSIGHTS_API_TOKEN` | secret | Optional: an API token with *Account Analytics: Read*, so Insights can read views back. Without it Insights shows bookings only |
 | `CLOUDFLARE_ACCOUNT_ID` | `[vars]` | With `INSIGHTS_API_TOKEN`: the account that owns the dataset |
 | `CLOUDFLARE_ZONE_ID` | `[vars]` | Optional: the zone `BASE_URL` lives in. With a token that has *Zone Analytics: Read* (`ZONE_ANALYTICS_TOKEN`, or `INSIGHTS_API_TOKEN` if it has that right too) the Admin page shows the edge's view of traffic: requests per day, top paths, countries, user agents, 14 days |

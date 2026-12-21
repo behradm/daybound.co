@@ -432,7 +432,7 @@ describe('font and welcome text', () => {
     const res = await postForm('/dashboard/settings/look/text', carol.cookie, { csrf: carol.csrf, font: 'fraunces', headline, note })
     expect(res.status).toBe(200)
     const settings = await res.text()
-    expect(settings).toContain('Font and welcome text saved.')
+    expect(settings).toContain('Font, style and welcome text saved.')
     expect(settings).not.toContain('<script>alert("h")</script>')
     expect(await userLook(CAROL)).toMatchObject({ booking_font: 'fraunces', booking_headline: headline, booking_note: note })
 

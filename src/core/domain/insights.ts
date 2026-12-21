@@ -52,10 +52,11 @@ export interface InsightsPeriod {
 }
 
 export const INSIGHT_PERIODS: ReadonlyArray<InsightsPeriod['days']> = [7, 30, 90]
+export const DEFAULT_INSIGHT_DAYS: InsightsPeriod['days'] = 30
 
 export function periodFrom(raw: string | undefined, until: number): InsightsPeriod {
   const n = Number(raw)
-  const days = (INSIGHT_PERIODS as readonly number[]).includes(n) ? (n as InsightsPeriod['days']) : 30
+  const days = (INSIGHT_PERIODS as readonly number[]).includes(n) ? (n as InsightsPeriod['days']) : DEFAULT_INSIGHT_DAYS
   return { days, until }
 }
 

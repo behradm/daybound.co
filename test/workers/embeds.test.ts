@@ -290,7 +290,7 @@ describe('dashboard: Embed on your website', () => {
     const home = await (await fetchVia(ports, '/dashboard', { headers: { cookie } })).text()
     expect(home).toContain(`href="/dashboard/event-types/${page.eventTypeId}/embed">Embed</a>`)
     const edit = await (await fetchVia(ports, `/dashboard/event-types/${page.eventTypeId}`, { headers: { cookie } })).text()
-    expect(edit).toContain(`href="/dashboard/event-types/${page.eventTypeId}/embed">Embed on your website</a>`)
+    expect(edit).toMatch(new RegExp(`href="/dashboard/event-types/${page.eventTypeId}/embed"><svg[^]*?</svg>Embed on your website</a>`))
   })
 })
 
@@ -434,12 +434,5 @@ describe('dashboard: embed all meeting types', () => {
     expect(await (await fetchVia(ports, `/dashboard/embed?owner=${mine.teamId}`, { headers: { cookie } })).text()).toContain(
       'no active meeting types yet',
     )
-  })
-
-  it('is linked from the dashboard home', async () => {
-    const ports = makePorts()
-    const page = await seedBookable('alllink')
-    const cookie = await seedSession(ports, page.userId)
-    expect(await (await fetchVia(ports, '/dashboard', { headers: { cookie } })).text()).toContain('href="/dashboard/embed">Embed all on your website</a>')
   })
 })

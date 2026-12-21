@@ -503,6 +503,20 @@ describe('event types — form', () => {
     // The typed text comes back for correction, not the empty parse result.
     expect(html).toContain('Topic | dropdown</textarea>')
   })
+
+  it('saving an edit comes back to the editor, which says so in a snack', async () => {
+    const cookie = await seedSession(HOST_ID)
+    const csrf = await formCsrf(cookie)
+    await post('/dashboard/event-types', { title: 'Saved again', slug: '', durationMinutes: '30', active: '1', csrf }, cookie)
+    const { id } = (await db.prepare('SELECT id FROM event_types WHERE title = ?').bind('Saved again').first<{ id: string }>())!
+
+    const res = await post(`/dashboard/event-types/${id}`, { title: 'Saved again', slug: 'saved-again', durationMinutes: '45', active: '1', csrf }, cookie)
+    expect(res.status).toBe(302)
+    expect(res.headers.get('location')).toBe(`/dashboard/event-types/${id}?saved=1`)
+    const page = await (await get(res.headers.get('location')!, cookie)).text()
+    expect(page).toContain('Changes saved</p>')
+    expect(await (await get(`/dashboard/event-types/${id}`, cookie)).text()).not.toContain('db-snack')
+  })
 })
 
 describe('settings — change slug', () => {
@@ -743,21 +757,22 @@ describe('availability — named schedules', () => {
     const cookie = await seedSession(AVAIL_HOST_ID)
     const csrf = await availCsrf(cookie)
 
-    const res = await post('/dashboard/availability/new', { name: 'Evenings', csrf }, cookie)
+    const res = await post('/dashboard/availability/new', { csrf }, cookie)
     expect(res.status).toBe(302)
     const location = res.headers.get('location') ?? ''
     expect(location).toMatch(/^\/dashboard\/availability\/sch_/)
 
     const edit = await app.fetch(new Request(`${BASE}${location}`, { headers: { cookie } }))
     expect(edit.status).toBe(200)
-    expect(await edit.text()).toContain('Evenings')
   })
 
-  it('rejects an empty name', async () => {
+  it('names a schedule created without a name, to be renamed in its editor', async () => {
     const cookie = await seedSession(AVAIL_HOST_ID)
     const csrf = await availCsrf(cookie)
-    const res = await post('/dashboard/availability/new', { name: '', csrf }, cookie)
-    expect(res.status).toBe(400)
+    const res = await post('/dashboard/availability/new', { csrf }, cookie)
+    expect(res.status).toBe(302)
+    const edit = await app.fetch(new Request(`${BASE}${res.headers.get('location')}`, { headers: { cookie } }))
+    expect(await edit.text()).toContain('value="New schedule"')
   })
 
   it('saves weekly hours and overrides for a specific schedule', async () => {
@@ -990,7 +1005,7 @@ describe('availability — named schedules', () => {
     csrf = await availCsrf(cookie)
     const setDefault = await post(`/dashboard/availability/${copyId}/set-default`, { csrf }, cookie)
     expect(setDefault.status).toBe(200)
-    expect(await setDefault.text()).toContain('is now your default')
+    expect(await setDefault.text()).toMatch(/<p class="db-snack" role="status"><svg[^>]*>.*<\/svg>&quot;[^<]*&quot; is now your default<\/p>/s)
 
     const defaults = await db
       .prepare('SELECT id FROM schedules WHERE user_id = ? AND is_default = 1')
@@ -1004,6 +1019,42 @@ describe('availability — named schedules', () => {
     expect(await deleteDefault.text()).toContain('Cannot delete your default schedule')
   })
 
+  it('hands the default to a schedule saved with its Default switch on, moving the calendar to its timezone', async () => {
+    const cookie = await seedSession(AVAIL_HOST_ID)
+    const defaultId = () =>
+      db.prepare('SELECT id FROM schedules WHERE user_id = ? AND is_default = 1').bind(AVAIL_HOST_ID).first<{ id: string }>()
+    const before = await defaultId()
+    const created = await post('/dashboard/availability/new', { csrf: await availCsrf(cookie) }, cookie)
+    const id = (created.headers.get('location') ?? '').split('/').pop()!
+
+    const res = await post(
+      `/dashboard/availability/${id}`,
+      {
+        name: 'Evenings',
+        timezone: 'Europe/Warsaw',
+        'day-1-enabled': 'on',
+        'day-1-start-0': '17:00',
+        'day-1-end-0': '21:00',
+        overrides: '',
+        default: 'on',
+        csrf: await availCsrf(cookie),
+      },
+      cookie,
+    )
+    expect(res.status).toBe(200)
+    const html = await res.text()
+    expect(html).toContain('<p class="db-snack" role="status">')
+    expect(html).toMatch(/title="Switch on another schedule to make it the default">\s*<input class="pu-switch-input" type="checkbox" checked disabled>/)
+    expect((await defaultId())?.id).toBe(id)
+    const user = await db.prepare('SELECT tz FROM users WHERE id = ?').bind(AVAIL_HOST_ID).first<{ tz: string }>()
+    expect(user?.tz).toBe('Europe/Warsaw')
+
+    // The default as it was, for the tests after this one.
+    await post(`/dashboard/availability/${before!.id}/set-default`, { csrf: await availCsrf(cookie) }, cookie)
+    await post(`/dashboard/availability/${id}/delete`, { csrf: await availCsrf(cookie) }, cookie)
+    expect((await defaultId())?.id).toBe(before!.id)
+  })
+
   it('truncates a duplicated schedule\'s generated name to the same 120-char limit the form enforces', async () => {
     // Caught by review: an untruncated "${name} copy" on an already-120-char
     // name inserted a 125-char row that then failed the SAME 120-char check
@@ -1011,10 +1062,10 @@ describe('availability — named schedules', () => {
     const cookie = await seedSession(AVAIL_HOST_ID)
     let csrf = await availCsrf(cookie)
 
-    const longName = 'x'.repeat(120)
-    const create = await post('/dashboard/availability/new', { name: longName, csrf }, cookie)
+    const create = await post('/dashboard/availability/new', { csrf }, cookie)
     expect(create.status).toBe(302)
     const longId = (create.headers.get('location') ?? '').split('/').pop()!
+    await db.prepare('UPDATE schedules SET name = ? WHERE id = ?').bind('x'.repeat(120), longId).run()
 
     csrf = await availCsrf(cookie)
     const dup = await post(`/dashboard/availability/${longId}/duplicate`, { csrf }, cookie)
@@ -1056,7 +1107,7 @@ describe('availability — named schedules', () => {
     const cookie = await seedSession(AVAIL_HOST_ID)
     let csrf = await availCsrf(cookie)
 
-    const create = await post('/dashboard/availability/new', { name: 'In use', csrf }, cookie)
+    const create = await post('/dashboard/availability/new', { csrf }, cookie)
     const scheduleId = (create.headers.get('location') ?? '').split('/').pop()!
 
     await db.prepare('UPDATE event_types SET schedule_id = ? WHERE id = ?').bind(scheduleId, AVAIL_EVENT_ID).run()
@@ -1306,7 +1357,7 @@ describe('signup policy', () => {
     const token = await seedLink(HOST_EMAIL)
     const res = await redeemLink(closedApp, BASE, token)
     expect(res.status).toBe(302)
-    expect(res.headers.get('location')).toBe('/dashboard')
+    expect(res.headers.get('location')).toBe('/dashboard/welcome')
   })
 
   it('an allowlist admits a matching domain and refuses everyone else', async () => {

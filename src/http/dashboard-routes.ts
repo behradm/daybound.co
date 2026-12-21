@@ -98,7 +98,6 @@ import { hostUsers, hostsForReschedule, resolveHosts as resolveEventTypeHosts, t
 import { hostGate } from '../adapters/billing-service.js'
 import { changeBookingHosts } from '../core/domain/booking-hosts.js'
 import { saveCalendarConnection } from './calendar-connect.js'
-import { insightsPage } from './pages/insights.js'
 import { mountPollDashboard } from './poll-routes.js'
 import { holidaySectionFor, mountHolidayDashboard } from './holiday-routes.js'
 import { detectHolidayCountry } from '../adapters/holiday-detection.js'
@@ -111,7 +110,8 @@ import { DELETE_ERROR_KEY } from './pages/account.js'
 import { CHANNEL_EVENTS, channelAad, parseChannelEvents, parseDestination, type ChannelConfig, type NotificationChannel } from '../core/domain/chat-notify.js'
 import { postChatMessage } from '../adapters/chat.js'
 import { parseDigestHour } from '../core/domain/digest.js'
-import { buildInsightsReport, periodFrom, periodStart } from '../core/domain/insights.js'
+import { buildInsightsReport, periodFrom, periodStart, type InsightsReport } from '../core/domain/insights.js'
+import { BOOKINGS_PER_PAGE, pageNumber, pageWindow } from '../core/domain/paging.js'
 import { HOME_CONTACT, HOME_EVENT_TYPES, HOME_FEATURED, HOME_INTRO, HOME_INTRO_MAX, HOME_KEYS, HOME_MODE, HOME_TITLE, HOME_TITLE_MAX, HOME_WEBSITE, isEmailAddress, parseHomeSettings } from '../core/domain/home.js'
 import { notifyNewHosts as notifyNewHostsShared } from './host-notifications.js'
 import { MAX_DECODED_PIXELS,
@@ -126,6 +126,7 @@ import { resizeToBackground, resizeToFitThumbnail, resizeToSquareThumbnail } fro
 import { bookingLookFor, lookColorsFromForm, lookForRequest, type LookFields } from '../core/domain/booking-look.js'
 import { MAX_UPLOAD_REQUEST_BYTES, MAX_VIDEO_REQUEST_BYTES, rateLimitIp } from './abuse-limits.js'
 import { IMAGE_TOO_LARGE_PAGE, VIDEO_TOO_LARGE_PAGE, capUndeclaredImageBody, mountLookRoutes } from './look-routes.js'
+import { mountOnboardingRoutes } from './onboarding-routes.js'
 import { errorPage, shellFoot, shellHead } from './pages/booking.js'
 import {
   CSRF_FIELD,
@@ -135,7 +136,6 @@ import {
   schedulesPage,
   scheduleForm,
   bookingDetailPage,
-  bookingsPage,
   connectionsPage,
   dashboardHome,
   hostBookingPage,
@@ -170,7 +170,6 @@ import {
   type TeamEventChoice,
   type TeamsPageData,
   type EventTypeFormData,
-  type UpcomingBooking,
   type WeeklyDayDraft,
   SIGNED_IN_AGAIN_NOTICE,
 } from './pages/dashboard.js'
@@ -203,8 +202,6 @@ const RESERVED_SLUGS = new Set([
   'logout',
 ])
 
-/** How far ahead the dashboard lists bookings. */
-const UPCOMING_WINDOW_MS = 30 * 24 * 60 * 60 * 1000
 
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000
 
@@ -543,7 +540,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     )
     if (!result.ok) return magicLinkFailed(c, result.reason)
     c.header('set-cookie', flowCookie(signinCookie, '', 0, secureCookies), { append: true })
-    return startSession(c, result.sessionToken)
+    return startSession(c, result.sessionToken, result.user)
   }
 
   async function magicLinkFailed(c: Ctx, reason: 'invalid_or_expired' | 'signups_closed'): Promise<Response> {
@@ -586,7 +583,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     return c.redirect('/login', 302)
   })
 
-  function startSession(c: Ctx, sessionToken: string): Response {
+  function startSession(c: Ctx, sessionToken: string, user: User): Response {
     c.header('set-cookie', serializeSessionCookie(sessionToken, sessionCookieOptions(secureCookies)), { append: true })
     const cookies = c.req.header('cookie')
     // Sign-in started by an app's "Connect" (/oauth/authorize): back to its
@@ -599,7 +596,8 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     if (target) c.header('set-cookie', flowCookie(reauthReturnCookie, '', 0, secureCookies), { append: true })
     if (back) return c.redirect(back, 302)
     if (target) return c.redirect(REAUTH_TARGETS[target], 302)
-    return c.redirect('/dashboard', 302)
+    // Until it is finished or skipped, onboarding comes first (onboarding-routes.ts).
+    return c.redirect(user.onboardedAt == null ? '/dashboard/welcome' : '/dashboard', 302)
   }
 
   /**
@@ -646,9 +644,11 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const verifier = ports.crypto.randomToken(32)
     const exp = ports.clock.now() + OAUTH_STATE_TTL_MS
     const state = await signState(provider, purpose, exp, nonce)
+    // Started from onboarding: back there once connected. A fixed word, never a URL.
+    const then = c.req.query('then') === 'welcome' ? '.welcome' : ''
     c.header(
       'set-cookie',
-      flowCookie(oauthStateCookie, `${nonce}.${verifier}`, OAUTH_STATE_TTL_MS / 1000, secureCookies),
+      flowCookie(oauthStateCookie, `${nonce}.${verifier}${then}`, OAUTH_STATE_TTL_MS / 1000, secureCookies),
     )
 
     const url = new URL(OAUTH_ENDPOINTS[provider].authorize)
@@ -688,8 +688,8 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     if (c.req.query('error')) return oauthError(c, 'The permission request was declined.')
 
     const state = c.req.query('state') ?? ''
-    // `<nonce>.<PKCE verifier>`, both base64url (no dots), set at /start.
-    const [nonce, verifier] = (readCookie(c.req.header('cookie'), oauthStateCookie) ?? '').split('.')
+    // `<nonce>.<PKCE verifier>[.welcome]`, both base64url (no dots), set at /start.
+    const [nonce, verifier, then] = (readCookie(c.req.header('cookie'), oauthStateCookie) ?? '').split('.')
     if (!verifier || !(await verifyState(provider, purpose, state, nonce ?? null))) {
       return oauthError(c, 'This sign-in attempt could not be verified. Start again.')
     }
@@ -702,7 +702,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const tokens = await exchangeCode(provider, purpose, code, verifier)
     if (!tokens) return oauthError(c, 'The provider rejected the sign-in. Please try again.')
 
-    return completeCalendarConnect(c, provider, tokens)
+    return completeCalendarConnect(c, provider, tokens, then === 'welcome' ? '/dashboard/welcome?step=3' : '/dashboard/connections?connected=1')
   }
   app.get('/auth/:provider/callback', oauthCallback)
   app.get('/auth/:provider/callback/:purpose', oauthCallback)
@@ -726,6 +726,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     c: Ctx,
     provider: CalendarProviderName,
     tokens: TokenResponse,
+    done: string,
   ): Promise<Response> {
     const auth = await currentSession(c)
     if (!auth) return c.redirect('/login', 302)
@@ -747,7 +748,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     // pt14: a newly connected account may follow a holiday calendar.
     await detectHolidayCountry(ports, repos, auth.user.id)
     await repos.sessions.touch(auth.session.idHash, auth.session.expiresAt, repos.bookmark())
-    return c.redirect('/dashboard/connections?connected=1', 302)
+    return c.redirect(done, 302)
   }
 
   // ===========================================================================
@@ -773,20 +774,20 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       }
     }
 
-    const bookings = await repos.bookings.listForHost(user.id, {
-      start: now,
-      end: now + UPCOMING_WINDOW_MS,
-    })
-    const titles = new Map(eventTypes.map((item) => [item.eventType.id, item.eventType.title]))
-    const upcomingBookings: UpcomingBooking[] = bookings
-      .filter((b) => b.status === 'confirmed' && b.startUtc >= now)
-      .map((booking) => ({ booking, eventTitle: titles.get(booking.eventTypeId) ?? 'Meeting' }))
+    const view = bookingView(c.req.query('view'))
+    const page = pageNumber(c.req.query('page'))
+    const found = await repos.bookings.listForHostByStatus(user.id, { view, now, ...pageWindow(page, BOOKINGS_PER_PAGE) })
 
-    // Only the empty home reads these — but they are cheap, and loading them
-    // conditionally is how the checklist would one day render against stale
-    // assumptions when the condition changes.
-    const hasCalendarConnection = (await repos.connections.listForUser(user.id)).length > 0
-    const defaultSchedule = await repos.availability.forUser(user.id)
+    // Connections and the default schedule: only the empty home reads these —
+    // but they are cheap, and loading them conditionally is how the checklist
+    // would one day render against stale assumptions when the condition changes.
+    const [rows, connections, defaultSchedule, insights] = await Promise.all([
+      bookingListRows(c, found.slice(0, BOOKINGS_PER_PAGE)),
+      repos.connections.listForUser(user.id),
+      repos.availability.forUser(user.id),
+      overviewInsights(c, now, eventTypes),
+    ])
+    const hasCalendarConnection = connections.length > 0
 
     return c.html(
       dashboardHome({
@@ -797,7 +798,8 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         emailDelivery,
         ...(emailProblem ? { emailProblem } : {}),
         eventTypes,
-        upcomingBookings,
+        bookings: { view, rows, page, more: found.length > BOOKINGS_PER_PAGE },
+        insights,
         baseUrl: ports.config.baseUrl,
         hasCalendarConnection,
         defaultSchedule,
@@ -841,6 +843,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         ...(c.req.query('created')
           ? { notice: 'Event type created. Every team member hosts it for now — adjust the hosts below if you want a subset.' }
           : {}),
+        saved: c.req.query('saved') === '1',
       }),
     )
   })
@@ -1283,7 +1286,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       await repos.eventTypeHosts.replace(existing.id, [])
     }
     await advanceBookmark(c)
-    return c.redirect('/dashboard', 302)
+    return c.redirect(`/dashboard/event-types/${encodeURIComponent(existing.id)}?saved=1`, 302)
   })
 
   /** The edit form with everything it needs, for the logo routes' re-render. */
@@ -1543,7 +1546,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       )
     }
     await advanceBookmark(c)
-    return c.html(schedulesPage({ ...(await schedulesData(c, who)), notice: `"${eventType.title}" now uses ${scheduleId ? 'that schedule' : 'your default schedule'}.` }))
+    return c.html(schedulesPage({ ...(await schedulesData(c, who)), notice: `"${eventType.title}" now uses ${scheduleId ? 'that schedule' : 'your default schedule'}` }))
   })
 
   /** Scoped by the subject, same reasoning as `managedTeam` — no cross-user id-guessing. */
@@ -1572,18 +1575,6 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     if (!(await csrfOk(c, form))) return csrfRejected(c)
 
     const repos = c.get('repos')
-    const name = String(form.get('name') ?? '').trim()
-    if (name === '' || name.length > 120) {
-      return c.html(
-        schedulesPage({
-          ...(await schedulesData(c, who)),
-          nameValue: name,
-          errors: { 'schedule-name': 'Required, up to 120 characters' },
-        }),
-        400,
-      )
-    }
-
     // Starts as a copy of the default's hours — a blank week is a worse
     // starting point than "the same as what already works," and the host
     // edits it immediately after on its own page anyway.
@@ -1593,7 +1584,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       {
         id: `sch_${ports.crypto.randomToken(12)}`,
         userId: who.subject.id,
-        name,
+        name: 'New schedule',
         isDefault: false,
         timezone: base.timezone,
         weekly: base.weekly,
@@ -1622,6 +1613,8 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     if (!schedule) return notFound(c)
 
     const weeklyDraft = readWeeklyDraftFromForm(form)
+    // The editor's Default switch: it can hand the default to this schedule, never take it away.
+    const makeDefault = !schedule.isDefault && form.get('default') === 'on'
 
     // Every day's editor renders at least one range row (`dayRow`,
     // pages/dashboard.ts), so a POST from THIS form always carries a
@@ -1677,7 +1670,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         name: nameValue || schedule.name,
         timezone: isValidTimeZone(timezoneValue) ? timezoneValue : schedule.timezone,
       }
-      return c.html(scheduleForm({ ...scheduleFormData(c, who, draft), nameValue, weeklyDraft, overridesText }))
+      return c.html(scheduleForm({ ...scheduleFormData(c, who, draft), nameValue, weeklyDraft, overridesText, makeDefault }))
     }
 
     const errors: Record<string, string> = {}
@@ -1715,6 +1708,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
           errors,
           weeklyDraft,
           overridesText: String(form.get('overrides') ?? ''),
+          makeDefault,
         }),
         400,
       )
@@ -1726,6 +1720,8 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       { name: draft.name, timezone: draft.timezone, weekly: draft.weekly, overrides: draft.overrides },
       actor.id,
     )
+    // False only if the schedule vanished meanwhile; the old default then stays, as on the list.
+    const isDefault = schedule.isDefault || (makeDefault && (await repos.availability.setDefault(who.subject.id, schedule.id)))
     // The booking page renders the host's month grid in `users.tz`, so for
     // the DEFAULT schedule specifically, leaving the two to drift would show
     // a calendar that disagrees with the schedule actually in effect for
@@ -1733,13 +1729,13 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     // no such single-field mirror to keep in sync. The subject's row, not
     // the actor's: an admin editing a member's default moves the MEMBER's
     // calendar.
-    if (schedule.isDefault && draft.timezone !== who.subject.tz) {
+    if (isDefault && draft.timezone !== who.subject.tz) {
       await repos.users.update(who.subject.id, { tz: draft.timezone })
     }
     await advanceBookmark(c)
 
-    const chromeUser = !who.scope && schedule.isDefault ? { ...actor, tz: draft.timezone } : actor
-    return c.html(scheduleForm({ ...scheduleFormData(c, who, draft), user: chromeUser, notice: 'Schedule saved.' }))
+    const chromeUser = !who.scope && isDefault ? { ...actor, tz: draft.timezone } : actor
+    return c.html(scheduleForm({ ...scheduleFormData(c, who, { ...draft, isDefault }), user: chromeUser, notice: 'Schedule saved' }))
   }
 
   async function duplicateSchedule(c: Ctx, who: ScheduleSubject, param: string): Promise<Response> {
@@ -1770,7 +1766,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       c.get('user').id,
     )
     await advanceBookmark(c)
-    return c.html(schedulesPage({ ...(await schedulesData(c, who)), notice: 'Schedule duplicated.' }))
+    return c.html(schedulesPage({ ...(await schedulesData(c, who)), notice: 'Schedule duplicated' }))
   }
 
   async function setDefaultSchedule(c: Ctx, who: ScheduleSubject, param: string): Promise<Response> {
@@ -1798,7 +1794,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     await advanceBookmark(c)
     const owner = who.scope ? `${who.subject.name || who.subject.slug}'s` : 'your'
     return c.html(
-      schedulesPage({ ...(await schedulesData(c, who)), notice: `"${schedule.name}" is now ${owner} default.` }),
+      schedulesPage({ ...(await schedulesData(c, who)), notice: `"${schedule.name}" is now ${owner} default` }),
     )
   }
 
@@ -1834,7 +1830,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       return c.html(schedulesPage({ ...(await schedulesData(c, who)), errors: { [`schedule-${schedule.id}`]: reason } }), 400)
     }
     await advanceBookmark(c)
-    return c.html(schedulesPage({ ...(await schedulesData(c, who)), notice: 'Schedule deleted.' }))
+    return c.html(schedulesPage({ ...(await schedulesData(c, who)), notice: 'Schedule deleted' }))
   })
 
   // ===========================================================================
@@ -3202,6 +3198,14 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     teamPage: (c, team, extra, status) => teamLookPage(c, team, extra, status),
   })
 
+  // Onboarding: a new account's profile and brand, beside a live preview (onboarding-routes.ts).
+  mountOnboardingRoutes(app, {
+    ports, requireSession, csrfOk, csrfRejected, advanceBookmark,
+    storeUploadedImage: (file) => storeUploadedImage(file),
+    validateProfileFields,
+    reservedEventSlugs: RESERVED_SLUGS,
+  })
+
   // ===========================================================================
   // Admin — instance administration, admins only
   // ===========================================================================
@@ -3497,8 +3501,6 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   // Dashboard — bookings
   // ===========================================================================
 
-  /** Rows per list view. One more is fetched, to know whether to say "showing the first N". */
-  const BOOKINGS_LIST_LIMIT = 100
   /** How far ahead the host's reschedule picker looks. */
   const RESCHEDULE_HORIZON_MS = 14 * 24 * 60 * 60 * 1000
 
@@ -3510,55 +3512,53 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   mountPollDashboard(app, { ports, slots, requireSession, csrfOk, csrfRejected, advanceBookmark, notFound })
   mountHolidayDashboard(app, { ports, requireSession, csrfOk, csrfRejected, advanceBookmark })
 
-  app.get('/dashboard/insights', requireSession, async (c) => {
+  /**
+   * The overview's numbers, for the period, scope and event type in its
+   * address. Only an admin may widen them to every event type on the
+   * instance. `mine` is the signed-in user's own and their teams' event
+   * types, as the home already read them.
+   */
+  async function overviewInsights(
+    c: Ctx,
+    now: number,
+    mine: EventTypeListItem[],
+  ): Promise<{ report: InsightsReport; focus?: { eventTypeId: string; report: InsightsReport }; scope: 'mine' | 'instance'; viewsEnabled: boolean }> {
     const repos = c.get('repos')
     const user = c.get('user')
-    const period = periodFrom(c.req.query('days'), ports.clock.now())
+    const period = periodFrom(c.req.query('days'), now)
     const scope: 'mine' | 'instance' = user.role === 'admin' && c.req.query('scope') === 'instance' ? 'instance' : 'mine'
-    const eventTypes: Array<{ eventType: EventType; ownerName: string }> = []
-    if (scope === 'instance') {
-      for (const item of await repos.eventTypes.listActiveWithOwners()) eventTypes.push({ eventType: item.eventType, ownerName: item.owner.name })
-    } else {
-      for (const eventType of await repos.eventTypes.listForUser(user.id)) eventTypes.push({ eventType, ownerName: user.name || user.slug })
-      for (const team of await userTeams(c)) {
-        for (const eventType of await repos.eventTypes.listForTeam(team.id)) eventTypes.push({ eventType, ownerName: team.name })
-      }
-    }
+    const eventTypes: Array<{ eventType: EventType; ownerName: string }> =
+      scope === 'instance'
+        ? (await repos.eventTypes.listActiveWithOwners()).map((item) => ({ eventType: item.eventType, ownerName: item.owner.name }))
+        : mine.map(({ eventType, teamName }) => ({ eventType, ownerName: teamName ?? (user.name || user.slug) }))
     const ids = eventTypes.map((e) => e.eventType.id)
+    const picked = eventTypes.find((e) => e.eventType.id === c.req.query('event'))
+    // With one event type picked, the report for all of them only lists the
+    // event types and counts bookings for the cards: its views go unread.
     const [bookings, views] = await Promise.all([
       repos.bookings.statsForEventTypes(ids, { start: periodStart(period), end: period.until }),
-      ports.insights?.canRead ? ports.insights.query(ids, period).catch(() => null) : Promise.resolve(null),
+      ports.insights?.canRead ? ports.insights.query(picked ? [picked.eventType.id] : ids, period).catch(() => null) : Promise.resolve(null),
     ])
-    return c.html(
-      insightsPage({
-        brandName,
-        user,
-        csrf: c.get('csrf'),
-        emailDelivery,
-        ...(emailProblem ? { emailProblem } : {}),
-        report: buildInsightsReport({ period, eventTypes, bookings, views }),
-        scope,
-        viewsEnabled: ports.insights?.enabled ?? false,
-      }),
-    )
-  })
+    return {
+      report: buildInsightsReport({ period, eventTypes, bookings, views: picked ? null : views }),
+      ...(picked ? { focus: { eventTypeId: picked.eventType.id, report: buildInsightsReport({ period, eventTypes: [picked], bookings, views }) } } : {}),
+      scope,
+      viewsEnabled: ports.insights?.enabled ?? false,
+    }
+  }
 
-  app.get('/dashboard/bookings', requireSession, async (c) => {
+  /**
+   * Each booking with its meeting's title and the other attending hosts'
+   * names, each id looked up once: a hundred bookings of one event type is
+   * one read, not a hundred.
+   */
+  async function bookingListRows(c: Ctx, bookings: Booking[]): Promise<BookingListRow[]> {
     const repos = c.get('repos')
     const user = c.get('user')
-    const view = bookingView(c.req.query('view'))
-    const found = await repos.bookings.listForHostByStatus(user.id, {
-      view,
-      now: ports.clock.now(),
-      limit: BOOKINGS_LIST_LIMIT + 1,
-    })
-
-    // Titles and co-host names are looked up once per distinct id, not per
-    // row: a hundred bookings of one event type is one read, not a hundred.
     const titles = new Map<string, string>()
     const names = new Map<string, string>()
     const rows: BookingListRow[] = []
-    for (const booking of found.slice(0, BOOKINGS_LIST_LIMIT)) {
+    for (const booking of bookings) {
       let title = titles.get(booking.eventTypeId)
       if (title === undefined) {
         title = (await repos.eventTypes.byId(booking.eventTypeId))?.title ?? 'Meeting'
@@ -3577,19 +3577,22 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       }
       rows.push({ booking, eventTitle: title, coHostNames })
     }
+    return rows
+  }
 
-    return c.html(
-      bookingsPage({
-        brandName,
-        user,
-        csrf: c.get('csrf'),
-        emailDelivery,
-        ...(emailProblem ? { emailProblem } : {}),
-        view,
-        rows,
-        truncated: found.length > BOOKINGS_LIST_LIMIT,
-      }),
-    )
+  // Bookings and insights were pages of their own; old links land on the overview.
+  app.get('/dashboard/insights', requireSession, (c) => {
+    const query = new URLSearchParams()
+    for (const key of ['days', 'scope']) {
+      const value = c.req.query(key)
+      if (value) query.set(key, value)
+    }
+    return c.redirect(`/dashboard${query.size ? `?${query}` : ''}#insights`, 302)
+  })
+
+  app.get('/dashboard/bookings', requireSession, (c) => {
+    const view = bookingView(c.req.query('view'))
+    return c.redirect(`/dashboard${view === 'upcoming' ? '' : `?view=${view}`}#bookings`, 302)
   })
 
   interface HostBookingAccess {

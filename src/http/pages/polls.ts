@@ -171,7 +171,7 @@ export function pollsPage(d: DashboardChrome & { polls: Poll[] }): string {
       <span class="pl-state" data-state="${p.status}">${label[p.status]}</span>${appIcon('next')}
     </a></li>`
   }).join('')
-  return dashboardShell.top(d, 'Polls', 'polls', true) + pollStyle +
+  return dashboardShell.top(d, 'Polls', 'polls', { overview: true }) + pollStyle +
     `<div class="pl-home"><header><h1>Polls</h1>${list ? action : ''}</header>
     ${list ? `<ul class="pl-list">${list}</ul>` : pollIntro()}</div>` + dashboardShell.bottom(d.brandName)
 }
@@ -269,7 +269,7 @@ export function pollTimes(d: NewPollData): string {
 
 export function newPollPage(d: NewPollData): string {
   const v = d.draft ?? { title: '', message: '', places: '', invitees: '', starts: [] }
-  const head = dashboardShell.top(d, 'New poll', 'polls', true) + pollStyle +
+  const head = dashboardShell.top(d, 'New poll', 'polls', { overview: true }) + pollStyle +
     `<link rel="stylesheet" href="/daybound/poll-extras.css">
     <div class="pl-builder">${pollBack}<h1>New poll</h1>`
   const foot = '</div>' + dashboardShell.bottom(d.brandName)
@@ -298,8 +298,8 @@ export function newPollPage(d: NewPollData): string {
         <div class="pl-picker">
           <header><h2>Choose times</h2><span>${appIcon('globe', 15)}${zone}</span></header>
           <div id="pl-range" class="pl-range">
-            <label>From<input type="date" form="pl-search" name="from" min="${d.today}" value="${d.from}" required></label>
-            <label>To<input type="date" form="pl-search" name="to" min="${d.today}" value="${d.to}" required></label>
+            <label><span>From</span><input type="date" form="pl-search" name="from" min="${d.today}" value="${d.from}" required></label>
+            <label><span>To</span><input type="date" form="pl-search" name="to" min="${d.today}" value="${d.to}" required></label>
             <button type="submit" form="pl-search" class="pu-btn pu-btn-ghost">Show free times</button>
             <button type="button" data-cancel-range hidden>Cancel</button>
             <small>Choose a range of up to ${d.maxDays} days.</small>

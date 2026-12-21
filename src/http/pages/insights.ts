@@ -1,20 +1,28 @@
 /**
- * Insights: the booking funnel for the signed-in host — or, for an admin,
- * the whole instance. Numbers first, then one small chart, then the table
- * and the sources. No client script: the chart is inline SVG.
+ * Insights on the overview: the booking funnel for the signed-in host — or,
+ * for an admin, the whole instance. Numbers first, for every event type or
+ * the one picked above them, then one small chart and the sources. No client
+ * script: the chart is inline SVG and the pickers are links.
  */
 
-import type { DashboardChrome } from './dashboard.js'
-import type { InsightsReport, InsightsRow } from '../../core/domain/insights.js'
+import type { InsightsReport } from '../../core/domain/insights.js'
 import { INSIGHT_PERIODS } from '../../core/domain/insights.js'
 import { escapeHtml } from './booking.js'
+import { appIcon } from './dashboard-icons.js'
 
-export interface InsightsPageData extends DashboardChrome {
+export interface InsightsSectionData {
+  /** Every event type in scope: the picker lists them, the overview's cards count from them. */
   report: InsightsReport
+  /** The numbers for the one event type the address picks, shown instead of `report`'s. */
+  focus?: { eventTypeId: string; report: InsightsReport }
   /** 'mine' or, for an admin, 'instance'. */
   scope: 'mine' | 'instance'
   /** Views are being recorded (binding present) — decides which hint to show when they cannot be read. */
   viewsEnabled: boolean
+  /** Only an admin may widen the numbers to the whole instance. */
+  isAdmin: boolean
+  /** The overview's address with another period, scope or event type (null: all), keeping its other choices. */
+  href(change: { days?: number; scope?: 'mine' | 'instance'; event?: string | null }): string
 }
 
 function pct(v: number | null): string {
@@ -54,93 +62,80 @@ function chart(report: InsightsReport): string {
 </figure>`
 }
 
-function row(r: InsightsRow, scope: 'mine' | 'instance', hasViews: boolean): string {
-  const owner = scope === 'instance' || r.eventType.ownerTeamId ? ` <span class="pu-muted">— ${escapeHtml(r.ownerName)}</span>` : ''
-  return `<tr>
-  <td>${escapeHtml(r.eventType.title)}${owner}</td>
-  ${hasViews ? `<td class="pu-num">${n(r.views)}</td><td class="pu-num">${n(r.confirms)}</td>` : ''}
-  <td class="pu-num"><strong>${n(r.booked)}</strong></td>
-  ${hasViews ? `<td class="pu-num">${pct(r.conversion)}</td>` : ''}
-  <td class="pu-num">${n(r.rescheduled)}</td>
-  <td class="pu-num">${n(r.cancelled)}</td>
-</tr>`
+/** All events, or one: a menu of links, shown once there is a choice to make. */
+function eventPicker(d: InsightsSectionData): string {
+  const types = [...d.report.rows].sort((a, b) => a.eventType.title.localeCompare(b.eventType.title))
+  if (types.length < 2) return ''
+  const chosen = types.find((r) => r.eventType.id === d.focus?.eventTypeId)
+  const option = (event: string | null, label: string) =>
+    `<a href="${d.href({ event })}"${event === (chosen?.eventType.id ?? null) ? ' aria-current="true"' : ''}>${label}</a>`
+  const options = types.map((r) => {
+    const owner = d.scope === 'instance' || r.eventType.ownerTeamId ? ` <span class="pu-muted">· ${escapeHtml(r.ownerName)}</span>` : ''
+    return option(r.eventType.id, `${escapeHtml(r.eventType.title)}${owner}`)
+  })
+  return `<details class="db-more db-pick">
+      <summary><span class="pu-sr">Event type: </span>${chosen ? escapeHtml(chosen.eventType.title) : 'All events'}${appIcon('next', 14)}</summary>
+      <div>${option(null, 'All events')}${options.join('')}</div>
+    </details>`
 }
 
-export function insightsPage(d: InsightsPageData): string {
-  const { report } = d
+/** The overview's numbers: totals and a chart for the period, and where visitors came from. */
+export function insightsSection(d: InsightsSectionData): string {
+  const report = d.focus?.report ?? d.report
   const t = report.totals
-  const base = `/dashboard/insights?scope=${d.scope}`
   const periods = INSIGHT_PERIODS.map((days) => {
     const current = days === report.period.days ? ' aria-current="page"' : ''
-    return `<a class="pu-tab" href="${base}&days=${days}"${current}>${days} days</a>`
-  }).join('\n    ')
-  const scopes =
-    d.user.role === 'admin'
-      ? `<p class="pu-muted" style="font-size:.875rem;margin:.25rem 0 0">Showing: ${
-          d.scope === 'mine'
-            ? `<strong>my event types</strong> · <a href="/dashboard/insights?scope=instance&days=${report.period.days}">whole instance</a>`
-            : `<a href="/dashboard/insights?scope=mine&days=${report.period.days}">my event types</a> · <strong>whole instance</strong>`
-        }</p>`
-      : ''
+    return `<a href="${d.href({ days })}"${current}>${days} days</a>`
+  }).join('')
+  const scopes = d.isAdmin
+    ? `<p class="db-ins-scope">Showing ${
+        d.scope === 'mine'
+          ? `<strong>my event types</strong> · <a href="${d.href({ scope: 'instance' })}">whole instance</a>`
+          : `<a href="${d.href({ scope: 'mine' })}">my event types</a> · <strong>whole instance</strong>`
+      }</p>`
+    : ''
   const viewsNote = report.hasViews
     ? ''
     : d.viewsEnabled
       ? `<p class="pu-notice">Views are being recorded but cannot be read back yet: set the <code>INSIGHTS_API_TOKEN</code> secret (an API token with <em>Account Analytics: Read</em>) and <code>CLOUDFLARE_ACCOUNT_ID</code> — see <a href="/docs/self-hosting">self-hosting</a>. Bookings below are complete.</p>`
       : `<p class="pu-notice">Page views are not being recorded on this deployment: add the <code>[[analytics_engine_datasets]]</code> binding from <code>wrangler.toml</code> — see <a href="/docs/self-hosting">self-hosting</a>. Bookings below are complete.</p>`
-  const kpis = [
-    ...(report.hasViews ? [['Page views', n(t.views)], ['Picked a time', n(t.confirms)]] : []),
-    ['Booked', n(t.booked)],
-    ...(report.hasViews ? [['Conversion', pct(t.conversion)]] : []),
-    ['Rescheduled', n(t.rescheduled)],
-    ['Cancelled', n(t.cancelled)],
+  type Kpi = [Parameters<typeof appIcon>[0], string, string]
+  const viewed: Kpi[] = report.hasViews ? [['views', 'Page views', n(t.views)], ['availability', 'Picked a time', n(t.confirms)]] : []
+  const converted: Kpi[] = report.hasViews ? [['conversion', 'Conversion', pct(t.conversion)]] : []
+  const kpis: Kpi[] = [
+    ...viewed,
+    ['booked', 'Booked', n(t.booked)],
+    ...converted,
+    ['rescheduled', 'Rescheduled', n(t.rescheduled)],
+    ['cancelled', 'Cancelled', n(t.cancelled)],
   ]
-    .map(([label, value]) => `<div class="pu-ins-kpi"><span class="pu-ins-kpi-value">${value}</span><span class="pu-ins-kpi-label">${label}</span></div>`)
+  const tiles = kpis
+    .map(([icon, label, value]) => `<div class="pu-ins-kpi">${appIcon(icon, 16)}<span class="pu-ins-kpi-value">${value}</span><span class="pu-ins-kpi-label">${label}</span></div>`)
     .join('')
-  const table =
-    report.rows.length === 0
-      ? '<p class="pu-muted">No event types to report on yet.</p>'
-      : `<div class="pu-docs-table-wrap"><table class="pu-dash-table pu-ins-table">
-  <thead><tr><th>Event type</th>${report.hasViews ? '<th class="pu-num">Views</th><th class="pu-num">Picked a time</th>' : ''}<th class="pu-num">Booked</th>${report.hasViews ? '<th class="pu-num">Conversion</th>' : ''}<th class="pu-num">Rescheduled</th><th class="pu-num">Cancelled</th></tr></thead>
-  <tbody>${report.rows.map((r) => row(r, d.scope, report.hasViews)).join('\n')}</tbody>
-</table></div>`
   const sources =
     report.hasViews && report.sources.length > 0
-      ? `<section class="pu-card" aria-label="Sources" style="margin-top:1.25rem">
-  <h2>Where visitors came from</h2>
+      ? `<section class="pu-card" aria-labelledby="ins-sources">
+  <h3 id="ins-sources">Where visitors came from</h3>
   <p class="pu-muted" style="font-size:.8125rem">Referring site, or the <code>utm_source</code> on the link. Direct visits and visits from this site are not listed.</p>
   <table class="pu-dash-table" style="min-width:0"><tbody>${report.sources
     .map((s) => `<tr><td>${escapeHtml(s.source)}</td><td class="pu-num">${n(s.count)}</td></tr>`)
     .join('')}</tbody></table>
 </section>`
       : ''
-  return (
-    shellTopFor(d) +
-    `<h1>Insights</h1>
-<p class="pu-muted" style="font-size:.8125rem;margin-top:-.5rem">Visitors are counted once per page load; crawlers and link previews are left out.</p>
-${scopes}
-<nav class="pu-tabs" aria-label="Period">
-    ${periods}
-</nav>
-${viewsNote}
-<section class="pu-card" aria-label="Totals">
-  <div class="pu-ins-kpis">${kpis}</div>
-  ${report.hasViews ? chart(report) : ''}
-</section>
-<section class="pu-card" aria-label="By event type" style="margin-top:1.25rem">
-  <h2>By event type</h2>
-  ${table}
-</section>
-${sources}` +
-    shellBottomFor(d)
-  )
-}
-
-// The dashboard shell helpers are module-private in dashboard.ts; a thin
-// indirection keeps this page in its own file without widening that API.
-import { dashboardShell } from './dashboard.js'
-function shellTopFor(d: InsightsPageData): string {
-  return dashboardShell.top(d, 'Insights', 'insights')
-}
-function shellBottomFor(d: InsightsPageData): string {
-  return dashboardShell.bottom(d.brandName)
+  return `<section class="db-insights" id="insights" aria-labelledby="insights-h">
+  <div class="db-section-heading">
+    <h2 id="insights-h">Insights</h2>
+    <div class="db-ins-filters">
+      ${eventPicker(d)}
+      <nav class="db-seg" aria-label="Period">${periods}</nav>
+    </div>
+  </div>
+  ${scopes}
+  ${viewsNote}
+  <div class="pu-card db-ins-totals">
+    <div class="pu-ins-kpis">${tiles}</div>
+    ${report.hasViews ? chart(report) : ''}
+  </div>
+  ${sources ? `<div class="db-ins-more">${sources}</div>` : ''}
+</section>`
 }

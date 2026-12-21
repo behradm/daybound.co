@@ -187,11 +187,15 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
       if (patch.avatarShape !== undefined) (sets.push('avatar_shape = ?'), binds.push(patch.avatarShape))
       if (patch.role !== undefined) (sets.push('role = ?'), binds.push(patch.role))
       if (patch.digestHour !== undefined) (sets.push('digest_hour = ?'), binds.push(patch.digestHour))
+      if (patch.onboardedAt !== undefined) (sets.push('onboarded_at = ?'), binds.push(patch.onboardedAt))
       if (patch.bookingAccent !== undefined) (sets.push('booking_accent = ?'), binds.push(patch.bookingAccent))
       if (patch.bookingBackground !== undefined) (sets.push('booking_bg_color = ?'), binds.push(patch.bookingBackground))
       if (patch.bookingBackgroundImageKey !== undefined) (sets.push('booking_bg_image_key = ?'), binds.push(patch.bookingBackgroundImageKey))
       if (patch.bookingPreset !== undefined) (sets.push('booking_preset = ?'), binds.push(patch.bookingPreset))
       if (patch.bookingFont !== undefined) (sets.push('booking_font = ?'), binds.push(patch.bookingFont))
+      if (patch.bookingCorners !== undefined) (sets.push('booking_corners = ?'), binds.push(patch.bookingCorners))
+      if (patch.bookingScheme !== undefined) (sets.push('booking_scheme = ?'), binds.push(patch.bookingScheme))
+      if (patch.bookingTint !== undefined) (sets.push('booking_tint = ?'), binds.push(patch.bookingTint))
       if (patch.bookingLogoKey !== undefined) (sets.push('booking_logo_key = ?'), binds.push(patch.bookingLogoKey))
       if (patch.bookingMedia !== undefined) (sets.push('booking_media = ?'), binds.push(patch.bookingMedia))
       if (patch.bookingVideoKey !== undefined) (sets.push('booking_video_key = ?'), binds.push(patch.bookingVideoKey))
@@ -279,10 +283,10 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
            u.profile_description AS u_profile_description, u.profile_card AS u_profile_card, u.avatar_shape AS u_avatar_shape,
            COALESCE(u.created_at, ru.created_at) AS u_created_at,
            u.booking_accent AS u_booking_accent, u.booking_bg_color AS u_booking_bg_color, u.booking_bg_image_key AS u_booking_bg_image_key,
-           u.booking_preset AS u_booking_preset, u.booking_font AS u_booking_font, u.booking_logo_key AS u_booking_logo_key, u.booking_video_key AS u_booking_video_key, u.booking_media AS u_booking_media, u.booking_headline AS u_booking_headline, u.booking_note AS u_booking_note,
+           u.booking_preset AS u_booking_preset, u.booking_font AS u_booking_font, u.booking_corners AS u_booking_corners, u.booking_scheme AS u_booking_scheme, u.booking_tint AS u_booking_tint, u.booking_logo_key AS u_booking_logo_key, u.booking_video_key AS u_booking_video_key, u.booking_media AS u_booking_media, u.booking_headline AS u_booking_headline, u.booking_note AS u_booking_note,
            t.id AS t_id, t.name AS t_name, t.slug AS t_slug, t.logo_key AS t_logo_key, t.show_name AS t_show_name, t.created_at AS t_created_at,
            t.booking_accent AS t_booking_accent, t.booking_bg_color AS t_booking_bg_color, t.booking_bg_image_key AS t_booking_bg_image_key,
-           t.booking_preset AS t_booking_preset, t.booking_font AS t_booking_font, t.booking_logo_key AS t_booking_logo_key, t.booking_video_key AS t_booking_video_key, t.booking_media AS t_booking_media, t.booking_headline AS t_booking_headline, t.booking_note AS t_booking_note,
+           t.booking_preset AS t_booking_preset, t.booking_font AS t_booking_font, t.booking_corners AS t_booking_corners, t.booking_scheme AS t_booking_scheme, t.booking_tint AS t_booking_tint, t.booking_logo_key AS t_booking_logo_key, t.booking_video_key AS t_booking_video_key, t.booking_media AS t_booking_media, t.booking_headline AS t_booking_headline, t.booking_note AS t_booking_note,
            et.*
          FROM event_types et
          LEFT JOIN users u ON u.id = et.owner_user_id
@@ -322,6 +326,9 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
         booking_bg_image_key: row['u_booking_bg_image_key'],
         booking_preset: row['u_booking_preset'],
         booking_font: row['u_booking_font'],
+        booking_corners: row['u_booking_corners'],
+        booking_scheme: row['u_booking_scheme'],
+        booking_tint: row['u_booking_tint'],
         booking_logo_key: row['u_booking_logo_key'],
         booking_video_key: row['u_booking_video_key'],
         booking_media: row['u_booking_media'],
@@ -346,6 +353,9 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
               booking_bg_image_key: row['t_booking_bg_image_key'],
               booking_preset: row['t_booking_preset'],
               booking_font: row['t_booking_font'],
+              booking_corners: row['t_booking_corners'],
+              booking_scheme: row['t_booking_scheme'],
+              booking_tint: row['t_booking_tint'],
               booking_logo_key: row['t_booking_logo_key'],
               booking_video_key: row['t_booking_video_key'],
               booking_media: row['t_booking_media'],
@@ -713,26 +723,27 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
       // Same host match as `listForHost`: the primary column OR the
       // co-host list, so a collective booking's second host sees it too.
       const where = `(host_user_id = ? OR host_user_ids_json LIKE '%"' || ? || '"%')`
+      const offset = opts.offset ?? 0
       let rows: Record<string, unknown>[]
       if (opts.view === 'upcoming') {
         rows = await all<Record<string, unknown>>(
           `SELECT * FROM bookings WHERE ${where} AND status = 'confirmed' AND end_utc > ?
-           ORDER BY start_utc ASC LIMIT ?`,
-          hostUserId, hostUserId, opts.now, opts.limit,
+           ORDER BY start_utc ASC LIMIT ? OFFSET ?`,
+          hostUserId, hostUserId, opts.now, opts.limit, offset,
         )
       } else if (opts.view === 'past') {
         rows = await all<Record<string, unknown>>(
           `SELECT * FROM bookings WHERE ${where} AND status = 'confirmed' AND end_utc <= ?
-           ORDER BY start_utc DESC LIMIT ?`,
-          hostUserId, hostUserId, opts.now, opts.limit,
+           ORDER BY start_utc DESC LIMIT ? OFFSET ?`,
+          hostUserId, hostUserId, opts.now, opts.limit, offset,
         )
       } else {
         // `cancelled_at` can be null on rows written before it was stamped
         // reliably; the start is the fallback so those never float to the top.
         rows = await all<Record<string, unknown>>(
           `SELECT * FROM bookings WHERE ${where} AND status = 'cancelled'
-           ORDER BY COALESCE(cancelled_at, start_utc) DESC, start_utc DESC LIMIT ?`,
-          hostUserId, hostUserId, opts.limit,
+           ORDER BY COALESCE(cancelled_at, start_utc) DESC, start_utc DESC LIMIT ? OFFSET ?`,
+          hostUserId, hostUserId, opts.limit, offset,
         )
       }
       return rows.map((r) => mapBooking(r)!).filter(Boolean)
@@ -1319,6 +1330,9 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
       if (patch.bookingBackgroundImageKey !== undefined) (sets.push('booking_bg_image_key = ?'), binds.push(patch.bookingBackgroundImageKey))
       if (patch.bookingPreset !== undefined) (sets.push('booking_preset = ?'), binds.push(patch.bookingPreset))
       if (patch.bookingFont !== undefined) (sets.push('booking_font = ?'), binds.push(patch.bookingFont))
+      if (patch.bookingCorners !== undefined) (sets.push('booking_corners = ?'), binds.push(patch.bookingCorners))
+      if (patch.bookingScheme !== undefined) (sets.push('booking_scheme = ?'), binds.push(patch.bookingScheme))
+      if (patch.bookingTint !== undefined) (sets.push('booking_tint = ?'), binds.push(patch.bookingTint))
       if (patch.bookingLogoKey !== undefined) (sets.push('booking_logo_key = ?'), binds.push(patch.bookingLogoKey))
       if (patch.bookingMedia !== undefined) (sets.push('booking_media = ?'), binds.push(patch.bookingMedia))
       if (patch.bookingVideoKey !== undefined) (sets.push('booking_video_key = ?'), binds.push(patch.bookingVideoKey))
@@ -1814,11 +1828,15 @@ function mapUser(row: Record<string, unknown> | null): User | null {
     role: row['role'] === 'admin' ? 'admin' : 'member',
     digestHour: row['digest_hour'] == null ? null : Number(row['digest_hour']),
     digestSentOn: row['digest_sent_on'] == null ? null : String(row['digest_sent_on']),
+    onboardedAt: row['onboarded_at'] == null ? null : Number(row['onboarded_at']),
     bookingAccent: row['booking_accent'] == null ? null : String(row['booking_accent']),
     bookingBackground: row['booking_bg_color'] == null ? null : String(row['booking_bg_color']),
     bookingBackgroundImageKey: row['booking_bg_image_key'] == null ? null : String(row['booking_bg_image_key']),
     bookingPreset: row['booking_preset'] == null ? null : String(row['booking_preset']),
     bookingFont: row['booking_font'] == null ? null : String(row['booking_font']),
+    bookingCorners: row['booking_corners'] == null ? null : String(row['booking_corners']),
+    bookingScheme: row['booking_scheme'] == null ? null : String(row['booking_scheme']),
+    bookingTint: row['booking_tint'] == null ? null : String(row['booking_tint']),
     bookingLogoKey: row['booking_logo_key'] == null ? null : String(row['booking_logo_key']),
     bookingMedia: row['booking_media'] == null ? null : String(row['booking_media']),
     bookingVideoKey: row['booking_video_key'] == null ? null : String(row['booking_video_key']),
@@ -1841,6 +1859,9 @@ function mapTeam(row: Record<string, unknown> | null): Team | null {
     bookingBackgroundImageKey: row['booking_bg_image_key'] == null ? null : String(row['booking_bg_image_key']),
     bookingPreset: row['booking_preset'] == null ? null : String(row['booking_preset']),
     bookingFont: row['booking_font'] == null ? null : String(row['booking_font']),
+    bookingCorners: row['booking_corners'] == null ? null : String(row['booking_corners']),
+    bookingScheme: row['booking_scheme'] == null ? null : String(row['booking_scheme']),
+    bookingTint: row['booking_tint'] == null ? null : String(row['booking_tint']),
     bookingLogoKey: row['booking_logo_key'] == null ? null : String(row['booking_logo_key']),
     bookingMedia: row['booking_media'] == null ? null : String(row['booking_media']),
     bookingVideoKey: row['booking_video_key'] == null ? null : String(row['booking_video_key']),

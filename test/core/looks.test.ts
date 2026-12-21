@@ -11,10 +11,12 @@ import { describe, expect, it } from 'vitest'
 
 import {
   HEADLINE_MAX,
+  LOOK_CORNERS_ERROR,
   LOOK_FONT_ERROR,
   LOOK_HEADLINE_ERROR,
   LOOK_NOTE_ERROR,
   LOOK_PRESET_ERROR,
+  LOOK_SCHEME_ERROR,
   NOTE_MAX,
   cleanLookText,
   contrastRatio,
@@ -22,8 +24,10 @@ import {
   lookOf,
   lookPresetFromForm,
   lookTextFromForm,
+  type BookingLook,
 } from '../../src/core/domain/booking-look.js'
-import { LOOK_FONTS, LOOK_PRESETS, LOOK_PRESET_IDS, lookFont, lookPreset } from '../../src/core/domain/look-presets.js'
+import { tintArt } from '../../src/core/domain/art-tint.js'
+import { LOOK_CORNERS, LOOK_FONTS, LOOK_PRESETS, LOOK_PRESET_IDS, lookFont, lookPreset } from '../../src/core/domain/look-presets.js'
 import {
   MAX_VIDEO_BYTES,
   isVideoKey,
@@ -303,6 +307,8 @@ describe('renderBookingLook — the one place a look becomes markup', () => {
     expect(lookThemeColor(null)).toBeNull()
     expect(lookThemeColor(lookOf({ bookingPreset: 'sawtooth' }))).toBe(lookPreset('sawtooth')!.art.base)
     expect(lookThemeColor(lookOf({ bookingPreset: 'sawtooth', bookingAccent: '#123456' }))).toBe('#123456')
+    expect(lookThemeColor(lookOf({ bookingPreset: 'dune', bookingTint: '#da1249' }))).toBe(tintArt(lookPreset('dune')!.art, '#da1249').base)
+    expect(lookThemeColor(lookOf({ bookingPreset: 'dune', bookingTint: '#da1249' }))).not.toBe(lookPreset('dune')!.art.base)
   })
 })
 
@@ -403,12 +409,71 @@ describe('welcome text', () => {
   })
 })
 
+describe('corners', () => {
+  it('are stored as one of three ids, and anything else counts as not set', () => {
+    expect(lookOf({ bookingCorners: 'round' })).toEqual({ accent: null, background: null, backgroundImageKey: null, corners: 'round' })
+    for (const bad of ['Round', '12px', '<style>', '']) expect(lookOf({ bookingCorners: bad })).toBeNull()
+  })
+
+  it('the form takes an id or empty to clear, refuses anything else, and leaves corners alone when they are not posted', () => {
+    expect(lookTextFromForm({ font: '', corners: 'sharp' })).toMatchObject({ ok: true, patch: { bookingCorners: 'sharp' } })
+    expect(lookTextFromForm({ font: '', corners: '' })).toMatchObject({ ok: true, patch: { bookingCorners: null } })
+    expect(lookTextFromForm({ font: '', corners: '4px' })).toEqual({ ok: false, errors: { corners: LOOK_CORNERS_ERROR } })
+    const untouched = lookTextFromForm({ font: '' })
+    expect(untouched.ok && 'bookingCorners' in untouched.patch).toBe(false)
+  })
+
+  it('set the page’s radii on the standard page', () => {
+    for (const c of LOOK_CORNERS) {
+      const css = renderBookingLook({ accent: null, background: null, backgroundImageKey: null, corners: c.id }).css
+      expect(css).toContain(`:root{--pu-radius:${c.radius}px;--pu-radius-lg:${c.radiusLg}px}`)
+      expect(css).toContain(`:root{--pu-corner:${c.radius}px;--pu-corner-lg:${c.radiusLg}px;--pu-corner-card:${c.radiusCard}px}`)
+    }
+  })
+
+  it('replace a ready-made look’s radii, card included, and nothing else of it', () => {
+    const preset = LOOK_PRESETS[0]!
+    const plain = renderBookingLook({ accent: null, background: null, backgroundImageKey: null, preset: preset.id }).css
+    const round = renderBookingLook({ accent: null, background: null, backgroundImageKey: null, preset: preset.id, corners: 'round' }).css
+    expect(plain).toContain(`border-radius:${preset.radiusCard}px`)
+    expect(round).toContain('--pu-radius:22px;--pu-radius-lg:24px')
+    expect(round).toContain('border-radius:32px')
+    expect(round).toContain(':root{--pu-corner:22px;--pu-corner-lg:24px;--pu-corner-card:32px}')
+    const shape = /--pu-radius(-lg)?:\d+px|border-radius:\d+px|:root\{--pu-corner[^}]*\}/g
+    const rest = (css: string) => css.replace(shape, '').replace(/\n+/g, '\n').trim()
+    expect(rest(round)).toBe(rest(plain))
+  })
+})
+
+describe('light or dark', () => {
+  it('is stored as light or dark, and anything else counts as not set', () => {
+    expect(lookOf({ bookingScheme: 'dark' })).toEqual({ accent: null, background: null, backgroundImageKey: null, scheme: 'dark' })
+    for (const bad of ['Dark', 'auto', '<style>', '']) expect(lookOf({ bookingScheme: bad })).toBeNull()
+  })
+
+  it('the form takes light, dark or empty for automatic, refuses anything else, and leaves the style alone when it is not posted', () => {
+    expect(lookTextFromForm({ font: '', scheme: 'light' })).toMatchObject({ ok: true, patch: { bookingScheme: 'light' } })
+    expect(lookTextFromForm({ font: '', scheme: '' })).toMatchObject({ ok: true, patch: { bookingScheme: null } })
+    expect(lookTextFromForm({ font: '', scheme: 'sepia' })).toEqual({ ok: false, errors: { scheme: LOOK_SCHEME_ERROR } })
+    const untouched = lookTextFromForm({ font: '' })
+    expect(untouched.ok && 'bookingScheme' in untouched.patch).toBe(false)
+  })
+
+  it('pins the booking page to it, except under a ready-made look, which keeps its own palette', () => {
+    const head = (look: BookingLook) => shellHead({ title: 'Book', brandName: 'Punctual', look, welcome: true })
+    const plain = { accent: null, background: null, backgroundImageKey: null }
+    expect(head({ ...plain, scheme: 'dark' })).toContain('<html lang="en" data-theme="dark">')
+    expect(head({ ...plain, scheme: 'light' })).toContain('<html lang="en" data-theme="light">')
+    expect(head({ ...plain, scheme: 'dark', preset: LOOK_PRESET_IDS[0]! })).toContain('<html lang="en">')
+  })
+})
+
 describe('applying a ready-made look', () => {
-  it('sets the id and clears the two colour overrides, so the page is the look as its tile showed it', () => {
+  it('sets the id and clears the colour overrides and the artwork’s tint, so the page is the look as its tile showed it', () => {
     for (const id of LOOK_PRESET_IDS) {
       expect(lookPresetFromForm(id)).toEqual({
         ok: true,
-        patch: { bookingPreset: id, bookingAccent: null, bookingBackground: null },
+        patch: { bookingPreset: id, bookingAccent: null, bookingBackground: null, bookingTint: null },
       })
     }
   })

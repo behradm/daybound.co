@@ -26,6 +26,8 @@ export interface AnalyticsEngineInsightsOptions {
 }
 
 const SQL_API = 'https://api.cloudflare.com/client/v4/accounts'
+/** For both queries together: the dashboard home waits on the views, so a slow SQL API costs only them, never the page. */
+const QUERY_TIMEOUT_MS = 3000
 
 /** AE's SQL dialect has no parameters; the ids are ours (`et_…`), but quoted defensively all the same. */
 function sqlString(value: string): string {
@@ -36,18 +38,24 @@ export function createAnalyticsEngineInsights(opts: AnalyticsEngineInsightsOptio
   const fetchImpl = opts.fetch ?? globalThis.fetch
   const canRead = Boolean(opts.accountId && opts.apiToken)
 
-  async function sql<T>(query: string): Promise<T[] | null> {
-    const res = await fetchImpl(`${SQL_API}/${encodeURIComponent(opts.accountId!)}/analytics_engine/sql`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${opts.apiToken}`, 'content-type': 'text/plain' },
-      body: query,
-    })
-    if (!res.ok) {
-      console.error(`[punctual] insights query failed: HTTP ${res.status} ${(await res.text()).slice(0, 300)}`)
+  async function sql<T>(query: string, signal: AbortSignal): Promise<T[] | null> {
+    try {
+      const res = await fetchImpl(`${SQL_API}/${encodeURIComponent(opts.accountId!)}/analytics_engine/sql`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${opts.apiToken}`, 'content-type': 'text/plain' },
+        body: query,
+        signal,
+      })
+      if (!res.ok) {
+        console.error(`[punctual] insights query failed: HTTP ${res.status} ${(await res.text()).slice(0, 300)}`)
+        return null
+      }
+      const body = (await res.json()) as { data?: T[] }
+      return body.data ?? []
+    } catch (err) {
+      console.error('[punctual] insights query failed', err)
       return null
     }
-    const body = (await res.json()) as { data?: T[] }
-    return body.data ?? []
   }
 
   return {
@@ -72,11 +80,13 @@ export function createAnalyticsEngineInsights(opts: AnalyticsEngineInsightsOptio
       const since = `toDateTime(${Math.floor(periodStart(period) / 1000)})`
       const until = `toDateTime(${Math.floor(period.until / 1000)})`
       const table = opts.datasetName
+      const signal = AbortSignal.timeout(QUERY_TIMEOUT_MS)
       const daily = await sql<{ kind: string; event_type_id: string; day: string; n: string | number }>(
         `SELECT blob1 AS kind, blob2 AS event_type_id, toStartOfInterval(timestamp, INTERVAL '1' DAY) AS day, SUM(_sample_interval) AS n
          FROM ${table}
          WHERE timestamp >= ${since} AND timestamp < ${until} AND index1 IN (${ids})
          GROUP BY kind, event_type_id, day`,
+        signal,
       )
       if (daily === null) return null
       const sources = await sql<{ source: string; n: string | number }>(
@@ -84,6 +94,7 @@ export function createAnalyticsEngineInsights(opts: AnalyticsEngineInsightsOptio
          FROM ${table}
          WHERE timestamp >= ${since} AND timestamp < ${until} AND index1 IN (${ids}) AND blob1 = 'page_view' AND (blob5 != '' OR blob6 != '')
          GROUP BY source ORDER BY n DESC LIMIT 12`,
+        signal,
       )
       const views: InsightsViews = {
         daily: daily

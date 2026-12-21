@@ -368,10 +368,10 @@ describe('delete my account — a team that goes takes every upcoming booking wi
     expect(await db.prepare('SELECT id FROM event_types WHERE id = ?').bind(ET_S).first()).toBeNull()
 
     const cookie = await seedSession(FM)
-    const list = await get('/dashboard/bookings?view=past', cookie)
+    const list = await get('/dashboard?view=past', cookie)
     expect(list.status).toBe(200)
     expect(await list.text()).toContain('Guest bk_ho_fm_past')
-    expect((await get('/dashboard/bookings?view=cancelled', cookie)).status).toBe(200)
+    expect((await get('/dashboard?view=cancelled', cookie)).status).toBe(200)
     const detail = await get('/dashboard/bookings/bk_ho_fm_past', cookie)
     expect(detail.status).toBe(200)
     expect((await get('/dashboard/bookings/bk_ho_fm_up', cookie)).status).toBe(200)

@@ -1,4 +1,6 @@
 // The form posts the same fields with or without these editing shortcuts.
+import { watchChanges } from './save-bar.js'
+
 const form = document.getElementById('event-editor')
 const find = selector => form.querySelector(selector)
 const field = id => find('#' + id)
@@ -217,7 +219,7 @@ function questionBuilder() {
   const add = find('[data-add]')
   function sync() {
     const lines = [...list.children].map((row, i) => {
-      row.querySelector('.ev-question-head span').textContent = i + 1
+      row.querySelector('.ev-question-head span span').textContent = i + 1
       row.querySelector('[data-remove]').setAttribute('aria-label', 'Remove question ' + (i + 1))
       const label = row.querySelector('[data-label]')
       const type = row.querySelector('[data-type]').value
@@ -287,7 +289,6 @@ function refresh() {
   text('[data-location]', locationType.value === 'in_person' && details ? details :
     locationType.value === 'custom_link' ? 'Online' : chosen(locationType))
   text('[data-description]', field('description').value.trim())
-  text('[data-visibility]', field('active').checked ? '' : 'Guests cannot make new bookings.')
 }
 
 durationPicker()
@@ -308,3 +309,5 @@ const sizePreview = () => { preview.open = !small.matches }
 small.addEventListener('change', sizePreview)
 sizePreview()
 preview.hidden = false
+watchChanges(form)
+if (new URLSearchParams(location.search).has('saved')) history.replaceState(history.state, '', location.pathname)

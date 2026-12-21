@@ -166,6 +166,30 @@ export function lookFont(id: unknown): LookFont | null {
 }
 
 // ---------------------------------------------------------------------------
+// Corners
+// ---------------------------------------------------------------------------
+
+export interface LookCorners {
+  id: 'sharp' | 'soft' | 'round'
+  name: string
+  /** Buttons, fields and time slots; inner panels; the card itself — px. */
+  radius: number
+  radiusLg: number
+  radiusCard: number
+}
+
+/** Three fixed styles, so a stored value is an id and never a number that reaches CSS. */
+export const LOOK_CORNERS: readonly LookCorners[] = [
+  { id: 'sharp', name: 'Sharp', radius: 3, radiusLg: 4, radiusCard: 6 },
+  { id: 'soft', name: 'Soft', radius: 10, radiusLg: 16, radiusCard: 22 },
+  { id: 'round', name: 'Round', radius: 22, radiusLg: 24, radiusCard: 32 },
+]
+
+export function lookCorners(id: unknown): LookCorners | null {
+  return typeof id === 'string' ? (LOOK_CORNERS.find((c) => c.id === id) ?? null) : null
+}
+
+// ---------------------------------------------------------------------------
 // Art helpers
 // ---------------------------------------------------------------------------
 

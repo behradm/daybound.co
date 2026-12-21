@@ -1,0 +1,164 @@
+/* Availability: the week on each schedule card and the editor's day timelines, drawn alike. */
+/* The landing page's hours: lavender blocks with violet type, no outlines. */
+.sc-glance, .sc-week {
+  --sc-fill: #e7e8ff;
+  --sc-text: #4234a0;
+  --sc-accent: #4234a0;
+  --sc-ground: var(--pu-paper-dim);
+  --sc-label: var(--pu-paper);
+  --sc-grid: color-mix(in srgb, var(--pu-ink-950) 7%, transparent);
+  --sc-off: repeating-linear-gradient(-45deg, transparent 0 6px, color-mix(in srgb, var(--pu-ink-950) 6%, transparent) 6px 7px);
+}
+:root[data-theme=dark] :is(.sc-glance, .sc-week) { --sc-fill: #2c2a5e; --sc-text: #d4d0ff; --sc-accent: #a9a2ff }
+
+/* List */
+.sc-page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px }
+.sc-page-head > form { flex: none; margin-top: clamp(4px, 1vw, 12px) }
+.sc-page-head .pu-btn, .sc-card-actions .pu-btn { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap }
+.sc-cards { display: grid; gap: 1rem; margin-top: 1.25rem }
+/* Filled like the overview's boxes, no outline; the timelines sit on white inside. */
+.sc-card { padding: clamp(24px, 2.9vw, 44px); border: 0; border-radius: 28px; background: var(--box); box-shadow: none }
+.sc-card .sc-glance { --sc-ground: var(--selected); --sc-label: var(--box) }
+.sc-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px }
+.sc-card-head .pu-card-title { min-width: 0 }
+.sc-card h2 { font-size: 1.5rem; font-weight: 550; letter-spacing: -.053em }
+.sc-card-actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px }
+.sc-card-actions form { display: flex; margin: 0 }
+.sc-card-actions .pu-btn { padding: .35rem .75rem .35rem .6rem; font-size: .875rem }
+.sc-card-actions .sc-default { margin-right: 10px }
+.sc-caption { display: flex; flex-basis: 100%; align-items: center; gap: 6px; margin: 4px 0 0; font-size: .875rem; color: var(--pu-text-secondary) }
+.sc-caption svg { flex: none }
+.sc-default { margin: 0; font-size: .875rem; font-weight: 520 }
+.sc-default:has(:disabled) { cursor: default; color: var(--pu-text-secondary) }
+.sc-default:has(:disabled) .pu-switch-track { opacity: .55 }
+
+.sc-glance { --sc-name: 7rem; display: block; margin-top: 18px; color: inherit; text-decoration: none }
+.sc-glance ol { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none }
+.sc-glance li { display: grid; grid-template-columns: var(--sc-name) minmax(0, 1fr); column-gap: 16px; align-items: center }
+.sc-day { font-size: .875rem; font-weight: 560; color: var(--pu-text-primary) }
+.sc-glance .is-off .sc-day { font-weight: 450; color: var(--pu-text-secondary) }
+.sc-glance .sc-track { height: 34px; cursor: inherit }
+.sc-glance .sc-bar { cursor: inherit; transition: filter .16s }
+.sc-glance:hover .sc-bar { filter: brightness(.97) saturate(1.2) }
+
+/* Editor: on the page itself, no card around it. */
+.sc-back { display: flex; align-items: center; width: fit-content; gap: 5px; font-size: .875rem; color: var(--pu-text-secondary); text-decoration: none }
+.sc-back:hover { color: var(--pu-text-primary) }
+.sc-back svg { transform: rotate(180deg) }
+.sc-editor-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; padding-block: 16px 4px }
+.sc-editor-head h1 { margin: 0; font-size: 3rem; letter-spacing: -.06em; font-weight: 540 }
+.sc-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; align-items: start }
+.sc-fields input { width: 100% }
+#workspace label.sc-overrides { margin-top: 2.25rem }
+
+/* One timeline per day, on a shared axis */
+.sc-week { --sc-name: 9.5rem; gap: 0 }
+.sc-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 2.25rem 0 10px }
+.sc-head .sc-title { margin: 0 }
+.sc-copy { padding: 4px 12px; font-size: .75rem; white-space: nowrap }
+.sc-copy[hidden] { display: none }
+.sc-week:not(.sc-live) :is(.sc-hours, .sc-track) { display: none }
+
+.sc-hours, .sc-live .pu-day-row { display: grid; grid-template-columns: var(--sc-name) minmax(0, 1fr); column-gap: 16px; align-items: center }
+.sc-hours > div { grid-column: 2; position: relative; height: 18px; font-size: .75rem; color: var(--pu-text-secondary); font-variant-numeric: tabular-nums }
+.sc-hours span { position: absolute; bottom: 2px; transform: translateX(-50%); white-space: nowrap }
+
+.sc-live .pu-day-row { position: relative; row-gap: 0; padding: 5px 0; border: 0 }
+.sc-live .pu-day-row .pu-switch { min-height: 0; margin: 0 }
+/* Focusing a time input, or clicking a bar, opens that day's times in one
+   line joined to the bottom of its timeline. Closed, they stay in the tab order. */
+.sc-live .pu-day-ranges {
+  grid-column: 2; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 14px;
+  margin: 0; padding: 4px 8px 8px; border-radius: 0 0 12px 12px; background: var(--sc-ground)
+}
+.sc-live .pu-day-row:is(.is-open, :has(.pu-day-ranges:focus-within, .pu-err)) .sc-track { border-radius: 12px 12px 0 0 }
+.sc-live .pu-day-row:not(.is-open) .pu-day-ranges:not(:focus-within, :has(.pu-err)) {
+  position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap
+}
+.sc-live .pu-range-row { gap: 4px }
+.sc-live .pu-range-row input[type=time] {
+  height: 34px; max-width: none; padding: 0 8px; border-color: transparent; border-radius: 9px;
+  background: var(--pu-paper); font-size: .875rem; font-variant-numeric: tabular-nums
+}
+.sc-live .pu-range-row input[type=time]:focus { border-color: var(--pu-text-primary) }
+.sc-live .pu-range-row span { font-size: .875rem }
+.sc-live .pu-remove-range {
+  display: grid; place-items: center; align-self: center; width: 26px; height: 26px; min-height: 0; padding: 0; border: 0; border-radius: 50%;
+  background: none; color: var(--pu-text-secondary); font-size: 0
+}
+.sc-live .pu-remove-range::before { content: "×"; font-size: 18px; line-height: 1 }
+.sc-live .pu-remove-range:hover { background: var(--pu-paper); color: var(--pu-ink-950) }
+.sc-live .pu-add-range { min-height: 34px; padding: 0 12px; border: 0; border-radius: 9px; background: none; font-size: .875rem }
+.sc-live .pu-add-range:hover { background: var(--pu-paper) }
+.sc-live .pu-day-ranges .pu-err { flex-basis: 100%; margin: 0 }
+
+.sc-track {
+  position: relative; height: 40px; border-radius: 12px; background: var(--sc-ground);
+  cursor: crosshair; touch-action: pan-y; user-select: none; -webkit-user-select: none
+}
+.sc-track > i { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--sc-grid) }
+.pu-day-row:has(.pu-switch-input:not(:checked)) .sc-track { cursor: pointer }
+:is(.pu-day-row:has(.pu-switch-input:not(:checked)), .sc-glance .is-off) .sc-track { background: var(--sc-off), var(--sc-ground) }
+:is(.pu-day-row:has(.pu-switch-input:not(:checked)), .sc-glance .is-off) .sc-track::after {
+  content: "Unavailable"; position: absolute; inset: 0; width: fit-content; height: fit-content; margin: auto;
+  padding: 2px 10px; border-radius: 99px; background: var(--sc-label); font-size: .75rem; color: var(--pu-text-secondary)
+}
+.pu-day-row:has(.pu-switch-input:not(:checked)) .sc-bar { display: none }
+
+.sc-bar {
+  position: absolute; top: 4px; bottom: 4px; display: flex; align-items: center; justify-content: center; min-width: 8px;
+  border-radius: 8px; background: var(--sc-fill); color: var(--sc-text);
+  font-size: .75rem; font-weight: 520; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: grab;
+  container-type: inline-size
+}
+.sc-bar.is-dragging { cursor: grabbing; z-index: 2; box-shadow: 0 0 0 3px color-mix(in srgb, var(--sc-accent) 22%, transparent) }
+.sc-bar b { padding: 0 14px; overflow: hidden; font-weight: inherit; pointer-events: none }
+.sc-grip { position: absolute; top: -4px; bottom: -4px; width: 16px; cursor: ew-resize }
+.sc-grip-start { left: -7px }
+.sc-grip-end { right: -7px }
+.sc-grip::after {
+  content: ""; position: absolute; top: 50%; left: 50%; width: 4px; height: 16px; border-radius: 2px;
+  background: var(--sc-accent); transform: translate(-50%, -50%); opacity: 0; transition: opacity .15s
+}
+.sc-del {
+  position: absolute; z-index: 1; top: -9px; right: -9px; display: grid; place-items: center; width: 20px; height: 20px; padding: 0;
+  border: 1px solid var(--pu-line); border-radius: 50%; background: var(--pu-paper); color: var(--pu-text-secondary);
+  font: 500 14px/1 var(--pu-font-ui); cursor: pointer; opacity: 0; transition: opacity .15s
+}
+.sc-del:hover { color: var(--pu-ink-950); background: var(--hover, var(--pu-paper-dim)) }
+.sc-bar:hover .sc-del, .sc-bar:hover .sc-grip::after, .sc-bar.is-dragging .sc-grip::after { opacity: 1 }
+.sc-bar.is-dragging .sc-del { opacity: 0 }
+/* On touch the × would steal taps meant for the end handle beside it; a tap
+   on the bar opens its times, with Remove, instead. */
+@media (hover: none) {
+  .sc-grip::after { opacity: 1 }
+  .sc-del { display: none }
+}
+@container (max-width: 100px) {
+  .sc-bar b { display: none }
+  .sc-bar.is-dragging b {
+    display: block; position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); padding: 3px 8px;
+    border-radius: 6px; background: var(--pu-ink-950); color: var(--pu-paper)
+  }
+}
+
+@media (max-width: 640px) {
+  .sc-editor-head h1 { font-size: 2rem }
+  .sc-card h2 { font-size: 1.25rem }
+  .sc-hours, .sc-live .pu-day-row { grid-template-columns: minmax(0, 1fr); row-gap: 8px }
+  .sc-hours > div, .sc-live .pu-day-ranges { grid-column: 1 }
+  .sc-live .pu-day-row { padding: 7px 0 }
+  .sc-hours span:nth-child(even) { visibility: hidden }
+  .sc-hours span:first-child { transform: none }
+  .sc-hours span:last-child { transform: translateX(-100%) }
+  .sc-track { height: 44px }
+  .sc-glance { --sc-name: 2.2rem }
+  .sc-glance li { column-gap: 8px }
+  .sc-day span { display: none }
+  .sc-glance .sc-hours { grid-template-columns: var(--sc-name) minmax(0, 1fr); column-gap: 8px }
+  .sc-glance .sc-hours > div { grid-column: 2 }
+  .sc-page-head .pu-btn { padding-inline: 12px }
+  .sc-card-head { flex-wrap: wrap }
+  .sc-card-actions { justify-content: flex-start }
+  .sc-fields { grid-template-columns: minmax(0, 1fr) }
+}

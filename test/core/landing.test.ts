@@ -335,7 +335,7 @@ describe('feature highlights and directory', async () => {
     expect(code.dashboard).toContain("colour('accent', 'Accent colour'")
     const look = source('src/http/look-routes.ts')
     expect(look).toContain('app.post(`${base}/logo`')
-    expect(look).toContain("Font and welcome text saved.")
+    expect(look).toContain("Font, style and welcome text saved.")
   })
   it('background: photo upload and video upload exist', () => {
     entry('background')
@@ -374,7 +374,8 @@ describe('feature highlights and directory', async () => {
   it('working hours: several schedules, days off and single-date changes', () => {
     entry('working-hours')
     expect(code.routes).toContain("app.post('/dashboard/availability/new'")
-    expect(code.dashboard).toContain('A date on its own is a day off.')
+    expect(code.dashboard).toContain('Date overrides</label>')
+    expect(code.dashboard).toContain('placeholder="2026-12-24&#10;2026-12-31 10:00-14:00"')
   })
   it('booking rules: buffers, notice, horizon, daily limit', () => {
     entry('booking-rules')
@@ -455,7 +456,9 @@ describe('feature highlights and directory', async () => {
   })
   it('insights: booked, rescheduled and cancelled per meeting type', () => {
     expect(entry('insights')).toContain('booked, moved or cancelled, for each meeting type')
-    expect(source('src/http/pages/insights.ts')).toMatch(/<th>Event type<\/th>.*Rescheduled<\/th><th class="pu-num">Cancelled/)
+    const page = source('src/http/pages/insights.ts')
+    expect(page).toContain('function eventPicker(')
+    for (const label of ['Booked', 'Rescheduled', 'Cancelled']) expect(page).toContain(`'${label}', n(t.`)
   })
 
   // AI assistant and developers
