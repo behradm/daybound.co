@@ -181,6 +181,17 @@ Not gaps: Calendly also has no email alert when a calendar disconnects, no iClou
 - **Owner:** Behrad
 - **Next:** Codex review, then merge Jarek's `feat/pt13-DBA_App_UX_Fixes`, then staging.
 
+### 2026-12-21 — Claude (Codex round 1 fixes)
+
+- **State:** fixed, local only
+- **Changed:** commit `6870d9d`.
+  1. Switching holidays off and on no longer forgets the days kept open.
+  2. The country from a Google holiday calendar is stored when a calendar is connected, reconnected, saved or disconnected, when the Calendars page opens, and once for every existing host by the 5-minute scheduled job (20 hosts per run). The booking page reads only the stored value; a failed calendar list keeps the earlier country.
+  3. Time zone → country now comes from the IANA zone list (`scripts/gen-timezone-countries.mjs`). Each zone maps only to its own country; zones of countries the holiday library lacks (42, e.g. Qatar, Kuwait, Jordan) give "no country found" and the host picks.
+  4. If the holiday settings or library fail, booking pages show normal times and log the error.
+  - Migration 0031 gained `detected_checked_at` (edited in place: 0031 has not left this branch).
+- **Proof:** root typecheck clean, 1,763 tests pass (+8: 2 core, 6 Workers); cli typecheck clean, 43 pass, build OK; local D1 re-migrated.
+
 ## Lessons
 
 None yet.
