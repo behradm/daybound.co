@@ -161,6 +161,26 @@ Not gaps: Calendly also has no email alert when a calendar disconnects, no iClou
 - **Blocker:** open item 1 (which country wins)
 - **Next:** Behrad answers the open items and picks Calendly gaps; then build in worktree `../daybound.co-worktrees/pt13-DBA_Public_Holidays_And_Calendar_Sync`.
 
+### 2026-12-21 — Claude (build)
+
+- **State:** built, local only (not pushed, not deployed)
+- **Changed:** commit `e404694` on `feat/pt13-DBA_Public_Holidays_And_Calendar_Sync`.
+  - Public holidays (date-holidays 4.0.1, type `public` only) close a host's dates in the time zone of their working hours. Attached in `resolveSchedule` (src/engine.ts), so the booking page, teams and round-robin, polls, REST, MCP and the booking-time re-check all use it.
+  - Migration `0031_holiday_settings.sql` (numbered after Jarek's 0029/0030, no dependency on them): on by default, country, optional region, per-holiday keep-open, detected country. No row means the defaults, so existing hosts are on without a backfill.
+  - Country: chosen → followed Google holiday calendar (calendar list already read on the Calendars page; tested id map) → working-hours time zone → none. The card says "Detected from …".
+  - Calendars page card "Public holidays and time off" (src/http/pages/holidays.ts, routes in src/http/holiday-routes.ts; one hook in dashboard.ts and dashboard-routes.ts).
+  - New page `/dashboard/why-not-offered`: every candidate time of a day with its reason. Reasons come from `hostCandidateBlock`/`dayPlanner` in the slot engine, the same functions `computeSlots` uses; a test checks both give identical offered times.
+  - date-holidays 4 needs `Temporal`, which Workers lack (Node has it). Fixed with an Intl time-zone adapter built on the app's own zone code; a Workers test runs every country.
+- **Decided by the builder (not in scope, open for Behrad):**
+  1. A date override on a holiday wins (the host set those hours on purpose). Calendly does the opposite.
+  2. A region applies only to a country picked by hand; a detected country uses national holidays.
+  3. Time zones shared by several countries map to the main one (e.g. Europe/Rome → Italy, Europe/Zurich → Switzerland).
+  4. The why page covers personal meeting types the host owns; team types also depend on teammates' calendars, which it does not read.
+  5. A calendar that cannot be read shows as a warning for the whole day.
+- **Proof:** root `npm run typecheck` clean, `npm test` 90 files / 1,755 tests pass (new: 22 core, 17 Workers); cli typecheck clean, 43 tests pass, build OK; `npm run migrate:local` applied 0031. Worker bundle 2,400 → 2,638 KB gzip.
+- **Owner:** Behrad
+- **Next:** Codex review, then merge Jarek's `feat/pt13-DBA_App_UX_Fixes`, then staging.
+
 ## Lessons
 
 None yet.
