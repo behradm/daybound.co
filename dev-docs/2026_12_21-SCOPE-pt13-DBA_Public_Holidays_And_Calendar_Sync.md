@@ -1,0 +1,161 @@
+---
+date_created: 2026-12-21
+date_edited: 2026-12-21T15:30
+last_session_id: 8e629006-76ee-4021-a78a-4be6a310520c
+status: SCOPE
+series: daybound-booking-app
+part: 13
+lineage: ["DBA"]
+progress:
+  start_line: 148
+  start_heading: "## Progress"
+  updated_by: Claude
+  summary: >
+    Scope only, nothing built. Behrad decided: close public holidays automatically by
+    country, read the country from the person's calendar, and add a public-holiday
+    option on the Calendars tab that also says every out-of-office event counts.
+    Open: which country wins when the calendar and the working hours disagree.
+executive_summary: >
+  Daybound should close the booking page on public holidays without the host doing
+  anything. It finds the host's country from their calendar, and the Calendars tab
+  gets a switch for it plus a line saying out-of-office events already block time.
+problem: >
+  Daybound has no idea what a public holiday is. Behrad's page offers times on any
+  holiday that falls on one of his working days. On 21.12.2026 he noticed Christmas
+  looked open; 25.12 was only closed because it is a Friday, which is outside his
+  Monday–Thursday working hours.
+evidence: >
+  Live page check 21.12.2026 (daybound.co/behrad/30-min, Europe/Berlin): 24.12 has
+  14 times, 25.12 none (Friday), 28.12–01.01 none (his Google out-of-office event),
+  04.01 open again. No holiday code anywhere in src/ (grep "holiday": only
+  src/core/domain/contracts.ts, unrelated). His schedule: Europe/London,
+  Monday–Thursday 09:00–17:00, no date overrides.
+solutions: >
+  SCOPE → Bundle the date-holidays library (offline, every country and region,
+  249 KB compressed), detect the country from the calendar, block holidays in the
+  slot engine like an all-day closed date override, and add the switch and the
+  out-of-office note to the Calendars tab. Calendly gap list below for Behrad to pick from.
+related_files:
+  - dev-docs/2026_12_16-READY4QA-pt1-Daybound_Booking_App.md
+  - dev-docs/2026_12_16-READY4QA-pt2-DBA_Looks_And_Embeds.md
+  - dev-docs/2026_12_16-READY4QA-pt3-DBA_Homepage.md
+  - dev-docs/2026_12_16-READY4QA-pt4-DBA_MCP_Settings_And_Bookings.md
+  - dev-docs/2026_12_16-READY4QA-pt5-DBA_App.md
+  - dev-docs/2026_12_16-PROGRESS-pt6-DBA_Prelaunch_QA.md
+  - dev-docs/2026_12_16-READY4QA-pt7-DBA_Homepage_Features.md
+  - dev-docs/2026_12_17-PROGRESS-pt8-DBA_Passkey_Sign_In.md
+  - dev-docs/2026_12_17-PROGRESS-pt9-DBA_Stripe_Payments_And_Trial.md
+  - dev-docs/2026_12_17-PROGRESS-pt10-DBA_Sign_In.md
+  - dev-docs/2026_12_17-PROGRESS-pt11-DBA_Booking_Studio.md
+  - dev-docs/2026_12_17-PROGRESS-pt12-DBA_Polls.md
+  - dev-docs/evidence/pt13-DBA_Public_Holidays_And_Calendar_Sync/2026_12_21-Calendly_Calendar_Sync_Features.md
+claude_plans: []
+tags: [dev-docs, daybound, calendar, holidays, availability]
+---
+
+# pt13: DBA_Public_Holidays_And_Calendar_Sync
+
+> Daybound should close the booking page on public holidays without the host doing
+> anything. It finds the host's country from their calendar, and the Calendars tab
+> gets a switch for it plus a line saying out-of-office events already block time.
+
+## Scope
+
+**In scope**
+1. Public holidays close the booking page automatically, per host, by country.
+2. The country is read from the host's connected calendar (see detection below), shown on the Calendars tab, and changeable.
+3. Calendars tab: a "Public holidays" option (on/off) and a line telling the host that out-of-office events in the calendars they check already block time.
+4. Teams and shared event types: each host's own holidays apply to that host only.
+5. A list of Calendly calendar-sync features Daybound lacks (section below). Behrad picks which, if any, join this part.
+
+**Not in scope**
+- Company or team-wide closing days (a separate feature if wanted).
+- Changing how out-of-office events are read: they already work (Evidence).
+
+**Done when**
+- Behrad's page shows no times on a public holiday of his country that falls on a working day.
+- The Calendars tab shows the detected country, the switch, and the out-of-office line.
+- Turning the switch off brings holiday times back.
+
+## Context
+
+### How it would work (proposal)
+
+- **Holiday list:** the `date-holidays` library (version 4.0.1), bundled into the worker. No outside service, every country plus regions (German states, England vs Scotland), substitute days included, and it labels each day `public`, `bank`, `observance` and so on. Only `public` days close the page. Tested 21.12.2026: Britain/England 2026 gives 9 days, including 25.12, 26.12 and the 28.12 substitute day; Germany gives 9. Bundled size 1.5 MB, 249 KB compressed — fits a Cloudflare Worker.
+- **Country detection, in this order:**
+  1. A holiday calendar the host already subscribes to in Google (e.g. `en.german#holiday@group.v.calendar.google.com` = Germany). Daybound already reads the calendar list, so no new permission.
+  2. Otherwise the time zone of the host's working hours (Europe/London → United Kingdom). Works for Microsoft too, no new permission.
+  3. The host can always change it.
+- **Blocking:** a holiday acts like a closed all-day date in the host's own time zone, the same way the existing date overrides close a day.
+
+### Evidence
+
+- Live page check, 21.12.2026, `daybound.co/behrad/30-min`, times in Europe/Berlin:
+
+| Date | Times offered | Why |
+|---|---|---|
+| 22.12 | 13 | Normal working day, meetings blocked |
+| 23.12 | 11 | Normal working day, meetings blocked |
+| 24.12 | 14 | No out-of-office in Google Calendar |
+| 25.12 | 0 | Friday, outside Monday–Thursday working hours |
+| 28.12–01.01 | 0 | Google out-of-office event "OOO", 28.12 00:00 to 02.01 00:00 |
+| 04.01 | 12 | Back to normal |
+
+- Production database: Behrad's calendar connection reads `behrad@bonanza.design`, which holds the out-of-office event. His working hours: Europe/London, Monday–Thursday 09:00–17:00, no date overrides.
+- Out-of-office already counts:
+  - Google: Daybound uses Google's free/busy query (`src/adapters/google/provider.ts`), which returns out-of-office events as busy. Proven by 28.12–01.01 above.
+  - Microsoft: `isBusyStatus` in `src/adapters/microsoft/provider.ts` treats everything except `free` and `workingElsewhere` as busy, so out-of-office (`oof`) and tentative block time.
+  - Events the host marks **Free** (Google all-day events default to Free) do not block time. The tab note must say this.
+- Behrad's Google calendar list (21.12.2026): subscribes to "Holidays in Germany", calendar time zone Europe/Berlin — but his Daybound working hours are Europe/London. Detection step 1 would pick Germany, step 2 the United Kingdom. This is open question 1.
+- Permissions today (`src/adapters/oauth.ts`): Google `calendar.freebusy`, `calendar.events`, `calendar.calendarlist.readonly`; Microsoft `offline_access`, `Calendars.ReadWrite`. The proposal needs nothing new.
+
+### Decisions
+
+Behrad, 21.12.2026, verbatim: "yes, close public holidays by country automatically. new pt. we should pull from their calendar which country and count public holidays. also in the calendar tab it needs to tell have an option for publich holidays inclusion, letting them now that we count in all your ooos. check what calendly does when it comes to calendar synchronization and features that we don't do right now"
+
+Recorded from that:
+1. Public holidays close the booking page automatically, by country.
+2. The country comes from the host's calendar.
+3. The Calendars tab gets a public-holiday option and tells the host out-of-office events count.
+
+### Open items (my assumptions, not decided)
+
+1. **Which country wins** when the calendar's holiday subscription and the working-hours time zone disagree (Behrad: Germany vs United Kingdom). Proposal: the subscribed holiday calendar first, shown on the tab so the host can fix it.
+2. **Regions:** ask for the region (e.g. Bavaria, Scotland) or use national holidays only. Proposal: national by default, region optional.
+3. **Default for existing hosts:** switch on for everyone, or only for new hosts. Proposal: on for everyone, since Behrad asked for "automatically".
+4. **Which days count:** only official `public` holidays, not observances such as Christmas Eve in Germany. Proposal: public only.
+5. **Booking page wording:** a holiday shows as a plain closed day, without naming the holiday. Proposal: plain closed day.
+6. **Per-holiday on/off** (Calendly has it): let a host keep working on one holiday. Proposal: yes, a list under the switch.
+7. **Which Calendly gaps join this part** (table below). Proposal: only gap 1 (calendar changes cancel or move the booking), because a meeting deleted in the calendar still being live in Daybound is wrong for the guest.
+
+### Calendly calendar sync — features Daybound lacks
+
+Source: 25 Calendly help articles, fetched 21.12.2026, in `dev-docs/evidence/pt13-DBA_Public_Holidays_And_Calendar_Sync/2026_12_21-Calendly_Calendar_Sync_Features.md`. Each "Daybound today" cell was checked in the code with grep on 21.12.2026.
+
+| # | Calendly does | Daybound today |
+|---|---|---|
+| 1 | Deleting or declining a booked meeting in Google or Outlook cancels it in Calendly; moving it in Google reschedules it | No. Daybound never listens for calendar changes (no Google watch channel, no Microsoft change subscription in `src/`). The booking stays live in Daybound |
+| 2 | "What's considered unavailable?" — host picks whether Tentative, Out of office, Working elsewhere block time (Outlook/Exchange) | Fixed rule: everything except Free and Working elsewhere blocks. No choice |
+| 3 | Free/busy rules — per event type, allow bookings over calendar events whose title matches a word (e.g. "Focus") | No |
+| 4 | Holidays — 10 countries, picked by hand, each holiday switchable on/off | No holidays (this part adds every country, detected automatically). Per-holiday on/off is open item 6 |
+| 5 | Troubleshoot view — shows why a time is not offered (busy event, calendar not reachable) | No |
+| 6 | Mutual availability — an invitee who is also a user sees their own calendar next to the host's free times | No |
+| 7 | Exchange 2013–2019 servers (on-premises) supported | No. Google and Microsoft 365/Outlook.com only (`CalendarProviderName` in `src/ports.ts`) |
+| 8 | Meeting limits per day, week or month | Per day only (`maxPerDay`) |
+
+Not gaps: Calendly also has no email alert when a calendar disconnects, no iCloud, and no stated sync speed. Daybound already shows a broken connection on the Calendars tab.
+
+## Progress
+
+### 2026-12-21 — Claude
+
+- **State:** proposed
+- **Changed:** scope written; live page, production database and Behrad's Google calendar checked; date-holidays tested and bundle-sized.
+- **Proof:** Evidence section above.
+- **Owner:** Behrad
+- **Blocker:** open item 1 (which country wins)
+- **Next:** Behrad answers the open items and picks Calendly gaps; then build in worktree `../daybound.co-worktrees/pt13-DBA_Public_Holidays_And_Calendar_Sync`.
+
+## Lessons
+
+None yet.

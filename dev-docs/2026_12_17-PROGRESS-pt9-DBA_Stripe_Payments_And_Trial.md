@@ -49,6 +49,7 @@ related_files:
   - dev-docs/2026_12_16-PROGRESS-pt6-DBA_Prelaunch_QA.md
   - dev-docs/2026_12_16-READY4QA-pt7-DBA_Homepage_Features.md
   - dev-docs/2026_12_17-PROGRESS-pt8-DBA_Passkey_Sign_In.md
+  - dev-docs/2026_12_21-SCOPE-pt13-DBA_Public_Holidays_And_Calendar_Sync.md
 claude_plans: []
 tags: [dev-docs, daybound, payments, stripe, trial, pricing]
 ---
