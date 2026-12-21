@@ -290,6 +290,11 @@ export interface LoginPageData {
    * old (the 15-minute rule): say why, and that they come straight back.
    */
   again?: boolean
+  /**
+   * The visitor came from "Start 14-day trial" (/signup) and is signed out:
+   * say what the email link does on the way to the trial (pt14).
+   */
+  trial?: boolean
 }
 
 /** Settings → Account after a "sign in again" detour (REAUTH_TARGETS.account). */
@@ -339,7 +344,13 @@ export function loginPage(d: LoginPageData): string {
       <a class="secondary" href="/login">Back to sign in</a>`)
   }
 
-  const heading = d.again
+  const heading = d.trial && !d.again
+    ? `<h1>Start your 14-day trial</h1>
+      <p data-trial>${d.signupsOpen
+        ? 'We&rsquo;ll email you a one-time link. It creates your account, or signs you in if you already have one.'
+        : 'New accounts are by invitation at the moment. If you have an account, we&rsquo;ll email you a one-time sign-in link.'
+      } Next you add a card. Nothing is charged for 14 days.</p>`
+    : d.again
     ? `<h1>Confirm it&rsquo;s you</h1>
       <p data-again>This step needs a sign-in from the last 15 minutes. Sign in again and you&rsquo;ll come straight back to finish.</p>`
     : `<h1>${d.signupsOpen ? 'Sign in or create an account' : 'Sign in'}</h1>

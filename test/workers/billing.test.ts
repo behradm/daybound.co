@@ -24,6 +24,7 @@ import type { Booking } from '../../src/core/domain/types.js'
 import type { StripeSubscription } from '../../src/adapters/stripe.js'
 import { createD1ContractStore } from '../../src/adapters/d1/contracts.js'
 import { FakeStripe } from './fake-stripe.js'
+import { redeemLink } from './redeem-link.js'
 import { hmacSha256Hex, parseEmailList, type BillingSettings } from '../../src/core/domain/billing.js'
 import { SESSION_ABSOLUTE_TTL_MS, SESSION_COOKIE_NAME, SESSION_TTL_MS } from '../../src/core/domain/auth-service.js'
 import { createFakeEmailSender, createFakeRateLimiter, fakeConfig } from '../../src/testing/fakes.js'
@@ -240,9 +241,63 @@ describe('the homepage and /signup with billing on', () => {
   it('/signup remembers the plan and goes to the plan page (sign-in first when needed)', async () => {
     const res = await get(on, '/signup?plan=yearly')
     expect(res.status).toBe(302)
-    expect(res.headers.get('location')).toBe('/dashboard/billing/plan?plan=yearly')
+    expect(res.headers.get('location')).toBe('/login?trial=1&plan=yearly')
     expect(res.headers.get('set-cookie')).toContain('daybound_plan=yearly')
     expect((await get(on, '/dashboard/billing/plan?plan=yearly')).headers.get('location')).toBe('/login')
+  })
+
+  it('signed out, the sign-in page speaks of the trial; signed in, it goes straight to the plan (pt14)', async () => {
+    const page = await (await get(on, '/login?trial=1&plan=yearly')).text()
+    expect(page).toContain('<h1>Start your 14-day trial</h1>')
+    expect(page).toContain('It creates your account, or signs you in if you already have one.')
+    expect(page).toContain('Next you add a card. Nothing is charged for 14 days.')
+    expect(page).not.toContain('<h1>Sign in')
+    // A plain /login is unchanged.
+    expect(await (await get(on, '/login')).text()).not.toContain('Start your 14-day trial')
+    const who = await as(NEWBIE.id)
+    const res = await get(on, '/login?trial=1&plan=yearly', who.cookie)
+    expect(res.headers.get('location')).toBe('/dashboard/billing/plan?plan=yearly')
+  })
+
+  it('with sign-ups closed the trial page stays honest', async () => {
+    const closedPorts = { ...onPorts, config: { ...onPorts.config, signupPolicy: { mode: 'closed' as const } } }
+    const closed = buildRouter(closedPorts, createSlotService(closedPorts))
+    const page = await (await get(closed, '/login?trial=1')).text()
+    expect(page).toContain('Start your 14-day trial')
+    expect(page).toContain('New accounts are by invitation at the moment.')
+    expect(page).not.toContain('It creates your account')
+  })
+
+  it('the whole trial path: button, email link, onboarding, and the chosen plan is still there (pt14)', async () => {
+    const address = 'trial-path@example.test'
+    // 1. "Start 14-day trial" (yearly) on the homepage.
+    const signup = await get(on, '/signup?plan=yearly')
+    const planCookie = (signup.headers.get('set-cookie') ?? '').split(';')[0]!
+    expect(planCookie).toBe('daybound_plan=yearly')
+    expect(signup.headers.get('location')).toBe('/login?trial=1&plan=yearly')
+    // 2. The trial sign-in page; the email link is asked for.
+    expect(await (await get(on, '/login?trial=1&plan=yearly', planCookie)).text()).toContain('Start your 14-day trial')
+    const sent = await post(on, '/login', { email: address, tz: 'Europe/Berlin' }, planCookie)
+    expect(await sent.text()).toContain('Check your inbox')
+    const mail = emails.sent.filter((m) => m.to === address).at(-1)!
+    const token = decodeURIComponent(/\/auth\/callback\?token=([^"\s<&]+)/.exec(mail.text ?? mail.html)![1]!)
+    // 3. The link creates the account and signs in; a new account goes to onboarding first.
+    const signedIn = await redeemLink(on, BASE, token)
+    expect(signedIn.status).toBe(302)
+    expect(signedIn.headers.get('location')).toBe('/dashboard/welcome')
+    const session = (signedIn.headers.getSetCookie?.() ?? [signedIn.headers.get('set-cookie') ?? ''])
+      .map((c) => c.split(';')[0]!)
+      .find((c) => c.startsWith(SESSION_COOKIE_NAME))!
+    expect(session).toBeTruthy()
+    const browser = `${session}; ${planCookie}`
+    // 4. Onboarding does not swallow the trial: with no plan yet, the plan page comes first ...
+    const welcome = await get(on, '/dashboard/welcome', browser)
+    expect(welcome.status).toBe(302)
+    expect(welcome.headers.get('location')).toBe('/dashboard/billing/plan')
+    // ... and it still has the yearly plan chosen on the homepage, from the cookie.
+    const plan = await get(on, '/dashboard/billing/plan', browser)
+    expect(plan.status).toBe(200)
+    expect(await plan.text()).toContain(`<section class="pu-card" data-preferred aria-labelledby="plan-yearly">`)
   })
 })
 

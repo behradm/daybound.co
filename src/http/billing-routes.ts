@@ -93,7 +93,10 @@ export function buildBillingPublicRoutes(ports: EnginePorts): Hono<{ Bindings: E
       // Remembered across the email sign-in, which always lands on /dashboard.
       c.header('set-cookie', `${PLAN_COOKIE}=${plan}; Path=/; SameSite=Lax; Max-Age=3600; HttpOnly${secure ? '; Secure' : ''}`)
     }
-    return c.redirect(`/dashboard/billing/plan${isBillingPeriod(plan) ? `?plan=${plan}` : ''}`, 302)
+    // Through the sign-in page in its trial form (pt14): a signed-out
+    // visitor sees "Start your 14-day trial", not a bare "Sign in"; a
+    // signed-in one is sent straight on to the plan page from there.
+    return c.redirect(`/login?trial=1${isBillingPeriod(plan) ? `&plan=${plan}` : ''}`, 302)
   })
 
   app.post('/webhooks/stripe', async (c) => {
