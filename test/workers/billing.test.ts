@@ -250,7 +250,7 @@ describe('the homepage and /signup with billing on', () => {
     const page = await (await get(on, '/login?trial=1&plan=yearly')).text()
     expect(page).toContain('<h1>Start your 14-day trial</h1>')
     expect(page).toContain('It creates your account, or signs you in if you already have one.')
-    expect(page).toContain('Next you add a card. Nothing is charged for 14 days.')
+    expect(page).toContain('Next you add a card. Your first plan starts with 14 days free; nothing is charged before they end.')
     expect(page).not.toContain('<h1>Sign in')
     // A plain /login is unchanged.
     expect(await (await get(on, '/login')).text()).not.toContain('Start your 14-day trial')
