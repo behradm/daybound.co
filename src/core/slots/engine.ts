@@ -119,7 +119,7 @@ export type DaySource =
  * so the two can never disagree:
  *   1. a date override replaces the whole day (including with none) — the
  *      host set those hours for that exact date on purpose;
- *   2. otherwise a public holiday (pt13) closes the day;
+ *   2. otherwise a public holiday (pt14) closes the day;
  *   3. otherwise the weekly hours for that weekday.
  */
 export function dayPlanner(availability: Availability): (date: string) => { windows: DayWindow[]; source: DaySource } {

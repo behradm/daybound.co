@@ -85,7 +85,7 @@ export function createHolidaySettingsRepository(session: D1DatabaseSession): Hol
     },
     async usersNeverChecked(limit) {
       // Hosts with a calendar connection whose calendar list was never
-      // looked at: every host that existed before pt13, once each.
+      // looked at: every host that existed before pt14, once each.
       const rows = await session
         .prepare(
           `SELECT DISTINCT cc.user_id AS user_id FROM calendar_connections cc

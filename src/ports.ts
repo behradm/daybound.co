@@ -197,7 +197,7 @@ export interface WebAuthnChallenge {
   createdAt: number
 }
 
-/** Public-holiday settings per host (migration 0031, pt13). Null = defaults. */
+/** Public-holiday settings per host (migration 0031, pt14). Null = defaults. */
 export interface HolidaySettingsRepository {
   forUser(userId: string): Promise<HolidaySettings | null>
   /** Only the hosts that have a row; a missing host means the defaults. */

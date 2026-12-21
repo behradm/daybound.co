@@ -1,5 +1,5 @@
 /**
- * pt13 end to end, on the real Workers runtime and real D1: public holidays
+ * pt14 end to end, on the real Workers runtime and real D1: public holidays
  * close the booking page, the Calendars page detects the country and saves
  * the host's choices, and "Why isn't this time offered?" explains a day.
  */
@@ -260,7 +260,7 @@ describe('the country is found without opening the Calendars page (Codex round 1
     expect(await offeredOn('2026-12-28')).toBe(0)
   })
 
-  it('the scheduled job looks once at every host who connected before pt13', async () => {
+  it('the scheduled job looks once at every host who connected before pt14', async () => {
     const OLD = 'usr_holiday_old'
     await db.batch([
       db.prepare('INSERT INTO users (id,email,name,tz,slug,created_at) VALUES (?,?,?,?,?,?)').bind(OLD, 'old@holiday.test', 'Old Host', TZ, 'holiday-old', NOW),

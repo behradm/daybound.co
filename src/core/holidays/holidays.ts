@@ -1,5 +1,5 @@
 /**
- * Public holidays by country (pt13).
+ * Public holidays by country (pt14).
  *
  * Pure apart from a per-isolate memo: no Cloudflare imports, no clock. The
  * holiday data is the date-holidays library, bundled — no outside service, so

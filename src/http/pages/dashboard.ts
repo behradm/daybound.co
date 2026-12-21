@@ -2245,7 +2245,7 @@ export interface ConnectionView {
 
 export interface ConnectionsPageData extends DashboardChrome {
   connections: ConnectionView[]
-  /** The "Public holidays" card (pt13, pages/holidays.ts), already rendered. */
+  /** The "Public holidays" card (pt14, pages/holidays.ts), already rendered. */
   holidaySection?: string
   /** Providers with credentials configured in this deployment. */
   availableProviders: CalendarProviderName[]

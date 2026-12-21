@@ -1,5 +1,5 @@
 /**
- * Finding a host's holiday country in their calendar list (pt13).
+ * Finding a host's holiday country in their calendar list (pt14).
  *
  * The booking page never lists calendars: it reads the country stored here.
  * This runs at the moments the calendar list can change or is already in
@@ -57,7 +57,7 @@ async function listAll(ports: EnginePorts, repos: Repositories, userId: string):
 /** Hosts checked per scheduled run: each costs one calendar-list call per connection. */
 export const DETECTION_BATCH = 20
 
-/** The one-time look for hosts that connected a calendar before pt13. */
+/** The one-time look for hosts that connected a calendar before pt14. */
 export async function backfillHolidayCountries(ports: EnginePorts): Promise<void> {
   const repos = ports.repositories({ consistency: 'bookmark' })
   for (const userId of await repos.holidays.usersNeverChecked(DETECTION_BATCH)) {

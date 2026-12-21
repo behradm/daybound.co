@@ -255,7 +255,7 @@ export interface Availability {
   weekly: WeeklySchedule
   overrides: DateOverride[]
   /**
-   * Public holidays that close this host's day (pt13), host-local dates.
+   * Public holidays that close this host's day (pt14), host-local dates.
    * Never stored with the schedule: attached when availability is read for
    * slots (engine.ts's `resolveSchedule`), from the host's holiday settings.
    * A date override on the same date wins — the host set those hours on

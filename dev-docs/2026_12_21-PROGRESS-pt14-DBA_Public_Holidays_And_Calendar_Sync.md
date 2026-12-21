@@ -4,10 +4,10 @@ date_edited: 2026-12-21T15:30
 last_session_id: 8e629006-76ee-4021-a78a-4be6a310520c
 status: PROGRESS
 series: daybound-booking-app
-part: 13
+part: 14
 lineage: ["DBA"]
 progress:
-  start_line: 148
+  start_line: 153
   start_heading: "## Progress"
   updated_by: Claude
   summary: >
@@ -48,12 +48,12 @@ related_files:
   - dev-docs/2026_12_17-PROGRESS-pt10-DBA_Sign_In.md
   - dev-docs/2026_12_17-PROGRESS-pt11-DBA_Booking_Studio.md
   - dev-docs/2026_12_17-PROGRESS-pt12-DBA_Polls.md
-  - dev-docs/evidence/pt13-DBA_Public_Holidays_And_Calendar_Sync/2026_12_21-Calendly_Calendar_Sync_Features.md
+  - dev-docs/evidence/pt14-DBA_Public_Holidays_And_Calendar_Sync/2026_12_21-Calendly_Calendar_Sync_Features.md
 claude_plans: []
 tags: [dev-docs, daybound, calendar, holidays, availability]
 ---
 
-# pt13: DBA_Public_Holidays_And_Calendar_Sync
+# pt14: DBA_Public_Holidays_And_Calendar_Sync
 
 > Daybound should close the booking page on public holidays without the host doing
 > anything. It finds the host's country from their calendar, and the Calendars tab
@@ -135,7 +135,7 @@ Behrad, 21.12.2026, verbatim: "add this: Calendly does: A view that explains why
 
 ### Calendly calendar sync — features Daybound lacks
 
-Source: 25 Calendly help articles, fetched 21.12.2026, in `dev-docs/evidence/pt13-DBA_Public_Holidays_And_Calendar_Sync/2026_12_21-Calendly_Calendar_Sync_Features.md`. Each "Daybound today" cell was checked in the code with grep on 21.12.2026.
+Source: 25 Calendly help articles, fetched 21.12.2026, in `dev-docs/evidence/pt14-DBA_Public_Holidays_And_Calendar_Sync/2026_12_21-Calendly_Calendar_Sync_Features.md`. Each "Daybound today" cell was checked in the code with grep on 21.12.2026.
 
 | # | Calendly does | Daybound today |
 |---|---|---|
@@ -152,6 +152,16 @@ Not gaps: Calendly also has no email alert when a calendar disconnects, no iClou
 
 ## Progress
 
+### 2026-12-21 — Claude (Codex review)
+
+- **State:** tested
+- **Changed:** Codex round 1 FAIL (3 major: keep-open lost on off/on, country only found on a tab visit, Qatar mapped to Bahrain) → fixed in 6870d9d → Codex round 2 verbatim "VERDICT: PASS". Part renumbered pt13 → pt14 because Jarek's `feat/pt13-DBA_App_UX_Fixes` (doc dated 18.12.2026) already holds pt13; migration is 0031 because his branch has 0029 and 0030.
+- **Proof:** /private/tmp/claude-501/s/013731682987/scratchpad/codex-pt13/review1.md, review2.md; typecheck clean, 1,763 tests pass.
+- **Note from Codex (not a fail):** a failed first calendar-country read is marked checked and not retried by the background job; the Calendars page visit and any calendar save still re-detect.
+- **Owner:** Claude
+- **Blocker:** staging has no Google sign-in keys, so a calendar cannot be connected there; staging tests the holiday rule from the London time zone only.
+- **Next:** push, deploy to staging, Behrad tests; then merge Jarek's branch.
+
 ### 2026-12-21 — Claude
 
 - **State:** proposed
@@ -159,12 +169,12 @@ Not gaps: Calendly also has no email alert when a calendar disconnects, no iClou
 - **Proof:** Evidence section above.
 - **Owner:** Behrad
 - **Blocker:** open item 1 (which country wins)
-- **Next:** Behrad answers the open items and picks Calendly gaps; then build in worktree `../daybound.co-worktrees/pt13-DBA_Public_Holidays_And_Calendar_Sync`.
+- **Next:** Behrad answers the open items and picks Calendly gaps; then build in worktree `../daybound.co-worktrees/pt14-DBA_Public_Holidays_And_Calendar_Sync`.
 
 ### 2026-12-21 — Claude (build)
 
 - **State:** built, local only (not pushed, not deployed)
-- **Changed:** commit `e404694` on `feat/pt13-DBA_Public_Holidays_And_Calendar_Sync`.
+- **Changed:** commit `e404694` on `feat/pt14-DBA_Public_Holidays_And_Calendar_Sync`.
   - Public holidays (date-holidays 4.0.1, type `public` only) close a host's dates in the time zone of their working hours. Attached in `resolveSchedule` (src/engine.ts), so the booking page, teams and round-robin, polls, REST, MCP and the booking-time re-check all use it.
   - Migration `0031_holiday_settings.sql` (numbered after Jarek's 0029/0030, no dependency on them): on by default, country, optional region, per-holiday keep-open, detected country. No row means the defaults, so existing hosts are on without a backfill.
   - Country: chosen → followed Google holiday calendar (calendar list already read on the Calendars page; tested id map) → working-hours time zone → none. The card says "Detected from …".
@@ -179,7 +189,7 @@ Not gaps: Calendly also has no email alert when a calendar disconnects, no iClou
   5. A calendar that cannot be read shows as a warning for the whole day.
 - **Proof:** root `npm run typecheck` clean, `npm test` 90 files / 1,755 tests pass (new: 22 core, 17 Workers); cli typecheck clean, 43 tests pass, build OK; `npm run migrate:local` applied 0031. Worker bundle 2,400 → 2,638 KB gzip.
 - **Owner:** Behrad
-- **Next:** Codex review, then merge Jarek's `feat/pt13-DBA_App_UX_Fixes`, then staging.
+- **Next:** (superseded below) merge Jarek's `feat/pt13-DBA_App_UX_Fixes`, then staging.
 
 ### 2026-12-21 — Claude (Codex round 1 fixes)
 

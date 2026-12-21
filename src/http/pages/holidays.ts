@@ -1,5 +1,5 @@
 /**
- * pt13 pages: the "Public holidays" card on the Calendars page, and the
+ * pt14 pages: the "Public holidays" card on the Calendars page, and the
  * "Why isn't this time offered?" page.
  *
  * Self-contained on purpose: the Calendars page only gains one slot for the

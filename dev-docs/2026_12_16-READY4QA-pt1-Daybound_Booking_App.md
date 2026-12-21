@@ -49,7 +49,7 @@ related_files:
   - dev-docs/2026_12_16-READY4QA-pt2-DBA_Looks_And_Embeds.md
   - /Users/abm/CascadeProjects/claude_brain/dev-docs/evidence/what_to_build/README.md
   - dev-docs/2026_12_17-SCOPE-pt9-DBA_Stripe_Payments_And_Trial.md
-  - dev-docs/2026_12_21-PROGRESS-pt13-DBA_Public_Holidays_And_Calendar_Sync.md
+  - dev-docs/2026_12_21-PROGRESS-pt14-DBA_Public_Holidays_And_Calendar_Sync.md
 claude_plans:
   - ~/.claude/plans/daybound-pt1-build-review.md
 tags: [dev-docs, booking, calendly-alternative, punctual, christmas-2026]

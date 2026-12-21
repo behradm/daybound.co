@@ -744,7 +744,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       provider,
       { ...tokens, accountEmail: emailFromIdToken(tokens.idToken, provider) ?? '' },
     )
-    // pt13: a newly connected account may follow a holiday calendar.
+    // pt14: a newly connected account may follow a holiday calendar.
     await detectHolidayCountry(ports, repos, auth.user.id)
     await repos.sessions.touch(auth.session.idHash, auth.session.expiresAt, repos.bookmark())
     return c.redirect('/dashboard/connections?connected=1', 302)
@@ -2505,7 +2505,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       views.push({ connection, calendars, ...(problem ? { problem } : {}) })
       lists.push(failed ? null : calendars)
     }
-    // pt13: the lists are in hand, so the stored holiday country is refreshed.
+    // pt14: the lists are in hand, so the stored holiday country is refreshed.
     await detectHolidayCountry(ports, c.get('repos'), user.id, lists)
     const holidaySection = await holidaySectionFor(ports, c.get('repos'), user, c.get('csrf'), c.req.query('holidays') === 'saved')
 
@@ -2554,7 +2554,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const existing = await ownedConnection(c)
     if (!existing) return notFound(c)
     await c.get('repos').connections.delete(existing.id)
-    // pt13: the holiday calendar may have been in the account just removed.
+    // pt14: the holiday calendar may have been in the account just removed.
     await detectHolidayCountry(ports, c.get('repos'), c.get('user').id)
     await advanceBookmark(c)
     return c.redirect('/dashboard/connections', 302)

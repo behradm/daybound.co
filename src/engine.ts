@@ -100,7 +100,7 @@ function failed(err: unknown): 'failed' {
 }
 
 /**
- * Attach the host's public holidays (pt13) to the schedule the slot engine
+ * Attach the host's public holidays (pt14) to the schedule the slot engine
  * reads. Here, and only here, because both the listing and the commit-time
  * re-check resolve availability through `resolveSchedule` — a holiday can
  * never be hidden from the page yet still bookable through the API, or the
@@ -241,7 +241,7 @@ export interface HostDayExplanation {
 }
 
 /**
- * "Why isn't this time offered?" (pt13) for the signed-in host on one date of
+ * "Why isn't this time offered?" (pt14) for the signed-in host on one date of
  * one event type they host. Reads exactly what the booking page reads (same
  * assembly, same busy range rule, same cache) and explains with the engine's
  * own per-candidate checks (`explainDay`).

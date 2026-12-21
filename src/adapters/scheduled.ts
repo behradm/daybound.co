@@ -23,7 +23,7 @@ export async function runScheduledTasks(ports: EnginePorts, now: number): Promis
     ['prune-locks', pruneLocks(ports, now)],
     ['reminders', sendReminders(ports, now)],
     ['digests', sendDigests(ports, now)],
-    // pt13: the holiday country of hosts who connected a calendar before it.
+    // pt14: the holiday country of hosts who connected a calendar before it.
     ['holiday-countries', backfillHolidayCountries(ports)],
   ]
   if (ports.config.telemetryEnabled) tasks.push(['telemetry', sendTelemetry(ports, now)])
