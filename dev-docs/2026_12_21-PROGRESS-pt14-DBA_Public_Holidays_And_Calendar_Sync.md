@@ -7,7 +7,7 @@ series: daybound-booking-app
 part: 14
 lineage: ["DBA"]
 progress:
-  start_line: 153
+  start_line: 158
   start_heading: "## Progress"
   updated_by: Claude
   summary: >
@@ -156,6 +156,15 @@ Source: 25 Calendly help articles, fetched 21.12.2026, in `dev-docs/evidence/pt1
 Not gaps: Calendly also has no email alert when a calendar disconnects, no iCloud, and no stated sync speed. Daybound already shows a broken connection on the Calendars tab.
 
 ## Progress
+
+### 2026-12-21 — Claude (merge review + staging)
+
+- **State:** deployed (staging)
+- **Changed:** Codex round 3 (merge with Jarek + trial sign-in) FAIL, 1 major: the signed-out trial page promised 14 free days to returning subscribers → fixed in 5b4e748. Behrad's new-account order built in 1aefb67. Codex round 4 verbatim "VERDICT: PASS". Staging: migrations 0029, 0030 applied (0031 earlier); worker version 548309ff, 2,666 KB compressed.
+- **Proof:** scratchpad codex-pt13/review3.md, review4.md; 1,936 tests pass; staging /signup → /login?trial=1 shows "Start your 14-day trial"; /, /login, /behrad 200; dashboard routes redirect to sign-in when signed out.
+- **Owner:** Behrad
+- **Blocker:** none
+- **Next:** Behrad tests the new-account path on staging with a fresh address; then merge to main and deploy production on his go.
 
 ### 2026-12-21 — Claude (Codex review)
 
