@@ -52,3 +52,18 @@ for (const button of document.querySelectorAll('.db-copy')) {
     }
   })
 }
+
+// Some hosts use UTC or schedule without a connected calendar. Hiding
+// suggestions here doesn't change any settings or affect a different host.
+const hideSetup = document.querySelector('.db-hide-setup')
+if (hideSetup) {
+  const panel = hideSetup.closest('.db-setup')
+  const key = 'daybound.setup.hidden.' + hideSetup.dataset.host
+  try { panel.hidden = localStorage.getItem(key) === '1' } catch { /* Storage is optional. */ }
+  hideSetup.hidden = false
+  hideSetup.addEventListener('click', () => {
+    panel.hidden = true
+    document.querySelector('.db-views [aria-current]').focus({ preventScroll: true })
+    try { localStorage.setItem(key, '1') } catch { /* This page only. */ }
+  })
+}

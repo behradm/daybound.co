@@ -1054,8 +1054,11 @@ describe('public business cards', () => {
     })
     expect(result.status).toBe(200)
     const settings = await result.text()
-    expect(settings).toContain('name="profile_card" value="minimal" checked')
-    expect(settings).toContain('name="avatar_shape" value="portrait" checked')
+    expect(settings).toContain('href="/dashboard/personalise#profile"')
+    expect(settings).not.toContain('name="profile_card"')
+    const editor = await (await get('/dashboard/personalise', { cookie })).text()
+    expect(editor).toContain('name="profile_card" value="minimal" checked')
+    expect(editor).toContain('name="avatar_shape" value="portrait" checked')
     expect(settings).toContain('data-card="minimal" data-shape="portrait"')
     const bio = '<p class="db-bio">Research &amp; design.\n&lt;/p&gt;&lt;script&gt;bad()&lt;/script&gt;</p>'
     expect(settings).toContain(bio)

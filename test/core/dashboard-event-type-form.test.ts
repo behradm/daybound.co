@@ -499,12 +499,32 @@ describe('dashboardHome — event type cards', () => {
     expect(html).not.toContain('href="/dashboard/embed"')
   })
 
-  it('puts the date under the title, and New event type beside the booking link rather than in the box', () => {
-    const html = dashboardHome(home)
-    const hello = html.slice(html.indexOf('<div class="db-hello">'), html.indexOf('<div class="db-columns">'))
-    expect(hello.indexOf('<h1>')).toBeLessThan(hello.indexOf('<span class="db-zone"'))
-    expect(hello).toMatch(/<div class="db-profile">[^]*data-copy="https:\/\/punctual.test\/grace"[^]*<a class="pu-btn db-add" href="\/dashboard\/event-types\/new">/)
-    expect(html.match(/db-add/g)).toHaveLength(1)
+  it('keeps remaining steps after onboarding creates an event, with a way to hide setup', () => {
+    const html = dashboardHome({ ...home, defaultSchedule: schedule('s', user.id, 'Work', true) })
+    expect(html).toContain('3 of 4 complete')
+    expect(html).toContain('class="db-hide-setup"')
+    expect(html).toContain('href="/dashboard/personalise#look"')
+    expect(html).toContain('id="events-h"')
+    expect(html).toContain('id="bookings-h"')
+    expect(html.indexOf('Check your hours')).toBeLessThan(html.indexOf('Event type created'))
+    expect(html).toContain('href="#events-h">Event type created</a>')
+    expect(html.match(/href="\/dashboard\/event-types\/new"/g)).toHaveLength(1)
+  })
+
+  it('removes setup when all applicable steps are complete, keeping the booking link and event actions', () => {
+    const defaultSchedule = { ...schedule('s', user.id, 'Work', true), timezone: 'Europe/London' }
+    for (const hasCalendarConnection of [true, false]) {
+      const html = dashboardHome({ ...home, defaultSchedule, hasCalendarConnection, canConnectCalendar: hasCalendarConnection })
+      expect(html).not.toContain('Get set up')
+      expect(html).not.toContain('db-hide-setup')
+      expect(html.indexOf('<h1>')).toBeLessThan(html.indexOf('<span class="db-zone"'))
+      expect(html).toContain('href="/dashboard/personalise#look"')
+      const bookings = html.slice(html.indexOf('id="bookings"'), html.indexOf('id="events-h"'))
+      expect(bookings).toContain('data-copy="https://punctual.test/grace"')
+      expect(bookings).toContain('Share your link')
+      expect(html.match(/href="\/dashboard\/event-types\/new"/g)).toHaveLength(1)
+      expect(html.indexOf('New event type')).toBeGreaterThan(html.indexOf('id="events-h"'))
+    }
   })
 
   it('tags each meeting with its length, place, team and bookings in the period', () => {

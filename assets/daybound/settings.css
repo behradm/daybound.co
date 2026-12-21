@@ -28,106 +28,48 @@
 .db-settings .pu-btn { max-width: 100%; white-space: normal }
 .db-settings .pu-grid > *, .db-settings fieldset, .db-settings input { min-width: 0 }
 .db-settings summary { cursor: pointer; font-weight: 530; letter-spacing: -.025em }
-.db-control > summary, #booking-link > summary, #notifications .pu-channel-add > summary {
+.db-control > summary, #notifications .pu-channel-add > summary {
   display: flex; justify-content: space-between; align-items: center; gap: 10px; list-style: none;
 }
-.db-control > summary::-webkit-details-marker, #booking-link > summary::-webkit-details-marker, #notifications .pu-channel-add > summary::-webkit-details-marker { display: none }
+.db-control > summary::-webkit-details-marker, #notifications .pu-channel-add > summary::-webkit-details-marker { display: none }
 .db-settings summary svg { color: var(--pu-text-secondary); transition: transform .18s }
 .db-settings details[open] > summary svg { transform: rotate(90deg) }
 
-/* Personal details and the shareable address */
-.db-profile-layout, .db-design {
-  display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(285px, 1fr);
-  gap: clamp(16px, 2.6cqi, 26px); align-items: start;
+/* The public profile is edited in Personalise. Show the real card beside its sharing controls. */
+.db-identity {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); align-items: center;
+  gap: clamp(24px, 5cqi, 70px); background: var(--box); border-radius: 26px; padding: clamp(18px, 3cqi, 40px);
 }
-.db-photo, .db-photo-actions, .db-address, .db-view-link, .db-digest, .db-sessions {
+.db-card-preview {
+  background: var(--pu-paper); padding: clamp(18px, 2cqi, 24px);
+  border-radius: 18px; box-shadow: var(--pu-shadow-sm), 0 0 0 1px var(--box-line);
+}
+.db-profile-links { padding-right: 2cqi }
+.db-profile-links h2 { font-size: clamp(1.375rem, 3cqi, 2rem); letter-spacing: -.05em }
+.db-address, .db-profile-actions, .db-view-link, .db-digest, .db-sessions {
   display: flex; align-items: center; gap: 14px;
 }
-.db-photo { margin-block: 26px; gap: 20px }
-.db-photo-actions { flex-wrap: wrap; gap: 6px 12px }
-.db-photo-actions .pu-btn { font-size: .875rem; margin: 0; padding: 8px 15px }
-.db-photo .pu-muted { font-size: .75rem; margin: 6px 0 0 }
-.db-profile-fields {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 16px;
-}
-.db-profile-fields label { margin-top: 0 }
-.db-profile-fields > div:last-child { grid-column: 1 / -1; margin-top: 4px }
-#profile .db-identity { padding: 0; overflow: hidden; margin: 0 }
-#profile .db-identity { position: sticky; top: calc(var(--settings-top) + 72px) }
-.db-card-preview .db-cover { width: auto; display: block }
-.db-card-preview .db-print { width: 100%; height: 100% }
-.db-card-preview { background: var(--pu-paper); padding: 18px 18px 24px; border-bottom: 1px solid var(--pu-line) }
-.db-business-card { padding-inline: clamp(18px, 2.5cqi, 26px) }
-.db-profile-submit { display: flex; align-items: center; gap: 20px; flex-wrap: wrap }
-.db-jump { display: none; font-size: .875rem }
-.db-description, .db-choices { grid-column: 1 / -1 }
-.db-count { display: block; margin-top: 6px; text-align: right; font-size: .75rem; color: var(--pu-text-secondary); font-variant-numeric: tabular-nums }
-.db-choices { margin: 0; padding: 0; border: 0; container-type: inline-size }
-.db-choices legend { padding: 0; font-size: .875rem; font-weight: 520; letter-spacing: -.025em }
-.db-choices > div { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: clamp(6px,1.7cqw,14px); margin-top: 10px }
-.db-choices label { display: grid; gap: 7px; cursor: pointer; font-size: clamp(11px,3cqw,13px); text-align: center; color: var(--pu-text-secondary) }
-.db-choice {
-  display: grid; place-items: center; height: clamp(48px, 13.5cqw, 70px); background: var(--pu-paper-dim);
-  border: 1px solid transparent; position: relative; border-radius: 10px; transition: background .2s, border-color .2s;
-}
-.db-choices label:hover .db-choice { border-color: var(--pu-line) }
-.db-choices label:has(:checked) { color: var(--pu-text-primary) }
-.db-choices input:checked + .db-choice { background: var(--pu-surface-raised); border-color: currentColor; box-shadow: inset 0 0 0 .55px }
-.db-choices input:focus-visible + .db-choice { outline: 3px solid var(--pu-border-focus); outline-offset: 3px }
-.db-choice b, .db-choice i:first-child { background: url(./ribbon.svg) 56% center / cover }
-.db-choice b { width: 28px; height: 28px }
-.db-choice-circle b { border-radius: 50% }
-.db-choice-rounded b { border-radius: 7px }
-.db-choice-arch b { border-radius: 16px 16px 2px 2px; height: 33px }
-.db-choice-portrait b { border-radius: 3px; height: 36px }
-.db-choice i { position: absolute; background: currentColor; border-radius: 3px; left: 16%; width: 50%; height: 5%; top: 73% }
-.db-choice i:first-child { top: 19%; width: 68%; height: 33% }
-.db-choice i:nth-child(2) { border-radius: 50%; width: 17%; height: auto; aspect-ratio: 1; top: 41%; left: 22%; box-shadow: 0 0 0 1px var(--pu-paper) }
-.db-choice-folio i:first-child { height: 38%; border-radius: 0 }
-.db-choice-folio i:nth-child(2) { top: 62%; left: 16% }
-.db-choice-folio i:last-child { left: 40%; top: 69%; width: 42% }
-.db-choice-editorial i:first-child { height: 6%; top: 22% }
-.db-choice-editorial i:nth-child(2) { left: 16%; top: 59% }
-.db-choice-editorial i:last-child { top: 37%; height: 10%; width: 63% }
-.db-choice-portrait i:first-child { width: 34%; aspect-ratio: 1; height: auto; left: 33%; border-radius: 50% }
-.db-choice-portrait i:nth-child(2) { display:none }
-.db-choice-portrait i:last-child { left: 25% }
-.db-choice-minimal i:first-child { top: 36%; width: 22%; height: auto; aspect-ratio: 1; border-radius: 50% }
-.db-choice-minimal i:nth-child(2), .db-choice-minimal i:last-child { top: 41%; left: 45%; width: 39%; height: 5%; border-radius: 3px; box-shadow: none }
-.db-choice-minimal i:last-child { top: 54%; width: 27%; opacity: .46 }
-@container (max-width: 325px) {
-  .db-choices > div { grid-template-columns: repeat(3, minmax(0,1fr)) }
-  .db-choice { height: 22cqw }
-}
-@container (max-width: 675px) {
-  /* Deep links from Personalise land below the pinned phone preview. */
-  @media (min-height: 581px) {
-    .db-design .db-control:target { scroll-margin-top: calc(26svh + 230px) }
-  }
-  #profile .db-identity { position: static; scroll-margin-block-start: 136px }
-  .db-jump { display: inline }
-}
 .db-address {
-  margin-top: 20px; padding: 6px 7px 6px 14px; justify-content: space-between; gap: 4px;
-  font-size: .875rem; letter-spacing: -.015em; border-radius: 12px; background: var(--side); text-align: left;
+  margin: 18px 0 8px; padding: 8px 10px 8px 16px; justify-content: space-between;
+  font-size: .9375rem; border-radius: 14px; background: var(--pu-paper); border: 1px solid var(--box-line);
 }
-.db-address .db-copy { flex: none; justify-content: center; width: 35px; padding: 0; background: var(--pu-paper) }
-.db-address .db-copy:hover { border-color: var(--pu-text-secondary) }
-.db-address .db-copy span { position: absolute; clip-path: inset(50%); width: 1px; min-width: 0; height: 1px; overflow: hidden }
-.db-view-link { margin: 16px 0 22px; justify-content: center; gap: 5px; font-size: .875rem }
-.db-view-link a { font-weight: 500; text-decoration: none }
-.db-view-link a:hover { text-decoration: underline }
-#booking-link { text-align: left; border-top: 1px solid var(--pu-line); font-size: .875rem }
-#booking-link > summary { padding: 17px 0 }
-#booking-link .pu-muted { margin: 5px 0 14px; font-size: .75rem }
-#booking-link form { margin-bottom: 22px }
+.db-address > span { user-select: all }
+.db-address .db-copy { flex: none }
+.db-change-link, .db-view-link { font-size: .875rem; font-weight: 500; text-decoration: none }
+.db-change-link { color: var(--pu-text-secondary) }
+.db-profile-actions { flex-wrap: wrap; gap: 12px 22px; margin-top: 30px }
+.db-view-link { gap: 5px; color: var(--pu-text-primary); min-height: 42px }
+.db-profile-links :is(.db-change-link, .db-view-link):hover { text-decoration: underline }
 
 /* Appearance */
-.db-design { grid-template-columns: minmax(305px, 39%) minmax(0, 1fr) }
+.db-design {
+  display: grid; grid-template-columns: minmax(305px, 39%) minmax(0, 1fr);
+  gap: clamp(16px, 2.6cqi, 26px); align-items: start;
+}
 .db-controls { border: 1px solid var(--pu-line); border-radius: var(--pu-radius-lg); background: var(--pu-surface-raised) }
 .db-control + .db-control { border-top: 1px solid var(--pu-line) }
 .db-control > summary { padding: 12px 20px; font-size: 1rem }
-.db-control > summary:hover, #booking-link > summary:hover { color: var(--pu-text-secondary) }
+.db-control > summary:hover { color: var(--pu-text-secondary) }
 .db-control > div { padding: 0 18px 16px }
 .db-control > div > :first-child, .db-control .pu-grid label, .db-control .pu-file-btn { margin-top: 0 !important }
 .db-control > div > p.pu-look-h + .pu-muted { margin-top: 0 !important }
@@ -170,23 +112,27 @@
   .db-settings .db-tabs { margin-bottom: 20px }
 }
 @media (max-width: 900px) { .db-settings { --settings-top: 67px } }
-@container (max-width: 790px) {
-  .db-profile-fields { grid-template-columns: minmax(0, 1fr) }
-}
 @container (max-width: 675px) {
-  .db-profile-layout, .db-design { grid-template-columns: minmax(0, 1fr) }
+  /* Deep links from Personalise land below the pinned phone preview. */
+  @media (min-height: 581px) {
+    .db-design .db-control:target { scroll-margin-top: calc(26svh + 230px) }
+  }
+  .db-identity, .db-design { grid-template-columns: minmax(0, 1fr) }
+  .db-profile-links { padding-right: 0 }
+  .db-profile-actions { margin-top: 18px }
   .db-preview { position: static; grid-row: 1 }
   .db-preview .pu-look-frame { height: clamp(210px, 62cqi, 320px) }
   .db-preview .pu-muted { display: none }
   .db-preview-head .pu-look-h { font-size: .875rem }
-  .db-profile-fields { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .db-tabs { justify-content: space-between; gap: 4px }
   .db-tabs svg { display: none }
 }
 @container (max-width: 460px) {
-  .db-profile-fields { grid-template-columns: minmax(0, 1fr); gap: 13px }
   .db-tabs a { font-size: clamp(.75rem, 3.78cqi, .9rem); padding-block: 10px }
-  .db-photo { margin-block: 20px; gap: 14px }
+  .db-address .db-copy { width: 36px; justify-content: center; padding: 0 }
+  .db-address .db-copy span { position: absolute; clip-path: inset(50%); width: 1px; min-width: 0; height: 1px; overflow: hidden }
+  .db-profile-actions { flex-direction: column; align-items: stretch; gap: 4px }
+  .db-view-link { justify-content: center }
   .db-control > div { padding-inline: 14px }
   .db-control > summary { padding: 14px }
   .db-settings .pu-muted { font-size: .875rem }

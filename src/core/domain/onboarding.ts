@@ -41,7 +41,7 @@ type WelcomeLookPatch = Pick<
 export interface WelcomeLookInput {
   accent?: string | null
   scheme?: string | null
-  /** A ready-made look's id; "" removes it. */
+  /** Artwork or library ID, "" to clear, or "upload" in Personalise. */
   preset?: string | null
   /** The colour the ready-made look's artwork is redrawn in; "" keeps its own colours. */
   tint?: string | null
@@ -58,6 +58,9 @@ export const WELCOME_DESCRIPTION = 'Pick a time that works for you, and you’ll
 
 /** The ready-made looks onboarding offers as backgrounds, light ones first. Each takes the brand's colour. */
 export const WELCOME_BACKDROPS = ['sweep', 'dune', 'fold', 'ribbon', 'sunrise', 'bloom', 'aurora', 'midnight', 'eclipse', 'canyon'] as const
+
+/** A small selection at signup. Personalise has the complete library. */
+export const WELCOME_MEDIA = ['photo-01', 'photo-07', 'video-02', 'video-04'] as const
 
 /** The tint for a brand whose site shows no colour with a hue: its artwork in greys. */
 export const NEUTRAL_TINT = '#8a8a8a'
@@ -81,16 +84,17 @@ export function brandLook(brand: Pick<Brand, 'accent' | 'scheme' | 'font' | 'cor
   }
 }
 
-export function welcomeLookChanges(
+function lookChanges(
   input: WelcomeLookInput,
   current: LookFields,
+  page: 'welcome' | 'personalise',
 ): { patch: WelcomeLookPatch; errors: Record<string, string> } {
   const patch: WelcomeLookPatch = {}
   const errors: Record<string, string> = {}
   const given = (value: string | null | undefined): value is string => value !== undefined && value !== null
 
   if (given(input.accent)) {
-    const colours = lookColorsFromForm({ accent: input.accent }, current)
+    const colours = lookColorsFromForm(page === 'personalise' && input.accent === '' ? { remove: 'accent' } : { accent: input.accent }, current)
     if (colours.ok) Object.assign(patch, colours.patch)
     else errors['accent'] = colours.errors.accent ?? LOOK_COLOR_ERROR
   }
@@ -101,14 +105,27 @@ export function welcomeLookChanges(
     if (choice.ok) patch[key] = choice.value
     else errors[field] = choice.error
   }
-  if (given(input.preset)) {
-    const preset = input.preset.trim()
-    if (preset === '') Object.assign(patch, { bookingPreset: null, bookingTint: null })
-    // The artwork shows only on a page without a colour of its own.
-    else if (lookPreset(preset)) Object.assign(patch, { bookingPreset: preset, bookingBackground: null })
-    else errors['preset'] = LOOK_PRESET_ERROR
+  const preset = input.preset?.trim()
+  if (preset !== undefined) {
+    const media = lookMedia(preset)
+    const personal = page === 'personalise'
+    const uploaded = THUMB_KEY_PATTERN.test(current.bookingBackgroundImageKey ?? '') || VIDEO_KEY_PATTERN.test(current.bookingVideoKey ?? '')
+    // An account revisiting signup can keep its own saved library choice.
+    // Library images mask both uploaded layers, preserving the original files.
+    if (media && (personal || media.id === current.bookingMedia || WELCOME_MEDIA.some(id => id === media.id))) {
+      patch.bookingMedia = media.id
+    } else if (personal && uploaded && preset === 'upload') {
+      patch.bookingMedia = null
+    } else if (personal && uploaded && (preset === '' || lookPreset(preset))) {
+      errors['preset'] = 'Remove the uploaded background in Settings first.'
+    } else if (preset === '' || lookPreset(preset)) {
+      if (current.bookingMedia) patch.bookingMedia = null
+      if (preset === '') Object.assign(patch, { bookingPreset: null, bookingTint: null })
+      // Artwork shows only on a page without a colour of its own.
+      else Object.assign(patch, { bookingPreset: preset, bookingBackground: null })
+    } else errors['preset'] = LOOK_PRESET_ERROR
   }
-  if (given(input.tint) && patch.bookingPreset !== null) {
+  if (given(input.tint) && !patch.bookingMedia && preset !== 'upload' && patch.bookingPreset !== null) {
     const tint = input.tint.trim()
     if (tint === '') patch.bookingTint = null
     else if (parseHexColor(tint)) patch.bookingTint = parseHexColor(tint)
@@ -123,39 +140,21 @@ export function welcomeLookChanges(
   return { patch, errors }
 }
 
-/**
- * Personalise offers artwork, the local library and any existing upload as a
- * single background choice. Library items mask both uploaded layers, leaving
- * the originals available. Artwork cannot mask an upload, so only Settings'
- * explicit removal controls can make that switch.
- */
+export function welcomeLookChanges(input: WelcomeLookInput, current: LookFields) {
+  return lookChanges(input, current, 'welcome')
+}
+
 export function personaliseLookChanges(input: WelcomeLookInput, current: LookFields) {
-  const id = input.preset?.trim()
-  if (id === undefined) return welcomeLookChanges(input, current)
-  const media = lookMedia(id)
-  const uploaded = THUMB_KEY_PATTERN.test(current.bookingBackgroundImageKey ?? '') || VIDEO_KEY_PATTERN.test(current.bookingVideoKey ?? '')
-  if (media || (uploaded && id === 'upload')) {
-    const result = welcomeLookChanges({ ...input, preset: null, tint: null }, current)
-    result.patch.bookingMedia = media?.id ?? null
-    return result
-  }
-  if (uploaded && (id === '' || lookPreset(id))) {
-    const result = welcomeLookChanges({ ...input, preset: null, tint: null }, current)
-    result.errors['preset'] = 'Remove the uploaded background in Settings first.'
-    return result
-  }
-  const result = welcomeLookChanges(input, current)
-  if (!result.errors['preset']) result.patch.bookingMedia = null
-  return result
+  return lookChanges(input, current, 'personalise')
 }
 
 /** Where the booking page goes on the host's website — the embed styles onboarding offers, and a plain link. */
 /** `title` is the choice as offered; `name` is what its code is called afterwards. */
 export const WELCOME_PLACEMENTS = [
+  { id: 'link', name: 'Link', title: 'Just a link to share' },
   { id: 'badge', name: 'Floating button', title: 'Floating button in the corner' },
   { id: 'button', name: 'Pop-up button', title: 'Button that opens a pop-up' },
   { id: 'inline', name: 'Inline calendar', title: 'Calendar right on your page' },
-  { id: 'link', name: 'Link', title: 'Just a link to share' },
 ] as const
 
 export type WelcomePlacement = (typeof WELCOME_PLACEMENTS)[number]['id']

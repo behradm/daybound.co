@@ -60,8 +60,11 @@ import { STANDARD_ACCENT, chooseImage, colourControls, drawBackdrops, editorPopo
   // ---- steps ----
   form.noValidate = true
   const csrf = field('csrf').value
+  // No dead step when this installation cannot connect a calendar.
+  form.querySelector('.ob-step[data-unavailable]')?.remove()
   const steps = all('.ob-step', form)
   const bars = all('.ob-progress i', form)
+  for (const extra of bars.splice(steps.length)) extra.remove()
   const url = field('company_url')
   const company = field('company')
   const PLACE = steps.length - 1
@@ -72,7 +75,7 @@ import { STANDARD_ACCENT, chooseImage, colourControls, drawBackdrops, editorPopo
     current = index
     steps.forEach((step, n) => step.classList.toggle('on', n === index))
     bars.forEach((bar, n) => bar.classList.toggle('on', n <= index))
-    // The last step is about the website, so the preview shows it there, and only there.
+    // Only the sharing step needs the website preview.
     switcher.querySelector('[data-view=site]').hidden = index !== PLACE
     if (index === PLACE && from !== PLACE) view('site')
     else if (from === PLACE && index !== PLACE && frame.dataset.view === 'site') view('desktop')
@@ -208,6 +211,39 @@ import { STANDARD_ACCENT, chooseImage, colourControls, drawBackdrops, editorPopo
     upload(event.dataTransfer.files[0])
   })
 
+  // The taster and the preview use the same hidden preset. Importing a
+  // website later must keep a deliberately chosen photo or video.
+  const sampler = form.querySelector('.ob-sampler')
+  const restore = sampler.querySelector('[data-restore]')
+  const preset = field('preset')
+  const hasMedia = () => /^(photo|video)-/.test(preset.value)
+  let original = hasMedia() ? '' : preset.value
+  function reflectBackground() {
+    for (const button of all('[data-starter], [data-backdrop]')) {
+      const id = button.dataset.starter ?? button.dataset.backdrop
+      button.setAttribute('aria-pressed', String(id === preset.value))
+    }
+    restore.hidden = !hasMedia()
+  }
+  function chooseBackground(id) {
+    preset.value = id
+    if (!hasMedia()) {
+      original = id
+      tintForBackdrop(field, id)
+    }
+    reflectBackground()
+    refresh(0)
+  }
+  function wireBackground(root) {
+    for (const button of all('[data-starter], [data-backdrop]', root)) {
+      button.addEventListener('click', () => chooseBackground(button.dataset.starter ?? button.dataset.backdrop))
+    }
+    reflectBackground()
+  }
+  sampler.hidden = false
+  restore.addEventListener('click', () => chooseBackground(original))
+  wireBackground(sampler)
+
   // ---- the brand, read from the website as it is typed ----
   const urlField = form.querySelector('[data-url-field]')
   const brandError = form.querySelector('[data-brand-error]')
@@ -267,7 +303,10 @@ import { STANDARD_ACCENT, chooseImage, colourControls, drawBackdrops, editorPopo
     if (data.name && (company.value === '' || company.value === filled)) company.value = filled = data.name
     if (data.logoKey) field('logo_key').value = data.logoKey
     if (data.accent) field('accent').value = data.accent
-    for (const name of ['tint', 'preset', 'scheme']) field(name).value = data[name]
+    for (const name of ['tint', 'scheme']) field(name).value = data[name]
+    original = data.preset
+    if (!hasMedia()) preset.value = original
+    reflectBackground()
     if (data.font) field('font').value = data.font
     if (data.corners) field('corners').value = data.corners
     drawBackdrops(field)
@@ -326,17 +365,7 @@ import { STANDARD_ACCENT, chooseImage, colourControls, drawBackdrops, editorPopo
         close()
       })
     }
-    if (kind === 'background') {
-      for (const swatch of all('[data-backdrop]', pop)) {
-        swatch.setAttribute('aria-pressed', String(swatch.dataset.backdrop === field('preset').value))
-        swatch.addEventListener('click', () => {
-          field('preset').value = swatch.dataset.backdrop
-          tintForBackdrop(field, swatch.dataset.backdrop)
-          for (const other of all('[data-backdrop]', pop)) other.setAttribute('aria-pressed', String(other === swatch))
-          refresh(0)
-        })
-      }
-    }
+    if (kind === 'background') wireBackground(pop)
     if (kind === 'colour') {
       const picked = pop.querySelector('[data-colour]')
       const hex = pop.querySelector('[data-colour-hex]')

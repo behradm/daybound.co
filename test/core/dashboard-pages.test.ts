@@ -76,18 +76,18 @@ describe('dashboard chrome', () => {
     expect(login).not.toContain('daybound.theme')
   })
 
-  it('nudges a host with no name towards Settings, and only them', () => {
+  it('nudges hosts with a blank name towards Personalise', () => {
     const nameless = { ...chrome, user: { ...user, name: '' } }
     const html = apiKeysPage({ ...nameless, keys: [] })
     expect(html).toContain('Add your name so guests know who they are booking with')
-    expect(html).toContain('href="/dashboard/settings"')
+    expect(html).toContain('href="/dashboard/personalise#profile"')
 
     expect(apiKeysPage({ ...chrome, keys: [] })).not.toContain('Add your name')
     // Whitespace is not a name either.
     expect(apiKeysPage({ ...nameless, user: { ...user, name: '   ' }, keys: [] })).toContain('Add your name')
   })
 
-  it('does not nudge on Settings itself — the form there already asks', () => {
+  it('does not nudge on Settings itself — the profile already links to Personalise', () => {
     expect(settingsPage({ channels: [], ...chrome, user: { ...user, name: '' }, baseUrl: 'https://punctual.test' })).not.toContain('Add your name')
   })
 

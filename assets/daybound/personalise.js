@@ -3,7 +3,7 @@
 // change, and clicking a part of the preview edits it in a box beside it, as
 // onboarding does. Without this script the form still saves everything but
 // the colour and uploads.
-import { STANDARD_ACCENT, chooseImage, colourControls, editorPopover, lookPreview, storeImage, tintForBackdrop } from './look-preview.js'
+import { STANDARD_ACCENT, chooseImage, colourControls, drawBackdrops, editorPopover, lookPreview, storeImage, tintForBackdrop } from './look-preview.js'
 import { watchChanges } from './save-bar.js'
 
 ;(() => {
@@ -33,25 +33,116 @@ import { watchChanges } from './save-bar.js'
       const value = read(name)
       if (value !== null) params.set(key, value)
     }
-    for (const name of ['name', 'job_title', 'company', 'accent', 'tint', 'preset', 'font', 'corners', 'meeting_title', 'meeting_description']) put(name)
+    for (const name of ['name', 'job_title', 'company', 'company_url', 'profile_card', 'avatar_shape', 'accent', 'tint', 'preset', 'font', 'corners', 'meeting_title', 'meeting_description']) put(name)
     put('about', 'profile_description')
     put('logo', 'logo_key')
-    if (read('avatar_key')) params.set('avatar', read('avatar_key'))
+    put('avatar', 'avatar_key')
     return frame.dataset.preview + '?' + params
   }
 
   const preview = lookPreview(frame, { draft, pick: edit })
   const { refresh, note } = preview
 
+  // One form keeps changes across sections. Without scripts the same
+  // sections are stacked, so all fields remain reachable.
+  const sections = all('.pz-sec')
+  const nav = form.querySelector('.pz-sections')
+  const address = form.querySelector('.pz-address')
+  const bookingLink = form.querySelector('#booking-link')
+  const copy = address.querySelector('[data-copy-link]')
+  const result = address.querySelector('[role=status]')
+  copy.hidden = false
+  let reset
+  copy.addEventListener('click', async () => {
+    clearTimeout(reset)
+    try {
+      await navigator.clipboard.writeText(frame.dataset.link)
+      copy.classList.add('copied')
+      result.textContent = 'Booking link copied'
+    } catch {
+      result.textContent = frame.dataset.link
+    }
+    reset = setTimeout(() => {
+      copy.classList.remove('copied')
+      result.textContent = ''
+    }, 3500)
+  })
+  const slug = field('slug')
+  const linkState = () => {
+    const pending = slug.value.trim() !== read('original_slug')
+    address.classList.toggle('is-changing', pending)
+    address.querySelector('[data-pending-link]').textContent = pending && slug.value.trim() ? 'New link /' + slug.value.trim() : ''
+    address.querySelector('.pz-tools').hidden = pending
+  }
+  linkState()
+  bookingLink.addEventListener('toggle', () => {
+    if (bookingLink.open) slug.focus({ preventScroll: true })
+  })
+  function selectSection(active) {
+    for (const section of sections) {
+      section.hidden = section !== active
+      nav.querySelector('[aria-controls="' + section.id + '"]').setAttribute('aria-pressed', String(!section.hidden))
+    }
+    form.action = '/dashboard/personalise#' + active.id
+    preview.mark(null)
+  }
+  for (const section of sections) {
+    const heading = section.querySelector('h2')
+    const button = document.createElement('button')
+    button.type = 'button'
+    if (section.querySelector('.ob-err')) button.classList.add('has-error')
+    button.setAttribute('aria-controls', section.id)
+    button.append(...heading.childNodes)
+    heading.remove()
+    button.addEventListener('click', () => selectSection(section))
+    nav.append(button)
+    for (const group of all('details', section)) group.name = 'pz-' + section.id
+  }
+  nav.hidden = false
+  function navigate() {
+    const error = form.querySelector('.ob-err')
+    const id = location.hash.slice(1)
+    selectSection(error?.closest('.pz-sec') || sections.find(section => section.id === id) || sections[0])
+    if (!error && id !== 'booking-link') bookingLink.open = false
+    if (error) {
+      error.closest('details').open = true
+      error.scrollIntoView({ block: 'center' })
+    } else if (id === 'booking-link') {
+      bookingLink.open = true
+      slug.focus()
+    }
+    // Fragment links from Settings should keep the heading in view.
+    if (!error && id) window.scrollTo(0, 0)
+  }
+  navigate()
+  window.addEventListener('hashchange', navigate)
+  // Browser validation can find a field inside a different section.
+  form.addEventListener('invalid', event => {
+    if (event.target !== form.querySelector('input:invalid, textarea:invalid, select:invalid')) return
+    const section = event.target.closest('.pz-sec')
+    if (section) selectSection(section)
+    const details = event.target.closest('details')
+    if (details) details.open = true
+  }, true)
+  const jump = document.querySelector('[data-jump=preview]')
+  const back = document.querySelector('[data-jump=editor]')
+  jump.addEventListener('click', () => {
+    back.scrollIntoView({ block: 'start' })
+    back.focus({ preventScroll: true })
+  })
+  back.addEventListener('click', () => {
+    jump.focus({ preventScroll: true })
+    window.scrollTo(0, 0)
+  })
+
   // ---- the list ----
-  const shown = () => (parts.find((p) => p.open) || {}).dataset
   for (const section of parts) {
     section.querySelector('summary').addEventListener('mouseenter', () => preview.mark(section.dataset.part))
     section.addEventListener('toggle', () => {
-      if (section.open) preview.mark(section.dataset.part)
+      if (section.open && !section.closest('[hidden]')) preview.mark(section.dataset.part)
     })
   }
-  form.addEventListener('mouseleave', () => preview.mark(shown() ? shown().part : null))
+  form.addEventListener('mouseleave', () => preview.mark(null))
 
   // ---- what each closed part says ----
   const sum = (kind, text) => {
@@ -61,38 +152,57 @@ import { watchChanges } from './save-bar.js'
   function summarise() {
     const background = form.querySelector('input[name=preset]:checked')
     if (background) sum('background', background.closest('label').textContent.trim())
-    const font = field('font')
-    const corners = form.querySelector('input[name=corners]:checked')
-    sum('type', [font.options[font.selectedIndex].text, corners && corners.closest('label').textContent.trim()].filter(Boolean).join(' · '))
+    const label = name => form.querySelector('input[name=' + name + ']:checked ~ span')?.textContent
+    sum('type', label('font'))
+    sum('corners', label('corners'))
     sum('name', read('name'))
     sum('org', [read('job_title'), read('company')].filter(Boolean).join(', '))
     sum('bio', read('profile_description'))
     sum('meeting', read('meeting_title'))
     sum('logo', read('logo_key') ? 'Added' : '')
-    sum('photo', read('avatar_key') ? 'Added' : '')
+    sum('card', label('profile_card'))
+    sum('photo', label('avatar_shape'))
+    const bio = field('profile_description')
+    form.querySelector('[data-count]').textContent = bio.value.length + ' / ' + bio.maxLength
+    const initial = avatar.querySelector('[data-initial]')
+    if (initial) initial.textContent = read('name').trim().charAt(0).toUpperCase()
+    avatar.parentElement.dataset.shape = read('avatar_shape')
+    removePhoto.hidden = !read('avatar_key')
+    form.querySelector('[data-photo-label]').textContent = removePhoto.hidden ? 'Upload photo' : 'Change photo'
+    const poster = background?.closest('label').querySelector('img')
+    const image = avatar.querySelector('img') || poster
+    form.style.setProperty('--pz-art', poster ? 'url("' + poster.src + '")' : '')
+    form.style.setProperty('--pz-portrait', image ? 'url("' + image.src + '")' : '')
     const swatch = form.querySelector('[data-sum=colour]')
     swatch.innerHTML = '<i class="pz-swatch"></i>'
     swatch.firstChild.style.background = read('accent') || STANDARD_ACCENT
-    swatch.append(read('accent') || 'Standard')
+    swatch.append(read('accent') || 'Automatic')
+    for (const chip of all('[data-ink]')) chip.setAttribute('aria-pressed', String(chip.dataset.ink === read('accent').toLowerCase()))
   }
 
-  let dirty = false
+  const bar = document.querySelector('[data-save-bar=pz]')
   const counted = watchChanges(form)
+  let dirty = bar.classList.contains('is-shown')
   function changed(delay) {
-    dirty = true
     counted()
+    dirty = bar.classList.contains('is-shown')
+    linkState()
     summarise()
-    refresh(delay)
+    if (delay !== null) refresh(delay)
   }
   form.addEventListener('input', (event) => {
-    if (event.target.matches('input[type=text], input:not([type]), input[inputmode], textarea')) changed(450)
+    if (event.target.matches('input[type=text], input:not([type]), input[inputmode], textarea')) changed(event.target === slug ? null : 450)
   })
   form.addEventListener('change', (event) => {
     if (event.target.matches('input[type=radio], select')) changed(0)
   })
-  form.addEventListener('submit', () => (dirty = false))
+  let uploading = 0
+  form.addEventListener('submit', event => {
+    if (uploading) event.preventDefault()
+    else dirty = false
+  })
   window.addEventListener('beforeunload', (event) => {
-    if (dirty) event.preventDefault()
+    if (dirty || uploading) event.preventDefault()
   })
 
   // Leaving by a link asks here; closing or reloading the tab falls back to the browser's own question.
@@ -108,7 +218,7 @@ import { watchChanges } from './save-bar.js'
     }
     event.preventDefault()
     away = link.href
-    leave.querySelector('[name=then]').value = link.closest('.pz-library-note') ? 'uploads' : 'dashboard'
+    leave.querySelector('[name=then]').value = link.matches('[data-add-meeting]') ? 'meeting' : link.closest('.pz-library-note') ? 'uploads' : 'dashboard'
     leave.showModal()
   })
   leave.querySelector('[data-discard]').addEventListener('click', () => {
@@ -144,16 +254,56 @@ import { watchChanges } from './save-bar.js'
     if (!/^(photo-|video-|upload$)/.test(value)) tintForBackdrop(field, value)
   }
   for (const radio of all('input[name=preset]')) radio.addEventListener('change', () => tintArtwork(radio.value))
-  colourControls(form.querySelector('[data-colour]'), form.querySelector('[data-colour-hex]'), field, () => changed(250))
+  const colour = form.querySelector('[data-colour]')
+  const hexInput = form.querySelector('[data-colour-hex]')
+  colourControls(colour, hexInput, field, () => changed(250))
+  form.querySelector('.pz-palette').hidden = false
+  function resetColour() {
+    if (read('tint') === read('accent')) field('tint').value = ''
+    field('accent').value = ''
+    drawBackdrops(field)
+    listColour()
+    changed(0)
+  }
+  for (const chip of all('[data-ink]')) chip.addEventListener('click', () => {
+    if (!chip.dataset.ink) return resetColour()
+    colour.value = chip.dataset.ink
+    colour.dispatchEvent(new Event('input'))
+  })
+  hexInput.addEventListener('change', () => {
+    if (!hexInput.value.trim()) return resetColour()
+    // Accept a pasted hex value with or without the leading hash.
+    if (/^[0-9a-f]{6}$/i.test(hexInput.value)) {
+      hexInput.value = '#' + hexInput.value
+      hexInput.dispatchEvent(new Event('input'))
+    }
+    if (!/^#[0-9a-f]{6}$/i.test(hexInput.value)) {
+      listColour()
+      note('Enter six hex digits, such as #0e7c4c.')
+    }
+  })
 
   // ---- images, stored as they are chosen ----
   async function upload(file, kind, done) {
     if (!file) return
+    const status = form.querySelector('[data-transfer="' + kind + '"]')
+    const row = status.closest('.pz-body').querySelector('.pz-file')
+    status.hidden = false
+    status.textContent = 'Uploading…'
+    row.inert = true
+    uploading++
+    const saves = all('button[form=pz]', document)
+    for (const save of saves) save.disabled = true
     try {
       done(await storeImage(file, kind, csrf))
-      changed(0)
+      status.hidden = true
     } catch (err) {
-      note(err.message)
+      status.textContent = err.message
+    } finally {
+      row.inert = false
+      uploading--
+      for (const save of saves) save.disabled = uploading > 0
+      changed(0)
     }
   }
   const logo = form.querySelector('[data-logo]')
@@ -176,15 +326,24 @@ import { watchChanges } from './save-bar.js'
   })
   const photo = field('avatar')
   const avatar = form.querySelector('[data-avatar]')
-  photo.addEventListener('change', () =>
-    upload(photo.files[0], 'photo', (data) => {
+  const removePhoto = form.querySelector('[data-remove-photo]')
+  removePhoto.addEventListener('click', () => {
+    field('avatar_key').value = ''
+    photo.value = ''
+    avatar.innerHTML = '<span data-initial></span>'
+    changed(0)
+    photo.focus()
+  })
+  photo.addEventListener('change', () => {
+    const file = photo.files[0]
+    photo.value = ''
+    upload(file, 'photo', (data) => {
       field('avatar_key').value = data.key
       avatar.innerHTML = '<img alt="">'
       avatar.firstChild.src = data.url
-      // Stored already: the save points at it rather than sending it again.
-      photo.value = ''
-    }),
-  )
+    })
+  })
+  summarise()
 
   if (form.querySelector('.ob-err')) refresh(0)
   // ---- editing in place: the same boxes as onboarding, writing to the list's fields ----
@@ -192,8 +351,18 @@ import { watchChanges } from './save-bar.js'
   const editor = editorPopover(pop, wire)
   function edit(picked, iframe, scale) {
     preview.hideNote()
-    if (!part(picked.kind)) return note('Add a meeting type to change this.')
-    if (picked.kind === 'photo') return photo.click()
+    if (!part(picked.kind)) {
+      if (picked.kind === 'meeting') selectSection(form.querySelector('#meeting'))
+      return
+    }
+    const item = part(picked.kind)
+    selectSection(item.closest('.pz-sec'))
+    item.open = true
+    if (picked.kind === 'card' || picked.kind === 'photo') {
+      item.querySelector('summary').focus({ preventScroll: true })
+      item.scrollIntoView({ block: 'nearest' })
+      return
+    }
     editor.edit(picked, iframe, scale)
   }
   const listColour = () => {

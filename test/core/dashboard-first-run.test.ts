@@ -66,12 +66,15 @@ describe('first-run checklist', () => {
     const html = home()
     expect(html).toContain('Get set up')
     expect(html).not.toContain('No event types yet')
-    expect(step(html, 'Add your name')).toContain('href="/dashboard/settings"')
+    expect(step(html, 'Add your name')).toContain('href="/dashboard/personalise#profile"')
     expect(step(html, 'Connect a calendar')).toContain('href="/dashboard/connections"')
     expect(step(html, 'Check your hours')).toContain('href="/dashboard/availability/sch_default"')
     expect(step(html, 'Create an event type')).toContain('href="/dashboard/event-types/new"')
-    // The primary action stays a real button, and "Upcoming" is still below.
-    expect(html).toContain('class="pu-btn" href="/dashboard/event-types/new"')
+    // The first outstanding step is the primary action, and the agenda is always available.
+    expect(html.indexOf('Connect a calendar')).toBeLessThan(html.indexOf('Add your name'))
+    expect(html.match(/href="\/dashboard\/event-types\/new"/g)).toHaveLength(1)
+    expect(html).toContain('href="/dashboard/personalise#look"')
+    expect(html).not.toContain('db-hide-setup')
     expect(html.indexOf('Upcoming')).toBeGreaterThan(html.indexOf('Get set up'))
   })
 
@@ -118,7 +121,10 @@ describe('first-run checklist', () => {
     expect(step(home({ defaultSchedule: irregular }), 'Check your hours')).toContain('Currently Mon, Wed America/New_York.')
   })
 
-  it('creating an event type is never pre-ticked, and the list disappears once one exists', () => {
-    expect(step(home(), 'Create an event type')).not.toContain('pu-setup-done')
+  it('does not pre-tick event creation or ask for an unavailable calendar provider', () => {
+    const html = home({ canConnectCalendar: false })
+    expect(step(html, 'Create an event type')).not.toContain('pu-setup-done')
+    expect(html).not.toContain('Connect a calendar')
+    expect(html).toContain('1 of 3 complete')
   })
 })

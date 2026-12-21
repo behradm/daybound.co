@@ -247,6 +247,31 @@ button.ob-cal:hover:not(:disabled) { border-color: var(--ink); background: #fff 
 .ob-seg button { flex: 1; height: 34px; border: 0; border-radius: 99px; background: none; font-size: 14px; font-weight: 530; color: var(--muted) }
 .ob-seg [aria-pressed=true] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / 10%) }
 
+/* The short selection in setup also appears when the preview is clicked. */
+.ob-sampler { margin: 28px 0 }
+.ob-sampler-head { display: flex; align-items: baseline; justify-content: space-between; min-height: 34px }
+.ob-sampler h2 { margin: 0; font-size: 17px; font-weight: 550; letter-spacing: -.03em }
+.ob-sampler-head button { font-size: 14px; padding: 0; border: 0; color: var(--muted); background: transparent; text-decoration: underline; text-underline-offset: 3px }
+.ob-starters { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px }
+.ob-starters button { display: grid; gap: 8px; padding: 0; background: none; border: 0; font-size: 13px; color: var(--muted) }
+.ob-starters .ob-bd { height: auto; aspect-ratio: 1.15; border-radius: 14px; width: 100% }
+.ob-starters button:hover .ob-bd { outline: 1px solid var(--line); outline-offset: 3px }
+.ob-starters [aria-pressed=true] { color: var(--ink); font-weight: 560 }
+.ob-starters [aria-pressed=true] .ob-bd { outline: 2px solid var(--ink); outline-offset: 3px }
+.ob-sampler p, .ob-brand-hint { margin: 12px 0 0; font-size: 14px; line-height: 1.45; color: var(--muted) }
+.ob-pop .ob-starters { gap: 8px }
+.ob-pop .ob-starters .ob-bd { border-radius: 8px }
+.ob-pop .ob-starters button { font-size: 12px }
+.ob-see { display: none }
+@media (max-width: 900px) {
+  body:has(.ob-sampler:not([hidden])) .ob-step.on .ob-see,
+  body:has(.ob-step.on .ob-sampler) #welcome-preview > .ob-see { display: inline-flex; gap: 6px; align-items: center; padding: 14px 0; font-size: 14px }
+  body:has(.ob-step.on .ob-sampler) #welcome-preview { display: flex; flex-direction: column }
+  .ob-starters { gap: 9px }
+  .ob-starters .ob-bd { aspect-ratio: .86 }
+  .ob-sampler { margin: 20px 0 12px }
+}
+
 /* The last page: what to copy, as text to take rather than fields to fill. */
 .ob-tick {
   display: grid; place-items: center; width: 52px; height: 52px; margin: 4px 0 24px; border-radius: 50%;
@@ -319,7 +344,6 @@ h1 + .ob-out { margin-top: 36px }
 }
 .pz-info:hover [role=tooltip], .pz-info:focus-within [role=tooltip] { opacity: 1; visibility: visible; transform: translate(-50%, 0) }
 .pz-sec { margin-top: 14px; padding: 16px 18px 2px; border-radius: 20px; background: #fff }
-.pz-head + .pz-sec { margin-top: 18px }
 .pz-group { display: flex; align-items: center; gap: 9px; margin: 0 0 2px; font-size: 14px; font-weight: 560; letter-spacing: -.005em; color: var(--muted) }
 .pz-group svg { color: var(--ink) }
 .pz-part { border-bottom: 1px solid #ecebe6 }
@@ -357,13 +381,11 @@ h1 + .ob-out { margin-top: 36px }
 .pz-none { background: repeating-linear-gradient(-45deg, #f3f2ee 0 6px, #e9e8e3 6px 12px) }
 .pz-bds :checked + .ob-bd { outline: 2px solid var(--ink); outline-offset: 2px }
 .pz-bds :checked ~ span { color: var(--ink); font-weight: 540 }
-.pz-choice:has(:focus-visible) .ob-bd, .pz-seg .pz-choice:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px }
-.pz-seg .pz-choice { flex: 1; display: grid; place-items: center; height: 34px; border-radius: 99px; font-size: 14px; font-weight: 530; color: var(--muted) }
-.pz-seg .pz-choice:has(:checked) { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / 10%) }
+.pz-choice:has(:focus-visible) .ob-bd, :is(.pz-fonts, .pz-corners) .pz-choice:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px }
 .pz-gallery { display: grid; gap: 14px; min-width: 0; padding-inline: 4px }
 .pz-gallery [hidden] { display: none }
 .pz-filters button { flex: 1; min-height: 34px; font-size: 14px }
-.pz-gallery .pz-bds { grid-template-columns: repeat(auto-fit, minmax(min(88px, 100%), 1fr)); gap: 12px 10px }
+.pz-gallery .pz-bds { grid-template-columns: repeat(auto-fit, minmax(min(80px, 100%), 1fr)); gap: 12px 10px }
 .pz-gallery .pz-choice { border: 0; padding: 0; background: none; font-weight: 450; min-width: 0 }
 .pz-gallery .ob-bd { height: auto; aspect-ratio: 1.65; width: 100%; max-height: 86px }
 .pz-gallery .pz-upload { display: grid; place-items: center; background: var(--soft); margin: auto; max-width: 90px }
@@ -386,6 +408,115 @@ h1 + .ob-out { margin-top: 36px }
 .pz-logo img { max-width: 120px; max-height: 44px; object-fit: contain }
 .pz-avatar { width: 48px; height: 48px; font-size: 20px }
 
+/* The public URL stays available while switching panels. Only the saved URL can be shared. */
+.pz-address { position: relative; font-size: 15px; color: var(--muted); margin: 3px 0 18px }
+.pz-address summary {
+  display: flex; align-items: center; gap: 8px; max-width: calc(100% - 84px); width: fit-content; min-height: 38px; cursor: pointer;
+}
+.pz-address summary::-webkit-details-marker { display: none }
+.pz-address summary svg { flex: none }
+.pz-address summary > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.pz-address b { color: var(--ink); font-weight: 560; overflow-wrap: anywhere }
+.pz-address summary svg:last-child { color: var(--faint) }
+.pz-address summary:hover, .pz-address summary:hover svg { color: var(--ink) }
+.pz-tools { position: absolute; right: 0; top: 0; display: flex; gap: 6px }
+.pz-tools > * { display: grid; place-items: center; width: 36px; height: 36px; color: var(--ink); border: 1px solid #e8e7e1; background: white; border-radius: 50% }
+.pz-tools > *:hover { border-color: var(--line); background: var(--soft) }
+.pz-tools .copied svg:first-child, .pz-tools button:not(.copied) svg:last-child { display: none }
+.pz-tools .copied { color: #0e7c4c }
+.pz-tip { margin: 18px 0 0; display: flex; align-items: center; justify-content: center; gap: 7px; color: var(--muted); font-size: 13px }
+.pz-tip svg { flex: none }
+.pz-warning [data-pending-link]:not(:empty) { display: block; font-weight: 580; margin-bottom: 4px; overflow-wrap: anywhere }
+.pz-transfer { font-size: 14px; color: var(--muted) }
+.ob-pz button:disabled { opacity: .6; cursor: wait }
+.pz-copy-result:not(:empty) { font-size: 13px; overflow-wrap: anywhere; user-select: all; padding-top: 6px }
+.pz-slug { margin: 10px 0 7px; padding: 0 14px; display: flex; align-items: center; border: 1px solid var(--line); border-radius: 13px; background: white; font-size: 16px }
+.pz-slug span { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; max-width: 55% }
+.pz-slug input { flex: 1; min-width: 0; background: none; padding: 13px 0; color: var(--ink); font-weight: 540; border: 0; outline: 0 }
+.pz-slug:focus-within { outline: 2px solid var(--focus); outline-offset: 1px }
+#slug-guide, .pz-warning, .pz-count, .pz-help { font-size: 13px; line-height: 1.45; color: var(--muted) }
+.pz-count { text-align: right; margin-top: -12px; font-variant-numeric: tabular-nums }
+.pz-help { margin-top: -6px }
+.pz-warning { margin-top: 10px; padding: 12px 14px; background: #fff1cd; color: #654214; border-radius: 12px }
+.pz-address:not(.is-changing) details:not([open]) ~ .pz-warning { display: none }
+.pz-sections { display: flex; gap: 20px; border-bottom: 1px solid #e2e1da }
+.pz-sections button, .pz-jump {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 0; background: none;
+  padding: 0; min-height: 44px; font-weight: 520; font-size: 15px; letter-spacing: -.025em; color: var(--muted);
+}
+.pz-jump { display: none }
+.pz-sections button { border-bottom: 2px solid transparent; margin-bottom: -1px }
+.pz-sections button[aria-pressed=true] { border-color: currentColor; color: var(--ink) }
+.pz-sections button:hover { color: var(--ink) }
+.pz-sections button.has-error::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--error) }
+.pz-sections:not([hidden]) ~ .pz-sec { padding-block: 4px }
+.pz-sec { min-width: 0 }
+.pz-body { grid-template-columns: minmax(0, 1fr) }
+@font-face {
+  font-family: "IBM Plex Mono"; font-weight: 600; font-display: swap;
+  src: url(/fonts/ibmplexmono-600.woff2) format("woff2");
+}
+.pz-palette { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 5px }
+.pz-palette button {
+  aspect-ratio: 1; background: var(--ink-sample); background-clip: content-box; border: 2px solid transparent;
+  border-radius: 50%; padding: 3px; width: 100%; max-width: 46px; transition: border-color .2s;
+}
+.pz-palette [data-ink=""] { background: repeating-linear-gradient(-45deg,#f3f2ee 0 4px,#c3c0b9 4px 6px) content-box }
+.pz-palette button:hover { border-color: var(--line) }
+.pz-palette button[aria-pressed=true] { border-color: var(--ink) }
+.pz-fonts, .pz-corners { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px }
+.pz-fonts .pz-choice, .pz-corners .pz-choice {
+  display: flex; gap: 8px; align-items: center; padding: 9px; border: 1px solid transparent;
+  background: #f7f6f3; font-size: 13px; font-weight: 470; line-height: 1.15; border-radius: 12px;
+}
+.pz-fonts b { min-width: 38px; text-align: center; font-size: 20px; letter-spacing: -.04em }
+.pz-corners { grid-template-columns: repeat(4, minmax(0,1fr)) }
+.pz-corners .pz-choice { flex-direction: column; font-size: 12px }
+.pz-corners i { display: block; width: 40px; height: 23px; border: 1.5px solid }
+.pz-corners .pz-choice:first-child i { border-style: dashed; border-radius: 8px }
+:is(.pz-fonts, .pz-corners) .pz-choice:hover { border-color: var(--line) }
+:is(.pz-fonts, .pz-corners) .pz-choice:has(:checked) { background: #fff; border-color: var(--ink); box-shadow: inset 0 0 0 1px }
+.pz-no-meeting { padding: 22px 4px }
+.pz-no-meeting h3 { margin: 0 0 6px; font-size: 20px; font-weight: 550; letter-spacing: -.04em }
+.pz-no-meeting p { font-size: 15px; line-height: 1.45; color: var(--muted) }
+.pz-no-meeting a { margin-top: 20px; min-height: 42px; padding: 10px 18px; font-size: 14px }
+.pz-styles { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 7px; container-type: inline-size }
+.pz-styles .pz-choice { display: grid; gap: 7px; font-size: clamp(11px,3.2cqw,13px); text-align: center; color: var(--muted) }
+.pz-diagram {
+  display: grid; place-items: center; height: clamp(48px, 14cqw, 74px); background: #f7f6f3; position: relative;
+  border: 1px solid transparent; border-radius: 10px; transition: background .2s, border-color .2s;
+}
+.pz-styles label:hover .pz-diagram { border-color: var(--line) }
+.pz-styles label:has(:checked) { color: var(--ink); font-weight: 550 }
+.pz-styles :checked + .pz-diagram { background: white; border-color: currentColor; box-shadow: inset 0 0 0 1px }
+.pz-styles input:focus-visible + .pz-diagram { outline: 3px solid var(--focus); outline-offset: 2px }
+.pz-diagram i:first-child { background: var(--pz-art, url(./ribbon.svg)) center / cover }
+.pz-diagram b { width: 28px; height: 28px; background: var(--pz-portrait, url(./ribbon.svg)) center / cover }
+.pz-diagram-circle b { border-radius: 50% }
+.pz-diagram-rounded b, [data-shape=rounded] .pz-avatar { border-radius: 24% }
+[data-shape=square] .pz-avatar { border-radius: 0 }
+.pz-diagram-arch b, [data-shape=arch] .pz-avatar { border-radius: 50% 50% 6% 6% / 43% 43% 6% 6% }
+.pz-diagram-arch b { height: 33px }
+.pz-diagram-portrait b, [data-shape=portrait] .pz-avatar { border-radius: 10% }
+.pz-diagram-portrait b { height: 36px }
+[data-shape=portrait] .pz-avatar { height: 62px }
+[data-shape=arch] .pz-avatar { height: 56px }
+.pz-diagram i { position: absolute; background: currentColor; border-radius: 3px; left: 16%; width: 50%; height: 5%; top: 73% }
+.pz-diagram i:first-child { top: 19%; width: 68%; height: 33% }
+.pz-diagram i:nth-child(2) { border-radius: 50%; width: 17%; height: auto; aspect-ratio: 1; top: 41%; left: 22%; box-shadow: 0 0 0 1px #fff }
+.pz-diagram-folio i:first-child { height: 38%; border-radius: 0 }
+.pz-diagram-folio i:nth-child(2) { top: 62%; left: 16% }
+.pz-diagram-folio i:last-child { left: 40%; top: 69%; width: 42% }
+.pz-diagram-editorial i:first-child { height: 6%; top: 22% }
+.pz-diagram-editorial i:nth-child(2) { left: 16%; top: 59% }
+.pz-diagram-editorial i:last-child { top: 37%; height: 10%; width: 63% }
+.pz-diagram-portrait i:first-child { width: 34%; aspect-ratio: 1; height: auto; left: 33%; border-radius: 50% }
+.pz-diagram-portrait i:nth-child(2) { display:none }
+.pz-diagram-portrait i:last-child { left: 25% }
+.pz-diagram-minimal i:first-child { top: 36%; width: 22%; height: auto; aspect-ratio: 1; border-radius: 50% }
+.pz-diagram-minimal i:nth-child(2), .pz-diagram-minimal i:last-child { top: 41%; left: 45%; width: 39%; height: 5%; border-radius: 3px; box-shadow: none }
+.pz-diagram-minimal i:last-child { top: 54%; width: 27%; opacity: .46 }
+
 .pz-leave { width: min(calc(100% - 32px), 400px); padding: 26px; border: 0; border-radius: 24px; background: #fff; color: var(--ink); box-shadow: 0 24px 60px -12px rgb(20 20 18 / 35%) }
 .pz-leave::backdrop { background: rgb(20 20 18 / 38%) }
 .pz-leave h2 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.04em }
@@ -405,10 +536,37 @@ h1 + .ob-out { margin-top: 36px }
   main { padding-top: 32px; padding-bottom: 32px }
   .ob { width: min(100%, 560px) }
   .ob-preview { position: relative; height: 660px; padding: 0 var(--edge) 32px }
-  .ob-pz { grid-template-columns: 1fr }
+  .ob-pz { grid-template-columns: minmax(0,1fr) }
+  .js .pz-jump { display: flex }
+  .pz-tip { display: none }
+  .js .ob-pz .ob-preview { height: min(760px, 94svh); padding-bottom: 86px; display: flex; flex-direction: column }
+  .ob-pz .ob-preview .pz-jump { align-self: flex-start }
+  .ob-pz .ob-frame { min-height: 0 }
+  .ob-pz header { padding-top: 10px }
+  .ob-pz main { padding-top: 14px }
+  .pz { padding-bottom: 24px }
+  .pz-address { margin-bottom: 10px }
   .ob-pz :is(.db-savebar, .db-snack) { right: 0 }
   .ob-pz header, .ob-pz main { padding-inline: var(--edge) }
   .ob-frame { border-radius: 22px }
+}
+@media (max-width: 410px) {
+  .pz-sections { gap: 14px }
+  .pz-fonts .pz-choice { font-size: 12px; padding: 7px; gap: 4px }
+  .pz-fonts b { font-size: 17px; min-width: 32px }
+  .pz-palette { gap: 0 }
+  .pz-sections button { font-size: 14px; gap: 5px }
+  .pz-styles { gap: 4px }
+  .pz-sec { padding-inline: 12px }
+  .pz-part summary { gap: 6px }
+  .pz-file { gap: 6px }
+  .pz-file .ob-pop-btn { padding-inline: 9px; font-size: 13px }
+}
+@media (max-width: 370px) {
+  .pz-sections button svg { display: none }
+  .pz-fonts .pz-choice { flex-direction: column; text-align: center }
+  .pz-palette { grid-template-columns: repeat(5,1fr) }
+  .pz-styles { grid-template-columns: repeat(3, minmax(0,1fr)) }
 }
 @media (max-width: 520px) {
   h1, .pz-head h1 { font-size: 32px }

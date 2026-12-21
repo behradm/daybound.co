@@ -14,6 +14,7 @@ import {
   NEUTRAL_TINT,
   WELCOME_BACKDROPS,
   WELCOME_MEETING,
+  WELCOME_MEDIA,
   brandLook,
   draftMeeting,
   firstMeeting,
@@ -107,6 +108,18 @@ describe('the look choices onboarding saves', () => {
     expect(welcomeLookChanges({}, { bookingPreset: 'dune' }).patch).toEqual({})
   })
 
+  it('offers four library choices, preserves a returning host’s own media and keeps upload keys untouched', () => {
+    const saved = { bookingMedia: 'video-05', bookingVideoKey: 'b'.repeat(64) + '-v.mp4' }
+    expect(WELCOME_MEDIA).toEqual(['photo-01', 'photo-07', 'video-02', 'video-04'])
+    for (const id of [...WELCOME_MEDIA, 'video-05']) {
+      expect(welcomeLookChanges({ preset: id, tint: '#123456' }, saved)).toEqual({ patch: { bookingMedia: id }, errors: {} })
+    }
+    expect(welcomeLookChanges({ preset: 'video-05' }, {}).errors).toHaveProperty('preset')
+    expect(welcomeLookChanges({}, saved).patch).toEqual({})
+    expect(welcomeLookChanges({ preset: '' }, saved).patch).toMatchObject({ bookingMedia: null })
+    expect(welcomeLookChanges({ preset: 'dune' }, saved).patch).toMatchObject({ bookingPreset: 'dune', bookingMedia: null })
+  })
+
   it('takes the font, corners and light or dark by the look editor’s rules', () => {
     expect(welcomeLookChanges({ scheme: ' dark ', font: '', corners: 'round' }, {}).patch).toEqual({ bookingScheme: 'dark', bookingFont: null, bookingCorners: 'round' })
     expect(welcomeLookChanges({ scheme: 'dim', font: 'comic', corners: 'jagged' }, {}).errors).toEqual({
@@ -169,6 +182,13 @@ describe('the meeting onboarding names', () => {
 })
 
 describe('backgrounds in Personalise', () => {
+  it('restores automatic colour only on an explicit reset in Personalise', () => {
+    const saved = { bookingAccent: '#dd2244' }
+    expect(personaliseLookChanges({ accent: '' }, saved).patch).toEqual({ bookingAccent: null })
+    expect(personaliseLookChanges({}, saved).patch).toEqual({})
+    expect(welcomeLookChanges({ accent: '' }, saved).patch).toEqual({})
+  })
+
   it('lets a library choice cover an upload and restores the original without deleting either stored key', () => {
     const saved = { bookingVideoKey: 'b'.repeat(64) + '-v.mp4', bookingBackgroundImageKey: 'a'.repeat(64) + '-thumb.webp' }
     const photo = personaliseLookChanges({ preset: 'photo-10' }, saved)
@@ -186,7 +206,7 @@ describe('backgrounds in Personalise', () => {
     expect(personaliseLookChanges({ preset: '' }, saved).patch).toMatchObject({ bookingMedia: null, bookingPreset: null })
     expect(personaliseLookChanges({}, saved).patch).toEqual({})
     expect(personaliseLookChanges({ preset: '../video-01' }, saved)).toEqual({ patch: {}, errors: { preset: LOOK_PRESET_ERROR } })
-    expect(welcomeLookChanges({ preset: 'video-04' }, saved).errors).toHaveProperty('preset')
+    expect(welcomeLookChanges({ preset: 'video-03' }, saved).errors).toHaveProperty('preset')
   })
 })
 

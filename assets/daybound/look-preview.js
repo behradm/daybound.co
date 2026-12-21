@@ -130,6 +130,7 @@ export async function storeImage(file, kind, csrf) {
 }
 
 export function lookPreview(frame, { draft = null, pick = null } = {}) {
+  const editableParts = frame.closest('.ob-pz') ? [...PARTS, ['.db-person', 'card', 'Change profile card']] : PARTS
   const switcher = frame.querySelector('.ob-views')
   let front = frame.querySelector('iframe')
   let back = front.cloneNode()
@@ -258,7 +259,7 @@ export function lookPreview(frame, { draft = null, pick = null } = {}) {
     return box.width > 0 && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom
   }
   function partAt(doc, x, y) {
-    for (const [selector, kind, label] of PARTS) {
+    for (const [selector, kind, label] of editableParts) {
       const el = Array.from(doc.querySelectorAll(selector)).find((candidate) => within(candidate, x, y))
       if (el) return { el, kind, label }
     }
@@ -277,7 +278,7 @@ export function lookPreview(frame, { draft = null, pick = null } = {}) {
     }
     // The website sketch shows the page inside another frame; it is not edited.
     if (!doc || !doc.body || !doc.querySelector('.pu-wrap') || doc.body.dataset.obEditable) return
-    doc.body.dataset.obEditable = ''
+    doc.body.dataset.obEditable = '1'
     doc.documentElement.style.setProperty('--ob-s', String(scale))
     const style = doc.createElement('style')
     style.textContent = HIGHLIGHT
@@ -326,7 +327,7 @@ export function lookPreview(frame, { draft = null, pick = null } = {}) {
       return
     }
     if (!doc || !doc.body || !doc.body.dataset.obEditable) return
-    const found = PARTS.find(([, k]) => k === kind)
+    const found = editableParts.find(([, k]) => k === kind)
     const el = found && (kind === 'background' ? doc.body : doc.querySelector(found[0]))
     show(doc, el ? { el, kind, label: found[2] } : null)
   }

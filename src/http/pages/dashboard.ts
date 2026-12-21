@@ -63,7 +63,6 @@ import { appIcon, personaliseMark } from './dashboard-icons.js'
 import { signInShell } from './sign-in.js'
 import { eventPreview } from './event-editor.js'
 import { publicMeetingTypes } from './profile.js'
-import { AVATAR_SHAPES, PROFILE_CARDS, PROFILE_DESCRIPTION_MAX } from '../../core/domain/profile-card.js'
 import { LOOK_MEDIA } from '../../core/domain/look-media.js'
 import { avatarHtml, businessCard, businessCardStyle, escapeHtml, hostsSentence, joinNames, logoHtml, shellFoot, shellHead } from './booking.js'
 import { HEADLINE_MAX, LOOK_PICKER_DEFAULTS, NOTE_MAX, lookLogoUrl, lookOf, lookVideoUrl, parseHexColor, type BookingLook, type LookFields } from '../../core/domain/booking-look.js'
@@ -210,20 +209,16 @@ ${layout.detail ? '' : `<header class="pu-dash-header">
 <div class="db-page${layout.overview ? ' db-overview' : ''}${layout.detail ? ' db-detail' : ''}">
 <main id="workspace" tabindex="-1">` +
     emailWarningBanner(chrome) +
-    blankNameNotice(chrome, active)
+    // On the overview the same prompt is already the first unfinished task.
+    (layout.overview && !layout.detail ? '' : blankNameNotice(chrome, active))
   )
 }
 
-/**
- * A host with no name is "?" on their booking page and an empty line in
- * every confirmation. Settings makes the field required, but an account
- * created by magic link never visited Settings — so the nudge rides the
- * chrome. Not on Settings itself: the form there already says it.
- */
+/** Settings already offers the same edit action on the profile card. */
 function blankNameNotice(chrome: DashboardChrome, active: NavKey | null): string {
   if (chrome.user.name.trim() !== '' || active === 'settings') return ''
   return `<p class="pu-notice">Add your name so guests know who they are booking with &mdash;
-  <a href="/dashboard/settings">Settings</a></p>`
+  <a href="/dashboard/personalise#profile">Edit in Personalise</a></p>`
 }
 
 function shellBottom(brandName: string): string {
@@ -450,12 +445,8 @@ export interface DashboardHomeData extends DashboardChrome {
   /** Public origin, so the copyable URL is the one a guest would receive. */
   baseUrl: string
   notice?: string
-  /**
-   * Inputs to the first-run checklist, which only renders while there are
-   * no event types. Required rather than optional for the same reason as
-   * `emailDelivery`: a route that forgets them would silently render every
-   * step as "to do" for a host who has already done them.
-   */
+  /** Omit the optional connection step on installations without calendar providers. */
+  canConnectCalendar?: boolean
   hasCalendarConnection: boolean
   /** The host's default schedule — null only if the login backfill has not run yet. */
   defaultSchedule: Schedule | null
@@ -474,13 +465,14 @@ export function dashboardHome(d: DashboardHomeData): string {
   const art = thumb.backdrop?.kind === 'art'
     ? `<style>${lookArtCss(thumb.backdrop.preset, '.db-thumb-art')}.db-thumb-art{--k:${thumb.backdrop.preset.art.tileK * 1.6}px}</style>`
     : ''
-  const events = d.eventTypes.length === 0
-    ? setupChecklist(d)
-    : `<section class="db-box" aria-labelledby="events-h">
+  const events = !d.eventTypes.length
+    ? ''
+    : `<section class="db-events" aria-labelledby="events-h">
     <div class="db-section-heading">
       <h2 id="events-h">Event types</h2>
+      <a class="pu-btn" href="/dashboard/event-types/new">${appIcon('plus')}New event type</a>
     </div>
-    ${art}<div class="db-event-list">${d.eventTypes.map((item, index) => eventTypeCard(d, item, index, thumb)).join('\n')}</div>
+    <div class="db-event-list">${d.eventTypes.map((item, index) => eventTypeCard(d, item, index, thumb)).join('\n')}</div>
   </section>`
 
   const href = (change: Partial<OverviewState>, anchor: string) => overviewHref(overviewState(d), change, anchor)
@@ -488,22 +480,22 @@ export function dashboardHome(d: DashboardHomeData): string {
 
   return (
     shellTop(d, 'Dashboard', 'events', { overview: true }) +
-    (d.notice ? notice(d.notice) : '') +
+    (d.notice ? notice(d.notice) : '') + art +
     `<div class="db-hello">
     <div>
       <h1>${firstName ? `Hello, ${escapeHtml(firstName)}.` : 'Welcome.'}</h1>
       <p>${escapeHtml(date)}<span class="db-zone" title="Times in ${escapeHtml(d.user.tz)}">${appIcon('globe', 15)}${escapeHtml(d.user.tz)} (${escapeHtml(offsetLabel(now, d.user.tz))})</span></p>
     </div>
-    ${published || d.eventTypes.length > 0 ? `<div class="db-profile">
-      ${published ? `<a class="db-link" href="${escapeHtml(profile)}" target="_blank" rel="noopener" title="Open your booking page">${escapeHtml(profile.replace(/^https?:\/\//i, ''))} ${appIcon('preview', 15)}</a>
-      ${quickCopy(profile, 'your booking page')}` : ''}
-      ${d.eventTypes.length > 0 ? `<a class="pu-btn db-add" href="/dashboard/event-types/new">${appIcon('plus')}<span>New event type</span></a>` : ''}
-    </div>` : ''}
+    <a class="db-resume" href="/dashboard/personalise#look">
+      <div class="db-sample" aria-hidden="true">${thumbBackdrop(thumb.backdrop)}</div>
+      Continue personalising ${appIcon('next', 15)}
+    </a>
   </div>
   <div class="db-columns">
-    ${events}
-    ${agenda(d, href)}
-  </div>` +
+    ${setupChecklist(d)}
+    ${agenda(d, href, published ? profile : null, thumb)}
+  </div>
+  ${events}` +
     (showInsights
       ? insightsSection({ ...d.insights, isAdmin: d.user.role === 'admin', href: (change) => href(change, 'insights') })
       : '') +
@@ -512,66 +504,66 @@ export function dashboardHome(d: DashboardHomeData): string {
 }
 
 /**
- * The empty home: a checklist instead of a "nothing here" line.
- *
- * A muted "No event types yet" told a new host what was missing but not
- * what to do first, and the two things that silently make a booking page
- * wrong — hours read in the wrong timezone, no calendar checked for
- * conflicts — live on other tabs they had no reason to visit. Each step is
- * a link to the page that completes it; the ring/dot marks are the product's
- * own slot vocabulary (open ring = still to do, filled dot = done).
- *
- * "Check your hours" counts as done once the default schedule is in any
- * timezone but UTC: UTC is what the backfill falls back to when nothing told
- * it where the host is, so anything else means someone actually chose it.
+ * Onboarding can create a meeting before the calendar or hours are ready.
+ * Count each applicable step independently. UTC is the default when no
+ * timezone was supplied, so invite those hosts to check it once.
  */
 function setupChecklist(d: DashboardHomeData): string {
   const schedule = d.defaultSchedule
-  const steps: Array<{ href: string; label: string; detail: string; done: boolean }> = [
+  const hasEvent = d.eventTypes.length > 0
+  const steps = [
     {
-      href: '/dashboard/settings',
+      href: '/dashboard/personalise#profile',
       label: 'Add your name',
-      detail: 'Guests see it on your booking page and in every email.',
+      detail: 'Let guests know who they’ll meet.',
       done: d.user.name.trim().length > 0,
     },
     {
       href: '/dashboard/connections',
       label: 'Connect a calendar',
-      detail: 'So busy time is never offered, and bookings land where you look.',
+      detail: 'Keep busy times off your booking page.',
       done: d.hasCalendarConnection,
+      skip: d.canConnectCalendar === false && !d.hasCalendarConnection,
     },
     {
       href: schedule ? `/dashboard/availability/${encodeURIComponent(schedule.id)}` : '/dashboard/availability',
       label: 'Check your hours',
       detail: schedule ? `Currently ${hoursSummary(schedule)}.` : 'Set the hours guests may book.',
       done: schedule !== null && schedule.timezone !== 'UTC',
+      keepDetail: true,
     },
     {
-      href: '/dashboard/event-types/new',
-      label: 'Create an event type',
-      detail: 'Your booking page goes live with the first one.',
-      done: false,
+      href: hasEvent ? '#events-h' : '/dashboard/event-types/new',
+      label: hasEvent ? 'Event type created' : 'Create an event type',
+      detail: 'Choose a length and location for your first meeting.',
+      done: hasEvent,
     },
-  ]
-  const items = steps
-    .map(
-      (s) => `<li class="pu-setup-step${s.done ? ' pu-setup-done' : ''}">
-        <span class="pu-setup-mark" aria-hidden="true"></span>
-        <div><a href="${escapeHtml(s.href)}">${escapeHtml(s.label)}</a><span class="pu-sr">${s.done ? ' — done' : ' — to do'}</span><br>
-          <span class="pu-muted" style="font-size:.8125rem">${escapeHtml(s.detail)}</span></div>
-      </li>`,
-    )
-    .join('\n      ')
-  return `<section class="db-box" aria-labelledby="setup-title">
-  <div class="db-setup-heading">
-    <h2 id="setup-title">Get set up</h2>
-    <span class="pu-muted">${steps.filter((step) => step.done).length} of ${steps.length} complete</span>
-  </div>
-  <ol class="pu-setup-steps">
-      ${items}
-  </ol>
-  <a class="pu-btn" href="/dashboard/event-types/new">Create an event type</a>
-</section>`
+  ].filter(step => !step.skip)
+  const done = steps.filter(step => step.done).length
+  if (done === steps.length) return ''
+  // The next task is the action. Completed steps stay available for corrections.
+  const items = steps.sort((a, b) => Number(a.done) - Number(b.done)).map((s) => `
+    <li class="pu-setup-step${s.done ? ' pu-setup-done' : ''}">
+      <span class="pu-setup-mark" aria-hidden="true">${s.done ? appIcon('tick', 13) : ''}</span>
+      <div>
+        <a href="${escapeHtml(s.href)}">${escapeHtml(s.label)}</a><span class="pu-sr"> — ${s.done ? 'done' : 'to do'}</span>
+        ${!s.done || s.keepDetail ? `<span class="${s.done ? 'pu-sr' : 'pu-muted'}">${escapeHtml(s.detail)}</span>` : ''}
+      </div>
+      ${s.done ? '' : appIcon('next', 15)}
+    </li>`).join('')
+  return `<section class="db-box db-setup" aria-labelledby="setup-title">
+    <div class="db-setup-heading">
+      <h2 id="setup-title">Get set up</h2>
+      <span class="db-progress">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-width="3" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" stroke="var(--pu-line)"/>
+          <circle cx="12" cy="12" r="9" stroke="currentColor" pathLength="${steps.length}" stroke-dasharray="${done} ${steps.length}" transform="rotate(-90 12 12)"/>
+        </svg>${done} of ${steps.length} complete
+      </span>
+    </div>
+    <ol class="pu-setup-steps">${items}</ol>
+    ${hasEvent ? `<button type="button" class="db-hide-setup" hidden data-host="${escapeHtml(d.user.id)}">Hide setup on this device</button>` : ''}
+  </section>`
 }
 
 const DAY_ABBREVIATIONS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -625,6 +617,16 @@ function quickCopy(url: string, label: string): string {
 
 const COVERS = ['ribbon', 'tide', 'solar', 'prism', 'grove'] as const
 
+function thumbBackdrop(own: EventThumb['backdrop'], index = 0): string {
+  return !own
+    ? `<div class="db-thumb-bg" style="background-image:url(/daybound/${COVERS[index % COVERS.length]}.svg)"></div>`
+    : own.kind === 'art'
+      ? '<div class="db-thumb-bg db-thumb-art"><i></i><i></i><i></i></div>'
+      : own.kind === 'image'
+        ? `<div class="db-thumb-bg" style="background-image:url(&quot;${escapeHtml(own.url)}&quot;)"></div>`
+        : `<div class="db-thumb-bg" style="background:${own.colour}"></div>`
+}
+
 /**
  * The meeting's booking page in miniature: the host's background behind a
  * small card, as a guest first sees it. A team's meeting wears the team's
@@ -633,13 +635,7 @@ const COVERS = ['ribbon', 'tide', 'solar', 'prism', 'grove'] as const
 function eventThumbnail(d: DashboardHomeData, item: EventTypeListItem, index: number, thumb: EventThumb): string {
   const et = item.eventType
   const own = et.ownerTeamId ? null : thumb.backdrop
-  const backdrop = !own
-    ? `<div class="db-thumb-bg" style="background-image:url(/daybound/${COVERS[index % COVERS.length]}.svg)"></div>`
-    : own.kind === 'art'
-      ? '<div class="db-thumb-bg db-thumb-art"><i></i><i></i><i></i></div>'
-      : own.kind === 'image'
-        ? `<div class="db-thumb-bg" style="background-image:url(&quot;${escapeHtml(own.url)}&quot;)"></div>`
-        : `<div class="db-thumb-bg" style="background:${own.colour}"></div>`
+  const backdrop = thumbBackdrop(own, index)
   const colours = own ? thumb : eventThumb(null)
   const logo = lookLogoUrl(d.user.bookingLogoKey)
   const mark = et.logoKey
@@ -753,7 +749,10 @@ const BOOKING_VIEWS: ReadonlyArray<{ key: BookingListView; label: string; empty:
  * Tabs and pages are links, so the list works without scripts and each view
  * has an address.
  */
-function agenda(d: DashboardHomeData, href: (change: Partial<OverviewState>, anchor: string) => string): string {
+function agenda(
+  d: DashboardHomeData, href: (change: Partial<OverviewState>, anchor: string) => string,
+  profile: string | null, thumb: EventThumb,
+): string {
   const { view, rows, page, more } = d.bookings
   const active = BOOKING_VIEWS.find((v) => v.key === view) ?? BOOKING_VIEWS[0]!
   const tabs = BOOKING_VIEWS.map((v) => {
@@ -761,9 +760,23 @@ function agenda(d: DashboardHomeData, href: (change: Partial<OverviewState>, anc
     return `<a href="${href({ view: v.key, page: 1 }, 'bookings')}"${current}>${v.label}</a>`
   }).join('')
   const formatSlot = bookingFormatter(d.user.tz)
+  let hint = active.hint
+  if (view === 'upcoming' && profile) hint = 'Share your link so guests can choose a time.'
+  if (view === 'upcoming' && !d.eventTypes.length) hint = 'Create an event type so guests can book with you.'
+  const link = profile ? `<div class="db-profile">
+      <a class="db-link" href="${escapeHtml(profile)}" target="_blank" rel="noopener" title="Open your booking page"><span>${escapeHtml(profile.replace(/^https?:\/\//i, ''))}</span>${appIcon('preview', 15)}</a>
+      ${quickCopy(profile, 'your booking page')}
+    </div>` : ''
   const list = rows.length === 0
-    ? `<div class="db-clear">${appIcon('bookings', 27)}<strong>${escapeHtml(active.empty)}</strong>
-        <span>${escapeHtml(active.hint)}</span></div>`
+    ? `<div class="db-clear">
+        <div class="db-paper" aria-hidden="true">
+          <div class="db-sample">${thumbBackdrop(thumb.backdrop)}</div>
+          <div class="db-sheet">${'<i></i>'.repeat(15)}</div>
+          <span>${appIcon(view === 'cancelled' ? 'close' : view === 'past' ? 'tick' : 'availability', 21)}</span>
+        </div>
+        <div><strong>${escapeHtml(active.empty)}</strong><p>${escapeHtml(hint)}</p></div>
+        ${link}
+      </div>`
     : `<ul class="pu-upcoming">${rows.map((row) => agendaRow(row, formatSlot)).join('\n')}</ul>`
   const pages = page > 1 || more
     ? `<nav class="db-pages" aria-label="Pages of ${active.label.toLowerCase()} bookings">
@@ -773,25 +786,31 @@ function agenda(d: DashboardHomeData, href: (change: Partial<OverviewState>, anc
       </nav>`
     : ''
   return `<section class="db-box db-agenda" id="bookings" aria-labelledby="bookings-h">
-      <h2 class="pu-sr" id="bookings-h">Bookings</h2>
-      <nav class="db-section-heading db-views" aria-label="Bookings">${tabs}</nav>
+      <div class="db-agenda-heading">
+        <h2 id="bookings-h">Bookings</h2>
+        <nav class="db-views" aria-label="Bookings">${tabs}</nav>
+      </div>
       ${list}
       ${pages}
+      ${rows.length > 0 ? link : ''}
     </section>`
 }
 
 function agendaRow(row: BookingListRow, formatSlot: ReturnType<typeof bookingFormatter>): string {
   const b = row.booking
   const when = formatSlot(b.startUtc)
+  const end = formatSlot(b.endUtc)
   const coHosts = row.coHostNames.length > 0 ? ` · with ${escapeHtml(joinNames(row.coHostNames))}` : ''
   return `<li>
     <a class="pu-booking-link" href="/dashboard/bookings/${encodeURIComponent(b.id)}">
       ${when.date}
       <span class="db-appointment">
         <strong>${escapeHtml(b.guestName)}</strong>
-        <span>${when.weekday}, ${when.time} · ${escapeHtml(row.eventTitle)}${coHosts}</span>
+        <span>${escapeHtml(row.eventTitle)}${coHosts}</span>
         <span class="pu-sr">${escapeHtml(b.guestEmail)}</span>
-      </span>${appIcon('next', 16)}
+      </span>
+      <span class="db-window">${when.weekday}, ${when.time} – ${when.weekday === end.weekday ? '' : end.weekday + ', '}${end.time}</span>
+      ${appIcon('next', 16)}
     </a>
   </li>`
 }
@@ -1741,7 +1760,7 @@ export interface ScheduleFormData extends DashboardChrome {
   schedule: Schedule
   /** See `SchedulesPageData.scope`. */
   scope?: ScheduleScope
-  /** Echo of a failed rename, same reasoning as settingsPage's slugValue. */
+  /** Echo of a failed rename. */
   nameValue?: string
   errors?: Record<string, string>
   notice?: string
@@ -2056,7 +2075,7 @@ export interface TeamsPageData extends DashboardChrome {
   teams: TeamView[]
   /** Invitations waiting for the signed-in user to accept or decline. */
   invitations?: InvitationForYou[]
-  /** Echo of a failed create, same reasoning as settingsPage's slugValue. */
+  /** Echo of a failed create. */
   nameValue?: string
   slugValue?: string
   /** Echo of a failed invite submit, scoped to one team's form. */
@@ -2794,20 +2813,11 @@ type LookGroup = 'preset' | 'colours' | 'media' | 'logo' | 'text'
 export interface SettingsPageData extends DashboardChrome {
   section?: 'profile' | 'appearance' | 'notifications' | 'account'
   lookGroup?: LookGroup
-  /**
-   * What the slug field shows. Defaults to the current slug. Set to the raw
-   * typed value on a failed submit, same reasoning as `readEventTypeForm`:
-   * discarding a bad value here would silently clear the field the host needs
-   * to fix.
-   */
+  /** Older clients may still submit the Settings forms. Only saved details appear on the card. */
   slugValue?: string
-  /** Same reasoning as `slugValue`, for the profile form's Name field. */
   nameValue?: string
-  /** Same reasoning as `slugValue`, for the profile form's Position field. */
   jobTitleValue?: string
-  /** Same reasoning as `slugValue`, for the profile form's Company field. */
   companyValue?: string
-  /** Same reasoning as `slugValue`, for the profile form's Company link field. */
   companyUrlValue?: string
   /** Public origin, so "View your booking page" opens the address a guest would use. */
   baseUrl: string
@@ -2942,7 +2952,7 @@ export function lookPickerAssets(): string {
 
 // Each control still works as an ordinary POST without JS. With JS, edits
 // share one preview and only changed fields are submitted to /design.
-const colourPairs = [
+export const colourPairs = [
   ['Poppy', '#d03e20', '#ffe8d9'], ['Plum', '#58245f', '#ecdaf6'],
   ['Lido', '#004ea8', '#c4e7fc'], ['Moss', '#285337', '#e3edcc'],
   ['Honey', '#352409', '#ffce56'], ['Graphite', '#151514', '#e7e6e1'],
@@ -3234,11 +3244,8 @@ export function lookPanel(o: {
 
 export function settingsPage(d: SettingsPageData): string {
   const errors = d.errors ?? {}
-  const slugValue = d.slugValue ?? d.user.slug
-  const nameValue = d.nameValue ?? d.user.name
-  const jobTitleValue = d.jobTitleValue ?? d.user.jobTitle ?? ''
-  const companyValue = d.companyValue ?? d.user.company ?? ''
-  const companyUrlValue = d.companyUrlValue ?? d.user.companyUrl ?? ''
+  const profileErrors = ['avatar', 'name', 'job_title', 'company', 'company_url', 'profile_description', 'profile_card', 'avatar_shape', 'slug']
+    .map((id) => fieldError(id, errors)).join('')
 
   // The 15-minute rule, for the page to say so before a click (the routes enforce it).
   const recentSignIn = d.passkeys?.fresh !== false
@@ -3253,21 +3260,6 @@ export function settingsPage(d: SettingsPageData): string {
     preset && `--pu-paper:${preset.card};--pu-text-primary:${preset.ink};--pu-text-secondary:${preset.soft}`,
     `--pu-green-fill:${parseHexColor(design?.accent) ?? preset?.accent ?? 'var(--pu-ink-950)'}`,
   ].filter(Boolean).join(';')
-  const description = d.user.profileDescription ?? ''
-  const cardChoices = (field: 'profile_card' | 'avatar_shape', title: string) => {
-    const layout = field === 'profile_card'
-    const options = layout ? PROFILE_CARDS : AVATAR_SHAPES
-    const selected = (layout ? d.user.profileCard : d.user.avatarShape) ?? options[0]
-    return `<fieldset class="db-choices">
-      <legend>${title}</legend>
-      <div>${options.map((id) => `<label>
-        <input class="pu-sr" type="radio" name="${field}" value="${id}"${selected === id ? ' checked' : ''}>
-        <span aria-hidden="true" class="db-choice db-choice-${id}">${layout ? '<i></i><i></i><i></i>' : '<b></b>'}</span>
-        ${id[0]!.toUpperCase() + id.slice(1)}
-      </label>`).join('')}</div>
-      ${fieldError(field, errors)}
-    </fieldset>`
-  }
   const sections = [
     ['profile', 'Profile', 'person'],
     ['appearance', 'Appearance', 'brush'],
@@ -3291,106 +3283,25 @@ export function settingsPage(d: SettingsPageData): string {
   <nav class="db-tabs" aria-label="Settings sections">${tabs}</nav>
   <div ${pane('profile')}>
     ${result('profile')}
-    <div class="db-profile-layout">
-      <section class="pu-card" aria-label="Your profile">
-        <h2>Your profile</h2>
-        <p class="pu-muted">What guests see on your booking page and in emails.</p>
-        <div class="db-photo">
-          ${avatarHtml({ key: d.user.avatarKey, name: nameValue, size: 64, alt: '' })}
-          <div>
-            <div class="db-photo-actions">
-              <form method="post" action="/dashboard/settings/avatar" enctype="multipart/form-data">
-                ${csrfField(d.csrf)}
-                <label class="pu-btn pu-btn-ghost pu-file-btn">Upload photo
-                  <input type="file" name="avatar" accept="image/png,image/jpeg,image/webp" class="pu-sr"
-                         aria-label="Choose a photo" onchange="this.form.submit()"${describedBy('avatar', errors)}>
-                </label>
-                <noscript><button class="pu-btn" type="submit" style="margin-top:.5rem">Upload</button></noscript>
-              </form>
-              ${
-                d.user.avatarKey
-                  ? `<form method="post" action="/dashboard/settings/avatar/delete">
-                ${csrfField(d.csrf)}
-                <button class="pu-btn-plain" type="submit">Remove</button>
-              </form>`
-                  : ''
-              }
-            </div>
-            <p class="pu-muted">PNG, JPEG or WebP, up to 5&nbsp;MB</p>
-            ${fieldError('avatar', errors)}
-          </div>
+    ${profileErrors}
+    <section class="db-identity" aria-label="Your profile">
+      ${businessCardStyle(design)}
+      <div class="db-card-preview" style="${escapeHtml(cardStyle)}">
+        ${businessCard(d.user, design, 'settings')}
+      </div>
+      <div class="db-profile-links">
+        <h2>Your booking page</h2>
+        <div class="db-address">
+          <span>${escapeHtml(bookingUrl.replace(/^https?:\/\//, ''))}</span>
+          ${quickCopy(bookingUrl, 'your booking page')}
         </div>
-        <form method="post" action="/dashboard/settings/profile" class="db-profile-fields">
-          ${csrfField(d.csrf)}
-          <div>
-            <label for="name">Name</label>
-            <input id="name" name="name" required aria-required="true" maxlength="120"
-                   placeholder="Your name, as guests will see it"
-                   value="${escapeHtml(nameValue)}"${describedBy('name', errors)}>
-            ${fieldError('name', errors)}
-          </div>
-          <div>
-            <label for="job_title">Position <span class="db-optional">Optional</span></label>
-            <input id="job_title" name="job_title" maxlength="120" placeholder=" "
-                   value="${escapeHtml(jobTitleValue)}"${describedBy('job_title', errors)}>
-            ${fieldError('job_title', errors)}
-          </div>
-          <div>
-            <label for="company">Company <span class="db-optional">Optional</span></label>
-            <input id="company" name="company" maxlength="120" placeholder=" "
-                   value="${escapeHtml(companyValue)}"${describedBy('company', errors)}>
-            ${fieldError('company', errors)}
-          </div>
-          <div>
-            <label for="company_url">Company link</label>
-            <input id="company_url" name="company_url" type="url" maxlength="200" placeholder="https://…"
-                   value="${escapeHtml(companyUrlValue)}"${describedBy('company_url', errors)}>
-            ${fieldError('company_url', errors)}
-          </div>
-          <div class="db-description">
-            <label for="profile_description">Description</label>
-            <textarea name="profile_description" id="profile_description" rows="3" maxlength="${PROFILE_DESCRIPTION_MAX}"
-              placeholder="Introduce yourself and what you’d love to meet about."${describedBy('profile_description', errors)}>${escapeHtml(description)}</textarea>
-            ${fieldError('profile_description', errors)}
-            <span class="db-count" data-bio-count>${description.length} / ${PROFILE_DESCRIPTION_MAX}</span>
-          </div>
-          ${cardChoices('profile_card', 'Profile card')}
-          ${cardChoices('avatar_shape', 'Photo shape')}
-          <div class="db-profile-submit"><button class="pu-btn" type="submit">Save profile</button>
-            <a class="db-jump" href="#card-preview">Preview card ↓</a>
-          </div>
-        </form>
-      </section>
-      <section class="pu-card db-identity" id="card-preview" tabindex="-1" aria-label="Your booking page">
-        ${businessCardStyle(design)}
-        <div class="db-card-preview" style="${escapeHtml(cardStyle)}">
-          ${businessCard({ ...d.user, name: nameValue, jobTitle: jobTitleValue, company: companyValue, companyUrl: companyUrlValue }, design, 'settings')}
+        <a class="db-change-link" href="/dashboard/personalise#booking-link">Change booking link</a>
+        <div class="db-profile-actions">
+          <a class="pu-btn" href="/dashboard/personalise#profile">Edit in Personalise</a>
+          <a class="db-view-link" href="${escapeHtml(bookingUrl)}" target="_blank" rel="noopener">View booking page ${appIcon('preview', 16)}</a>
         </div>
-        <div class="db-business-card">
-          <div class="db-address">
-            <span>${escapeHtml(bookingUrl.replace(/^https?:\/\//, ''))}</span>
-            ${quickCopy(bookingUrl, 'your booking page')}
-          </div>
-          <div class="db-view-link"><a href="${escapeHtml(bookingUrl)}">View your booking page</a>${appIcon('preview', 15)}</div>
-          <details id="booking-link"${d.slugValue !== undefined || errors.slug ? ' open' : ''}>
-            <summary>Change booking link${appIcon('next', 16)}</summary>
-            <div class="pu-callout pu-callout-warn" role="note">
-              Changing your slug breaks every shared link and QR code. There is no
-              redirect from <code>/${escapeHtml(d.user.slug)}</code>.
-            </div>
-            <form method="post" action="/dashboard/settings">
-              ${csrfField(d.csrf)}
-              <label for="slug">Slug</label>
-              <input id="slug" name="slug" required aria-required="true" minlength="2" maxlength="40" pattern="[a-z0-9\\-]+" placeholder=" "
-                     value="${escapeHtml(slugValue)}"${describedBy('slug', errors)}>
-              ${fieldError('slug', errors)}
-              <p class="pu-muted">Use 2&ndash;40 lowercase letters, numbers or hyphens.</p>
-              <button class="pu-btn" type="submit">Save slug</button>
-            </form>
-          </details>
-        </div>
-      </section>
-    </div>
+      </div>
+    </section>
   </div>
   <div ${pane('appearance')}>
     ${result('appearance')}

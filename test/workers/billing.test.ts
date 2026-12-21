@@ -329,7 +329,11 @@ describe('a new account: design the page, then pick the plan, then in (pt14, Beh
     expect(back.headers.get('location')).toBe('/dashboard?started=1')
     const overview = await get(on, '/dashboard?started=1', browser)
     expect(overview.status).toBe(200)
-    expect(await overview.text()).toContain('Thank you — your plan is set up.')
+    const html = await overview.text()
+    expect(html).toContain('Thank you — your plan is set up.')
+    expect(html).toContain('data-billing-started')
+    expect(html).toContain('href="/dashboard/personalise#look"')
+    expect(html).toContain('Continue personalising')
   })
 
   it('"Skip for now" lands on the plan page, not past it, with the plan still chosen', async () => {

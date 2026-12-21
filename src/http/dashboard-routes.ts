@@ -792,9 +792,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const page = pageNumber(c.req.query('page'))
     const found = await repos.bookings.listForHostByStatus(user.id, { view, now, ...pageWindow(page, BOOKINGS_PER_PAGE) })
 
-    // Connections and the default schedule: only the empty home reads these —
-    // but they are cheap, and loading them conditionally is how the checklist
-    // would one day render against stale assumptions when the condition changes.
+    // Onboarding may already have created a meeting while other setup steps remain.
     const [rows, connections, defaultSchedule, insights] = await Promise.all([
       bookingListRows(c, found.slice(0, BOOKINGS_PER_PAGE)),
       repos.connections.listForUser(user.id),
@@ -816,6 +814,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         insights,
         baseUrl: ports.config.baseUrl,
         hasCalendarConnection,
+        canConnectCalendar: ports.calendars.available().length > 0,
         defaultSchedule,
       }),
     )

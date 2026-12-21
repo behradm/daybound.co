@@ -214,28 +214,35 @@ input:where(:not([type=checkbox],[type=radio],[type=file],[type=color],[type=ran
   html { scroll-padding-top: 116px }
 }
 
-/* The greeting, then two boxes side by side: the meetings and the bookings. */
-/* The title with the date under it; the booking link and New event type level with the title. */
-.db-hello { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 24px; margin-bottom: clamp(24px, 2.6vw, 40px) }
-.db-hello > div:first-child { display: contents }
-.db-hello p { grid-row: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; margin: 0; font-size: .875rem; color: var(--pu-text-secondary); font-weight: 490 }
-.db-hello h1 { margin: 0; font-size: 3rem; line-height: 1.08; letter-spacing: -.068em; font-weight: 555 }
-.db-profile { grid-row: 1; grid-column: 2; display: flex; align-items: center; gap: 8px; max-width: 100%; flex-wrap: wrap }
-.db-link {
-  display: flex; align-items: center; gap: 7px; height: 35px; padding-inline: 14px 12px; border: 1px solid var(--pu-line); border-radius: 100px;
-  font-size: .75rem; font-weight: 520; letter-spacing: -.021em; color: inherit; text-decoration: none; transition: background .16s;
+/* The greeting is also the way back into the host’s chosen look. */
+.db-hello { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: clamp(24px, 2.6vw, 40px) }
+.db-hello p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; margin: 8px 0 0; font-size: .875rem; color: var(--pu-text-secondary); font-weight: 490 }
+.db-hello h1 { margin: 0; font-size: clamp(2rem,4vw,3rem); line-height: 1.08; letter-spacing: -.068em; font-weight: 555 }
+.db-zone { display: inline-flex; align-items: center; gap: 6px }
+.db-sample { position: relative; display: block; overflow: hidden; border-radius: 10px; isolation: isolate; box-shadow: var(--pu-shadow-sm) }
+.db-resume {
+  display: inline-flex; gap: 11px; align-items: center; font-weight: 535; letter-spacing: -.023em; font-size: .9375rem;
+  color: inherit; text-decoration: none; background: var(--pu-paper); border: 1px solid var(--pu-line); box-shadow: var(--pu-shadow-sm);
+  padding: 6px 15px 6px 6px; border-radius: 16px; transition: background .2s, box-shadow .2s;
 }
-.db-link:hover { background: var(--pu-paper-dim) }
-.db-profile :is(.db-link, .db-copy) { height: 40px; padding-inline: 16px 14px; font-size: .875rem }
-.db-link svg, .pu-booking-link > svg { transition: transform .18s }
-.db-link:hover svg { transform: translate(2px,-2px) }
-.pu-booking-link:hover > svg { transform: translateX(3px) }
-.db-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(16px, 1.6vw, 24px) }
-.db-box { min-width: 0; padding: clamp(24px, 2.9vw, 44px); border-radius: 28px; background: var(--box) }
-.db-box :is(.db-date, .db-tags li) { background: var(--selected) }
+.db-resume .db-sample { width: 52px; height: 36px }
+.db-resume:hover { box-shadow: 0 4px 15px rgb(22 18 12 / 8%); background: var(--side) }
+.db-resume:hover .db-thumb-bg { transform: scale(1.12) }
+[data-billing-started] ~ .db-hello .db-resume { background: var(--pu-ink-950); border-color: transparent; color: var(--pu-paper) }
+.db-resume svg, .pu-booking-link > svg { transition: transform .18s }
+.db-resume:hover svg, .pu-booking-link:hover > svg { transform: translateX(3px) }
+.db-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(16px, 1.6vw, 24px) }
+@media (min-width: 961px) {
+  .db-columns:has(.db-setup:not([hidden])) { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr) }
+}
+@media (min-width: 961px) and (min-height: 640px) {
+  .db-setup { position: sticky; top: 88px }
+}
+.db-box { min-width: 0; padding: clamp(22px, 2.4vw, 34px); border-radius: 26px; background: var(--box) }
+.db-events { margin-top: clamp(32px, 3.25vw, 52px) }
 .db-insights .pu-card { border: 0; background: var(--box) }
 .db-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 20px; min-height: 40px }
-.db-section-heading h2, #setup-title { margin: 0; font-size: 1.5rem; font-weight: 550; letter-spacing: -.053em }
+.db-section-heading h2, #setup-title, #bookings-h { margin: 0; font-size: 1.5rem; font-weight: 550; letter-spacing: -.053em }
 .db-section-heading .pu-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-size: .875rem; padding: 9px 16px 9px 13px; white-space: nowrap; min-height: 40px }
 .db-section-heading .pu-btn svg { transition: transform .25s }
 .db-section-heading .pu-btn:hover svg { transform: rotate(90deg) }
@@ -248,7 +255,7 @@ input:where(:not([type=checkbox],[type=radio],[type=file],[type=color],[type=ran
 
 /* Meeting cards: the booking page in miniature, then what the meeting is. The
    title's link covers the whole card; copy and the menu sit above it. */
-.db-event-list { display: grid; gap: 12px }
+.db-event-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(445px, 100%), 1fr)); gap: 16px }
 .db-et {
   position: relative; display: grid; grid-template-columns: clamp(132px, 38%, 210px) minmax(0, 1fr); align-items: center; gap: 20px; min-width: 0;
   padding: 12px 14px 12px 12px; border: 1px solid color-mix(in srgb, var(--pu-ink-950) 9%, transparent); border-radius: 24px; transition: background .16s, border-color .16s;
@@ -308,40 +315,102 @@ input:where(:not([type=checkbox],[type=radio],[type=file],[type=color],[type=ran
 .db-more > div a:hover { background: var(--hover) }
 .db-more input { margin-top: 5px; font-size: .75rem; font-family: var(--pu-font-ui); padding: 10px; background: var(--pu-paper-dim); border-color: transparent; cursor: text; min-width: 0; width: 100% }
 
-/* Agenda */
-.db-views { justify-content: flex-start; gap: clamp(14px, 1.5vw, 22px); flex-wrap: wrap }
-.db-views a { font-size: 1.5rem; font-weight: 550; letter-spacing: -.05em; text-decoration: none; color: var(--pu-ink-500); opacity: .7; transition: opacity .16s, color .16s }
-.db-views a:hover { opacity: 1 }
-.db-views a[aria-current] { color: var(--pu-ink-950); opacity: 1 }
+/* Setup is present only while there are actions left. */
+.db-setup { align-self: start }
+.db-setup[hidden], .db-hide-setup[hidden] { display: none }
+.db-setup-heading, .db-agenda-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; min-height: 40px }
+.db-progress { display: inline-flex; align-items: center; gap: 7px; color: var(--pu-text-secondary); font-size: .8125rem; font-weight: 520 }
+.db-progress svg { color: var(--pu-status-success) }
+.pu-setup-steps { margin: 16px 0 0; gap: 3px }
+.pu-setup-step { position: relative; align-items: center; padding: 11px 14px; gap: 12px; border-radius: 15px; transition: background .18s }
+.pu-setup-step > div { flex: 1; min-width: 0 }
+.pu-setup-step a { font-size: .9375rem; font-weight: 550; letter-spacing: -.025em }
+.pu-setup-step a::after { content: ''; position: absolute; inset: 0; border-radius: 15px }
+.pu-setup-step .pu-muted { display: block; font-size: .8125rem; line-height: 1.4; margin-top: 2px }
+.pu-setup-step:first-child { padding-block: 15px; background: var(--selected); box-shadow: var(--pu-shadow-sm) }
+.pu-setup-step:hover { background: var(--selected) }
+.pu-setup-mark { display: grid; place-items: center; width: 20px; height: 20px; margin: 0; border: 1.3px solid var(--pu-ink-500) }
+.pu-setup-step:first-child > svg { width: 32px; height: 32px; padding: 8px; border-radius: 50%; background: var(--pu-ink-950); color: var(--pu-paper) }
+.pu-setup-step:focus-within { outline: 2px solid var(--pu-border-focus) }
+.pu-setup-step a:focus-visible { outline: 0 }
+.pu-setup-done .pu-setup-mark { color: var(--pu-status-success); background: var(--pu-status-success-bg); border-color: transparent }
+.pu-setup-done a { font-size: .875rem; font-weight: 480 }
+.db-hide-setup { cursor: pointer; margin: 7px 0 -7px; padding: 7px 0; font: inherit; font-size: .8125rem; background: none; color: var(--pu-text-secondary); border: 0 }
+.db-hide-setup:hover { text-decoration: underline; text-underline-offset: .2em }
+
+/* Keep each view a link, including on the compact agenda beside setup. */
+.db-agenda { display: flex; flex-direction: column; container: agenda / inline-size; border: 1px solid var(--pu-line); background: var(--pu-paper); box-shadow: var(--pu-shadow-sm) }
+.db-views { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 4px; background: var(--pu-paper-dim); border-radius: 22px }
+.db-views a { padding: 7px clamp(9px, 2cqi, 17px); border-radius: 99px; font-size: .875rem; line-height: 1.4; font-weight: 510; text-decoration: none; color: var(--pu-ink-500); transition: color .18s }
+.db-views a:hover { color: var(--pu-ink-950) }
+.db-views a[aria-current] { color: var(--pu-ink-950); background: var(--selected); box-shadow: 0 1px 4px #1818151a }
+.db-profile { display: flex; max-width: 100%; align-items: center; gap: 8px; flex-wrap: wrap }
+.db-agenda > .db-profile { border-top: 1px solid var(--pu-line); padding-top: 16px; margin-top: 16px }
+.db-link {
+  min-width: 0; display: flex; align-items: center; gap: 7px; padding: 8px 4px; border-radius: 8px;
+  font-size: .875rem; color: var(--pu-text-secondary); text-decoration: none;
+}
+.db-link span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.db-link:hover { text-decoration: underline }
+.db-profile .db-copy { height: 40px; font-size: .875rem; border-color: transparent; background: var(--pu-ink-950); color: var(--pu-paper) }
+.db-profile .db-copy:hover { background: var(--pu-green-fill-hover) }
+.db-profile .db-copy[data-copied] { color: var(--pu-status-success); background: var(--pu-status-success-bg) }
 .db-pages { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; font-size: .875rem; color: var(--pu-text-secondary) }
 .db-pages a { display: inline-flex; align-items: center; gap: 6px; padding: 7px 13px; border: 1px solid var(--pu-line); border-radius: 99px; text-decoration: none; color: var(--pu-text-primary); font-weight: 515; transition: background .16s }
 .db-pages a:hover { background: var(--hover) }
 .db-pages a[rel=prev] svg { transform: rotate(180deg) }
-.pu-upcoming { padding: 0; margin: 0; list-style: none }
-.pu-upcoming li:first-child a { padding-top: 4px }
-.pu-upcoming li + li { border-top: 1px solid var(--box-line) }
+.pu-upcoming { padding: 0; margin: 18px 0 0; list-style: none }
+.pu-upcoming li { border-top: 1px solid var(--pu-line) }
+.pu-upcoming a { display: grid; grid-template-columns: auto 1fr auto auto; gap: 5px 16px; padding: 16px 0 }
 .pu-upcoming li:last-child a { padding-bottom: 0 }
-.pu-upcoming a { gap: 15px; flex-wrap: nowrap; padding: 19px 0 }
 .db-date {
-  display: grid; align-content: center; flex: none; text-align: center;
-  width: 53px; height: 56px; border-radius: 12px; background: var(--side);
+  display: grid; align-content: center; text-align: center;
+  width: 50px; height: 54px; border-radius: 13px;
   font: 520 1.25rem/1.1 var(--pu-font-ui); letter-spacing: -.055em;
 }
+.db-agenda .db-date { background: var(--pu-paper-dim) }
 .db-date span { font-size: .75rem; font-weight: 520; letter-spacing: -.01em; color: var(--pu-ink-500); margin-bottom: 3px }
-.db-appointment { display: grid; min-width: 0; flex: 1; line-height: 1.4; gap: 4px }
+.db-appointment { display: grid; min-width: 0; line-height: 1.4; gap: 4px }
 .db-appointment strong { font-weight: 555; font-size: 1rem; letter-spacing: -.03em }
-.db-appointment span { color: var(--pu-text-secondary); font-size: .875rem; font-variant-numeric: tabular-nums; letter-spacing: -.012em }
+.db-appointment span, .db-window { color: var(--pu-text-secondary); font-size: .875rem; font-variant-numeric: tabular-nums; letter-spacing: -.012em }
+.db-window { color: var(--pu-text-primary); font-weight: 510 }
 .pu-upcoming a > svg { color: var(--pu-ink-500) }
 .pu-upcoming a:hover strong { text-decoration: underline; text-underline-offset: .2em; text-decoration-thickness: 1px }
-.db-zone { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap }
-.db-clear { display: grid; justify-items: center; gap: 4px; padding: 48px 10px 20px; color: var(--pu-text-secondary); font-size: .875rem; text-align: center }
-.db-clear strong { color: var(--pu-text-primary); font-size: 1rem; font-weight: 535; margin-top: 9px }
-.pu-setup-steps { gap: 0; margin-block: 6px 24px }
-.pu-setup-step { border-bottom: 1px solid var(--pu-line); padding-block: 14px; gap: 14px }
-.pu-setup-step a { font-weight: 540 }
-.pu-setup-mark { width: 19px; height: 19px; margin-top: 2px; border-width: 1px }
-.pu-setup-done .pu-setup-mark::after { display: block; content: ""; width: 5px; height: 9px; margin: 3px auto; border: solid var(--pu-paper); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) }
-.db-setup-heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: .875rem }
+.db-clear { display: flex; flex: 1; align-items: center; gap: 26px; margin-top: 20px; padding: 28px clamp(18px, 3cqi, 36px); border-radius: 18px; background: var(--side); color: var(--pu-text-secondary); font-size: .9375rem }
+.db-clear .db-profile { margin-left: auto }
+.db-clear strong { display: block; color: var(--pu-text-primary); font-size: 1.25rem; line-height: 1.25; letter-spacing: -.04em; font-weight: 555 }
+.db-clear p { margin: 5px 0 0; text-wrap: pretty; line-height: 1.45 }
+/* The host's own cover peeks out from a little tear-off calendar. */
+.db-paper { position: relative; flex: none; width: 99px; height: 84px }
+.db-paper .db-sample, .db-sheet {
+  position: absolute; width: 73px; height: 68px; border-radius: 13px; box-shadow: 0 9px 16px -5px #2319132b, 0 1px 3px #2414181a;
+}
+.db-paper .db-sample { transform: rotate(-15deg); inset: 2px auto auto 6px }
+.db-sheet {
+  transform: rotate(9deg); inset: 11px auto auto 19px; display: grid; grid-template-columns: repeat(5, 1fr);
+  gap: 5px; background: linear-gradient(white 30%, #f0efed 30% 32%, white 32%); padding: 27px 11px 10px;
+}
+.db-sheet::before { content: ''; position: absolute; top: -4px; inset-inline: 16px; height: 12px; border-inline: 4px solid #22231f; border-radius: 2px }
+.db-sheet i { background: #e2e0dc; border-radius: 2px }
+.db-sheet i:nth-child(4n) { background: #b2b9f5 }
+.db-paper > span { position: absolute; right: 0; bottom: 0; border-radius: 50%; padding: 6px; background: #242422; color: white; box-shadow: 0 2px 6px #1919191f }
+@container agenda (max-width: 810px) {
+  .db-clear { flex-direction: column; justify-content: center; gap: 17px; text-align: center; padding-block: 22px }
+  .db-clear .db-profile { margin-left: 0; justify-content: center }
+  .db-clear strong { font-size: 1.125rem }
+  .db-clear p { font-size: .875rem }
+}
+@container agenda (max-width: 530px) {
+  .pu-upcoming a { grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 12px }
+  .db-date, .pu-upcoming a > svg { grid-row: 1 / span 2 }
+  .pu-upcoming a > svg { grid-column: 3 }
+  .db-window { grid-column: 2; font-size: .8125rem }
+}
+@container agenda (max-width: 380px) {
+  .db-views { width: 100%; justify-content: space-between }
+  .db-views a { flex: 1; text-align: center; padding-inline: 6px; font-size: .8125rem }
+  .db-profile { justify-content: center }
+}
 
 /* Insights, under the overview's columns. */
 .db-insights { margin-top: clamp(48px, 5vw, 84px) }
@@ -371,23 +440,17 @@ input:where(:not([type=checkbox],[type=radio],[type=file],[type=color],[type=ran
 
 @media (max-width: 1140px) {
   :root { --gutter: 28px }
-  .pu-upcoming a { gap: 12px; padding: 16px 0 }
-}
-@media (max-width: 960px) {
-  .db-columns { grid-template-columns: minmax(0, 1fr) }
 }
 @media (max-width: 650px) {
   :root { --gutter: 18px }
   .db-page { padding-top: 20px }
   h1, .db-hello h1 { font-size: 2rem }
-  .db-section-heading h2, #setup-title, .db-views a { font-size: 1.25rem }
-  .db-hello p, .db-profile, .db-profile a { font-size: .875rem }
-  .db-hello { grid-template-columns: minmax(0, 1fr) }
-  .db-profile { grid-row: 3; grid-column: 1 }
+  .db-section-heading h2, #setup-title, #bookings-h { font-size: 1.25rem }
   .db-box { padding: 22px 18px; border-radius: 22px }
   .db-section-heading { margin-bottom: 15px }
   .db-section-heading .pu-btn { padding-inline: 11px 14px; font-size: .75rem; gap: 5px }
-  .db-et { grid-template-columns: 124px minmax(0, 1fr); gap: 14px }
+  .db-et { grid-template-columns: min(32%, 124px) minmax(0, 1fr); gap: 14px }
+  .db-tags li { white-space: normal }
   .db-more input, input:not([type=checkbox],[type=radio]), select, textarea { font-size: 1rem }
   .db-ins-more { grid-template-columns: minmax(0, 1fr) }
   .db-insights .db-section-heading { flex-wrap: wrap }

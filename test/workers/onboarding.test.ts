@@ -19,8 +19,9 @@ import { createSlotService } from '../../src/engine.js'
 import { SESSION_ABSOLUTE_TTL_MS, SESSION_COOKIE_NAME, SESSION_TTL_MS } from '../../src/core/domain/auth-service.js'
 import { tintArt } from '../../src/core/domain/art-tint.js'
 import { LOOK_CORNERS_ERROR, LOOK_PICKER_DEFAULTS, LOOK_PRESET_ERROR, LOOK_SCHEME_ERROR } from '../../src/core/domain/booking-look.js'
-import { lookArtCss, lookPreset } from '../../src/core/domain/look-presets.js'
-import { MEETING_TITLE_ERROR, WELCOME_DESCRIPTION, WELCOME_MEETING } from '../../src/core/domain/onboarding.js'
+import { PROFILE_CARDS, AVATAR_SHAPES } from '../../src/core/domain/profile-card.js'
+import { LOOK_FONTS, lookArtCss, lookPreset } from '../../src/core/domain/look-presets.js'
+import { MEETING_TITLE_ERROR, WELCOME_DESCRIPTION, WELCOME_MEDIA, WELCOME_MEETING } from '../../src/core/domain/onboarding.js'
 import { THUMB_KEY_PATTERN, fitKeyFor } from '../../src/core/domain/media.js'
 import { createFakeEmailSender, createFakeRateLimiter, fakeConfig } from '../../src/testing/fakes.js'
 import type { BlobCache, CalendarProviders, EnginePorts, HostCoordinator, QueuePort } from '../../src/ports.js'
@@ -103,7 +104,7 @@ async function post(path: string, who: { cookie: string; csrf: string }, body: R
 const row = (id: string) =>
   db
     .prepare(
-      'SELECT name, job_title, company, company_url, profile_description, avatar_key, booking_accent, booking_bg_color, booking_scheme, booking_preset, booking_tint, booking_font, booking_corners, booking_logo_key, booking_media, onboarded_at FROM users WHERE id = ?',
+      'SELECT name, slug, job_title, company, company_url, profile_description, profile_card, avatar_shape, avatar_key, booking_accent, booking_bg_color, booking_scheme, booking_preset, booking_tint, booking_font, booking_corners, booking_logo_key, booking_media, onboarded_at FROM users WHERE id = ?',
     )
     .bind(id)
     .first<Record<string, string | number | null>>()
@@ -201,6 +202,18 @@ describe('the onboarding page', () => {
     expect(res.headers.get('location')).toBe('/login')
   })
 
+  it('offers just two photos and two video posters before the full editor', async () => {
+    const who = await as(NOAH)
+    const html = await (await app.fetch(new Request(`${BASE}/dashboard/welcome`, { headers: { cookie: who.cookie } }))).text()
+    const step = html.split('id="ob-h-2"')[1]!.split('</section>')[0]!
+    expect(step.match(/data-starter="photo-/g)).toHaveLength(2)
+    expect(step.match(/data-starter="video-/g)).toHaveLength(2)
+    for (const id of WELCOME_MEDIA) expect(step).toContain(`data-starter="${id}"`)
+    expect(step).not.toContain('.mp4')
+    expect(html).not.toContain('name="profile_card"')
+    expect(html).not.toContain('name="slug"')
+  })
+
   it('asks for a photo, a name, a few words, a website, a calendar and a place on the website, carries the brand in hidden fields, and shows the preview', async () => {
     const who = await as(NOAH)
     const res = await app.fetch(new Request(`${BASE}/dashboard/welcome`, { headers: { cookie: who.cookie } }))
@@ -216,7 +229,11 @@ describe('the onboarding page', () => {
     // The description is ready to keep as it is.
     expect(html).toContain(`>${WELCOME_DESCRIPTION.replace('’', '’')}</textarea>`)
     expect(html).toContain('src="/dashboard/welcome/preview?view=desktop"')
-    expect(html).toContain('formaction="/dashboard/welcome/skip"')
+    expect(html.match(/formaction="\/dashboard\/welcome\/skip"/g)).toHaveLength(1)
+    expect(html).not.toContain('Skip for now')
+    expect(html).toContain('>Connect later</button>')
+    expect(html).toContain('name="how" value="link" checked')
+    expect(html).toContain('aria-labelledby="ob-h-3" data-unavailable')
     expect(html).toContain('href="/dashboard/welcome/backdrops.css?tint="')
     // The website view belongs to the last step; the script shows it there.
     expect(html).toContain('data-view="site" aria-pressed="false" hidden')
@@ -561,7 +578,7 @@ describe('the last page', () => {
     expect(html).not.toContain('Your booking link</p>')
     expect(await done('badge')).toContain(attr('color', '#e4572e'))
     expect(html).toContain('<a class="primary" href="/dashboard">Go to dashboard</a>')
-    expect(html).toContain('<a class="ob-secondary" href="/dashboard/personalise">Customize more</a>')
+    expect(html).toContain('<a class="ob-secondary" href="/dashboard/personalise#look">Continue personalising</a>')
   })
 
   it('a plain link needs no code, and an unknown choice is the floating button', async () => {
@@ -590,6 +607,22 @@ describe('personalising', () => {
     expect(res.status).toBe(302)
   })
 
+  it('keeps the active link, its warning, card choices and live preview together', async () => {
+    const html = await (await page(await as(PERSONA))).text()
+    expect(html).toContain('id="booking-link"')
+    expect(html).toContain('name="original_slug" value="ob-persona"')
+    expect(html).toContain('name="slug" required')
+    expect(html).toContain(`href="${BASE}/ob-persona" target="_blank" rel="noopener"`)
+    expect(html).toContain('aria-label="Copy booking link"')
+    expect(html).toContain('class="pz-warning" role="note"')
+    expect(html).toContain('QR codes for <b>/ob-persona</b>. There’s no redirect.')
+    for (const card of PROFILE_CARDS) expect(html).toContain(`name="profile_card" value="${card}"`)
+    for (const shape of AVATAR_SHAPES) expect(html).toContain(`name="avatar_shape" value="${shape}"`)
+    for (const font of LOOK_FONTS) expect(html).toContain(`name="font" value="${font.id}"`)
+    expect(html).toContain('data-remove-photo')
+    expect(html).toContain('data-add-meeting href="/dashboard/event-types/new"')
+  })
+
   it('lists every part of the page with its controls, beside the preview, and is linked from the top bar', async () => {
     const who = await as(PERSONA)
     const html = await (await page(who)).text()
@@ -606,7 +639,7 @@ describe('personalising', () => {
     expect(html).toContain('<div class="ob-pop" role="dialog" aria-label="Edit" hidden></div>')
     for (const kind of ['name', 'org', 'bio', 'meeting', 'logo', 'background', 'colour', 'type']) expect(html).toContain(`<template data-editor="${kind}">`)
     expect(html).toMatch(/<a class="pz-back" href="\/dashboard"><svg[^>]*>[^]*?<\/svg> Dashboard<\/a>/)
-    expect(html).toContain('src="/dashboard/welcome/preview?view=desktop"')
+    expect(html).toContain('src="/dashboard/welcome/preview?view=desktop&amp;personalise=1"')
     // No meeting yet: nothing here would make one.
     expect(html).not.toContain('data-part="meeting"')
     const dashboard = await (await app.fetch(new Request(`${BASE}/dashboard/availability`, { headers: { cookie: who.cookie } }))).text()
@@ -651,6 +684,7 @@ describe('personalising', () => {
     for (const [then, destination] of [
       ['dashboard', '/dashboard'],
       ['uploads', '/dashboard/settings#background-media'],
+      ['meeting', '/dashboard/event-types/new'],
       ['https://elsewhere.test/', '/dashboard/personalise?saved=1'],
     ] as const) {
       const res = await post('/dashboard/personalise', who, { ...look, then })
@@ -723,5 +757,128 @@ describe('personalising', () => {
     expect((await save('photo-01')).status).toBe(303)
     expect((await save('')).status).toBe(303)
     expect(await row(MAYA)).toMatchObject({ booking_media: null, booking_preset: null })
+  })
+})
+
+describe('the profile in Personalise', () => {
+  const avatar = 'b'.repeat(64) + '-thumb.webp'
+  const logo = 'c'.repeat(64) + '-thumb.webp'
+  async function host(id: string) {
+    await db.batch([
+      db.prepare(`INSERT INTO users (id,email,name,tz,slug,avatar_key,company,role,created_at)
+        VALUES (?,?,'Alex','UTC',?,?,'Studio','member',?)`).bind(id, id + '@example.test', id, avatar, NOW),
+      db.prepare("INSERT INTO slug_claims (slug,kind,owner_id,created_at) VALUES (?,'user',?,?)").bind(id, id, NOW),
+      db.prepare(`INSERT INTO event_types (id,owner_user_id,scheduling_type,slug,title,duration_minutes,created_at,logo_key)
+        VALUES (?,?,'personal','intro','Intro',30,?,?)`).bind('et_' + id, id, NOW, logo),
+    ])
+    return as(id)
+  }
+
+  it('offers the same four backgrounds during signup, in the website preview and on the published page', async () => {
+    const id = 'ob-gallery'
+    const who = await host(id)
+    const get = async (path: string) => (await app.fetch(new Request(BASE + path, { headers: { cookie: who.cookie } }))).text()
+    const save = (preset: string) => post('/dashboard/welcome', who, { ...profile, preset })
+    const preview = (preset: string) => get('/dashboard/welcome/preview?preset=' + preset)
+    const site = (preset: string) => get('/dashboard/welcome/site?how=inline&preset=' + preset)
+    const signup = await get('/dashboard/welcome')
+    for (const media of WELCOME_MEDIA) {
+      expect(signup).toContain(`data-starter="${media}"`)
+      const file = `/daybound/library/${media}.${media.startsWith('video') ? 'mp4' : 'webp'}`
+      expect(await preview(media)).toContain(file)
+      const frame = /<iframe src="([^"]+)"/.exec(await site(media))![1]!.replaceAll('&amp;', '&')
+      expect(await get(frame)).toContain(file)
+      expect((await save(media)).status).toBe(303)
+      expect(await get(`/${id}/intro`)).toContain(file)
+    }
+    expect((await save('photo-05')).status).toBe(400)
+    expect(await preview('photo-05')).not.toContain('photo-05.webp')
+    expect(await site('photo-05')).not.toContain('preset=photo-05')
+    expect(await row(id)).toMatchObject({ booking_media: 'video-04' })
+    // A user returning after a choice from the full library can retain it.
+    expect((await post('/dashboard/personalise', who, { preset: 'photo-05' })).status).toBe(303)
+    expect(await get('/dashboard/welcome')).toContain('name="preset" value="photo-05"')
+    expect(await preview('photo-05')).toContain('photo-05.webp')
+    expect((await save('photo-05')).status).toBe(303)
+    expect(await row(id)).toMatchObject({ booking_media: 'photo-05' })
+    expect((await save('sweep')).status).toBe(303)
+    expect(await row(id)).toMatchObject({ booking_media: null, booking_preset: 'sweep' })
+  })
+
+  it('moves every link and updates the card together, preserving omitted fields', async () => {
+    const id = 'ob-profile'
+    const who = await host(id)
+    const result = await post('/dashboard/personalise', who, {
+      original_slug: id, slug: 'alex-studio', profile_card: 'portrait', avatar_shape: 'arch', company_url: 'studio.test',
+    })
+    expect(result.status).toBe(303)
+    expect(await row(id)).toMatchObject({
+      slug: 'alex-studio', name: 'Alex', company: 'Studio', company_url: 'https://studio.test',
+      profile_card: 'portrait', avatar_shape: 'arch', avatar_key: avatar,
+    })
+    expect(await db.prepare('SELECT slug FROM slug_claims WHERE owner_id = ?').bind(id).first('slug')).toBe('alex-studio')
+    const editor = await (await app.fetch(new Request(`${BASE}/dashboard/personalise`, { headers: { cookie: who.cookie } }))).text()
+    expect(editor).toContain('name="original_slug" value="alex-studio"')
+    expect(editor).toContain('name="profile_card" value="portrait" checked')
+    expect(editor).toContain('name="avatar_shape" value="arch" checked')
+    expect((await app.fetch(new Request(`${BASE}/${id}/intro`))).status).toBe(404)
+    const live = await (await app.fetch(new Request(`${BASE}/alex-studio/intro`))).text()
+    expect(live).toContain('data-card="portrait"')
+    expect(live).toContain('/avatars/' + logo)
+    expect(live).toContain('href="https://studio.test"')
+    // A previous tab must not silently put the old link back.
+    const stale = await post('/dashboard/personalise', who, { original_slug: id, slug: id, name: 'Stale' })
+    expect(stale.status).toBe(400)
+    expect(await row(id)).toMatchObject({ name: 'Alex', slug: 'alex-studio' })
+    expect((await post('/dashboard/personalise', who, { name: 'Updated', slug: 'alex-studio' })).status).toBe(303)
+    expect(await row(id)).toMatchObject({ name: 'Updated', profile_card: 'portrait', avatar_shape: 'arch', avatar_key: avatar })
+  })
+
+  it('rejects invalid and conflicting links before changing the profile or its meeting', async () => {
+    const id = 'ob-claims'
+    const who = await host(id)
+    await db.prepare("INSERT INTO teams (id,name,slug,created_at) VALUES ('team_ob','Studio','studio-team',?)").bind(NOW).run()
+    // Simulate a competing claim at write time. It cannot be caught by
+    // either preflight lookup, so only the atomic claim batch protects it.
+    await db.prepare("INSERT INTO slug_claims (slug,kind,owner_id,created_at) VALUES ('just-claimed','team','team_other',?)").bind(NOW).run()
+    for (const [slug, message] of [
+      ['Mixed-Case', 'Lowercase letters'], ['dashboard', 'reserved'], ['', 'at least 2 characters'],
+      ['ob-noah', 'already taken'], ['studio-team', 'already taken'], ['just-claimed', 'already taken'],
+    ] as const) {
+      const result = await post('/dashboard/personalise', who, {
+        slug, name: 'Rejected', meeting_title: 'Changed', avatar_key: '', profile_card: 'minimal', preset: 'photo-01',
+      })
+      expect(result.status, slug).toBe(400)
+      expect(await result.text(), slug).toContain(message)
+    }
+    expect((await post('/dashboard/personalise', who, { slug: new File([], 'invalid'), name: 'Rejected' })).status).toBe(400)
+    const invalid = await post('/dashboard/personalise', who, { slug: 'valid-link', profile_card: 'unknown', avatar_shape: 'triangle' })
+    expect(invalid.status).toBe(400)
+    expect(await row(id)).toMatchObject({ name: 'Alex', slug: id, avatar_key: avatar, profile_card: 'studio', booking_media: null })
+    expect(await db.prepare('SELECT slug FROM slug_claims WHERE owner_id = ?').bind(id).first('slug')).toBe(id)
+    expect(await db.prepare('SELECT title FROM event_types WHERE owner_user_id = ?').bind(id).first('title')).toBe('Intro')
+  })
+
+  it('previews the host card, website and explicit photo removal without changing the saved profile or onboarding', async () => {
+    const id = 'ob-card'
+    const who = await host(id)
+    const preview = async (query: Record<string, string>) => (await app.fetch(new Request(
+      `${BASE}/dashboard/welcome/preview?${new URLSearchParams(query)}`, { headers: { cookie: who.cookie } },
+    ))).text()
+    const draft = { personalise: '1', avatar_shape: 'rounded', profile_card: 'folio', company_url: 'lind.studio' }
+    const html = await preview(draft)
+    expect(html).toContain('data-card="folio" data-shape="rounded"')
+    expect(html).toContain('/avatars/' + avatar)
+    expect(html).not.toContain('/avatars/' + logo)
+    expect(html).toContain('href="https://lind.studio"')
+    const cleared = await preview({ ...draft, avatar: '', company_url: 'javascript:alert(1)' })
+    expect(cleared).not.toContain('/avatars/' + avatar)
+    expect(cleared).not.toContain('javascript:alert')
+    expect(await preview({})).toContain('/avatars/' + logo)
+    expect(await row(id)).toMatchObject({ avatar_key: avatar, profile_card: 'studio', avatar_shape: 'circle', company_url: null })
+    expect((await post('/dashboard/welcome', who, { ...profile, avatar_key: '', profile_card: 'folio', slug: 'other-link' })).status).toBe(303)
+    expect(await row(id)).toMatchObject({ avatar_key: avatar, profile_card: 'studio', slug: id })
+    expect((await post('/dashboard/personalise', who, { avatar_key: '' })).status).toBe(303)
+    expect(await row(id)).toMatchObject({ avatar_key: null })
   })
 })

@@ -31,8 +31,10 @@ import type { EnginePorts } from '../ports.js'
 import type { App, Vars } from './dashboard-routes.js'
 import type { User } from '../core/domain/types.js'
 import { tintArt } from '../core/domain/art-tint.js'
-import { lookForRequest, lookLogoUrl, lookOf, lookScheme, parseHexColor, type BookingLook } from '../core/domain/booking-look.js'
+import { lookForRequest, lookLogoUrl, lookOf, lookScheme, parseHexColor } from '../core/domain/booking-look.js'
 import { withScheme } from '../core/domain/brand-import.js'
+import { isHttpUrl } from '../core/domain/home.js'
+import { validateSlug } from '../core/domain/slugs.js'
 import { LOOK_KEYFRAMES, lookArtCss, lookFont, lookPreset } from '../core/domain/look-presets.js'
 import { THUMB_KEY_PATTERN, fitKeyFor } from '../core/domain/media.js'
 import {
@@ -78,7 +80,7 @@ export interface OnboardingRouteDeps {
 }
 
 const TEXT_FIELDS = [
-  'name', 'job_title', 'company', 'company_url', 'profile_description',
+  'name', 'job_title', 'company', 'company_url', 'profile_description', 'profile_card', 'avatar_shape', 'slug',
   'accent', 'tint', 'scheme', 'preset', 'font', 'corners', 'avatar_key', 'logo_key', 'how',
   'meeting_title', 'meeting_description',
 ] as const
@@ -104,7 +106,7 @@ function lookInput(form: FormData | URLSearchParams, logoKey: string | null): We
 }
 
 /** The profile fields as the preview shows them: trimmed, capped, and the saved name when the field is empty. */
-function draftHost(user: User, query: URLSearchParams): User {
+function draftHost(user: User, query: URLSearchParams, personal: boolean): User {
   const text = (name: string, saved: string | null, max = 120) => {
     const value = query.get(name)
     if (value === null) return saved
@@ -112,13 +114,20 @@ function draftHost(user: User, query: URLSearchParams): User {
     return trimmed === '' ? null : trimmed
   }
   const avatar = query.get('avatar')
+  const companyUrl = personal && query.has('company_url') ? withScheme(query.get('company_url') ?? '') : user.companyUrl
+  const card = profileCardChanges({
+    profileCard: personal ? query.get('profile_card') ?? undefined : undefined,
+    avatarShape: personal ? query.get('avatar_shape') ?? undefined : undefined,
+  })
   return {
     ...user,
+    ...card.patch,
     name: text('name', user.name) ?? user.name,
     jobTitle: text('job_title', user.jobTitle),
     company: text('company', user.company),
+    companyUrl: companyUrl && companyUrl.length <= 200 && isHttpUrl(companyUrl) ? companyUrl : null,
     profileDescription: text('about', user.profileDescription ?? null, PROFILE_DESCRIPTION_MAX),
-    avatarKey: avatar !== null && THUMB_KEY_PATTERN.test(avatar) ? avatar : user.avatarKey,
+    avatarKey: personal && avatar === '' ? null : avatar !== null && THUMB_KEY_PATTERN.test(avatar) ? avatar : user.avatarKey,
   }
 }
 
@@ -159,11 +168,11 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
     return result
   }
 
-  function draftLook(c: Ctx, query: URLSearchParams): { look: BookingLook | null; host: User } {
+  function draftLook(c: Ctx, query: URLSearchParams, personal: boolean) {
     const user = c.get('user')
-    const parseLook = query.get('personalise') === '1' ? personaliseLookChanges : welcomeLookChanges
-    const { patch } = parseLook(lookInput(query, query.get('logo')), user)
-    return { look: lookForRequest(lookOf({ ...user, ...patch }), c.req.raw.headers), host: draftHost(user, query) }
+    const parseLook = personal ? personaliseLookChanges : welcomeLookChanges
+    const { patch, errors } = parseLook(lookInput(query, query.get('logo')), user)
+    return { look: lookForRequest(lookOf({ ...user, ...patch }), c.req.raw.headers), host: draftHost(user, query, personal), errors }
   }
 
   /**
@@ -195,17 +204,24 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
    * The profile, photo, brand and meeting as onboarding and Personalise send
    * them, checked by the Settings form's rules. `patch` is what a save keeps.
    */
-  async function readDraft(form: FormData, user: User, parseLook = welcomeLookChanges) {
-    const name = (field(form, 'name') ?? '').trim()
+  async function readDraft(form: FormData, user: User, page: 'welcome' | 'personalise') {
+    const personal = page === 'personalise'
+    const parseLook = personal ? personaliseLookChanges : welcomeLookChanges
+    const name = (field(form, 'name') ?? (personal ? user.name : '')).trim()
     const jobTitle = (field(form, 'job_title') ?? '').trim()
     const company = (field(form, 'company') ?? '').trim()
     const companyUrl = withScheme(field(form, 'company_url') ?? '')
     const errors = deps.validateProfileFields({ name, jobTitle, company, companyUrl })
-    const card = profileCardChanges({ profileDescription: field(form, 'profile_description') ?? undefined })
+    const card = profileCardChanges({
+      profileDescription: form.get('profile_description') ?? undefined,
+      profileCard: personal ? form.get('profile_card') ?? undefined : undefined,
+      avatarShape: personal ? form.get('avatar_shape') ?? undefined : undefined,
+    })
     Object.assign(errors, card.errors)
 
     // A file chosen without scripts wins over the key a script stored.
-    let avatarKey = (field(form, 'avatar_key') ?? '').trim() || null
+    const submittedAvatar = field(form, 'avatar_key')
+    let avatarKey = submittedAvatar?.trim() || null
     const avatarFile = form.get('avatar')
     if (avatarFile instanceof File && avatarFile.size > 0) {
       const result = await storeImage(avatarFile, false)
@@ -227,13 +243,16 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
       if (value !== null) values[key] = value
     }
     if (avatarKey) values.avatar_key = avatarKey
+    // Personalise may submit just part of the profile. Empty fields clear
+    // values, omitted fields leave them alone. A blank onboarding photo has
+    // always meant no change. Neither route deletes the shared image itself.
     const patch: Partial<User> = {
-      name,
-      jobTitle: jobTitle || null,
-      company: company || null,
-      companyUrl: companyUrl || null,
+      ...(!personal || form.has('name') ? { name } : {}),
+      ...(!personal || form.has('job_title') ? { jobTitle: jobTitle || null } : {}),
+      ...(!personal || form.has('company') ? { company: company || null } : {}),
+      ...(!personal || form.has('company_url') ? { companyUrl: companyUrl || null } : {}),
       ...card.patch,
-      ...(avatarKey ? { avatarKey } : {}),
+      ...(avatarKey || (personal && submittedAvatar === '') ? { avatarKey } : {}),
       ...look.patch,
     }
     return { errors, values, patch, meeting: meeting.meeting }
@@ -248,7 +267,7 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
         user,
         csrf: c.get('csrf'),
         link: bookingLink(user),
-        meeting: shown ? { title: shown.title, description: shown.description ?? '' } : null,
+        meeting: shown ? { title: shown.title, description: shown.description ?? '', hasLogo: !!shown.logoKey } : null,
         ...extra,
       }),
       status,
@@ -263,12 +282,40 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
     const form = await c.req.formData()
     if (!(await csrfOk(c, form))) return csrfRejected(c)
     const user = c.get('user')
-    const draft = await readDraft(form, user, personaliseLookChanges)
+    const repos = c.get('repos')
+    const draft = await readDraft(form, user, 'personalise')
+    const slug = field(form, 'slug')?.trim()
+    const original = field(form, 'original_slug')
+    const taken = 'That slug is already taken'
+    if (form.has('slug') && slug === undefined) {
+      draft.errors['slug'] = 'Enter a booking link name'
+    } else if (slug !== undefined && slug !== user.slug) {
+      // Only a deliberate change can move existing booking links. Older
+      // clients omit the slug. An old open tab must not undo a later rename.
+      const validation = validateSlug(slug)
+      if (form.has('original_slug') && original !== user.slug) {
+        draft.values.slug = user.slug
+        draft.errors['slug'] = 'Your booking link changed in another tab. Check the current link and save again.'
+      } else if (slug !== slug.toLowerCase()) {
+        draft.errors['slug'] = 'Lowercase letters, numbers and hyphens only'
+      } else if (!validation.ok) {
+        draft.errors['slug'] = validation.message ?? 'Not a valid slug'
+      } else {
+        const [owner, team] = await Promise.all([repos.users.bySlug(slug), repos.teams.bySlug(slug)])
+        if ((owner && owner.id !== user.id) || team) draft.errors['slug'] = taken
+        else draft.patch.slug = slug
+      }
+    }
     if (Object.keys(draft.errors).length > 0) return personalise(c, { values: draft.values, errors: draft.errors }, 400)
-    await c.get('repos').users.update(user.id, draft.patch)
+    // The full profile and the shared user/team slug claim commit in one
+    // batch. A concurrent claimant must also stop the subsequent meeting edit.
+    if (!(await repos.users.update(user.id, draft.patch))) {
+      return personalise(c, { values: draft.values, errors: { slug: taken } }, 400)
+    }
     if (draft.meeting) await saveMeeting(c, user, draft.meeting, false)
     await advanceBookmark(c)
     const then = form.get('then')
+    if (then === 'meeting') return c.redirect('/dashboard/event-types/new', 303)
     if (then === 'uploads') return c.redirect('/dashboard/settings#background-media', 303)
     if (then === 'dashboard') return c.redirect('/dashboard', 303)
     return c.redirect('/dashboard/personalise?saved=1', 303)
@@ -298,7 +345,7 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
     if (!(await csrfOk(c, form))) return csrfRejected(c)
     const user = c.get('user')
 
-    const draft = await readDraft(form, user)
+    const draft = await readDraft(form, user, 'welcome')
     const { errors } = draft
     const connect = field(form, 'connect')
     const calendar = (['google', 'microsoft'] as const).find((p): p is CalendarProviderName => p === connect) ?? null
@@ -364,7 +411,8 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
   app.get('/dashboard/welcome/preview', requireSession, async (c) => {
     const user = c.get('user')
     const query = new URL(c.req.url).searchParams
-    const { look, host } = draftLook(c, query)
+    const personal = query.get('personalise') === '1'
+    const { look, host } = draftLook(c, query, personal)
     const own = await c.get('repos').eventTypes.listForUser(user.id)
     const shown = firstMeeting(own)
     return c.html(
@@ -372,7 +420,9 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
         look,
         host,
         team: null,
-        eventType: shown ?? null,
+        // Personalise edits the host's card. A meeting's custom logo still
+        // replaces it in onboarding and on that actual meeting's public page.
+        eventType: shown && personal ? { ...shown, logoKey: null } : shown ?? null,
         brandName,
         baseUrl: ports.config.baseUrl,
         now: ports.clock.now(),
@@ -386,9 +436,10 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
 
   app.get('/dashboard/welcome/site', requireSession, (c) => {
     const query = new URL(c.req.url).searchParams
-    const { look, host } = draftLook(c, query)
+    const { look, host, errors } = draftLook(c, query, false)
     const draft = new URLSearchParams()
     for (const key of DRAFT_KEYS) {
+      if (key === 'preset' && errors['preset']) continue
       const value = query.get(key)
       if (value !== null) draft.set(key, value)
     }
