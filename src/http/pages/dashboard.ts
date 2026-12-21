@@ -698,16 +698,23 @@ function bookingFormatter(timeZone: string) {
   })
 }
 
-/** What the overview's address carries: the bookings view and page, the insights period and scope. */
+/** What the overview's address carries: the bookings view and page, the insights period, scope and event type. */
 interface OverviewState {
   view: BookingListView
   page: number
   days: number
   scope: 'mine' | 'instance'
+  event: string | null
 }
 
 function overviewState(d: DashboardHomeData): OverviewState {
-  return { view: d.bookings.view, page: d.bookings.page, days: d.insights.report.period.days, scope: d.insights.scope }
+  return {
+    view: d.bookings.view,
+    page: d.bookings.page,
+    days: d.insights.report.period.days,
+    scope: d.insights.scope,
+    event: d.insights.focus?.eventTypeId ?? null,
+  }
 }
 
 /** The overview with one choice changed and the rest kept; defaults stay out of the address. */
@@ -718,6 +725,7 @@ function overviewHref(state: OverviewState, change: Partial<OverviewState>, anch
   if (next.page > 1) query.set('page', String(next.page))
   if (next.days !== DEFAULT_INSIGHT_DAYS) query.set('days', String(next.days))
   if (next.scope !== 'mine') query.set('scope', next.scope)
+  if (next.event) query.set('event', next.event)
   const search = query.toString()
   return escapeHtml(`/dashboard${search ? `?${search}` : ''}#${anchor}`)
 }

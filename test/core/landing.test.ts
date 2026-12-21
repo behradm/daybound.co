@@ -456,7 +456,9 @@ describe('feature highlights and directory', async () => {
   })
   it('insights: booked, rescheduled and cancelled per meeting type', () => {
     expect(entry('insights')).toContain('booked, moved or cancelled, for each meeting type')
-    expect(source('src/http/pages/insights.ts')).toMatch(/<th>Event type<\/th>.*Rescheduled<\/th><th class="pu-num">Cancelled/)
+    const page = source('src/http/pages/insights.ts')
+    expect(page).toContain('function eventPicker(')
+    for (const label of ['Booked', 'Rescheduled', 'Cancelled']) expect(page).toContain(`'${label}', n(t.`)
   })
 
   // AI assistant and developers

@@ -30,6 +30,11 @@ const paths = {
   close: 'M5 5l14 14M5 19 19 5',
   trash: 'M4 7h16M10 11v6m4-6v6M6 7l1 12q.2 2 2 2h6q1.8 0 2-2l1-12M9 7V4h6v3',
   info: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 11v5.5M12 7.6v.1',
+  views: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z',
+  booked: 'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM3 10h18M8 3v4m8-4v4m-6.5 7.5 2 2 4-4',
+  conversion: 'M3 17l6-6 4 4 8-8m-6 0h6v6',
+  rescheduled: 'M20 11a8 8 0 0 0-14.9-3.5M4 4v4h4m-4 5a8 8 0 0 0 14.9 3.5M20 20v-4h-4',
+  cancelled: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM9 9l6 6m0-6-6 6',
 }
 
 export function appIcon(name: keyof typeof paths, size = 18): string {

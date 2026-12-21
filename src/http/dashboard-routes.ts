@@ -3499,15 +3499,16 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   mountPollDashboard(app, { ports, slots, requireSession, csrfOk, csrfRejected, advanceBookmark, notFound })
 
   /**
-   * The overview's numbers, for the period and scope in its address. Only an
-   * admin may widen them to every event type on the instance. `mine` is the
-   * signed-in user's own and their teams' event types, as the home already read them.
+   * The overview's numbers, for the period, scope and event type in its
+   * address. Only an admin may widen them to every event type on the
+   * instance. `mine` is the signed-in user's own and their teams' event
+   * types, as the home already read them.
    */
   async function overviewInsights(
     c: Ctx,
     now: number,
     mine: EventTypeListItem[],
-  ): Promise<{ report: InsightsReport; scope: 'mine' | 'instance'; viewsEnabled: boolean }> {
+  ): Promise<{ report: InsightsReport; focus?: { eventTypeId: string; report: InsightsReport }; scope: 'mine' | 'instance'; viewsEnabled: boolean }> {
     const repos = c.get('repos')
     const user = c.get('user')
     const period = periodFrom(c.req.query('days'), now)
@@ -3517,11 +3518,19 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         ? (await repos.eventTypes.listActiveWithOwners()).map((item) => ({ eventType: item.eventType, ownerName: item.owner.name }))
         : mine.map(({ eventType, teamName }) => ({ eventType, ownerName: teamName ?? (user.name || user.slug) }))
     const ids = eventTypes.map((e) => e.eventType.id)
+    const picked = eventTypes.find((e) => e.eventType.id === c.req.query('event'))
+    // With one event type picked, the report for all of them only lists the
+    // event types and counts bookings for the cards: its views go unread.
     const [bookings, views] = await Promise.all([
       repos.bookings.statsForEventTypes(ids, { start: periodStart(period), end: period.until }),
-      ports.insights?.canRead ? ports.insights.query(ids, period).catch(() => null) : Promise.resolve(null),
+      ports.insights?.canRead ? ports.insights.query(picked ? [picked.eventType.id] : ids, period).catch(() => null) : Promise.resolve(null),
     ])
-    return { report: buildInsightsReport({ period, eventTypes, bookings, views }), scope, viewsEnabled: ports.insights?.enabled ?? false }
+    return {
+      report: buildInsightsReport({ period, eventTypes, bookings, views: picked ? null : views }),
+      ...(picked ? { focus: { eventTypeId: picked.eventType.id, report: buildInsightsReport({ period, eventTypes: [picked], bookings, views }) } } : {}),
+      scope,
+      viewsEnabled: ports.insights?.enabled ?? false,
+    }
   }
 
   /**

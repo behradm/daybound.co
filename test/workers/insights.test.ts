@@ -192,16 +192,32 @@ describe('insights', () => {
     const html = await res.text()
     expect(html).toContain('<h2 id="insights-h">Insights</h2>')
     expect(html).toContain('aria-current="page">7 days</a>')
-    // Intro: 20 views, 4 picked a time, 1 booked (the cancelled one still counts as booked that day), 1 rescheduled, 1 cancelled; 2 bookings → 10% conversion.
-    expect(html).toMatch(/<td>Intro call<\/td>\s*<td class="pu-num">20<\/td><td class="pu-num">4<\/td>\s*<td class="pu-num"><strong>2<\/strong><\/td>\s*<td class="pu-num">10%<\/td>\s*<td class="pu-num">1<\/td>\s*<td class="pu-num">1<\/td>/)
+    // Two event types to choose from: all of them by default, each one a link that keeps the period.
+    expect(html).toContain('<span class="pu-sr">Event type: </span>All events')
+    expect(html).toContain(`<a href="/dashboard?days=7#insights" aria-current="true">All events</a>`)
+    expect(html).toContain(`<a href="/dashboard?days=7&amp;event=${ET}#insights">Intro call</a>`)
     // The team's event type is in, named after the team; the admin's own is not; the 200-day-old booking is not.
-    expect(html).toContain('Crew call <span class="pu-muted">— Ins Crew</span>')
+    expect(html).toContain('Crew call <span class="pu-muted">· Ins Crew</span>')
     expect(html).not.toContain('Admin only')
     expect(html).toContain('<span class="pu-ins-kpi-value">3</span><span class="pu-ins-kpi-label">Booked</span>')
     expect(html).toContain('<td>linkedin.com</td><td class="pu-num">5</td>')
     expect(html).toContain('<svg viewBox=')
     // A member sees no instance switch.
     expect(html).not.toContain('whole instance')
+
+    // Intro alone: 20 views, 4 picked a time, 2 booked (the cancelled one still counts as booked that day), 1 rescheduled, 1 cancelled → 10% conversion.
+    const intro = await (await app.fetch(new Request(`${BASE}/dashboard?days=7&event=${ET}`, { headers: { cookie } }))).text()
+    expect(intro).toContain('<span class="pu-sr">Event type: </span>Intro call')
+    expect(intro).toContain(`<a href="/dashboard?days=7&amp;event=${ET}#insights" aria-current="true">Intro call</a>`)
+    for (const [value, label] of [['20', 'Page views'], ['4', 'Picked a time'], ['2', 'Booked'], ['10%', 'Conversion'], ['1', 'Rescheduled'], ['1', 'Cancelled']]) {
+      expect(intro).toContain(`<span class="pu-ins-kpi-value">${value}</span><span class="pu-ins-kpi-label">${label}</span>`)
+    }
+    expect(intro).toContain('<td>linkedin.com</td><td class="pu-num">5</td>')
+    expect(intro).toContain(`href="/dashboard?days=90&amp;event=${ET}#insights">90 days</a>`)
+    // An event type outside the signed-in host's reach is no choice: the numbers stay on all of theirs.
+    const elsewhere = await (await app.fetch(new Request(`${BASE}/dashboard?days=7&event=${ET_OTHER}`, { headers: { cookie } }))).text()
+    expect(elsewhere).toContain('<span class="pu-sr">Event type: </span>All events')
+    expect(elsewhere).toContain('<span class="pu-ins-kpi-value">3</span><span class="pu-ins-kpi-label">Booked</span>')
   })
 
   it('an admin can widen to the whole instance; without a readable view store the page stands on bookings', async () => {
@@ -210,10 +226,12 @@ describe('insights', () => {
     expect(mine).toContain('Admin only')
     expect(mine).not.toContain('Intro call')
     expect(mine).toContain('whole instance')
+    // One event type of their own: nothing to choose between.
+    expect(mine).not.toContain('db-pick')
     const all = await (await app.fetch(new Request(`${BASE}/dashboard?scope=instance&days=30`, { headers: { cookie } }))).text()
-    expect(all).toContain('Intro call <span class="pu-muted">— Ins Host</span>')
-    expect(all).toContain('Crew call <span class="pu-muted">— Ins Crew</span>')
-    expect(all).toContain('Admin only')
+    expect(all).toContain('Intro call <span class="pu-muted">· Ins Host</span>')
+    expect(all).toContain('Crew call <span class="pu-muted">· Ins Crew</span>')
+    expect(all).toContain('Admin only <span class="pu-muted">· ')
 
     insights.readable = false
     try {

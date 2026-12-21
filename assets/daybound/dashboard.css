@@ -350,6 +350,18 @@ input:where(:not([type=checkbox],[type=radio],[type=file],[type=color],[type=ran
 .db-seg a:hover { color: var(--pu-text-primary) }
 .db-seg a[aria-current] { background: var(--selected); color: var(--pu-ink-950); box-shadow: 0 1px 3px #1818151a }
 .db-ins-scope { margin: -6px 0 16px; font-size: .875rem; color: var(--pu-text-secondary) }
+.db-ins-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
+.db-pick summary {
+  width: auto; height: 40px; gap: 6px; padding: 0 14px 0 18px; border: 1px solid var(--pu-line); border-radius: 99px;
+  font-size: .875rem; font-weight: 520; white-space: nowrap
+}
+.db-pick summary svg { transform: rotate(90deg); transition: transform .2s }
+.db-pick[open] summary svg { transform: rotate(-90deg) }
+.db-pick > div { width: max-content; min-width: 200px; max-width: min(320px, 80vw) }
+.db-pick > div a[aria-current] { background: var(--hover); font-weight: 560 }
+.db-ins-totals .pu-ins-kpi { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 6px }
+.db-ins-totals .pu-ins-kpi-value { grid-area: 1 / 1 / 2 / -1 }
+.db-ins-totals .pu-ins-kpi > svg { grid-row: 2; color: var(--pu-text-secondary) }
 .db-ins-totals, .db-ins-more .pu-card { border-radius: 18px }
 .db-ins-totals .pu-ins-kpi-value { font: 560 2rem/1.1 var(--pu-font-ui); letter-spacing: -.05em }
 .db-ins-more { display: grid; grid-template-columns: minmax(0, 1.62fr) minmax(280px, 1fr); align-items: start; gap: 16px; margin-top: 16px }
