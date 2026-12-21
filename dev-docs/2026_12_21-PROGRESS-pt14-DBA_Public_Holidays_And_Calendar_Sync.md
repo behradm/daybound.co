@@ -123,6 +123,11 @@ Behrad, 21.12.2026, verbatim: "add this: Calendly does: A view that explains why
 4. Gap 5 (a view that explains why a time is not offered) joins this part. Gaps 1, 2, 3, 6, 7, 8 stay out.
 5. Build now. Open items 1–6 are built with the proposals below as defaults; each is shown to the host and changeable, and stays open for Behrad to overrule.
 
+Behrad, 21.12.2026, verbatim (new-account order): "We get them to design their calendar. Then we ask them to pick their plan. We make sure there is in the page it says 14 days for free. You can cancel at any time. So we get their payment, then they go in. This way they invest into their calendar. They see how cool it is. Then they see 14-day for free promise, and it's also on the Stripe."
+
+6. With payments on, a new account goes: sign-in → onboarding (all steps; "Skip for now" too) → plan page → Stripe Checkout → dashboard overview. Supersedes the plan-first order found in the merge entry below.
+7. The plan page says "14 days free. You can cancel at any time" next to the button, only for accounts that get the trial.
+
 ### Open items (my assumptions, not decided)
 
 1. **Which country wins** when the calendar's holiday subscription and the working-hours time zone disagree (Behrad: Germany vs United Kingdom). Proposal: the subscribed holiday calendar first, shown on the tab so the host can fix it.
@@ -212,6 +217,18 @@ Not gaps: Calendly also has no email alert when a calendar disconnects, no iClou
 - **Trial path (tested end to end):** button → trial sign-in page → email link → `/dashboard/welcome` → the plan gate sends a host with no plan to `/dashboard/billing/plan` → the homepage's plan is preselected. The trial is not lost.
 - **Open for Behrad (found, not changed):** with payments on, a new host meets the plan page BEFORE onboarding (the plan gate blocks `/dashboard/welcome` until there is a plan), and after the card `/dashboard/billing/done` goes to Settings → Billing, not onboarding. Onboarding then only appears at the next sign-in. Which comes first, onboarding or the card, is a product call.
 - **Next:** Behrad's call above; push and staging when he says go.
+
+### 2026-12-21 — Claude (new-account order)
+
+- **State:** built, local only (not pushed, not deployed)
+- **Changed:** commit `1aefb67`.
+  - Plan gate (`src/http/billing-routes.ts`): onboarding pages stay open with no plan until the account finishes or skips onboarding; then the plan page. The onboarding success page (`/dashboard/welcome/done`) is replaced by the plan page while there is no plan, because the booking link it shows is closed until then.
+  - Plan page, trial accounts only: "**14 days free.** You can cancel at any time: choose “Cancel plan” in Settings → Billing and confirm in the email we send. Cancel during the 14 free days and nothing is charged." Accounts that had a plan keep "Continue to payment", no free-days promise.
+  - Back from Checkout: `/dashboard?started=1`, the overview with the thank-you note (was Settings → Billing).
+  - Trial sign-in page: "First you design your booking page, then you pick a plan. Your first plan starts with 14 days free; nothing is charged before they end." Signed in but not onboarded → onboarding first.
+  - Unchanged: onboarded hosts, exempt accounts, payments off (production today).
+- **Proof:** new Workers tests for the full path (homepage yearly plan still preselected after onboarding), skip path, an account that had a plan, an exempt account, payments off. Root typecheck clean, 1,936 tests pass; cli typecheck clean, 43 pass, build OK.
+- **Builder's choice (open for Behrad):** the onboarding success page (booking link + website code) is skipped for a new paying account; after Checkout they land on the overview.
 
 ## Lessons
 
