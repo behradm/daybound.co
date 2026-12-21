@@ -2529,7 +2529,9 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         connections: views,
         holidaySection,
         availableProviders: ports.calendars.available(),
-        ...(c.req.query('connected') ? { notice: 'Calendar connected.' } : {}),
+        ...(c.req.query('connected') ? { notice: 'Calendar connected.' }
+          : c.req.query('saved') ? { notice: 'Calendar settings saved.' }
+          : c.req.query('disconnected') ? { notice: 'Calendar disconnected.' } : {}),
       }),
     )
   })
@@ -2555,7 +2557,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     await repos.connections.updateCalendars(existing.id, { read, write })
     await detectHolidayCountry(ports, repos, c.get('user').id)
     await advanceBookmark(c)
-    return c.redirect('/dashboard/connections', 302)
+    return c.redirect('/dashboard/connections?saved=1', 302)
   })
 
   app.post('/dashboard/connections/:id/disconnect', requireSession, async (c) => {
@@ -2567,7 +2569,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     // pt14: the holiday calendar may have been in the account just removed.
     await detectHolidayCountry(ports, c.get('repos'), c.get('user').id)
     await advanceBookmark(c)
-    return c.redirect('/dashboard/connections', 302)
+    return c.redirect('/dashboard/connections?disconnected=1', 302)
   })
 
   async function ownedConnection(c: Ctx): Promise<CalendarConnection | null> {

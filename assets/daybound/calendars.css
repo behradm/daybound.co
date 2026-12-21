@@ -1,0 +1,175 @@
+/* Calendars. Accounts and time off have separate forms and save independently. */
+.cal {
+  --pad: clamp(22px, 2.45vw, 36px);
+  --db-field-bg: var(--pu-paper);
+  --violet: #5c41b1;
+  --lilac: #efedff;
+}
+:root[data-theme=dark] .cal { --violet: #cec3ff; --lilac: #342d51 }
+.cal [hidden] { display: none }
+.cal :is(h1,h2,p,form,fieldset,legend,label) { margin: 0 }
+.cal p, .cal small { color: var(--pu-text-secondary); font-size: .9375rem; line-height: 1.48 }
+.cal p.cal-caption { font-size: .8125rem; margin-top: 9px }
+.cal h2 { font-size: clamp(1.375rem, 2vw, 1.625rem); line-height: 1.16; font-weight: 560; letter-spacing: -.05em }
+.cal strong, .cal legend { font-weight: 560; letter-spacing: -.025em }
+.cal summary { cursor: pointer; list-style: none }
+.cal summary::-webkit-details-marker { display: none }
+.cal summary > svg:last-child, .cal-review svg, .cal-identity > svg { transition: transform .18s ease }
+.cal details[open] > summary > svg:last-child, .cal-dates[open] .cal-review svg, .cal-account[open] .cal-identity > svg { transform: rotate(90deg) }
+.cal-title, .cal-title a, .cal-explain summary, .cal-add summary, .cal-buttons, .cal-buttons a, .cal-review,
+.cal-next, .cal-day, .cal-keep, .cal-fixed, .cal-actions, .cal-offline :is(strong,summary) {
+  display: flex; align-items: center; gap: 8px;
+}
+.cal-title { justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: clamp(24px, 2.4vw, 36px) }
+.cal-title a, .cal-explain summary, .cal-offline summary {
+  width: fit-content; color: var(--pu-text-secondary); font-size: .875rem; font-weight: 490; text-decoration: none;
+}
+.cal-title a:hover, .cal summary:hover { color: var(--pu-text-primary) }
+.cal-layout { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(355px, 1fr); align-items: start; gap: clamp(18px, 2vw, 32px) }
+.cal-layout:has(.cal-primary:only-child) { grid-template-columns: 1fr }
+.cal-primary, .cal-holidays { min-width: 0 }
+.cal-empty, .cal-account, .cal-holidays {
+  border-radius: 26px; border: 1px solid var(--pu-line); background: var(--pu-paper); box-shadow: var(--pu-shadow-sm);
+}
+.cal-explain { padding: 18px 6px 0 }
+.cal-explain p { padding: 10px 24px 0; font-size: .875rem }
+
+/* A miniature week with the two provider marks. All decoration is local. */
+.cal-art {
+  display: grid; place-items: center; isolation: isolate; position: relative; overflow: hidden;
+  height: clamp(175px, 16vw, 225px); margin: -1px -1px 0; border-radius: 26px 26px 0 0;
+  background: #e8c1f3 url('/daybound/feature-sky.svg') center 50% / cover;
+}
+.cal-week, .cal-orbit { box-shadow: 0 10px 32px #48144c21, 0 2px 6px #48144c12; background: #fffffff5 }
+.cal-week {
+  width: min(53%, 305px); display: grid; grid-template-columns: repeat(5,1fr); padding: 12px 12px 0;
+  height: 110%; position: absolute; top: 17%; border-radius: 21px; transform: rotate(-6deg);
+}
+.cal-week span {
+  position: relative; padding-top: 2px; text-align: center; font-size: .75rem; font-weight: 580; color: #77727e;
+  background: repeating-linear-gradient(transparent 0 31px, #eae8f0 31px 32px);
+}
+.cal-week span::before { content: ''; position: absolute; inset: 31px auto 0 0; width: 1px; background: #eae8f0 }
+.cal-week span:first-child::before { display: none }
+.cal-week span::after {
+  content: ''; position: absolute; inset: 36px 4px auto; height: 55px; border-radius: 7px;
+  background: #d7ceff; border-left: 3px solid #9375ff;
+}
+.cal-week span:nth-child(2)::after { top: 98px; height: 38px; background: #a4efd3; border-color: #3bb086 }
+.cal-week span:nth-child(3)::after { top: 68px; background: #ffcfdc; border-color: #f66c95 }
+.cal-week span:nth-child(4)::after { height: 24px; background: #ffd686; border-color: #fd9a41 }
+.cal-week span:nth-child(5)::after { height: 76px; top: 62px }
+.cal-orbit {
+  display: grid; place-items: center; position: absolute; width: clamp(48px, 5vw, 74px); aspect-ratio: 1;
+  border-radius: 26%; background: white; transition: translate .35s ease;
+}
+.cal-orbit svg { width: 76%; height: auto }
+.cal-google { left: max(9%, 50% - 205px); top: 20%; transform: rotate(-14deg) }
+.cal-microsoft { right: max(10%, 50% - 195px); bottom: 20%; transform: rotate(12deg) }
+.cal-empty:hover .cal-google { translate: 0 -5px }
+.cal-empty:hover .cal-microsoft { translate: 0 4px }
+.cal-start, .cal-holidays { padding: var(--pad) }
+.cal-start h2 { font-size: clamp(1.625rem, 2.4vw, 2rem) }
+.cal-start h2 + p { max-width: 49ch; margin-top: 10px; font-size: 1rem }
+.cal-buttons { flex-wrap: wrap; margin-top: 24px; gap: 10px }
+.cal-buttons a { padding: 12px 18px 12px 14px; font-size: .9375rem }
+.cal-buttons svg { width: 25px; height: 25px }
+.cal-offline { margin-top: 22px; padding: 18px 20px; background: var(--box); border-radius: 16px }
+.cal-offline strong { font-size: .9375rem }
+.cal-offline p { font-size: .875rem; margin-top: 5px }
+.cal-offline summary { margin-top: 10px; gap: 2px; color: var(--violet) }
+
+/* Accounts */
+.cal-accounts { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr) }
+.cal-add { order: 1; border-radius: 20px; background: var(--box) }
+.cal-add summary { justify-content: center; padding: 19px }
+.cal-add h2 { font-size: 1rem; letter-spacing: -.03em }
+.cal-add[open] { padding: 0 var(--pad) 24px }
+.cal-add[open] summary { justify-content: flex-start }
+.cal-add[open] summary svg { transform: rotate(45deg) }
+.cal-add :is(.cal-buttons, .cal-offline) { margin-top: 0 }
+.cal-account { min-width: 0 }
+.cal-identity {
+  display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; align-items: center;
+  gap: 10px 15px; padding: 23px var(--pad);
+}
+.cal-logo {
+  width: 50px; height: 50px; border: 1px solid var(--pu-line); border-radius: 15px;
+  display: grid; place-items: center; background: white;
+}
+.cal-logo svg { width: 35px; height: 35px }
+.cal-name, .cal-next > span + span, .cal-day > span:first-child { display: grid; gap: 2px }
+.cal-name strong { font-size: 1.2rem; letter-spacing: -.04em }
+.cal-name > span, .cal-summary, .cal-day time { color: var(--pu-text-secondary); font-size: .875rem }
+.cal-summary { grid-column: 2 / -1 }
+.cal-account[open] :is(.cal-summary,.cal-unsaved) { display: none }
+.cal-unsaved { grid-column: 2 / -1; color: var(--violet); font-size: .875rem }
+.cal-all { margin-top: 16px; padding: 0 16px; background: var(--box); border-radius: 16px }
+.cal-all summary { display: flex; align-items: center; gap: 8px; padding-block: 14px; font-size: .875rem; font-weight: 520 }
+.cal-all [data-selected-count] { margin-left: auto; font-size: .8125rem; color: var(--pu-text-secondary) }
+.cal-all .cal-choices { max-height: min(320px, 45vh); overflow-y: auto; margin: 0 -8px; padding: 0 8px; border-top: 1px solid var(--box-line); border-radius: 0 }
+.cal-body { border-top: 1px solid var(--pu-line); padding: 22px var(--pad) }
+.cal fieldset { border: 0; padding: 0; min-width: 0 }
+.cal legend { font-size: 1rem; padding: 0 0 4px }
+.cal-choices { margin-top: 14px; padding: 4px 16px; border-radius: 16px; background: var(--box) }
+.cal-choices label { padding: 12px 0; align-items: center; cursor: pointer; gap: 12px }
+.cal-choices label + label, .cal-day + .cal-day { border-top: 1px solid var(--box-line) }
+.cal-choices label input, .cal-day input { width: 17px; height: 17px; margin: 0; accent-color: var(--violet); cursor: pointer }
+.cal-choices > p { padding: 10px 0 }
+.cal-fixed { margin-top: 6px }
+.cal-field { margin-top: 24px; min-width: 0 }
+.cal-field label { margin-top: 0 }
+.cal-field select { display: block; min-width: 0; max-width: 100%; text-overflow: ellipsis }
+.cal .cal-warning { padding: 14px 16px; margin-bottom: 16px; background: var(--pu-status-danger-bg); color: var(--pu-status-danger); border-radius: 14px }
+.cal-disconnect { margin-top: 22px }
+.cal-disconnect summary { width: fit-content; font-size: .875rem; color: var(--pu-text-secondary) }
+.cal-disconnect summary:hover, .cal-disconnect[open] summary { color: var(--pu-status-danger) }
+.cal-disconnect p { font-size: .875rem; margin: 8px 0 12px }
+.cal-actions { justify-content: flex-end; gap: 18px; padding-top: 18px; margin-top: 16px; border-top: 1px solid var(--pu-line) }
+
+/* Holiday choices stay together even when the form is longer than the screen. */
+.cal-holidays .pu-switch { width: 100%; justify-content: space-between; font-size: 1rem; font-weight: 500; min-height: 44px; margin-top: 14px }
+.cal-holidays .pu-switch-track { scale: 1.1; transform-origin: right center }
+.cal-holidays .pu-switch-input:checked ~ .pu-switch-track { background: #6b47ef }
+.cal-holidays .cal-field:first-child { margin-top: 14px }
+.cal-holidays:has(#holiday-enabled:checked) .cal-off, .cal-holidays:has(#holiday-enabled:not(:checked)) .cal-on { display: none }
+.cal-holidays .cal-off, .cal-holidays [data-location-change], .cal-holidays [data-dates] { margin-top: 16px }
+.cal-holidays .cal-actions { position: sticky; bottom: 0; background: var(--pu-paper); padding: 14px 0; margin-bottom: -14px }
+.cal-holidays .pu-notice { margin-top: 16px; padding: 10px 14px }
+.cal-next { gap: 14px; padding: 15px; border-radius: 16px; background: var(--lilac) }
+.cal-next small, .cal-day time { font-size: .8125rem }
+.cal-date { flex: none; width: 47px; display: grid; text-align: center; padding: 6px; border-radius: 10px;
+  background: var(--pu-paper); color: var(--violet); font-size: .7rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em }
+.cal-date b { font-size: 1.35rem; line-height: 1.1; letter-spacing: -.04em; font-weight: 560; color: var(--pu-text-primary) }
+.cal-review { color: var(--violet); font-size: .875rem; font-weight: 540; padding-top: 15px; gap: 3px }
+.cal-review svg { margin-left: auto }
+.cal-dates summary:hover .cal-review { text-decoration: underline; text-underline-offset: .2em }
+.cal-dates fieldset { margin-top: 20px }
+.cal-dates fieldset p { font-size: .875rem; padding-bottom: 8px }
+.cal-day { font-size: .875rem; justify-content: space-between; padding: 14px 0; cursor: pointer }
+.cal-day time { font-weight: 400 }
+.cal-keep { flex: none; font-weight: 440; font-size: .8125rem }
+@media (max-width: 940px) {
+  .cal-layout { grid-template-columns: minmax(0,1fr); gap: 28px }
+  .cal-art { height: 180px }
+}
+@media (max-width: 580px) {
+  .cal { --pad: 18px }
+  .cal-title { display: grid }
+  .cal-art { height: 150px }
+  .cal-week { padding-inline: 5px; width: 58% }
+  .cal-week span::after { margin-inline: -1px }
+  .cal-buttons a { justify-content: center; width: 100% }
+  .cal-identity { grid-template-columns: auto minmax(0,1fr) auto; gap: 8px 12px; padding: var(--pad) }
+  .cal-logo { width: 40px; height: 40px; border-radius: 12px }
+  .cal-identity .pu-badge { grid-row: 2; grid-column: 2; justify-self: start }
+  .cal-summary { grid-column: 1 / -1 }
+  .cal-name strong { font-size: 1.05rem }
+  .cal-day { flex-wrap: wrap }
+  .cal-keep { min-height: 34px }
+  .cal-actions { gap: 12px }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cal * { transition: none !important }
+  .cal-orbit { translate: none !important }
+}

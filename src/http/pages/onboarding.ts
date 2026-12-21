@@ -1,4 +1,4 @@
-import { LOOK_PICKER_DEFAULTS, accentPalette, lookLogoUrl, parseHexColor, relativeLuminance, type BookingLook } from '../../core/domain/booking-look.js'
+import { LOOK_PICKER_DEFAULTS, accentPalette, backgroundImageUrl, lookLogoUrl, lookVideoUrl, parseHexColor, relativeLuminance, type BookingLook } from '../../core/domain/booking-look.js'
 import { LOOK_CORNERS, LOOK_FONTS, lookCorners, lookFont, lookPreset, type LookCorners } from '../../core/domain/look-presets.js'
 import {
   MEETING_DESCRIPTION_MAX,
@@ -14,6 +14,8 @@ import type { CalendarProviderName } from '../../ports.js'
 import { lookFontFaces } from '../look-render.js'
 import { brandMark, escapeHtml } from './booking.js'
 import { csrfField, saveBar, snack } from './dashboard.js'
+import { CALENDARS } from './calendar-providers.js'
+import { LOOK_MEDIA, lookMedia } from '../../core/domain/look-media.js'
 import { appIcon } from './dashboard-icons.js'
 
 type WelcomeField =
@@ -37,24 +39,6 @@ export interface WelcomePageData {
 }
 
 const STEPS = 4
-
-const GOOGLE_CALENDAR_LOGO =
-  '<svg viewBox="0 0 48 48" width="24" height="24" aria-hidden="true"><rect width="22" height="22" x="13" y="13" fill="#fff"/>' +
-  '<path fill="#1e88e5" d="M25.68 20.92l1 1.44 1.6-1.15v8.35H30V18.62h-1.44zM22.94 23.75a3.05 3.05 0 0 0 1.02-2.25c0-1.75-1.54-3.17-3.42-3.17-1.6 0-2.97 1-3.33 2.45l1.66.42c.16-.66.87-1.15 1.67-1.15.94 0 1.71.65 1.71 1.44s-.77 1.44-1.71 1.44h-1v1.73h1c1.08 0 2 .75 2 1.64 0 .9-.87 1.64-1.94 1.64-.96 0-1.78-.61-1.91-1.42L17 26.8c.26 1.64 1.81 2.87 3.6 2.87 2.01 0 3.64-1.51 3.64-3.37 0-1.02-.5-1.94-1.3-2.56z"/>' +
-  '<path fill="#fbc02d" d="M34 42H14l-1-4 1-4h20l1 4z"/><path fill="#4caf50" d="M38 35l4-1V14l-4-1-4 1v20z"/>' +
-  '<path fill="#1e88e5" d="M34 14l1-4-1-4H9a3 3 0 0 0-3 3v25l4 1 4-1V14z"/><path fill="#e53935" d="M34 34v8l8-8z"/>' +
-  '<path fill="#1565c0" d="M39 6h-5v8h8V9a3 3 0 0 0-3-3zM9 42h5v-8H6v5a3 3 0 0 0 3 3z"/></svg>'
-
-const OUTLOOK_LOGO =
-  '<svg viewBox="0 0 48 48" width="24" height="24" aria-hidden="true"><rect x="16" y="9" width="28" height="30" rx="3" fill="#28a8ea"/>' +
-  '<path fill="#0364b8" d="M16 22l14 9 14-9v14a3 3 0 0 1-3 3H19a3 3 0 0 1-3-3z"/><path fill="#14447d" d="M16 22l14 9-14 8z" opacity=".5"/>' +
-  '<rect x="4" y="13" width="23" height="23" rx="3" fill="#0078d4"/>' +
-  '<path fill="#fff" d="M15.5 17.6c-3.3 0-5.6 2.6-5.6 6.9s2.3 6.9 5.6 6.9 5.6-2.6 5.6-6.9-2.3-6.9-5.6-6.9zm0 11c-1.7 0-2.8-1.6-2.8-4.1s1.1-4.1 2.8-4.1 2.8 1.6 2.8 4.1-1.1 4.1-2.8 4.1z"/></svg>'
-
-const CALENDARS: Array<{ id: CalendarProviderName; name: string; logo: string }> = [
-  { id: 'google', name: 'Google Calendar', logo: GOOGLE_CALENDAR_LOGO },
-  { id: 'microsoft', name: 'Outlook', logo: OUTLOOK_LOGO },
-]
 
 function head(title: string, brandName: string, extra = '', script: 'onboarding' | 'personalise' = 'onboarding'): string {
   return `<!doctype html>
@@ -265,7 +249,7 @@ function previewFrame(o: { link: string; src: string; view: 'desktop' | 'site'; 
  * A `data-bind` control writes to the form field of that name; the rest are
  * wired by onboarding.js.
  */
-function editors(): string {
+function editors(gallery?: string): string {
   const backdrops = WELCOME_BACKDROPS.map((id) => {
     const preset = lookPreset(id)
     return preset ? `<button type="button" class="ob-bd ob-bd-${id}" data-backdrop="${id}" title="${escapeHtml(preset.name)}"><i></i><i></i><i></i></button>` : ''
@@ -277,7 +261,7 @@ function editors(): string {
   <template data-editor="meeting"><div class="ob-q"><label for="pop-meeting">Meeting name</label><input id="pop-meeting" data-bind="meeting_title" maxlength="${MEETING_TITLE_MAX}" required placeholder=" "></div><div class="ob-q"><label for="pop-meeting-about">Description</label><textarea id="pop-meeting-about" data-bind="meeting_description" maxlength="${MEETING_DESCRIPTION_MAX}" rows="4" placeholder=" "></textarea></div></template>
   <template data-editor="bio"><div class="ob-q"><label for="pop-about">About you</label><textarea id="pop-about" data-bind="profile_description" maxlength="${PROFILE_DESCRIPTION_MAX}" rows="4" placeholder=" "></textarea></div></template>
   <template data-editor="logo"><p class="ob-pop-title">Logo</p><div class="ob-pop-row"><button type="button" class="ob-pop-btn" data-upload="logo">Upload logo</button><button type="button" class="ob-pop-btn" data-remove-logo>Remove</button></div></template>
-  <template data-editor="background"><p class="ob-pop-title">Background</p><div class="ob-bds">${backdrops}</div><button type="button" class="ob-pop-link" data-backdrop="">No background</button></template>
+  <template data-editor="background"><p class="ob-pop-title">Background</p>${gallery ?? `<div class="ob-bds">${backdrops}</div><button type="button" class="ob-pop-link" data-backdrop="">No background</button>`}</template>
   <template data-editor="colour"><p class="ob-pop-title">Brand colour</p><div class="ob-pop-row"><input type="color" data-colour aria-label="Brand colour"><div class="ob-q"><label for="pop-hex">Hex</label><input id="pop-hex" data-colour-hex maxlength="7" spellcheck="false" placeholder="${LOOK_PICKER_DEFAULTS.accent}"></div></div></template>
   <template data-editor="type"><div class="ob-q"><label for="pop-font">Font</label><select id="pop-font" data-bind="font"><option value="">Standard</option>${LOOK_FONTS.map((f) => `<option value="${f.id}">${escapeHtml(f.name)}</option>`).join('')}</select></div><p class="ob-pop-title">Corners</p><div class="ob-seg">${LOOK_CORNERS.map((c) => `<button type="button" data-corners="${c.id}">${c.name}</button>`).join('')}</div></template>`
 }
@@ -308,7 +292,9 @@ export function personalisePage(d: PersonalisePageData): string {
   const accent = v('accent', u.bookingAccent)
   const tint = v('tint', u.bookingTint)
   const swatch = parseHexColor(accent) ?? LOOK_PICKER_DEFAULTS.accent
-  const preset = v('preset', u.bookingPreset)
+  const upload = lookVideoUrl(u.bookingVideoKey) ? 'video' : backgroundImageUrl(u.bookingBackgroundImageKey) ? 'photo' : null
+  const preset = v('preset', lookMedia(u.bookingMedia)?.id ?? (upload ? 'upload' : u.bookingPreset))
+  const current = lookMedia(preset)?.name ?? (preset === 'upload' ? 'Your upload' : lookPreset(preset)?.name ?? 'None')
   const font = v('font', u.bookingFont)
   const corners = v('corners', u.bookingCorners)
   const logoKey = v('logo_key', u.bookingLogoKey)
@@ -326,10 +312,28 @@ export function personalisePage(d: PersonalisePageData): string {
         <div class="pz-body">${body}</div>
       </details>`
 
-  const backdrops = WELCOME_BACKDROPS.map((id) => {
-    const look = lookPreset(id)
-    return look ? choice('preset', id, look.name, preset === id, `<i class="ob-bd ob-bd-${id}"><i></i><i></i><i></i></i>`) : ''
-  }).join('')
+  // The sidebar and the in-preview editor offer the same backgrounds. Only
+  // the sidebar owns the submitted radio group. Posters never preload a video.
+  const gallery = (popup: boolean) => {
+    const tile = (id: string, label: string, art: string) => popup
+      ? `<button type="button" class="pz-choice" data-backdrop="${id}">${art}<span>${escapeHtml(label)}</span></button>`
+      : choice('preset', id, label, preset === id, art)
+    const artwork = upload
+      ? tile('upload', 'Your upload', `<i class="ob-bd pz-upload">${appIcon('addPhoto', 22)}</i>`)
+      : tile('', 'None', '<i class="ob-bd pz-none"></i>') + WELCOME_BACKDROPS.map((id) => {
+          const look = lookPreset(id)
+          return look ? tile(id, look.name, `<i class="ob-bd ob-bd-${id}"><i></i><i></i><i></i></i>`) : ''
+        }).join('')
+    const library = (kind: 'photo' | 'video') => LOOK_MEDIA.filter(item => item.kind === kind).map(item =>
+      tile(item.id, item.name, `<i class="ob-bd pz-scene${item.video ? ' pz-video' : ''}"><img src="${item.video ? item.poster : item.poster.replace('/library/', '/library/thumbs/')}" alt="" loading="lazy"></i>`),
+    ).join('')
+    const groups = [[upload ? 'Upload' : 'Artwork', artwork], ['Photos', library('photo')], ['Videos', library('video')]] as const
+    return `<div class="pz-gallery">
+      <div class="ob-seg pz-filters" role="group" aria-label="Background type" hidden>${groups.map(([label]) =>
+        `<button type="button">${label}</button>`).join('')}</div>
+      ${groups.map(([label, items]) => `<div class="pz-bds" role="group" aria-label="${label}">${items}</div>`).join('')}
+    </div>`
+  }
   const fontName = lookFont(font)?.name ?? 'Standard'
   const cornersName = LOOK_CORNERS.find((c) => c.id === corners)?.name
   const org = [v('job_title', u.jobTitle), v('company', u.company)].filter(Boolean).join(', ')
@@ -351,9 +355,10 @@ export function personalisePage(d: PersonalisePageData): string {
     </div>
 
     ${group('brush', 'Look', `
-    ${part('background', 'Background', escapeHtml(lookPreset(preset)?.name ?? 'None'), `
-        <div class="pz-bds">${choice('preset', '', 'None', preset === '', '<i class="ob-bd pz-none"></i>')}${backdrops}</div>
-        ${err('preset', 'tint')}`, failed('preset', 'tint'))}
+    ${part('background', 'Background', escapeHtml(current), `
+        ${gallery(false)}
+        <p class="pz-library-note">${upload ? 'Remove your upload in Settings to use artwork. ' : ''}<a href="/dashboard/settings#background-media">${upload ? 'Manage uploads' : 'Upload your own photo or video'}${appIcon('preview', 13)}</a></p>
+        ${err('preset', 'tint')}`, Object.keys(errors).length ? failed('preset', 'tint') : ' open')}
     ${part('colour', 'Brand colour', `<i class="pz-swatch" style="background:${swatch}"></i>${escapeHtml(accent || 'Standard')}`, `
         <div class="ob-pop-row"><input type="color" data-colour value="${parseHexColor(accent) ?? parseHexColor(tint) ?? LOOK_PICKER_DEFAULTS.accent}" aria-label="Brand colour"><div class="ob-q"><label for="pz-hex">Hex</label><input id="pz-hex" data-colour-hex maxlength="7" spellcheck="false" value="${escapeHtml(accent)}" placeholder="${LOOK_PICKER_DEFAULTS.accent}"${invalid('accent')}></div></div>
         ${err('accent')}`, failed('accent'))}
@@ -414,7 +419,7 @@ export function personalisePage(d: PersonalisePageData): string {
   <aside class="ob-preview" aria-label="Preview of your booking page">
     ${previewFrame({ link: d.link, src: '/dashboard/welcome/preview?view=desktop', view: 'desktop', switcher: true })}
   </aside>
-  ${editors()}
+  ${editors(gallery(true))}
 </body></html>`
 }
 

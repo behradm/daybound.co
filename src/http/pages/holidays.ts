@@ -12,6 +12,7 @@
  */
 
 import { csrfField, dashboardShell, type DashboardChrome } from './dashboard.js'
+import { appIcon } from './dashboard-icons.js'
 import { escapeHtml } from './booking.js'
 import type { CalendarConnection, EventType, Interval } from '../../core/domain/types.js'
 import type { HolidayDate, ResolvedHolidayCountry } from '../../core/holidays/holidays.js'
@@ -52,61 +53,73 @@ export function holidaySection(d: HolidaySectionData): string {
     ),
   ].join('')
 
-  const region = d.chosenCountry === null
-    ? `<p class="pu-muted" style="font-size:.8125rem;margin:.25rem 0 0">To add holidays of one region only (for example Bavaria or Scotland), pick your country first and save.</p>`
-    : d.regions.length === 0
-      ? ''
-      : `<label for="holiday-region">Region</label>
-    <select id="holiday-region" name="region">
-      <option value=""${d.chosenRegion === null ? ' selected' : ''}>Whole country (national holidays only)</option>
-      ${d.regions.map((r) => `<option value="${escapeHtml(r.code)}"${d.chosenRegion === r.code ? ' selected' : ''}>${escapeHtml(r.name)}</option>`).join('')}
-    </select>`
+  const region = d.regions.length && d.chosenCountry
+    ? `<div class="cal-field" data-region>
+        <label for="holiday-region">Region</label>
+        <select id="holiday-region" name="region">
+          <option value=""${d.chosenRegion === null ? ' selected' : ''}>National holidays only</option>
+          ${d.regions.map(r => `<option value="${escapeHtml(r.code)}"${d.chosenRegion === r.code ? ' selected' : ''}>${escapeHtml(r.name)}</option>`).join('')}
+        </select>
+      </div>`
+    : ''
 
   const keep = new Set(d.keepOpen)
-  const rows = d.upcoming
-    .map((h) => {
-      const id = `keep-${escapeHtml(h.date)}`
-      return `<label class="pu-check" for="${id}">
-        <input id="${id}" name="keep" type="checkbox" value="${escapeHtml(h.date)}"${keep.has(h.date) ? ' checked' : ''}>
-        <span>${escapeHtml(longDate(h.date))} &mdash; ${escapeHtml(h.name)} <span class="pu-muted">(keep open)</span></span>
-      </label>`
-    })
-    .join('\n      ')
+  const next = d.upcoming[0]
+  const count = d.upcoming.filter(h => keep.has(h.date)).length
+  // The marker belongs to this exact list of checkboxes. With no list
+  // (including a disabled holiday calendar), preserve the saved exceptions.
+  const list = !d.enabled
+    ? '<p class="cal-caption">Save to see upcoming holidays and choose which dates to keep open.</p>'
+    : !d.resolved.country
+      ? '<p>Choose a country to start blocking holidays.</p>'
+      : !next
+        ? '<p>No public holidays in the next 12 months.</p>'
+        : `<details class="cal-dates">
+          <summary>
+            <span class="cal-next">
+              <span class="cal-date" aria-hidden="true">${escapeHtml(formatInZone(Date.parse(next.date), 'UTC', { month: 'short' }, 'en-GB'))}<b>${escapeHtml(next.date.slice(-2))}</b></span>
+              <span><small>Next holiday<span class="pu-sr">, ${escapeHtml(longDate(next.date))}</span></small><strong>${escapeHtml(next.name)}</strong></span>
+            </span>
+            <span class="cal-review">Review ${d.upcoming.length} holiday${d.upcoming.length === 1 ? '' : 's'}<span data-keep-count>${count ? ` · ${count} kept open` : ''}</span>${appIcon('next', 16)}</span>
+          </summary>
+          <input type="hidden" name="keep_listed" value="1">
+          <fieldset>
+            <legend>Next 12 months</legend>
+            <p>Tick a holiday to keep your usual booking hours that day.</p>
+            ${d.upcoming.map(h => `<label class="cal-day">
+              <span><strong>${escapeHtml(h.name)}</strong><time datetime="${escapeHtml(h.date)}">${escapeHtml(longDate(h.date))}</time></span>
+              <span class="cal-keep"><input name="keep" type="checkbox" value="${escapeHtml(h.date)}"${keep.has(h.date) ? ' checked' : ''}>Keep open</span>
+            </label>`).join('')}
+          </fieldset>
+        </details>`
 
-  const list = d.resolved.country === null
-    ? `<p class="pu-muted">No country yet, so no holidays are closed. Pick your country above.</p>`
-    : rows === ''
-      ? `<p class="pu-muted">No public holidays in the next 12 months.</p>`
-      : `<input type="hidden" name="keep_listed" value="1">
-    <fieldset style="border:0;padding:0;margin:1rem 0 0">
-      <legend style="font-size:.875rem;font-weight:600;padding:0">Public holidays in the next 12 months</legend>
-      <p class="pu-muted" style="font-size:.8125rem;margin:.25rem 0 .5rem">Closed on your booking page. Tick a day to keep it open and take bookings.</p>
-      ${rows}
-    </fieldset>`
-
-  return `<article class="pu-card" id="holidays" style="margin-top:1.5rem">
-  <h2>Public holidays and time off</h2>
-  <p class="pu-muted">Out-of-office events, and anything marked Busy in the calendars you check above, already
-     block your booking times. Events marked Free do not &mdash; in Google Calendar, all-day events are Free
-     unless you change them to Busy.</p>
-  ${d.saved ? '<p class="pu-notice" role="status">Public holidays saved.</p>' : ''}
-  <form method="post" action="/dashboard/holidays">
-    ${csrfField(d.csrf)}
-    <label class="pu-check" for="holiday-enabled">
-      <input id="holiday-enabled" name="enabled" type="checkbox" value="1"${d.enabled ? ' checked' : ''}>
-      <span>Close my booking times on public holidays</span>
-    </label>
-    <label for="holiday-country">Country</label>
-    <select id="holiday-country" name="country">${countryOptions}</select>
-    <p class="pu-muted" style="font-size:.8125rem;margin:.25rem 0 0">${escapeHtml(d.resolved.explanation)}</p>
-    ${region}
-    ${d.enabled ? list : '<p class="pu-muted" style="margin-top:1rem">Public holidays are not closed. Your booking page follows your working hours only.</p>'}
-    <div class="pu-form-row">
-      <button class="pu-btn" type="submit">Save</button>
-      <a class="pu-btn pu-btn-ghost" href="/dashboard/why-not-offered">Why isn&rsquo;t a time offered?</a>
-    </div>
-  </form>
-</article>`
+  return `<article id="holidays" class="cal-holidays">
+    <h2>Public holidays and time off</h2>
+    ${d.saved ? '<p class="pu-notice" role="status">Public holidays saved.</p>' : ''}
+    <form method="post" action="/dashboard/holidays" data-cal-form id="cal-holidays">
+      ${csrfField(d.csrf)}
+      <label class="pu-switch" for="holiday-enabled">
+        <span>Block public holidays</span>
+        <input id="holiday-enabled" class="pu-switch-input" name="enabled" type="checkbox" role="switch" value="1"${d.enabled ? ' checked' : ''}>
+        <span class="pu-switch-track" aria-hidden="true"><span class="pu-switch-thumb"></span></span>
+      </label>
+      <p class="cal-off">Your usual hours apply on public holidays.</p>
+      <div class="cal-on">
+        <div class="cal-field">
+          <label for="holiday-country">Country</label>
+          <select id="holiday-country" name="country">${countryOptions}</select>
+          ${d.chosenCountry ? '' : `<p class="cal-caption" data-detection>${escapeHtml(d.resolved.explanation)} Choose a country to see regional options.</p>`}
+        </div>
+        ${region}
+        <p data-location-change role="status" hidden></p>
+        <div data-dates>${list}</div>
+      </div>
+      <div class="cal-actions">
+        <button type="reset" class="pu-btn-plain">Cancel</button>
+        <button class="pu-btn" type="submit">Save changes</button>
+      </div>
+    </form>
+  </article>`
 }
 
 // ---------------------------------------------------------------------------

@@ -14,7 +14,7 @@
 .db-tabs a:hover { color: var(--pu-text-primary) }
 .db-tabs a[aria-current=page] { color: var(--pu-text-primary); border-bottom-color: currentColor }
 .db-pane { scroll-margin-block-start: 16rem; outline: none }
-.db-pane :is(input, select, textarea, button, summary, a, .pu-err) { scroll-margin-top: 70px }
+.db-pane :is(input, select, textarea, button, summary, a, .pu-err, .db-control) { scroll-margin-top: 70px }
 .db-pane .pu-err:focus { outline: none; scroll-margin-bottom: 90px }
 @supports selector(:has(*)) {
   .db-pane { display: none }
@@ -100,6 +100,10 @@
   .db-choice { height: 22cqw }
 }
 @container (max-width: 675px) {
+  /* Deep links from Personalise land below the pinned phone preview. */
+  @media (min-height: 581px) {
+    .db-design .db-control:target { scroll-margin-top: calc(26svh + 230px) }
+  }
   #profile .db-identity { position: static; scroll-margin-block-start: 136px }
   .db-jump { display: inline }
 }

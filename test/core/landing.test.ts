@@ -367,9 +367,9 @@ describe('feature highlights and directory', async () => {
   // Calendars and availability
   it('calendar sync: Google or Outlook, several accounts, conflict and write calendars', () => {
     expect(entry('calendar-sync')).toContain('Google Calendar or Outlook')
-    expect(code.dashboard).toContain("'Connect another calendar'")
+    expect(code.dashboard).toContain('<h2>Connect another calendar</h2>')
     expect(code.dashboard).toContain('Check these for conflicts')
-    expect(code.dashboard).toContain('Write bookings to</label>')
+    expect(code.dashboard).toContain('Add new bookings to</label>')
   })
   it('working hours: several schedules, days off and single-date changes', () => {
     entry('working-hours')

@@ -31,7 +31,7 @@ import type { EnginePorts } from '../ports.js'
 import type { App, Vars } from './dashboard-routes.js'
 import type { User } from '../core/domain/types.js'
 import { tintArt } from '../core/domain/art-tint.js'
-import { lookLogoUrl, lookOf, lookScheme, parseHexColor, type BookingLook } from '../core/domain/booking-look.js'
+import { lookForRequest, lookLogoUrl, lookOf, lookScheme, parseHexColor, type BookingLook } from '../core/domain/booking-look.js'
 import { withScheme } from '../core/domain/brand-import.js'
 import { LOOK_KEYFRAMES, lookArtCss, lookFont, lookPreset } from '../core/domain/look-presets.js'
 import { THUMB_KEY_PATTERN, fitKeyFor } from '../core/domain/media.js'
@@ -44,6 +44,7 @@ import {
   firstMeeting,
   meetingSlug,
   newMeeting,
+  personaliseLookChanges,
   plainCanvas,
   welcomeLookChanges,
   welcomeMeeting,
@@ -160,8 +161,9 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
 
   function draftLook(c: Ctx, query: URLSearchParams): { look: BookingLook | null; host: User } {
     const user = c.get('user')
-    const { patch } = welcomeLookChanges(lookInput(query, query.get('logo')), user)
-    return { look: lookOf({ ...user, ...patch }), host: draftHost(user, query) }
+    const parseLook = query.get('personalise') === '1' ? personaliseLookChanges : welcomeLookChanges
+    const { patch } = parseLook(lookInput(query, query.get('logo')), user)
+    return { look: lookForRequest(lookOf({ ...user, ...patch }), c.req.raw.headers), host: draftHost(user, query) }
   }
 
   /**
@@ -193,7 +195,7 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
    * The profile, photo, brand and meeting as onboarding and Personalise send
    * them, checked by the Settings form's rules. `patch` is what a save keeps.
    */
-  async function readDraft(form: FormData, user: User) {
+  async function readDraft(form: FormData, user: User, parseLook = welcomeLookChanges) {
     const name = (field(form, 'name') ?? '').trim()
     const jobTitle = (field(form, 'job_title') ?? '').trim()
     const company = (field(form, 'company') ?? '').trim()
@@ -214,7 +216,7 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
     }
     const logoKey = field(form, 'logo_key')
     if (logoKey && logoKey.trim() !== '' && !(await stored(logoKey.trim(), true))) errors['logo'] = LOGO_KEY_ERROR
-    const look = welcomeLookChanges(lookInput(form, logoKey), user)
+    const look = parseLook(lookInput(form, logoKey), user)
     Object.assign(errors, look.errors)
     const meeting = welcomeMeeting({ title: field(form, 'meeting_title'), description: field(form, 'meeting_description') })
     Object.assign(errors, meeting.errors)
@@ -261,12 +263,15 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
     const form = await c.req.formData()
     if (!(await csrfOk(c, form))) return csrfRejected(c)
     const user = c.get('user')
-    const draft = await readDraft(form, user)
+    const draft = await readDraft(form, user, personaliseLookChanges)
     if (Object.keys(draft.errors).length > 0) return personalise(c, { values: draft.values, errors: draft.errors }, 400)
     await c.get('repos').users.update(user.id, draft.patch)
     if (draft.meeting) await saveMeeting(c, user, draft.meeting, false)
     await advanceBookmark(c)
-    return c.redirect(form.get('then') === 'dashboard' ? '/dashboard' : '/dashboard/personalise?saved=1', 303)
+    const then = form.get('then')
+    if (then === 'uploads') return c.redirect('/dashboard/settings#background-media', 303)
+    if (then === 'dashboard') return c.redirect('/dashboard', 303)
+    return c.redirect('/dashboard/personalise?saved=1', 303)
   })
 
   app.get('/dashboard/welcome', requireSession, (c) => page(c))

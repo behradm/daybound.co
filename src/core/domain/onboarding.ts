@@ -28,13 +28,14 @@ import {
 } from './booking-look.js'
 import type { Brand } from './brand-import.js'
 import { slugify } from './booking-service.js'
+import { lookMedia } from './look-media.js'
 import { lookPreset } from './look-presets.js'
-import { THUMB_KEY_PATTERN } from './media.js'
+import { THUMB_KEY_PATTERN, VIDEO_KEY_PATTERN } from './media.js'
 import type { EventType } from './types.js'
 
 type WelcomeLookPatch = Pick<
   LookFields,
-  'bookingAccent' | 'bookingBackground' | 'bookingScheme' | 'bookingPreset' | 'bookingTint' | 'bookingFont' | 'bookingCorners' | 'bookingLogoKey'
+  'bookingAccent' | 'bookingBackground' | 'bookingScheme' | 'bookingPreset' | 'bookingTint' | 'bookingFont' | 'bookingCorners' | 'bookingLogoKey' | 'bookingMedia'
 >
 
 export interface WelcomeLookInput {
@@ -120,6 +121,32 @@ export function welcomeLookChanges(
     else errors['logo'] = LOGO_KEY_ERROR
   }
   return { patch, errors }
+}
+
+/**
+ * Personalise offers artwork, the local library and any existing upload as a
+ * single background choice. Library items mask both uploaded layers, leaving
+ * the originals available. Artwork cannot mask an upload, so only Settings'
+ * explicit removal controls can make that switch.
+ */
+export function personaliseLookChanges(input: WelcomeLookInput, current: LookFields) {
+  const id = input.preset?.trim()
+  if (id === undefined) return welcomeLookChanges(input, current)
+  const media = lookMedia(id)
+  const uploaded = THUMB_KEY_PATTERN.test(current.bookingBackgroundImageKey ?? '') || VIDEO_KEY_PATTERN.test(current.bookingVideoKey ?? '')
+  if (media || (uploaded && id === 'upload')) {
+    const result = welcomeLookChanges({ ...input, preset: null, tint: null }, current)
+    result.patch.bookingMedia = media?.id ?? null
+    return result
+  }
+  if (uploaded && (id === '' || lookPreset(id))) {
+    const result = welcomeLookChanges({ ...input, preset: null, tint: null }, current)
+    result.errors['preset'] = 'Remove the uploaded background in Settings first.'
+    return result
+  }
+  const result = welcomeLookChanges(input, current)
+  if (!result.errors['preset']) result.patch.bookingMedia = null
+  return result
 }
 
 /** Where the booking page goes on the host's website — the embed styles onboarding offers, and a plain link. */

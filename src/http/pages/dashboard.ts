@@ -58,6 +58,7 @@ import { formatInZone, localDateString, offsetLabel, parseLocalDate } from '../.
 import type { ResolvedHost } from '../../core/domain/hosts.js'
 import { accountDataSection, DELETE_ERROR_KEY } from './account.js'
 import { passkeySignInSection, passkeysSection, type PasskeyPanelData } from './passkeys.js'
+import { CALENDARS } from './calendar-providers.js'
 import { appIcon, personaliseMark } from './dashboard-icons.js'
 import { signInShell } from './sign-in.js'
 import { eventPreview } from './event-editor.js'
@@ -2460,40 +2461,64 @@ export interface ConnectionsPageData extends DashboardChrome {
 }
 
 export function connectionsPage(d: ConnectionsPageData): string {
-  const cards =
-    d.connections.length === 0
-      ? `<p class="pu-muted">No calendars connected. Bookings still work — nothing will be checked for conflicts.</p>`
-      : d.connections.map((c) => connectionCard(d, c)).join('\n')
+  const empty = !d.connections.length
+  const providers = CALENDARS.filter(p => d.availableProviders.includes(p.id))
+  const connect = providers.length
+    ? `<div class="cal-buttons">${providers.map(p =>
+        `<a class="pu-btn pu-btn-ghost" href="/auth/${p.id}/start?purpose=calendar">${p.logo}Connect ${p.name}</a>`,
+      ).join('')}</div>
+      <p class="cal-caption">Calendar access is separate from signing in.</p>`
+    : `<div class="cal-offline">
+        <strong>${appIcon('info', 17)}Calendar sync is unavailable here</strong>
+        <p>You can still take bookings. Ask your admin to enable Google Calendar or Outlook.</p>
+        <details><summary>Setup instructions ${appIcon('next', 14)}</summary>
+          <p>This deployment has no Google or Microsoft credentials yet. If you run it, see
+          <a href="/docs/self-hosting">calendar provider setup</a>, otherwise ask your admin.</p>
+        </details>
+      </div>`
 
-  // The reader is the host, who usually cannot set a secret; only when they
-  // also run the deployment is the fix theirs to make.
-  const connectButtons =
-    d.availableProviders.length === 0
-      ? `<p class="pu-muted">This deployment has no Google or Microsoft credentials yet. If you run it, see
-       <a href="/docs/self-hosting">self-hosting &rarr; calendar providers</a>; otherwise ask your admin.</p>`
-      : d.availableProviders
-          .map(
-            (p) =>
-              `<a class="pu-btn" style="margin-right:.75rem" href="/auth/${p}/start?purpose=calendar">Connect ${escapeHtml(providerLabel(p))} Calendar</a>`,
-          )
-          .join('\n    ')
+  const accounts = empty
+    ? `<div class="cal-empty">
+         <div class="cal-art" aria-hidden="true">
+           <div class="cal-week">${['M', 'T', 'W', 'T', 'F'].map(day => `<span>${day}</span>`).join('')}</div>
+           ${CALENDARS.map(p => `<span class="cal-orbit cal-${p.id}">${p.logo}</span>`).join('')}
+         </div>
+         <div class="cal-start">
+           <h2>Connect a calendar</h2>
+           <p>Keep busy times off your booking page and add new meetings to your calendar automatically.</p>
+           ${connect}
+         </div>
+       </div>`
+    : `<div class="cal-accounts">
+        <details class="cal-add">
+          <summary>${appIcon('plus', 17)}<h2>Connect another calendar</h2></summary>
+          ${connect}
+        </details>
+        ${d.connections.map(view => connectionCard(d, view)).join('')}
+      </div>`
 
   return (
     shellTop(d, 'Calendars', 'connections') +
-    (d.notice ? notice(d.notice) : '') +
-    `<section aria-label="Connected calendars">
-  <h1>Calendars</h1>
-  <p class="pu-muted">Calendars you read are checked for conflicts. The calendar you write to receives the booking.</p>
-  <div style="display:grid;gap:1rem">${cards}</div>
-  ${d.holidaySection ?? ''}
-  <div class="pu-card" style="margin-top:1.5rem">
-    <h2>${d.connections.length === 0 ? 'Connect a calendar' : 'Connect another calendar'}</h2>
-    <p class="pu-muted" style="font-size:.8125rem">
-      Connecting asks for calendar permissions. Signing in never does — they are separate grants, so revoking
-      one does not affect the other.</p>
-    ${connectButtons}
-  </div>
-</section>` +
+    `<link rel="stylesheet" href="/daybound/calendars.css">
+    <script defer src="/daybound/calendars.js"></script>
+    <section class="cal" aria-label="Connected calendars">
+      <header class="cal-title">
+        <h1>Calendars</h1>
+        <a href="/dashboard/why-not-offered">${appIcon('availability', 17)}Why isn&rsquo;t a time offered?${appIcon('next', 15)}</a>
+      </header>
+      ${d.notice ? notice(d.notice) : ''}
+      <div class="cal-layout">
+        <div class="cal-primary">
+          ${accounts}
+          <details class="cal-explain">
+            <summary>${appIcon('info', 16)}How do calendar events affect availability?${appIcon('next', 15)}</summary>
+            <p>Out-of-office events and events marked Busy block bookings on calendars you check for conflicts.
+            Events marked Free leave those times open. In Google Calendar, all-day events are Free by default.</p>
+          </details>
+        </div>
+        ${d.holidaySection ?? ''}
+      </div>
+    </section>` +
     shellBottom(d.brandName)
   )
 }
@@ -2501,100 +2526,98 @@ export function connectionsPage(d: ConnectionsPageData): string {
 function connectionCard(d: ConnectionsPageData, view: ConnectionView): string {
   const c = view.connection
   const id = encodeURIComponent(c.id)
+  const key = escapeHtml(c.id)
+  const provider = CALENDARS.find(p => p.id === c.provider)!
+  const account = escapeHtml(c.providerAccountEmail || 'Unknown account')
+  const heading = `<span class="cal-logo">${provider.logo}</span>
+    <span class="cal-name"><strong>${provider.name}</strong><span>${account}</span></span>
+    ${syncBadge(c)}`
+  // Keep the destructive POST completely separate from the settings form.
+  const disconnect = `<details class="cal-disconnect">
+      <summary>Disconnect account</summary>
+      <p>Daybound will stop checking this account and adding new bookings to it.</p>
+      <form id="disconnect-${key}" method="post" action="/dashboard/connections/${id}/disconnect">
+        ${csrfField(d.csrf)}
+        <button class="pu-btn pu-btn-ghost pu-btn-ghost-danger" type="submit" form="disconnect-${key}">Disconnect</button>
+      </form>
+    </details>`
 
-  // Nothing here can be saved until the host reconnects — the provider will
-  // not even list calendars — so the form would only promise what Save
-  // cannot do. Two actions, the only two that work.
   if (c.syncStatus === 'needs_reconnect') {
-    return `<article class="pu-card">
-  ${connectionHeading(c)}
-  <div role="alert">
-    <p class="pu-err" style="font-size:.9375rem;margin-top:.75rem">Access was revoked or expired. Conflicts from this calendar are not
-       being checked and new bookings are not written to it.</p>
-  </div>
-  <div class="pu-form-row">
-    <a class="pu-btn" href="/auth/${c.provider}/start?purpose=calendar">Reconnect ${escapeHtml(providerLabel(c.provider))}</a>
-    <form method="post" action="/dashboard/connections/${id}/disconnect" style="margin:0">
-      ${csrfField(d.csrf)}
-      <button class="pu-btn pu-btn-ghost pu-btn-ghost-danger" type="submit">Disconnect</button>
-    </form>
-  </div>
-</article>`
+    return `<article class="cal-account">
+      <div class="cal-identity">${heading}</div>
+      <div class="cal-body">
+        <p class="cal-warning" role="alert">Access was revoked or expired. Reconnect to check busy times and add new bookings.</p>
+        <a class="pu-btn" href="/auth/${c.provider}/start?purpose=calendar">Reconnect ${escapeHtml(providerLabel(c.provider))}</a>
+        ${disconnect}
+      </div>
+    </article>`
   }
 
-  // Distinct from the `needs_reconnect` card above: that one offers Reconnect
-  // because reconnecting is the fix. Here it is not, so this deliberately
-  // offers no button at all — just the one thing that does work.
   const problem = view.problem
-    ? `<div role="alert">
-    <p class="pu-err" style="font-size:.9375rem;margin-top:.75rem">Could not list calendars from ${escapeHtml(providerLabel(c.provider))}.
-       Reconnecting will not help &mdash; ${escapeHtml(view.problem)}</p>
-  </div>`
-    : ''
+    ? `Could not list calendars from ${escapeHtml(providerLabel(c.provider))}. Reconnecting will not help &mdash; ${escapeHtml(view.problem)}`
+    : c.syncStatus === 'error' ? 'Calendar sync failed. New bookings may be missing from this account.' : ''
 
-  // A provider list we could not fetch must not silently drop the host's
-  // selection, so fall back to the stored ids — labelled as ids we could
-  // not resolve, so the host knows the name is missing and not the calendar.
-  const listed = view.calendars.length > 0
-  const calendars = listed
-    ? view.calendars
-    : c.calendarIdsRead.map((cid) => ({ id: cid, name: cid, primary: false }))
+  // Provider results can be partial. Keep every previously selected id,
+  // including a destination that was never selected for conflict checks.
+  const microsoft = c.provider === 'microsoft'
+  const read = microsoft ? [] : c.calendarIdsRead
+  const known = new Set(view.calendars.map(cal => cal.id))
+  const stored = new Set(c.calendarIdWrite ? [...read, c.calendarIdWrite] : read)
+  const calendars = [
+    ...view.calendars,
+    ...[...stored].filter(cid => !known.has(cid)).map(cid => ({ id: cid, name: cid, primary: false })),
+  ]
+  const readRows = calendars.map((cal, i) => {
+    const inputId = `read-${key}-${i}`
+    const note = !known.has(cal.id) ? '&mdash; could not list calendars' : cal.primary ? '(primary)' : ''
+    return `<label class="pu-check" for="${inputId}">
+      <input id="${inputId}" name="read" type="checkbox" value="${escapeHtml(cal.id)}"${read.includes(cal.id) ? ' checked' : ''}>
+      <span>${escapeHtml(cal.name)}${note ? ` <span class="pu-muted">${note}</span>` : ''}</span>
+    </label>`
+  }).join('')
+  const options = calendars.map(cal =>
+    `<option value="${escapeHtml(cal.id)}"${c.calendarIdWrite === cal.id ? ' selected' : ''}>${escapeHtml(cal.name)}${known.has(cal.id) ? '' : ' (saved ID)'}</option>`,
+  ).join('')
+  const destination = calendars.find(cal => cal.id === c.calendarIdWrite)
+  const summary = microsoft ? 'Mailbox checked' : read.length ? `${read.length} calendar${read.length === 1 ? '' : 's'} checked` : 'Conflict checks off'
+  const sameProvider = d.connections.filter(v => v.connection.provider === c.provider).length > 1
 
-  const readRows = calendars
-    .map((cal) => {
-      const inputId = `read-${escapeHtml(c.id)}-${escapeHtml(cal.id)}`
-      const checked = c.calendarIdsRead.includes(cal.id) ? ' checked' : ''
-      const label = listed
-        ? `${escapeHtml(cal.name)}${cal.primary ? ' <span class="pu-muted">(primary)</span>' : ''}`
-        : `${escapeHtml(cal.id)} <span class="pu-muted">&mdash; could not list calendars</span>`
-      return `<label class="pu-check" for="${inputId}">
-        <input id="${inputId}" name="read" type="checkbox" value="${escapeHtml(cal.id)}"${checked}>
-        <span>${label}</span>
-      </label>`
-    })
-    .join('\n      ')
-
-  const writeOptions = [
-    `<option value=""${c.calendarIdWrite === null ? ' selected' : ''}>Do not write events</option>`,
-    ...calendars.map(
-      (cal) =>
-        `<option value="${escapeHtml(cal.id)}"${c.calendarIdWrite === cal.id ? ' selected' : ''}>${escapeHtml(cal.name)}</option>`,
-    ),
-  ].join('\n        ')
-
-  // Disconnect sits on Save's row but must not post to Save's action, and
-  // forms cannot nest — the button's `form` attribute points it at its own
-  // form, rendered after, which plain HTML honours without any script.
-  return `<article class="pu-card">
-  ${connectionHeading(c)}
-  ${problem}
-  <form id="save-${escapeHtml(c.id)}" method="post" action="/dashboard/connections/${id}">
-    ${csrfField(d.csrf)}
-    <fieldset style="border:0;padding:0;margin:1rem 0 0">
-      <legend style="font-size:.875rem;font-weight:600;padding:0">Check these for conflicts</legend>
-      ${readRows || '<p class="pu-muted">No calendars to list.</p>'}
-    </fieldset>
-    <label for="write-${escapeHtml(c.id)}">Write bookings to</label>
-    <select id="write-${escapeHtml(c.id)}" name="write">
-        ${writeOptions}
-    </select>
-    <div class="pu-form-row">
-      <button class="pu-btn" type="submit">Save</button>
-      <button class="pu-btn pu-btn-ghost pu-btn-ghost-danger" type="submit" form="disconnect-${escapeHtml(c.id)}">Disconnect</button>
+  return `<details class="cal-account"${d.connections.length === 1 || problem ? ' open' : ''}>
+    <summary class="cal-identity">
+      ${heading}${appIcon('next', 18)}
+      <span class="cal-summary">${summary} · ${destination ? `Bookings in ${escapeHtml(destination.name)}` : 'Bookings off'}</span>
+      <span class="cal-unsaved" hidden>Unsaved changes</span>
+    </summary>
+    <div class="cal-body">
+      ${problem ? `<p role="alert" class="cal-warning">${problem}</p>` : ''}
+      <form id="save-${key}" data-cal-form method="post" action="/dashboard/connections/${id}">
+        ${csrfField(d.csrf)}
+        <fieldset>
+          <legend>Check these for conflicts</legend>
+          ${microsoft
+            ? `<p class="cal-fixed">${appIcon('tick', 16)}Outlook automatically checks the connected mailbox for busy times.</p>`
+            : `<p>Busy times on selected calendars won&rsquo;t appear on your booking page.</p>
+              ${calendars.length > 6 ? `<details class="cal-all">
+                <summary>Choose calendars <span data-selected-count>${read.length} of ${calendars.length}</span>${appIcon('next', 16)}</summary>
+                <div class="cal-choices">${readRows}</div>
+              </details>` : `<div class="cal-choices">${readRows || '<p>No calendars to list.</p>'}</div>`}`}
+        </fieldset>
+        <div class="cal-field">
+          <label for="write-${key}">Add new bookings to</label>
+          <select id="write-${key}" name="write">
+            <option value=""${c.calendarIdWrite === null ? ' selected' : ''}>Don&rsquo;t add bookings</option>
+            ${options}
+          </select>
+          ${sameProvider ? '<p class="cal-caption">Daybound creates the event on the first available account for this provider and invites the others.</p>' : ''}
+        </div>
+        <div class="cal-actions">
+          <button type="reset" class="pu-btn-plain">Cancel</button>
+          <button class="pu-btn" type="submit">Save changes</button>
+        </div>
+      </form>
+      ${disconnect}
     </div>
-  </form>
-  <form id="disconnect-${escapeHtml(c.id)}" method="post" action="/dashboard/connections/${id}/disconnect" style="margin:0">
-    ${csrfField(d.csrf)}
-  </form>
-</article>`
-}
-
-function connectionHeading(c: CalendarConnection): string {
-  return `<div style="display:flex;align-items:baseline;justify-content:space-between;gap:1rem;flex-wrap:wrap">
-    <h2 style="margin:0">${escapeHtml(providerLabel(c.provider))}</h2>
-    ${syncBadge(c)}
-  </div>
-  <p class="pu-muted" style="margin:.25rem 0 0">${escapeHtml(c.providerAccountEmail || 'Unknown account')}</p>`
+  </details>`
 }
 
 function syncBadge(c: CalendarConnection): string {
@@ -3189,7 +3212,7 @@ export function lookPanel(o: {
   }
   const expanded = o.editor ?? (Object.keys(errorFields) as LookGroup[]).find(id => errorFields[id].some(key => o.errors[key]))
   const group = (id: LookGroup, title: string, controls: string) => `
-    <details class="db-control" name="booking-design${escapeHtml(o.suffix)}"${expanded === id ? ' open' : ''}>
+    <details${o.editor && id === 'media' ? ' id="background-media"' : ''} class="db-control" name="booking-design${escapeHtml(o.suffix)}"${expanded === id ? ' open' : ''}>
       <summary>${title}${appIcon('next', 16)}</summary>
       <div>${controls}</div>
     </details>`

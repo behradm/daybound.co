@@ -28,7 +28,7 @@ import { watchChanges } from './save-bar.js'
     return el ? el.value : null
   }
   function draft() {
-    const params = new URLSearchParams({ view: frame.dataset.view })
+    const params = new URLSearchParams({ view: frame.dataset.view, personalise: '1' })
     const put = (key, name = key) => {
       const value = read(name)
       if (value !== null) params.set(key, value)
@@ -108,6 +108,7 @@ import { watchChanges } from './save-bar.js'
     }
     event.preventDefault()
     away = link.href
+    leave.querySelector('[name=then]').value = link.closest('.pz-library-note') ? 'uploads' : 'dashboard'
     leave.showModal()
   })
   leave.querySelector('[data-discard]').addEventListener('click', () => {
@@ -121,7 +122,28 @@ import { watchChanges } from './save-bar.js'
   })
 
   // ---- the background and the colour, which follow each other ----
-  for (const radio of all('input[name=preset]')) radio.addEventListener('change', () => tintForBackdrop(field, radio.value))
+  // Browsing a category shouldn't change the selection, preview or save bar.
+  function gallery(root) {
+    const filters = root.querySelector('.pz-filters')
+    const buttons = all('button', filters)
+    const groups = all('.pz-bds', root)
+    const show = index => {
+      groups.forEach((group, i) => {
+        group.hidden = index !== i
+        buttons[i].setAttribute('aria-pressed', String(index === i))
+      })
+    }
+    const showSelected = () => show(Math.max(0, groups.findIndex(g => g.querySelector(':checked, [aria-pressed=true]'))))
+    buttons.forEach((button, index) => button.addEventListener('click', () => show(index)))
+    filters.hidden = false
+    showSelected()
+    return showSelected
+  }
+  const revealBackground = gallery(form)
+  const tintArtwork = value => {
+    if (!/^(photo-|video-|upload$)/.test(value)) tintForBackdrop(field, value)
+  }
+  for (const radio of all('input[name=preset]')) radio.addEventListener('change', () => tintArtwork(radio.value))
   colourControls(form.querySelector('[data-colour]'), form.querySelector('[data-colour-hex]'), field, () => changed(250))
 
   // ---- images, stored as they are chosen ----
@@ -198,7 +220,13 @@ import { watchChanges } from './save-bar.js'
         changed(control.tagName === 'SELECT' ? 0 : 450)
       })
     }
-    if (kind === 'background') choices('data-backdrop', 'preset', (value) => tintForBackdrop(field, value))
+    if (kind === 'background') {
+      choices('data-backdrop', 'preset', value => {
+        tintArtwork(value)
+        revealBackground()
+      })
+      gallery(pop)
+    }
     if (kind === 'type') choices('data-corners', 'corners', () => {})
     if (kind === 'colour') {
       const picked = pop.querySelector('[data-colour]')

@@ -19,6 +19,7 @@ import {
   firstMeeting,
   meetingSlug,
   newMeeting,
+  personaliseLookChanges,
   plainCanvas,
   welcomeLookChanges,
   welcomeMeeting,
@@ -164,6 +165,28 @@ describe('the meeting onboarding names', () => {
       active: true,
       scheduleId: null,
     })
+  })
+})
+
+describe('backgrounds in Personalise', () => {
+  it('lets a library choice cover an upload and restores the original without deleting either stored key', () => {
+    const saved = { bookingVideoKey: 'b'.repeat(64) + '-v.mp4', bookingBackgroundImageKey: 'a'.repeat(64) + '-thumb.webp' }
+    const photo = personaliseLookChanges({ preset: 'photo-10' }, saved)
+    expect(photo).toEqual({ patch: { bookingMedia: 'photo-10' }, errors: {} })
+    const covered = { ...saved, ...photo.patch }
+    expect(personaliseLookChanges({ preset: 'upload' }, covered)).toEqual({ patch: { bookingMedia: null }, errors: {} })
+    expect(personaliseLookChanges({ preset: 'upload' }, {}).errors).toHaveProperty('preset')
+    expect(personaliseLookChanges({ preset: 'sweep' }, covered).errors).toHaveProperty('preset')
+    expect(personaliseLookChanges({ preset: '' }, covered).errors).toHaveProperty('preset')
+  })
+
+  it('clears library media for art and None, with no change for omitted or invalid choices', () => {
+    const saved = { bookingMedia: 'video-04' }
+    expect(personaliseLookChanges({ preset: 'dune' }, saved).patch).toMatchObject({ bookingMedia: null, bookingPreset: 'dune' })
+    expect(personaliseLookChanges({ preset: '' }, saved).patch).toMatchObject({ bookingMedia: null, bookingPreset: null })
+    expect(personaliseLookChanges({}, saved).patch).toEqual({})
+    expect(personaliseLookChanges({ preset: '../video-01' }, saved)).toEqual({ patch: {}, errors: { preset: LOOK_PRESET_ERROR } })
+    expect(welcomeLookChanges({ preset: 'video-04' }, saved).errors).toHaveProperty('preset')
   })
 })
 

@@ -203,6 +203,63 @@ describe('calendars page', () => {
     expect(html).toContain('Sync error')
   })
 
+  it.each([
+    { listing: 'partial', calendars: listed },
+    { listing: 'unavailable', calendars: [] },
+  ])('preserves Google conflict and write-only choices when the listing is $listing', ({ calendars }) => {
+    const saved = connection({ calendarIdsRead: ['primary', 'team@x'], calendarIdWrite: 'bookings@x' })
+    const html = connectionsPage({
+      ...chrome,
+      connections: [{ connection: saved, calendars }],
+      availableProviders: ['google'],
+    })
+    const reads = (html.match(/<input\b[^>]*>/g) ?? [])
+      .filter((tag) => tag.includes('name="read"') && /\schecked\b/.test(tag) && !/\sdisabled\b/.test(tag))
+      .map((tag) => tag.match(/value="([^"]*)"/)?.[1])
+    expect(reads.sort()).toEqual(['primary', 'team@x'])
+    const write = html.match(/<select\b[^>]*name="write"[^>]*>[\s\S]*?<\/select>/)?.[0]
+    const selected = write?.match(/<option\b[^>]*\sselected\b[^>]*>/g)
+    expect(selected).toHaveLength(1)
+    expect(selected?.[0]).toContain('value="bookings@x"')
+  })
+
+  it('explains Microsoft mailbox checks without editable read controls and still offers a write destination', () => {
+    const html = connectionsPage({
+      ...chrome,
+      connections: [{ connection: connection({ provider: 'microsoft' }), calendars: listed }],
+      availableProviders: ['microsoft'],
+    })
+    expect(html).toMatch(/mailbox/i)
+    expect(html).not.toContain('name="read"')
+    const write = html.match(/<select\b[^>]*name="write"[^>]*>[\s\S]*?<\/select>/)?.[0]
+    expect(write).not.toMatch(/<select\b[^>]*\sdisabled\b/)
+    expect(write).toContain('value=""')
+    expect(write).toContain('value="primary"')
+  })
+
+  it('keeps save and disconnect as separate CSRF-protected posts for each account', () => {
+    const accounts = [connection(), connection({ id: 'cal_2', providerAccountEmail: 'other@x' })]
+    const html = connectionsPage({
+      ...chrome,
+      connections: accounts.map((account) => ({ connection: account, calendars: listed })),
+      availableProviders: ['google'],
+    })
+    const forms = html.match(/<form\b[^>]*>[\s\S]*?<\/form>/g) ?? []
+    for (const { id } of accounts) {
+      const path = '/dashboard/connections/' + id
+      const save = forms.find((form) => form.includes('action="' + path + '"'))
+      const disconnect = forms.find((form) => form.includes('action="' + path + '/disconnect"'))
+      expect(save).not.toBe(disconnect)
+      for (const form of [save, disconnect]) {
+        expect(form).toContain('method="post"')
+        const token = form?.match(/<input\b[^>]*name="csrf"[^>]*>/)?.[0]
+        expect(token).toContain('value="' + chrome.csrf + '"')
+      }
+      expect(disconnect).toContain('id="disconnect-' + id + '"')
+      expect(html).toContain('form="disconnect-' + id + '"')
+    }
+  })
+
   it('draws sync state with a dot as well as a colour, from the status tokens', () => {
     const ok = connectionsPage({ ...chrome, connections: [{ connection: connection(), calendars: listed }], availableProviders: [] })
     expect(ok).toContain('<span class="pu-badge pu-badge-dot">Connected</span>')

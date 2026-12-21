@@ -10,6 +10,7 @@
 import { env } from 'cloudflare:test'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
+import { LOOK_MEDIA } from '../../src/core/domain/look-media.js'
 import { buildRouter } from '../../src/http/router.js'
 import { createD1Repositories } from '../../src/adapters/d1/repositories.js'
 import { createR2BlobStorage } from '../../src/adapters/storage/r2-blob.js'
@@ -102,7 +103,7 @@ async function post(path: string, who: { cookie: string; csrf: string }, body: R
 const row = (id: string) =>
   db
     .prepare(
-      'SELECT name, job_title, company, company_url, profile_description, avatar_key, booking_accent, booking_bg_color, booking_scheme, booking_preset, booking_tint, booking_font, booking_corners, booking_logo_key, onboarded_at FROM users WHERE id = ?',
+      'SELECT name, job_title, company, company_url, profile_description, avatar_key, booking_accent, booking_bg_color, booking_scheme, booking_preset, booking_tint, booking_font, booking_corners, booking_logo_key, booking_media, onboarded_at FROM users WHERE id = ?',
     )
     .bind(id)
     .first<Record<string, string | number | null>>()
@@ -594,6 +595,11 @@ describe('personalising', () => {
     const html = await (await page(who)).text()
     for (const part of ['background', 'colour', 'type', 'logo', 'photo', 'name', 'org', 'bio']) expect(html).toContain(`data-part="${part}"`)
     expect(html).toContain('name="company_url"')
+    // Both ways into the chooser should expose the same library.
+    for (const item of LOOK_MEDIA) {
+      expect(html).toContain(`name="preset" value="${item.id}"`)
+      expect(html).toContain(`data-backdrop="${item.id}"`)
+    }
     expect(html).toContain('role="tooltip"')
     expect(html).toContain('<script type="module" src="/daybound/personalise.js"></script>')
     // Clicking the preview edits in place, with onboarding's boxes; the way back reads like the editors'.
@@ -637,12 +643,20 @@ describe('personalising', () => {
     expect(html).not.toContain('pz-save')
   })
 
-  it('saves and goes to the dashboard when the save came from the leave dialog', async () => {
+  it('saves and follows only the known destinations from the leave dialog', async () => {
     const who = await as(PERSONA)
-    expect(await (await page(who)).text()).toContain('<button type="submit" class="primary" form="pz" name="then" value="dashboard">')
-    const res = await post('/dashboard/personalise', who, { ...look, then: 'dashboard' })
-    expect(res.status).toBe(303)
-    expect(res.headers.get('location')).toBe('/dashboard')
+    const html = await (await page(who)).text()
+    expect(html).toContain('<button type="submit" class="primary" form="pz" name="then" value="dashboard">')
+    expect(html).toContain('href="/dashboard/settings#background-media"')
+    for (const [then, destination] of [
+      ['dashboard', '/dashboard'],
+      ['uploads', '/dashboard/settings#background-media'],
+      ['https://elsewhere.test/', '/dashboard/personalise?saved=1'],
+    ] as const) {
+      const res = await post('/dashboard/personalise', who, { ...look, then })
+      expect(res.status).toBe(303)
+      expect(res.headers.get('location')).toBe(destination)
+    }
   })
 
   it('leaves a choice it was not sent as it was', async () => {
@@ -679,5 +693,35 @@ describe('personalising', () => {
     const who = await as(PERSONA)
     const res = await post('/dashboard/personalise', { ...who, csrf: 'forged' }, look)
     expect(res.status).toBe(403)
+  })
+
+  it('previews photos and videos privately and saves the same backgrounds on the booking page', async () => {
+    const who = await as(MAYA)
+    const preview = async (preset: string, saveData = 'off') => (await app.fetch(new Request(
+      `${BASE}/dashboard/welcome/preview?view=desktop&personalise=1&preset=${preset}`,
+      { headers: { cookie: who.cookie, 'save-data': saveData } },
+    ))).text()
+    const published = async () => (await app.fetch(new Request(`${BASE}/ob-maya/intro`))).text()
+    const save = async (preset: string) => post('/dashboard/personalise', who, { ...look, preset })
+    expect(await preview('photo-10')).toContain('/daybound/library/photo-10.webp')
+    expect(await published()).not.toContain('/daybound/library/photo-10.webp')
+    expect((await save('photo-10')).status).toBe(303)
+    expect(await published()).toContain('/daybound/library/photo-10.webp')
+    expect(await preview('video-05')).toContain('data-src="/daybound/library/video-05.mp4"')
+    const poster = await preview('video-05', 'on')
+    expect(poster).toContain('/daybound/library/video-05.webp')
+    expect(poster).not.toContain('video-05.mp4')
+    expect((await save('video-05')).status).toBe(303)
+    expect(await published()).toContain('data-src="/daybound/library/video-05.mp4"')
+    expect(await (await page(who)).text()).toContain('name="preset" value="video-05" checked')
+    expect((await save('video-06')).status).toBe(400)
+    expect((await post('/dashboard/personalise', who, { name: look.name })).status).toBe(303)
+    expect(await row(MAYA)).toMatchObject({ booking_media: 'video-05' })
+    expect(await preview('sweep')).not.toContain('/daybound/library/')
+    expect((await save('sweep')).status).toBe(303)
+    expect(await row(MAYA)).toMatchObject({ booking_media: null, booking_preset: 'sweep' })
+    expect((await save('photo-01')).status).toBe(303)
+    expect((await save('')).status).toBe(303)
+    expect(await row(MAYA)).toMatchObject({ booking_media: null, booking_preset: null })
   })
 })
