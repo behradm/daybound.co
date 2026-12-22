@@ -403,7 +403,7 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
 
   app.get('/dashboard/welcome', requireSession, (c) => page(c))
 
-  app.get('/dashboard/welcome/done', requireSession, (c) => {
+  app.get('/dashboard/welcome/done', requireSession, async (c) => {
     const user = c.get('user')
     const how = welcomePlacement(c.req.query('how'))
     const accent = parseHexColor(user.bookingAccent)
@@ -412,6 +412,7 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
         brandName,
         user,
         how,
+        meetingId: (await shownMeeting(c))?.eventType.id,
         link: bookingLink(user),
         code: how === 'link' ? null : embedSnippet(ports.config.baseUrl, `/${encodeURIComponent(user.slug)}`, { ...DEFAULT_SNIPPET_OPTIONS, style: how, color: accent }),
       }),

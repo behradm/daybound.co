@@ -96,7 +96,7 @@ async function make(o: Setup): Promise<FullContract> {
   expect(saved).toMatchObject({ ok: true })
   return (await signing().full(id))!
 }
-const send = async (id: string, body: Record<string, string> = {}) => (await post(`/dashboard/contracts/${id}/send`, body)).json<Record<string, unknown>>()
+const send = async (id: string, body: Record<string, string> = {}) => (await post(`/dashboard/contracts/${id}/send`, { revision: String((await signing().full(id))?.contract.revision), ...body })).json<Record<string, unknown>>()
 const finish = async (link: string, full: FullContract, address: string, cookie = '', more: Record<string, unknown> = {}) => {
   const me = full.recipients.find((r) => r.email === address)!
   const values = Object.fromEntries(full.contract.fields.filter((f) => f.recipientId === me.id && f.kind === 'text').map((f) => [f.id, `Text of ${me.name}`]))
@@ -282,10 +282,10 @@ describe('the editor', () => {
   it('adds and removes a second PDF, with its fields', async () => {
     const full = await make({ people: [{ name: 'A', email: 'a@example.test' }] })
     const path = `/dashboard/contracts/${full.contract.id}`
-    expect(await (await post(`${path}/documents`, { file: samplePdf })).json()).toEqual({ ok: true })
+    expect(await (await post(`${path}/documents`, { file: samplePdf, revision: String(full.contract.revision) })).json()).toEqual({ ok: true })
     const two = (await signing().full(full.contract.id))!
     expect(two.documents).toHaveLength(2)
-    expect(await (await post(`${path}/documents/remove`, { document: two.documents[0]!.id })).json()).toEqual({ ok: true })
+    expect(await (await post(`${path}/documents/remove`, { revision: String(two.contract.revision), document: two.documents[0]!.id })).json()).toEqual({ ok: true })
     const one = (await signing().full(full.contract.id))!
     expect(one.documents.map((d) => d.id)).toEqual([two.documents[1]!.id])
     expect(one.contract.fields).toEqual([])
@@ -431,6 +431,136 @@ describe('files from the signer', () => {
   })
 })
 
+describe('design workflow safeguards', () => {
+  it('keeps the event reference through upload and retry, never taking a return URL', async () => {
+    const eventDraft = crypto.randomUUID()
+    const url = '/dashboard/contracts?tab=templates&eventDraft=' + eventDraft
+    const page = await (await get(url, sessions[HOST]!.cookie)).text()
+    expect(page).toContain('data-event-cancel')
+    expect(page).toContain(`name="eventDraft" value="${eventDraft}"`)
+    expect(await (await get(url + 'evil', sessions[HOST]!.cookie)).text()).not.toContain('data-event-cancel')
+    const retry = await post('/dashboard/contracts', { kind: 'template', eventDraft })
+    expect(await retry.text()).toContain('data-event-cancel')
+    const success = await post('/dashboard/contracts', { kind: 'template', eventDraft, file: samplePdf })
+    expect(success.headers.get('location')).toContain('?eventDraft=' + eventDraft)
+  })
+
+  it('refuses to send or schedule a different revision and sanitises copied template identities', async () => {
+    const full = await make({ people: [{ name: 'Dana', email: 'dana@example.test', auth: 'code', accessCode: 'test-secret' }] })
+    const path = `/dashboard/contracts/${full.contract.id}`
+    expect((await post(path + '/send', {})).status).toBe(409)
+    expect((await post(path + '/send', { revision: '1', at: String(now() + DAY) })).status).toBe(409)
+    expect((await post(path + '/copy', { revision: '1' })).status).toBe(400)
+    expect(await status(full.contract.id)).toBe('draft')
+    const copy = await post(path + '/copy', { kind: 'template', revision: String(full.contract.revision) })
+    const saved = await signing().full(copy.headers.get('location')!.split('/').pop()!)
+    expect(saved!.recipients[0]).toMatchObject({ name: '', email: '', accessHash: null })
+  })
+
+  it('creates a single reviewable booking draft for the host and surfaces its status on Overview', async () => {
+    const template = await make({ kind: 'template', people: [{ name: '', email: '' }] })
+    // Keep this draft newer than the preceding retention tests' future-dated records.
+    shift = 60 * DAY
+    const id = 'bk_design'
+    await db.prepare(`INSERT INTO bookings (id,event_type_id,host_user_id,host_user_ids_json,guest_name,guest_email,guest_timezone,start_utc,end_utc,status,created_at,manage_token_hash)
+      VALUES (?,?,?,?,?,?,?,?,?,'confirmed',?,?)`).bind(id, ET, HOST, JSON.stringify([HOST]), 'Ava Guest', 'ava@example.test', 'Europe/London', now()+DAY, now()+DAY+1800000, now(), 'hash-design').run()
+    const path = `/dashboard/bookings/${id}`
+    const form = { do: 'draft', template: template.contract.id }
+    expect((await post(path + '/contract', form, OTHER)).status).toBe(404)
+    expect(await (await get(path, sessions[HOST]!.cookie)).text()).toContain('Prepare contract')
+    const draft = await post(path + '/contract', form)
+    const result = await signing().full(draft.headers.get('location')!.split('/').pop()!)
+    expect(result!.contract).toMatchObject({ status: 'draft', bookingId: id })
+    expect(result!.recipients[0]).toMatchObject({ name: 'Ava Guest', email: 'ava@example.test' })
+    await post(path + '/contract', form)
+    expect(await signing().forBooking(id)).toHaveLength(1)
+    const overview = await signing().overview(HOST, HOST + '@sign.test', [id], now())
+    expect(overview.bookings).toContainEqual({ id, label: 'Draft' })
+    expect(overview.items.some(i => i.contract.id === result!.contract.id)).toBe(true)
+    await db.prepare('UPDATE bookings SET status=? WHERE id=?').bind('cancelled', id).run()
+  })
+})
+
+describe('contract settings on event types', () => {
+  const editor = async (target: string) => (await get(`/dashboard/event-types/${target}`, sessions[HOST]!.cookie)).text()
+  const basics = { title: 'Planning', slug: 'planning', durationMinutes: '30', locationType: 'google_meet', active: '1' }
+
+  it('starts off on new and existing events and only preselects a template on an explicit link', async () => {
+    const template = (await make({ kind: 'template', people: [{ name: '', email: '' }] })).contract.id
+    for (const target of ['new', ET]) {
+      const html = await editor(target)
+      const form = html.slice(html.indexOf('id="event-editor"'), html.indexOf('</form>', html.indexOf('id="event-editor"')))
+      expect(form).toContain('>Send contract</span>')
+      expect(form).toMatch(/id="sendContract"[^>]+/)
+      expect(form).not.toMatch(/id="sendContract"[^>]+checked/)
+      expect(form).toContain('existing bookings that haven’t ended yet')
+      expect(form).toContain('Mutual NDA · Ready')
+      expect(form).toContain('data-new-template')
+    }
+    const path = `/dashboard/event-types?template=${template}`
+    const chooser = await (await get(path, sessions[HOST]!.cookie)).text()
+    expect(chooser).toContain(`/dashboard/event-types/new?template=${template}#contract`)
+    expect(chooser).toContain(`/dashboard/event-types/${ET}?template=${template}#contract`)
+    expect((await get(path, sessions[OTHER]!.cookie)).status).toBe(404)
+    const proposed = await editor(`${ET}?template=${template}`)
+    expect(proposed).toMatch(/id="sendContract"[^>]+checked/)
+    expect(proposed).toContain(`value="${template}" selected`)
+    expect(proposed).toContain('class="db-savebar is-shown"')
+    expect(await signing().rule(ET)).toBeNull()
+  })
+
+  it('keeps the event draft reference through a template upload', async () => {
+    const eventDraft = crypto.randomUUID()
+    const upload = await (await get(`/dashboard/contracts?tab=templates&eventDraft=${eventDraft}`, sessions[HOST]!.cookie)).text()
+    expect(upload).toContain(`name="eventDraft" value="${eventDraft}"`)
+    expect(upload).toContain('data-event-cancel')
+    const response = await post('/dashboard/contracts', { kind: 'template', file: samplePdf, eventDraft })
+    expect(response.headers.get('location')).toContain(`?eventDraft=${eventDraft}`)
+    expect(await editor('new')).toContain('Needs setup')
+  })
+
+  it('explains what guests receive when the signing role is assigned to someone else', async () => {
+    for (const [role, text] of [['approver', 'review and approve'], ['copy', 'finished PDF by email']] as const) {
+      const { contract } = await make({
+        kind: 'template', people: [{ name: 'Owner', email: 'owner@example.test' }, { name: '', email: '', role }],
+      })
+      const html = await editor(`new?template=${contract.id}`)
+      const status = html.slice(html.indexOf('id="ct-readiness"')).split('</p>')[0]
+      expect(status).toContain(text)
+      expect(status).not.toContain('email to sign')
+    }
+  })
+
+  it('validates both parts before writing, keeps the choices after errors, and saves or removes a rule with the event', async () => {
+    const template = (await make({ kind: 'template', people: [{ name: '', email: '' }] })).contract.id
+    const unready = (await make({ kind: 'template', people: [{ name: 'Fixed', email: 'fixed@example.test' }] })).contract.id
+    const data = { ...basics, contractSettings: '1', sendContract: '1', template, timing: 'after' }
+    const invalid = await post('/dashboard/event-types', { ...data, title: '' })
+    expect(invalid.status).toBe(400)
+    const html = await invalid.text()
+    expect(html).toContain(`value="${template}" selected`)
+    expect(html).toContain('value="after" selected')
+    for (const other of [unready, '', 'not-ours']) {
+      expect((await post('/dashboard/event-types', { ...data, template: other })).status).toBe(400)
+    }
+    expect((await post('/dashboard/event-types', data, OTHER)).status).toBe(400)
+    expect(await db.prepare("SELECT id FROM event_types WHERE slug='planning'").first()).toBeNull()
+    expect((await post('/dashboard/event-types', data)).status).toBe(302)
+    const id = (await db.prepare("SELECT id FROM event_types WHERE slug='planning'").first<string>('id'))!
+    const path = `/dashboard/event-types/${id}`
+    expect(await signing().rule(id)).toMatchObject({ templateId: template, timing: 'after', userId: HOST })
+    expect((await post(path, { ...data, timing: 'booked', template: unready, title: 'Rejected' })).status).toBe(400)
+    expect(await db.prepare('SELECT title FROM event_types WHERE id=?').bind(id).first('title')).toBe('Planning')
+    expect((await signing().rule(id))!.timing).toBe('after')
+    expect((await post(path, { ...data, timing: 'booked' })).status).toBe(302)
+    expect((await signing().rule(id))!.timing).toBe('booked')
+    expect((await post(path, basics)).status).toBe(302)
+    expect((await signing().rule(id))!.templateId).toBe(template)
+    expect((await post(path, { ...basics, contractSettings: '1' })).status).toBe(302)
+    expect(await signing().rule(id)).toBeNull()
+  })
+})
+
 describe('after a booking', () => {
   const book = async (id: string, start: number, more: { rescheduleOf?: string; status?: string } = {}) => {
     await db.prepare(
@@ -446,6 +576,23 @@ describe('after a booking', () => {
     expect(res.headers.get('location')).toContain('contract=saved')
     const editor = await (await get(`/dashboard/event-types/${ET}?contract=saved`, sessions[HOST]!.cookie)).text()
     expect(editor).toContain('Sends Mutual NDA after the meeting')
+  })
+  it('freezes connected templates and refuses to connect a revision that changed', async () => {
+    const c = template.contract
+    const rule = (await signing().rule(ET))!
+    expect(await signing().setRule({ ...rule, timing: 'booked' }, c.revision - 1)).toBe(false)
+    expect((await signing().rule(ET))!.timing).toBe('after')
+    const path = `/dashboard/contracts/${c.id}`
+    const page = await (await get(path, sessions[HOST]!.cookie)).text()
+    expect(page).toContain('Edit a copy')
+    expect(page).not.toContain('ce-data')
+    expect((await post(path + '/documents', { revision: String(c.revision), file: samplePdf })).status).toBe(409)
+    expect(await signing().removeDocument(c.id, template.documents[0]!.id, now(), c.revision)).toBe(false)
+    expect(await signing().saveDraft(c.id, c.revision, { ...c, title: 'Accidental change', recipients: template.recipients }, now())).toBe(false)
+    expect((await signing().full(c.id))!.contract.title).toBe(c.title)
+    const copy = await post(path + '/copy', { revision: String(c.revision), kind: 'template' })
+    expect(copy.headers.get('location')).not.toBe(path)
+    expect((await signing().rule(ET))!.templateId).toBe(c.id)
   })
   const of = async (booking: string) => (await signing().forBooking(booking))[0]
 
@@ -520,7 +667,7 @@ describe('a template shared with a team', () => {
     expect((await page(`/dashboard/contracts/${id}/file/${full.documents[0]!.id}`, OTHER)).status).toBe(200)
     for (const what of ['save', 'delete', 'share', 'send', 'documents/remove']) expect((await post(`/dashboard/contracts/${id}/${what}`, { revision: '2', data: '{}', team: '' }, OTHER)).status, what).toBe(404)
 
-    const made = (await post(`/dashboard/contracts/${id}/copy`, { kind: 'contract' }, OTHER)).headers.get('location')!.split('/').pop()!
+    const made = (await post(`/dashboard/contracts/${id}/copy`, { kind: 'contract', revision: String(full.contract.revision) }, OTHER)).headers.get('location')!.split('/').pop()!
     expect((await signing().full(made))!.contract).toMatchObject({ userId: OTHER, teamId: null, templateId: id })
     // What a teammate makes from it is theirs alone.
     expect((await page(`/dashboard/contracts/${made}`, HOST)).status).toBe(404)
@@ -529,7 +676,7 @@ describe('a template shared with a team', () => {
       await leave(gone)
       expect((await page(`/dashboard/contracts/${id}`, OTHER)).status).toBe(404)
       expect(await signing().sharedTemplates(OTHER, 10)).toEqual([])
-      expect((await post(`/dashboard/contracts/${id}/copy`, { kind: 'contract' }, OTHER)).status).toBe(404)
+      expect((await post(`/dashboard/contracts/${id}/copy`, { kind: 'contract', revision: String(full.contract.revision) }, OTHER)).status).toBe(404)
       await member(back)
       expect((await page(`/dashboard/contracts/${id}`, OTHER)).status).toBe(200)
     }

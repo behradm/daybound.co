@@ -255,7 +255,7 @@ describe('5 — PKCE (S256) on the calendar flow', () => {
 
   it('started from onboarding, lands back on its calendar step; any other return is ignored', async () => {
     const { callback } = await calendarRoundTrip('google', '&then=welcome')
-    expect(callback.headers.get('location')).toBe('/dashboard/welcome?step=3')
+    expect(callback.headers.get('location')).toBe('/dashboard/welcome?step=4')
     const { callback: elsewhere } = await calendarRoundTrip('google', '&then=https://evil.example')
     expect(elsewhere.headers.get('location')).toBe('/dashboard/connections?connected=1')
   })

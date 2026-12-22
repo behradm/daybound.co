@@ -80,8 +80,8 @@ import './swatches.js'
   const continueButton = form.querySelector('[data-next]')
   const finishButton = form.querySelector('[data-finish]')
   const PLACE = steps.length - 1
-  // What the preview zooms to for each step: the profile, the card, the calendar; the last shows the website.
-  const FOCUS = ['.db-person', '.pu-wrap', '.pu-grid', null]
+  // The contract example follows the host’s meeting name as they edit the preview.
+  const FOCUS = ['.db-person', '.pu-wrap', '.pu-wrap', '.pu-grid', null]
   let current = -1
   // Steps opened and left, which count as done once what they ask is there.
   const seen = new Set()
@@ -96,6 +96,8 @@ import './swatches.js'
       titles[n].setAttribute('aria-expanded', String(n === index))
     })
     const calendars = steps[index].querySelector('.ob-cals')
+    const example = steps[index].querySelector('[data-example-meeting]')
+    if (example) example.textContent = field('meeting_title').value.trim() || 'a meeting'
     continueButton.textContent = calendars && !calendars.querySelector('.is-on') ? 'Connect later' : 'Continue'
     continueButton.hidden = index === PLACE
     finishButton.hidden = index !== PLACE
@@ -113,6 +115,7 @@ import './swatches.js'
     const done = [
       seen.has(0) && field('name').value.trim() !== '',
       Boolean(site || field('preset').value),
+      seen.has(2),
       Boolean(form.querySelector('.ob-cal.is-on')),
       seen.has(PLACE),
     ]

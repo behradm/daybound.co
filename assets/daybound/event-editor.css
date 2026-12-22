@@ -189,3 +189,36 @@
 @media (prefers-reduced-motion: reduce) {
   .ev-editor * { transition: none !important }
 }
+
+/* The switch lives on the row, so no extra click is needed to find it. */
+.ev-contract { scroll-margin-block: 36px 104px }
+.ev-contract > .pu-switch {
+  display: flex; align-items: center; gap: 15px; padding-block: 19px; margin: 0;
+  font-size: 1rem; letter-spacing: -.028em; font-weight: 525; position: relative;
+}
+.ev-contract > .pu-switch > svg { flex: none; color: var(--pu-text-secondary) }
+.ev-contract > .pu-switch > span, .ev-attach a > span { min-width: 0; overflow-wrap: anywhere }
+.ev-contract .pu-switch-track { margin-left: auto }
+.ev-contract:has(#sendContract:not(:checked)) #contract-config,
+.ev-contract:has(#ct-timing option:checked[value=booked]) [data-when=after],
+.ev-contract:has(#ct-timing option:checked[value=after]) [data-when=booked] { display: none }
+.ev-editor .ev-contract #contract-config { display: grid; gap: 16px; padding: 0 0 22px 35px }
+.ev-contract #contract-config > div { min-width: 0 }
+.ev-contract select { width: 100%; text-overflow: ellipsis }
+.ev-contract .pu-help, .ev-contract .ev-example { margin: 7px 0 0; overflow-wrap: anywhere }
+.ev-contract .ev-attention { color: var(--pu-status-warning) }
+.ev-contract-actions, .ev-contract-actions a, .ev-contract-ready { display: flex; align-items: center; gap: 5px; font-size: .875rem }
+.ev-contract-actions { flex-wrap: wrap; gap: 0 18px; margin-top: 4px }
+.ev-contract-actions a { min-height: 36px; font-weight: 510; text-decoration: none }
+.ev-contract-actions a:hover { text-decoration: underline }
+.ev-contract-ready { margin: 0; align-items: start; gap: 8px; line-height: 1.45; color: var(--pu-status-success) }
+.ev-contract-ready svg, .ev-attach svg { flex: none }
+.ev-attach { max-width: 600px; overflow-wrap: anywhere }
+.ev-attach h1 { margin-bottom: 10px; font-weight: 550; letter-spacing: -.05em }
+.ev-attach .pu-muted { margin: 0 0 28px }
+.ev-attach a.ev-row { color: var(--pu-text-primary) }
+.ev-attach .pu-muted + a.ev-row, .ev-attach a.ev-row:hover { color: var(--pu-status-success) }
+@media (max-width: 540px) {
+  .ev-editor .ev-contract #contract-config { padding-left: 0 }
+  .ev-contract-actions a { min-height: 44px }
+}

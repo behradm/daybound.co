@@ -259,7 +259,7 @@ describe('the onboarding page', () => {
   it('lists the steps as rows to open in any order, and offers ready-made looks beside the website', async () => {
     const who = await as(NOAH)
     const html = await (await app.fetch(new Request(`${BASE}/dashboard/welcome`, { headers: { cookie: who.cookie } }))).text()
-    for (const n of [1, 2, 3, 4]) expect(html).toContain(`<button type="button" id="ob-h-${n}" aria-expanded="true" aria-controls="ob-s-${n}">`)
+    for (const n of [1, 2, 3, 4, 5]) expect(html).toContain(`<button type="button" id="ob-h-${n}" aria-expanded="true" aria-controls="ob-s-${n}">`)
     for (const title of ['Make it yours', 'Connect your calendar', 'Share your booking page']) expect(html).toContain(`>${title}</button></h2>`)
     expect(html).toContain('<span>Drop it here</span>')
     // The step's title names the website field, which has no label of its own.
@@ -270,6 +270,20 @@ describe('the onboarding page', () => {
     expect(html).not.toContain('data-av=')
     expect(html).not.toContain('ob-progress')
     expect(html).not.toContain('class="ob-back"')
+  })
+
+  it('shows the contract example between branding and calendar, with setup left to the host', async () => {
+    const { cookie } = await as(MAYA)
+    const page = async (path: string) => (await app.fetch(new Request(BASE + path, { headers: { cookie } }))).text()
+    const html = await page('/dashboard/welcome')
+    const step = html.slice(html.indexOf('>Make it yours'), html.indexOf('>Connect your calendar'))
+    expect(step).toContain('Send a contract <span class="ob-optional">Optional</span>')
+    expect(step).toContain('data-example-meeting>Intro</b>')
+    expect(step).toContain('NDA by email')
+    expect(step).toContain('sign in their browser')
+    expect(step).toContain('ask for a file')
+    expect(step).not.toContain('name="sendContract"')
+    expect(await page('/dashboard/welcome/done?how=link')).toContain('/dashboard/event-types/et_ob_maya#contract')
   })
 
   it('says calendars aren’t set up only when no provider is', async () => {

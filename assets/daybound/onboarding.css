@@ -146,6 +146,20 @@ h1:focus { outline: 0 }
 .ob-av img { display: block; width: 100%; height: 100%; object-fit: cover }
 .ob-av[aria-pressed=true] { box-shadow: 0 0 0 2px var(--ring-gap, var(--paper)), 0 0 0 4px var(--ink) }
 
+.ob-row .ob-optional { margin-left: auto; padding-left: 8px; color: var(--muted); font-weight: 430; font-size: 13px }
+.ob-contract {
+  list-style: none; margin: 3px 0; padding: 8px 15px; background: var(--wash);
+  border-radius: 16px; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere;
+}
+.ob-contract li { display: flex; gap: 12px; align-items: center; padding: 8px 0; position: relative }
+.ob-contract li:not(:last-child)::after {
+  content: ""; position: absolute; width: 1px; background: var(--done-soft);
+  left: 15px; top: 50%; height: 100%;
+}
+.ob-contract svg { flex: none; z-index: 1; background: var(--paper); color: var(--done); width: 31px; height: 31px; padding: 7px; border-radius: 50% }
+.ob-contract-link { display: inline-flex; gap: 7px; align-items: center; margin-top: 16px; min-height: 44px; font-size: 14px; text-decoration: none }
+.ob-contract-link:hover { text-decoration: underline }
+
 /* Calendars: one button per provider, its logo first. */
 .ob-cals { display: grid; gap: 8px }
 .ob-cal {

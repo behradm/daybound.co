@@ -1,7 +1,9 @@
 // The form posts the same fields with or without these editing shortcuts.
 import { watchChanges } from './save-bar.js'
+import { editTemplate, restoreEvent } from './event-draft.js'
 
 const form = document.getElementById('event-editor')
+restoreEvent(form)
 const find = selector => form.querySelector(selector)
 const field = id => find('#' + id)
 const preview = find('.ev-preview')
@@ -208,6 +210,48 @@ function showRules() {
     ' on your calendar. Guests see start times every ' + elapsed(Number(interval.value || duration.value)) + '.'
 }
 
+function contractPicker() {
+  const section = field('contract')
+  if (!section) return
+  const toggle = field('sendContract')
+  const templates = field('ct-template')
+  const timing = field('ct-timing')
+  const edit = find('[data-edit-template]')
+  const help = field('ct-readiness')
+  const empty = help.textContent
+  function update() {
+    const option = templates.selectedOptions[0]
+    const problem = option?.dataset.problem || ''
+    const name = option?.dataset.title
+    const other = templates.value === 'keep'
+    const after = timing.value === 'after'
+    field('contract-config').disabled = !toggle.checked
+    templates.required = toggle.checked
+    templates.setCustomValidity(toggle.checked ? problem : '')
+    text('[data-contract-summary]', !toggle.checked ? 'Email guests a document to sign' :
+      other ? 'On, set up by a teammate' : name ? 'Sends ' + name + (after ? ' after the meeting' : ' right after booking') :
+        'Choose a template to get started')
+    help.textContent = problem || option?.dataset.action || (other ? 'The guest’s name and email come from the booking.' : templates.options.length > 1 ? 'Choose a template marked Ready.' : empty)
+    help.classList.toggle('ev-attention', !!problem)
+    edit.hidden = !name
+    if (name) {
+      edit.href = '/dashboard/contracts/' + encodeURIComponent(templates.value)
+      const finish = !!problem && !option.hasAttribute('data-shared')
+      edit.toggleAttribute('data-resume', finish)
+      edit.textContent = finish ? 'Finish template' : 'View template'
+    }
+  }
+  editTemplate(form, find('[data-new-template]'))
+  editTemplate(form, edit)
+  section.addEventListener('input', () => {
+    section.querySelector('[data-contract-error]')?.remove()
+    update()
+  })
+  section.addEventListener('change', update)
+  window.addEventListener('pageshow', update)
+  update()
+}
+
 // The old text format remains the wire format and the no-script fallback.
 // If a draft is malformed, keep the exact text and the server's line error for repair.
 function questionBuilder() {
@@ -294,6 +338,7 @@ function refresh() {
 durationPicker()
 noticePicker()
 hostPicker()
+contractPicker()
 questionBuilder()
 find('[data-address]').hidden = true
 form.addEventListener('invalid', event => {
@@ -309,4 +354,4 @@ const sizePreview = () => { preview.open = !small.matches }
 small.addEventListener('change', sizePreview)
 sizePreview()
 preview.hidden = false
-watchChanges(form)
+watchChanges(form, name => ['sendContract', 'template', 'timing'].includes(name) ? 'contract' : name)

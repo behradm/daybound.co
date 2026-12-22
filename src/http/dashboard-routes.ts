@@ -98,7 +98,7 @@ import { hostUsers, hostsForReschedule, resolveHosts as resolveEventTypeHosts, t
 import { hostGate } from '../adapters/billing-service.js'
 import { changeBookingHosts } from '../core/domain/booking-hosts.js'
 import { saveCalendarConnection } from './calendar-connect.js'
-import { PDF_TOO_LARGE, bookingContractData, eventContractData, isContractUpload, mountContractDashboard } from './contracts-dashboard.js'
+import { PDF_TOO_LARGE, bookingContractData, eventContractData, eventTemplate, isContractUpload, mountContractDashboard, saveEventContract } from './contracts-dashboard.js'
 import { mountPollDashboard } from './poll-routes.js'
 import { holidaySectionFor, mountHolidayDashboard } from './holiday-routes.js'
 import { detectHolidayCountry } from '../adapters/holiday-detection.js'
@@ -143,6 +143,7 @@ import {
   hostChangeFailureMessage,
   hostReschedulePage,
   eventTypeForm,
+  attachTemplatePage,
   confirmSignInPage,
   loginPage,
   manageLinkErrorPage,
@@ -721,7 +722,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const tokens = await exchangeCode(provider, purpose, code, verifier)
     if (!tokens) return oauthError(c, 'The provider rejected the sign-in. Please try again.')
 
-    return completeCalendarConnect(c, provider, tokens, then === 'welcome' ? '/dashboard/welcome?step=3' : '/dashboard/connections?connected=1')
+    return completeCalendarConnect(c, provider, tokens, then === 'welcome' ? '/dashboard/welcome?step=4' : '/dashboard/connections?connected=1')
   }
   app.get('/auth/:provider/callback', oauthCallback)
   app.get('/auth/:provider/callback/:purpose', oauthCallback)
@@ -807,9 +808,11 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       overviewInsights(c, now, eventTypes),
     ])
     const hasCalendarConnection = connections.length > 0
-
+    const signing = await repos.signing.overview(user.id, user.email, list.rows.map(r => r.booking.id), now)
+    const labels = new Map(signing.bookings.map(b => [b.id, b.label]))
     return c.html(
       dashboardHome({
+        signing,
         now,
         brandName,
         user,
@@ -817,7 +820,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         emailDelivery,
         ...(emailProblem ? { emailProblem } : {}),
         eventTypes,
-        bookings: { view, page, ...list },
+        bookings: { view, page, more: list.more, rows: list.rows.map(r => ({ ...r, contractLabel: labels.get(r.booking.id) ?? '' })) },
         insights,
         baseUrl: ports.config.baseUrl,
         hasCalendarConnection,
@@ -831,6 +834,21 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   // Dashboard — event types
   // ===========================================================================
 
+  app.get('/dashboard/event-types', requireSession, async (c) => {
+    const template = await eventTemplate(c, c.req.query('template') ?? '')
+    if (!template) return notFound(c)
+    const user = c.get('user')
+    const { eventTypes } = c.get('repos')
+    const [mine, teams] = await Promise.all([eventTypes.listForUser(user.id), managedTeams(c)])
+    const managed = await Promise.all(teams.map(async team =>
+      (await eventTypes.listForTeam(team.id)).map(event => ({ event, team: team.name })),
+    ))
+    return c.html(attachTemplatePage({
+      brandName, user, csrf: c.get('csrf'), emailDelivery, emailProblem, template,
+      events: [...mine.map(event => ({ event })), ...managed.flat()],
+    }))
+  })
+
   // Registered before `/:id`, or Hono would read "new" as an id.
   app.get('/dashboard/event-types/new', requireSession, async (c) =>
     c.html(
@@ -842,6 +860,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         ...(emailProblem ? { emailProblem } : {}),
         teams: await managedTeams(c),
         schedules: await c.get('repos').availability.listForUser(c.get('user').id),
+        contract: await eventContractData(c, null, !!ports.seal),
       }),
     ),
   )
@@ -864,7 +883,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
           ? { notice: 'Event type created. Every team member hosts it for now — adjust the hosts below if you want a subset.' }
           : {}),
         saved: c.req.query('saved') === '1',
-        contract: await eventContractData(c, eventType.id, c.get('user')),
+        contract: await eventContractData(c, eventType.id, !!ports.seal),
       }),
     )
   })
@@ -1144,6 +1163,8 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const repos = c.get('repos')
     const { draft, questionsText } = readEventTypeForm(form, user.id)
     const errors = await validateEventType(repos, user, draft, questionsText, null)
+    const contract = await eventContractData(c, null, !!ports.seal, form)
+    if (contract.error) errors.contract = contract.error
     if (Object.keys(errors).length > 0) {
       return c.html(
         eventTypeForm({
@@ -1154,6 +1175,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         ...(emailProblem ? { emailProblem } : {}),
           eventType: draft,
           questionsText,
+          contract,
           errors,
           teams: await managedTeams(c),
           schedules: await repos.availability.listForUser(user.id),
@@ -1163,6 +1185,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     }
 
     const created = await repos.eventTypes.create({ ...draft, id: `evt_${ports.crypto.randomToken(12)}` })
+    const connected = await saveEventContract(c, created.id, contract, ports.clock.now())
     await advanceBookmark(c)
     if (created.ownerTeamId) {
       // Every member hosts a new team event type until the admin narrows
@@ -1174,8 +1197,9 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         new Set(),
         members.map((m) => ({ userId: m.userId, required: true, scheduleId: null })),
       )
-      return c.redirect(`/dashboard/event-types/${encodeURIComponent(created.id)}?created=1`, 302)
+      return c.redirect(`/dashboard/event-types/${encodeURIComponent(created.id)}?created=1${connected ? '' : '&contract=changed#contract'}`, 302)
     }
+    if (!connected) return c.redirect(`/dashboard/event-types/${encodeURIComponent(created.id)}?contract=changed#contract`, 302)
     return c.redirect('/dashboard', 302)
   })
 
@@ -1191,6 +1215,8 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const read = readEventTypeForm(form, user.id)
     const draft = { ...read.draft, id: existing.id, createdAt: existing.createdAt }
     const errors = await validateEventType(repos, user, draft, read.questionsText, existing.id)
+    const contract = await eventContractData(c, existing.id, !!ports.seal, form)
+    if (contract.error) errors.contract = contract.error
     // A team's event type stays the team's. Moving it to "me" handed one
     // admin the team's link, its bookings and its history as their own.
     if (existing.ownerTeamId !== null && draft.ownerTeamId === null) {
@@ -1245,6 +1271,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         ...(emailProblem ? { emailProblem } : {}),
           eventType: draft,
           questionsText: read.questionsText,
+          contract,
           teams: await managedTeams(c),
           schedules: await repos.availability.listForUser(user.id),
           hostChoices: drafted,
@@ -1265,6 +1292,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         ...(emailProblem ? { emailProblem } : {}),
           eventType: draft,
           questionsText: read.questionsText,
+          contract,
           errors,
           teams: await managedTeams(c),
           schedules: await repos.availability.listForUser(user.id),
@@ -1291,6 +1319,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         ...(emailProblem ? { emailProblem } : {}),
             eventType: draft,
             questionsText: read.questionsText,
+            contract,
             errors: { hosts: 'A host is no longer on the team, or a schedule was deleted. Reload the page and try again.' },
             teams: await managedTeams(c),
             schedules: await repos.availability.listForUser(user.id),
@@ -1306,8 +1335,9 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     } else if (existing.ownerTeamId) {
       await repos.eventTypeHosts.replace(existing.id, [])
     }
+    const connected = await saveEventContract(c, existing.id, contract, ports.clock.now())
     await advanceBookmark(c)
-    return c.redirect(`/dashboard/event-types/${encodeURIComponent(existing.id)}?saved=1`, 302)
+    return c.redirect(`/dashboard/event-types/${encodeURIComponent(existing.id)}?${connected ? 'saved=1' : 'contract=changed#contract'}`, 302)
   })
 
   /** The edit form with everything it needs, for the logo routes' re-render. */
@@ -1322,6 +1352,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       teams: await managedTeams(c),
       schedules: await c.get('repos').availability.listForUser(c.get('user').id),
       hostChoices: await hostChoicesFor(c, eventType),
+      contract: await eventContractData(c, eventType.id, !!ports.seal),
     }
   }
 
@@ -1402,6 +1433,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
           // form and save; without the Hosts block that save would read
           // every host as unticked and 400.
           hostChoices: await hostChoicesFor(c, existing),
+          contract: await eventContractData(c, existing.id, !!ports.seal),
           errors: {
             delete:
               'This event type still has upcoming confirmed bookings or an open poll. Cancel or close them first, or untick ' +

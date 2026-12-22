@@ -1,0 +1,211 @@
+/** Run the shipped editor against a minimal DOM and one synthetic PDF layer.
+ * No signing links, network calls, or PDF rendering are needed in this suite. */
+import { readFileSync } from 'node:fs'
+import { URL } from 'node:url'
+import vm from 'node:vm'
+import { describe, expect, it, vi } from 'vitest'
+import { contractEditorPage, type ContractEditorData } from '../../src/http/pages/signing.js'
+
+const script = readFileSync(new URL('../../assets/daybound/contract-editor.js', import.meta.url), 'utf8')
+  .replace(/^import .* from '\.\/contract-pdf\.js'$/m, '')
+
+function render(template: boolean) {
+  const d: ContractEditorData = {
+    brandName: 'Daybound', csrf: 'token', emailDelivery: 'resend', ready: true, usedBy: 0, teams: [], bookingLabel: 'A & B',
+    user: { id: 'me', name: 'Sam', email: 'sam@example.test', tz: 'UTC', slug: 'sam', avatarKey: null, company: null, jobTitle: null, companyUrl: null, role: 'member', createdAt: 0 },
+    full: {
+      contract: {
+        id: 'draft', userId: 'me', kind: template ? 'template' : 'contract', status: 'draft', title: 'NDA', message: '', ordered: false, remindDays: 4, deadlineDays: 21, paymentUrl: '',
+        fields: [], uploads: [], uploadKeepDays: 30, templateId: null, teamId: null, bookingId: null, sendAt: null, sentAt: null, expiresAt: null, finishedAt: null, reason: '',
+        certificateKey: null, certificateSha: null, revision: 4, createdAt: 0, updatedAt: 0,
+      },
+      recipients: [{
+        id: 'person', envelopeId: 'draft', position: 0, role: 'signer', name: template ? '' : 'Ada', email: template ? '' : 'ada@example.test', auth: 'none', accessHash: null,
+        linkVersion: 1, status: 'waiting', notifiedAt: null, viewedAt: null, doneAt: null, remindedAt: null, reminders: 0, values: {}, signatureKey: null, initialsKey: null,
+        method: null, consent: null, ip: null, userAgent: null, verifiedBy: null,
+      }],
+      documents: [{ id: 'pdf', envelopeId: 'draft', name: 'NDA', pages: [[600, 800]], size: 100, sourceKey: 'key', sourceSha: 'hash', position: 0, sealedKey: null, sealedSha: null }],
+    },
+  }
+  return contractEditorPage(d)
+}
+
+class ElementStub {
+  children: ElementStub[] = []
+  dataset: Record<string, string> = {}
+  style = { setProperty() {} }
+  classList = { toggle() {} }
+  listeners: Record<string, (e: unknown) => void> = {}
+  selectors = new Map<string, ElementStub>()
+  value = ''
+  disabled = false
+  inert = false
+  hidden = false
+  elements = { revision: { value: 0 } }
+  onclose = vi.fn()
+  submit = vi.fn()
+  addEventListener(name: string, handler: (e: unknown) => void) { this.listeners[name] = handler }
+  get lastElementChild() { return this.children.at(-1) }
+  querySelector(key: string) {
+    if (!this.selectors.has(key)) this.selectors.set(key, new ElementStub())
+    return this.selectors.get(key)!
+  }
+  querySelectorAll(key: string) {
+    if (key === '[data-copy], [data-delete]') return [this.querySelector('[data-copy]')]
+    if (key.includes('button')) return ['send', 'later', 'flush', 'connect'].map((k) => this.querySelector(`[data-${k}]`))
+    return []
+  }
+  append(...children: ElementStub[]) { this.children.push(...children) }
+  prepend(...children: ElementStub[]) { this.children.unshift(...children) }
+  replaceChildren(...children: ElementStub[]) { this.children = children }
+  setAttribute() {}
+  focus() {}
+  scrollIntoView() {}
+  showModal() {}
+}
+
+async function setup(template = false) {
+  const html = render(template)
+  const island = html.match(/id="ce-data">([^<]+)<\/script>/)![1]
+  const root = new ElementStub()
+  root.dataset.step = 'prepare'
+  root.querySelector('[data-k="title"]').value = 'NDA'
+  const layer = Object.assign(new ElementStub(), { parentElement: { dataset: { doc: 'pdf', page: '0' } } })
+  const fetch = vi.fn()
+  const make = () => new ElementStub()
+  const context = {
+    FormData, URLSearchParams, crypto, structuredClone, fetch, location: { search: '' },
+    document: { getElementById: () => ({ textContent: island }), querySelector: () => root, createElementNS: make },
+    make, showDocuments: () => new Map([['pdf/0', layer]]), place() {}, Option: class {}, IntersectionObserver: class { observe() {} },
+    addEventListener() {}, setTimeout() {}, clearTimeout() {},
+  }
+  const api = await vm.runInNewContext(`(async () => {
+    ${script}
+    return { state, save, flush, touch, snapshot, add, issues, canConnect, changeRole, choices, go }
+  })()`, context)
+  return { api, root, layer, fetch, get: (name: string) => root.querySelector(`[data-${name}]`) }
+}
+const saved = (revision: number, ids = {}) => Response.json({ ok: true, revision, ids: { person: 'person', ...ids }, problems: [] })
+
+describe('contract editor', () => {
+  it('keeps sending and copying separate, escapes booking labels and preserves nonstandard reminder settings', () => {
+    const html = render(false)
+    expect(html).toContain('For A &amp; B')
+    expect(html).toContain('value="4" selected>Every 4 days')
+    expect(html).toContain('value="21" selected>21 days after sending')
+    expect(html).toContain('data-send disabled')
+    expect(html).not.toContain('data-copy>')
+    const template = render(true)
+    expect(template).toContain('data-connect disabled')
+    expect(template).toContain('data-flush disabled')
+    expect(template).not.toContain('data-send disabled')
+  })
+
+  it('places a required signature inside the page for a booking guest and undoes role changes', async () => {
+    const { api, layer, get } = await setup(true)
+    expect(api.state.recipients[0].mode).toBe('guest')
+    expect(api.canConnect()).toBe(true)
+    expect(api.issues()[0].stage).toBe('place')
+    api.add('signature', layer, 0, 0)
+    expect(api.snapshot().fields[0]).toMatchObject({ kind: 'signature', x: 0, y: 0, page: 0, recipientId: 'person', required: true })
+    expect(api.issues()).toEqual([])
+    api.changeRole(api.state.recipients[0], 'approver')
+    expect(api.state.fields).toHaveLength(1)
+    Object.assign(get('confirm'), { returnValue: 'change' }).onclose()
+    expect(api.state.fields).toHaveLength(0)
+    api.go('place')
+    expect(get('kinds').children[0]!.disabled).toBe(true)
+    expect(get('kinds').children[2]!.disabled).toBe(false)
+    const undo = get('undo').lastElementChild as ElementStub & { onclick(): void }
+    undo.onclick()
+    expect(api.state.fields).toHaveLength(1)
+    expect(api.state.recipients[0].role).toBe('signer')
+  })
+
+  it('can reassign signatures and file requests together before removing a signer', async () => {
+    const { api, get, layer } = await setup()
+    const first = api.state.recipients[0]
+    api.state.recipients.push({ ...first, id: 'other', name: 'Sam' })
+    api.state.uploads.push({ recipientId: first.id, label: 'Receipt' })
+    api.add('signature', layer, 0.1, 0.2)
+    api.changeRole(first, null)
+    get('transfer').querySelector('select').value = 'other'
+    Object.assign(get('confirm'), { returnValue: 'change' }).onclose()
+    expect(api.state.recipients).toHaveLength(1)
+    expect(api.snapshot().fields[0].recipientId).toBe('other')
+    expect(api.snapshot().uploads[0].recipientId).toBe('other')
+  })
+
+  it('remaps pending field and upload assignments without replacing an active recipient option', async () => {
+    const { api, layer, get, fetch } = await setup()
+    const recipient = { id: 'temp', name: 'Sam', email: 'sam@example.test', role: 'signer', mode: 'fixed', auth: 'none' }
+    api.state.recipients.push(recipient)
+    api.choices()
+    get('for').listeners.change!({ target: { value: 'temp' } })
+    fetch.mockResolvedValueOnce(saved(5, { temp: 'actual' })).mockResolvedValueOnce(saved(6, { actual: 'actual' }))
+    api.touch()
+    const inFlight = api.save()
+    api.state.uploads.push({ recipientId: 'temp', label: 'Receipt' })
+    api.add('signature', layer, 0.5, 0.5)
+    expect(await inFlight).toBe(true)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    const form = fetch.mock.calls[1]![1].body
+    expect(form.get('revision')).toBe('5')
+    const data = JSON.parse(form.get('data'))
+    expect(data.fields[0].recipientId).toBe('actual')
+    expect(data.uploads[0].recipientId).toBe('actual')
+    expect(recipient.id).toBe('temp')
+  })
+
+  it('lets a legacy fill-in role be the booking guest only when it is the one open place', async () => {
+    const { api, get } = await setup(true)
+    const recipient = api.state.recipients[0]
+    Object.assign(recipient, { name: 'Client', mode: 'placeholder' })
+    expect(api.canConnect()).toBe(true)
+    api.state.recipients.push({ ...recipient, id: 'guest2', mode: 'guest' })
+    expect(api.canConnect()).toBe(false)
+    expect(get('work').inert).toBe(false)
+  })
+
+  it('sends the revision from the pending save, never an old revision', async () => {
+    const { api, layer, get, fetch } = await setup()
+    fetch.mockResolvedValueOnce(saved(5)).mockResolvedValueOnce(Response.json({ ok: false, message: 'Conflict' }, { status: 409 }))
+    api.add('signature', layer, 0.5, 0.5)
+    api.save()
+    await get('send').listeners.click!({})
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetch.mock.calls[1]![0]).toBe('/dashboard/contracts/draft/send')
+    expect(fetch.mock.calls[1]![1].body.get('revision')).toBe('5')
+    expect(get('work').inert).toBe(true)
+  })
+
+  it('flushes before copying and blocks subsequent copies after a conflict', async () => {
+    const { api, layer, get, fetch } = await setup(true)
+    fetch.mockResolvedValueOnce(saved(5)).mockResolvedValueOnce(Response.json({ ok: false, message: 'Conflict' }, { status: 409 }))
+    api.add('signature', layer, 0.5, 0.5)
+    const form = get('copy')
+    const submit = () => form.listeners.submit!({ preventDefault() {} })
+    await submit()
+    expect(form.elements.revision.value).toBe(5)
+    expect(form.submit).toHaveBeenCalledOnce()
+    api.touch()
+    await submit()
+    await submit()
+    expect(form.submit).toHaveBeenCalledOnce()
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(get('connect').disabled).toBe(true)
+  })
+
+
+  it.each([false, true])('locks all actions after a stale save (template %s)', async (template) => {
+    const { api, layer, get, fetch } = await setup(template)
+    fetch.mockResolvedValueOnce(Response.json({ ok: false, message: 'Changed elsewhere' }, { status: 409 }))
+    api.add('signature', layer, 0.5, 0.5)
+    expect(await api.flush()).toBe(false)
+    expect(get('work').inert).toBe(true)
+    expect(get(template ? 'flush' : 'send').disabled).toBe(true)
+    expect(await api.save()).toBe(false)
+    expect(await api.flush()).toBe(false)
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+})

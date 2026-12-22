@@ -126,6 +126,13 @@ const sharedWith = (person: string) =>
   `(e.kind = 'template' AND EXISTS (SELECT 1 FROM team_members a JOIN team_members b ON b.team_id = a.team_id
      WHERE a.team_id = e.team_id AND a.user_id = ${person} AND b.user_id = e.user_id))`
 
+// Recheck at write time. An event can start using a template while another tab edits it.
+const LIVE = `EXISTS (SELECT 1 FROM sign_rules r JOIN event_types t ON t.id=r.event_type_id
+  JOIN sign_envelopes e ON e.id=r.template_id WHERE r.template_id=sign_envelopes.id
+  AND (r.user_id=e.user_id OR ${sharedWith('r.user_id')}))`
+const MISSING = `EXISTS (SELECT 1 FROM json_each(e.uploads_json) f WHERE json_extract(f.value,'$.required')=1
+  AND NOT EXISTS (SELECT 1 FROM sign_uploads u WHERE u.envelope_id=e.id AND u.request_id=json_extract(f.value,'$.id')
+    AND u.recipient_id=json_extract(f.value,'$.recipientId')))`
 const PEOPLE = `(SELECT json_group_array(json_object('name',name,'email',email,'role',role,'status',status)) FROM (SELECT * FROM sign_recipients WHERE envelope_id = e.id ORDER BY position)) AS people`
 
 /** Finished contracts (`e`) their owner's rule deletes at the time in `now`. */
@@ -181,13 +188,68 @@ export function createSigningRepository(session: D1DatabaseSession): SigningRepo
       const [row] = await rows(`SELECT e.* FROM sign_envelopes e JOIN sign_recipients r ON r.envelope_id = e.id WHERE r.id = ?`, recipientId)
       return row ? parts(mapContract(row)) : null
     },
+    async overview(userId, email, bookingIds, now) {
+      // An older request that needs the host's signature still belongs above a recent draft.
+      const [cards, links, failures] = await session.batch<Row>([
+        q(`SELECT e.*, ${PEOPLE}, ${MISSING} AS missing FROM sign_envelopes e
+          WHERE e.user_id = ?1 AND e.kind = 'contract'
+          ORDER BY CASE
+            WHEN e.status='draft' AND e.reason<>'' THEN 0
+            WHEN e.status='sent' AND EXISTS (
+              SELECT 1 FROM sign_recipients r WHERE r.envelope_id=e.id AND r.email=?2 AND r.role<>'copy'
+              AND r.status NOT IN ('done','declined') AND (e.ordered=0 OR NOT EXISTS (
+                SELECT 1 FROM sign_recipients a WHERE a.envelope_id=e.id AND a.position<r.position
+                AND a.role<>'copy' AND a.status NOT IN ('done','declined')))) THEN 0
+            ELSE 1 END, e.updated_at DESC, e.id LIMIT 4`, userId, email.toLowerCase()),
+        q(`SELECT b.id, CASE
+              WHEN e.status='completed' AND ${MISSING} THEN 'Signed · Files due'
+              WHEN e.status='completed' THEN 'Signed' WHEN e.status='sent' THEN 'Awaiting signatures'
+              WHEN e.status='draft' THEN CASE WHEN e.reason<>'' THEN 'Not sent' ELSE 'Draft' END
+              WHEN e.status='scheduled' THEN 'Scheduled' WHEN e.status='voided' THEN 'Cancelled'
+              WHEN e.status='expired' THEN 'Expired' WHEN e.status='declined' THEN 'Declined'
+              WHEN e.status='sealing' THEN 'Finishing'
+              WHEN s.status='failed' THEN 'Not sent' WHEN s.status='sending' THEN 'Sending'
+              WHEN s.status='sent' THEN 'Sent'
+              WHEN s.status IS NULL AND b.status='confirmed' AND r.timing='after' AND b.end_utc>=max(r.enabled_at,?3) THEN 'After meeting'
+              WHEN s.status IS NULL AND b.status='confirmed' AND r.timing='booked' AND b.created_at>=max(r.enabled_at,?3) THEN 'Queued'
+              END AS label
+            FROM bookings b LEFT JOIN sign_rules r ON r.event_type_id=b.event_type_id
+            LEFT JOIN sign_booking_sends s ON s.booking_id=b.id
+            LEFT JOIN sign_envelopes e ON e.id=(SELECT id FROM sign_envelopes WHERE booking_id=b.id AND user_id=?1 ORDER BY updated_at DESC LIMIT 1)
+            WHERE b.id IN (SELECT value FROM json_each(?2))`, userId, JSON.stringify(bookingIds), now - 259200000),
+        q(`SELECT b.id,b.guest_name FROM sign_booking_sends s JOIN bookings b ON b.id=s.booking_id
+          WHERE s.user_id=? AND s.status='failed' AND b.status='confirmed' ORDER BY s.updated_at DESC LIMIT 3`, userId),
+      ])
+      return {
+        items: cards!.results.map(r => ({ contract: mapContract(r), people: JSON.parse(str(r['people'])), missingFiles: !!r['missing'] })),
+        bookings: links!.results.filter(r => r['label']).map(r => ({ id: str(r['id']), label: str(r['label']) })),
+        failures: failures!.results.map(r => ({ id: str(r['id']), guest: str(r['guest_name']) })),
+      }
+    },
+    async templateOptions(userId) {
+      // Keep all three reads in the same snapshot. No per-template lookups.
+      const visible = `SELECT e.id FROM sign_envelopes e WHERE e.kind = 'template' AND (e.user_id = ?1 OR ${sharedWith('?1')})
+        ORDER BY e.user_id = ?1 DESC, e.updated_at DESC, e.id LIMIT 400`
+      const [env, docs, people] = await session.batch<Row>([
+        q(`SELECT * FROM sign_envelopes WHERE id IN (${visible}) ORDER BY user_id = ?1 DESC, title COLLATE NOCASE`, userId),
+        q(`SELECT * FROM sign_documents WHERE envelope_id IN (${visible}) ORDER BY position`, userId),
+        q(`SELECT * FROM sign_recipients WHERE envelope_id IN (${visible}) ORDER BY position`, userId),
+      ])
+      const choices = new Map<string, FullContract>()
+      for (const row of env!.results) choices.set(str(row.id), { contract: mapContract(row), documents: [], recipients: [] })
+      for (const row of docs!.results) choices.get(str(row.envelope_id))!.documents.push(mapDocument(row))
+      for (const row of people!.results) choices.get(str(row.envelope_id))!.recipients.push(mapRecipient(row))
+      return [...choices.values()]
+    },
     async listForUser(userId, kind, limit) {
       const found = await rows(
-        `SELECT e.*, ${PEOPLE}
+        `SELECT e.*, ${PEOPLE}, ${MISSING} AS missing,
+          (SELECT COUNT(*) FROM sign_rules r JOIN event_types t ON t.id = r.event_type_id WHERE r.template_id = e.id
+            AND (r.user_id=e.user_id OR ${sharedWith('r.user_id')})) AS uses
          FROM sign_envelopes e WHERE e.user_id = ? AND e.kind = ? ORDER BY e.updated_at DESC, e.id LIMIT ?`,
         userId, kind, limit,
       )
-      return found.map((r) => ({ contract: mapContract(r), people: JSON.parse(str(r['people'] ?? '[]')) }))
+      return found.map((r) => ({ contract: mapContract(r), people: JSON.parse(str(r['people'] ?? '[]')), missingFiles: !!r['missing'], uses: Number(r['uses']) }))
     },
     async sharedTemplates(userId, limit) {
       const found = await rows(
@@ -255,7 +317,7 @@ export function createSigningRepository(session: D1DatabaseSession): SigningRepo
         q(
           `UPDATE sign_envelopes SET title=?, message=?, ordered=?, remind_days=?, deadline_days=?, payment_url=?, fields_json=?, uploads_json=?, upload_keep_days=?,
              revision = revision + 1, edit_key = ?, updated_at = ?
-           WHERE id = ? AND status = 'draft' AND revision = ?`,
+           WHERE id = ? AND status = 'draft' AND revision = ? AND NOT ${LIVE}`,
           d.title, d.message, d.ordered ? 1 : 0, d.remindDays, d.deadlineDays, d.paymentUrl, JSON.stringify(d.fields), JSON.stringify(d.uploads), d.uploadKeepDays,
           key, now, id, revision,
         ),
@@ -270,21 +332,21 @@ export function createSigningRepository(session: D1DatabaseSession): SigningRepo
       ])
       return (saved!.meta.changes ?? 0) > 0
     },
-    async addDocument(id, d, max, now) {
+    async addDocument(id, d, max, now, revision) {
       const [made] = await session.batch([
         q(
           `INSERT INTO sign_documents (id,envelope_id,position,name,pages_json,size,source_key,source_sha)
            SELECT ?2, ?1, COALESCE((SELECT MAX(position) + 1 FROM sign_documents WHERE envelope_id = ?1), 0), ?3, ?4, ?5, ?6, ?7
-           WHERE EXISTS (SELECT 1 FROM sign_envelopes WHERE id = ?1 AND status = 'draft') AND (SELECT COUNT(*) FROM sign_documents WHERE envelope_id = ?1) < ?8`,
-          id, d.id, d.name, JSON.stringify(d.pages), d.size, d.sourceKey, d.sourceSha, max,
+           WHERE EXISTS (SELECT 1 FROM sign_envelopes WHERE id = ?1 AND status = 'draft' AND revision=?9 AND NOT ${LIVE}) AND (SELECT COUNT(*) FROM sign_documents WHERE envelope_id = ?1) < ?8`,
+          id, d.id, d.name, JSON.stringify(d.pages), d.size, d.sourceKey, d.sourceSha, max, revision,
         ),
         q(`UPDATE sign_envelopes SET revision = revision + 1, updated_at = ? WHERE id = ? AND changes() > 0`, now, id),
       ])
       return (made!.meta.changes ?? 0) > 0
     },
-    async removeDocument(id, documentId, now) {
+    async removeDocument(id, documentId, now, revision) {
       const [gone] = await session.batch([
-        q(`DELETE FROM sign_documents WHERE id = ?2 AND envelope_id = ?1 AND EXISTS (SELECT 1 FROM sign_envelopes WHERE id = ?1 AND status = 'draft')`, id, documentId),
+        q(`DELETE FROM sign_documents WHERE id = ?2 AND envelope_id = ?1 AND EXISTS (SELECT 1 FROM sign_envelopes WHERE id = ?1 AND status = 'draft' AND revision=?3 AND NOT ${LIVE})`, id, documentId, revision),
         q(
           `UPDATE sign_envelopes SET revision = revision + 1, updated_at = ?3,
              fields_json = (SELECT json_group_array(json(value)) FROM json_each(sign_envelopes.fields_json) WHERE json_extract(value,'$.documentId') <> ?2)
@@ -478,14 +540,16 @@ export function createSigningRepository(session: D1DatabaseSession): SigningRepo
         templateId,
       )).map(mapRule)
     },
-    async setRule(rule) {
+    async setRule(rule, expectedRevision) {
       // Turning it on, or changing when, starts from now; a new template alone keeps the start.
-      await q(
-        `INSERT INTO sign_rules (event_type_id,user_id,template_id,timing,enabled_at) VALUES (?,?,?,?,?)
+      return changed(
+        `INSERT INTO sign_rules (event_type_id,user_id,template_id,timing,enabled_at)
+         SELECT ?1,?2,?3,?4,?5 WHERE EXISTS (SELECT 1 FROM sign_envelopes e WHERE e.id=?3 AND e.kind='template'
+           AND (?6 IS NULL OR e.revision=?6) AND (e.user_id=?2 OR ${sharedWith('?2')}))
          ON CONFLICT (event_type_id) DO UPDATE SET user_id=excluded.user_id, template_id=excluded.template_id,
            enabled_at=CASE WHEN timing=excluded.timing THEN enabled_at ELSE excluded.enabled_at END, timing=excluded.timing`,
-        rule.eventTypeId, rule.userId, rule.templateId, rule.timing, rule.enabledAt,
-      ).run()
+        rule.eventTypeId, rule.userId, rule.templateId, rule.timing, rule.enabledAt, expectedRevision ?? null,
+      )
     },
     async deleteRule(eventTypeId) {
       await q(`DELETE FROM sign_rules WHERE event_type_id = ?`, eventTypeId).run()

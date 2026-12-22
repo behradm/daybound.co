@@ -84,12 +84,13 @@ export const missingUploads = (c: Contract, uploads: SignerUpload[], recipientId
 // ---------------------------------------------------------------------------
 
 /** Send a draft now, or a scheduled contract whose time has come. */
-export async function sendContract(ports: EnginePorts, id: string, from: 'draft' | 'scheduled' = 'draft'): Promise<Outcome> {
+export async function sendContract(ports: EnginePorts, id: string, from: 'draft' | 'scheduled' = 'draft', expectedRevision?: number): Promise<Outcome> {
   const repos = repoOf(ports)
   const full = await repos.signing.full(id)
   if (!full || full.contract.kind !== 'contract' || full.contract.status !== from) return fail('This contract was already sent or changed. Reload the page.')
   const user = await repos.users.byId(full.contract.userId)
   if (!user) return fail('The sender no longer exists.')
+  if (expectedRevision !== undefined && expectedRevision !== full.contract.revision) return fail('This draft changed. Reload and review it again.')
   const ready = await mayBeSent(ports, user, full)
   if (!ready.ok) return ready
   const limit = await ports.rateLimiter.check('sign_send:user', user.id, SENDS_PER_HOUR, 3600)
@@ -113,12 +114,13 @@ async function mayBeSent(ports: EnginePorts, user: User, full: FullContract): Pr
 }
 
 /** Send at a later time. Checked now, so it does not fail then for something fixable today. */
-export async function scheduleContract(ports: EnginePorts, id: string, sendAt: number, user: User): Promise<Outcome> {
+export async function scheduleContract(ports: EnginePorts, id: string, sendAt: number, user: User, expectedRevision?: number): Promise<Outcome> {
   const repos = repoOf(ports)
   const now = ports.clock.now()
   if (!(sendAt > now) || sendAt > now + 366 * DAY) return fail('Choose a time in the next 12 months.')
   const full = await repos.signing.full(id)
   if (!full || full.contract.status !== 'draft') return fail('This contract was already sent or changed. Reload the page.')
+  if (expectedRevision !== undefined && expectedRevision !== full.contract.revision) return fail('This draft changed. Reload and review it again.')
   const ready = await mayBeSent(ports, user, full)
   if (!ready.ok) return ready
   const at = `${new Date(sendAt).toISOString().slice(0, 16).replace('T', ' ')} UTC`
@@ -346,9 +348,13 @@ export async function copyContract(ports: EnginePorts, source: FullContract, use
   const recipients = source.recipients.map((r): Recipient => {
     const fresh = newId()
     people.set(r.id, fresh)
-    const who = open.has(r.id) ? fill.shift() ?? r : r
+    // Never carry a previous client's identity or private code into a reusable template.
+    const reuse = c.kind === 'contract' && o.kind === 'template'
+    const blank = { name: '', email: '' }
+    const fallback = c.kind === 'template' && o.kind === 'contract' ? blank : r
+    const who = reuse ? blank : open.has(r.id) ? fill.shift() ?? fallback : r
     return {
-      ...r, id: fresh, envelopeId: id, name: who.name, email: who.email.toLowerCase(), linkVersion: 1, status: 'waiting', notifiedAt: null, viewedAt: null, doneAt: null,
+      ...r, accessHash: reuse ? null : r.accessHash, id: fresh, envelopeId: id, name: who.name, email: who.email.toLowerCase(), linkVersion: 1, status: 'waiting', notifiedAt: null, viewedAt: null, doneAt: null,
       remindedAt: null, reminders: 0, values: {}, signatureKey: null, initialsKey: null, method: null, consent: null, ip: null, userAgent: null, verifiedBy: null,
     }
   })
@@ -479,6 +485,7 @@ export async function sendFromTemplate(ports: EnginePorts, user: User, input: Te
 /** Why a template cannot go out by itself after a booking, or null. */
 export function ruleProblem(template: FullContract): string | null {
   const open = openPlaces(template.recipients)
+  if (open.some(r => r.email.trim())) return 'Correct the recipient email or select Booking guest.'
   if (open.length !== 1) return 'Leave exactly 1 person without an email in the template. The guest who books fills that place.'
   const filled = { ...template, recipients: template.recipients.map((r) => (r.id === open[0]!.id ? { ...r, name: 'Guest', email: 'guest@example.com' } : r)) }
   return problems(filled)[0] ?? null

@@ -19,106 +19,170 @@ let selected = null
 
 // ---- saving -----------------------------------------------------------------
 
+const roles = [['signer', 'Signs'], ['approver', 'Approves'], ['copy', 'Gets a copy']]
+const roleOf = (r) => roles.find(([v]) => v === r.role)[1]
+const mark = (f) => ['signature', 'initials'].includes(f.kind)
+const acting = () => state.recipients.filter((r) => r.role !== 'copy')
+const dynamic = () => state.recipients.filter((r) => r.mode !== 'fixed')
+function titleOf(r) {
+  const num = state.recipients.indexOf(r) + 1
+  if (r.mode === 'guest') return dynamic().length > 1 ? `Guest ${num}` : 'Booking guest'
+  return r.name.trim() || r.email.trim() || `Recipient ${num}`
+}
+const assignment = (r) => `${state.recipients.indexOf(r) + 1} · ${titleOf(r)}`
+const count = (n, item) => `${n} ${item}${n === 1 ? '' : 's'}`
+const signature = (r) => state.fields.some((f) => f.recipientId === r.id && f.kind === 'signature')
+const fieldCount = (r) => count(state.fields.filter((f) => f.recipientId === r.id).length, 'field')
+const setting = (key) => {
+  const n = root.querySelector(`[data-k="${key}"]`)
+  return n.type === 'checkbox' ? n.checked : n.value
+}
+
 let revision = data.revision
 let timer
 let dirty = false
 let running = null
 let stopped = false
+let busy = false
 let open = []
+let saveError = false
 const note = $('saved')
+const serverIds = new Map()
+const real = (key) => serverIds.get(key) ?? key
+const share = $('share')
+let shared = share?.value
+let returnToEvent = null
+if (data.template && new URLSearchParams(location.search).has('eventDraft')) {
+  const { eventReturn } = await import('./event-draft.js')
+  const back = eventReturn()
+  if (back) {
+    returnToEvent = eventReturn
+    $('exit').href = back
+    $('exit').querySelector('span').textContent = 'Back to event'
+    $('connect').textContent = 'Use for this event'
+  }
+}
 
-const setting = (key) => {
-  const n = root.querySelector(`[data-k="${key}"]`)
-  return n.type === 'checkbox' ? n.checked : n.value
-}
-const post = async (path, entries) => {
-  const form = new FormData()
-  form.append('csrf', data.csrf)
-  for (const [k, v] of Object.entries(entries)) form.append(k, v)
-  const res = await fetch(`${data.path}/${path}`, { method: 'POST', body: form })
-  if (!(res.headers.get('content-type') ?? '').includes('json')) return { ok: false, message: res.status === 413 ? 'That PDF is larger than 10 MB.' : 'You may be signed out. Reload the page.' }
-  return res.json()
-}
-function touch() {
-  dirty = true
-  if (stopped) return
-  note.textContent = 'Saving…'
-  clearTimeout(timer)
-  timer = setTimeout(save, 700)
-}
-/** Saves until nothing is left to save. True when everything is stored. */
-function save() {
-  clearTimeout(timer)
-  running ??= (async () => {
-    while (dirty && !stopped) {
-      dirty = false
-      const codes = new Map(state.recipients.map((r) => [r, r.accessCode]))
-      let res
-      try {
-        res = await post('save', {
-          revision,
-          data: JSON.stringify({
-            title: setting('title'), message: setting('message'), ordered: setting('ordered'), remindDays: setting('remindDays'), deadlineDays: setting('deadlineDays'),
-            paymentUrl: setting('paymentUrl'), uploadKeepDays: setting('uploadKeepDays'), recipients: state.recipients, fields: state.fields, uploads: state.uploads,
-          }),
-        })
-      } catch {
-        res = { ok: false, message: 'Not saved: no connection.', retry: true }
-      }
-      if (!res.ok) {
-        dirty = true
-        note.textContent = 'Not saved'
-        problems([res.message], true)
-        // Another window won: saving again would only lose its work.
-        if (/another window|signed out/.test(res.message)) stopped = true
-        if (res.retry) timer = setTimeout(save, 5000)
-        return false
-      }
-      revision = res.revision
-      // The server gives new people their own ids.
-      const real = (old) => res.ids[old] ?? old
-      for (const r of state.recipients) {
-        if (codes.get(r) && codes.get(r) === r.accessCode) {
-          r.accessCode = ''
-          r.hasCode = true
-        }
-        r.id = real(r.id)
-      }
-      for (const x of [...state.fields, ...state.uploads]) x.recipientId = real(x.recipientId)
-      forId = real(forId)
-      open = res.problems
-      problems(res.inUse && open.length ? ['A meeting type sends this template, and it cannot go out like this.', ...open] : [], false)
-    }
-    note.textContent = 'Saved'
-    return true
-  })().finally(() => { running = null })
-  return running
-}
-const flush = async () => {
-  if (running) await running
-  return dirty ? save() : !stopped
-}
-function problems(list, focus) {
+function problems(list, focus = false) {
   const box = $('problems')
   box.hidden = !list.length
   box.replaceChildren(...list.map((t) => make('p', '', t)))
+  if (stopped) box.append(button('Reload latest version', () => { dirty = false; location.reload() }))
   if (list.length && focus) box.scrollIntoView({ block: 'nearest' })
 }
-addEventListener('beforeunload', (e) => { if (dirty || running) e.preventDefault() })
-for (const n of root.querySelectorAll('[data-k]')) n.addEventListener(n.matches('input:not([type=checkbox]), textarea') ? 'input' : 'change', touch)
-
-const share = $('share')
-let shared = share?.value
-share?.addEventListener('change', async () => {
-  const res = await post('share', { team: share.value }).catch(() => ({ ok: false, message: 'Not saved: no connection.' }))
-  if (res.ok) shared = share.value
-  else {
-    share.value = shared
-    problems([res.message], true)
+function fail(res) {
+  if (res.conflict) {
+    stopped = true
+    clearTimeout(timer)
+    note.textContent = 'Editing paused'
+    $('work').inert = true
+    for (const n of root.querySelectorAll('button, input, select, textarea')) n.disabled = true
+    for (const dialog of root.querySelectorAll('dialog[open]')) dialog.close()
   }
+  problems([res.message], true)
+}
+async function post(path, entries) {
+  const form = new FormData()
+  form.append('csrf', data.csrf)
+  form.append('revision', revision)
+  for (const [k, v] of Object.entries(entries)) form.append(k, v)
+  const res = await fetch(`${data.path}/${path}`, { method: 'POST', body: form })
+  if (!(res.headers.get('content-type') ?? '').includes('json')) return { ok: false, conflict: res.status !== 413, message: res.status === 413 ? 'That PDF is larger than 10 MB.' : 'The session may have ended. Reload to continue.' }
+  return { ...await res.json(), conflict: res.status === 409 }
+}
+function touch() {
+  if (stopped) return
+  $('undo').hidden = true
+  open = []
+  saveError = false
+  dirty = true
+  note.textContent = 'Saving…'
+  refresh()
+  clearTimeout(timer)
+  timer = setTimeout(save, 700)
+}
+/** Keep browser IDs stable in options, handlers and undo history. Translate
+ * only when sending a snapshot, even for edits made during an earlier save. */
+function snapshot() {
+  const assigned = (x) => ({ ...x, recipientId: real(x.recipientId) })
+  return {
+    title: setting('title'), message: setting('message'), ordered: setting('ordered'), remindDays: setting('remindDays'), deadlineDays: setting('deadlineDays'),
+    paymentUrl: setting('paymentUrl'), uploadKeepDays: setting('uploadKeepDays'),
+    recipients: state.recipients.map(({ id, role, name, email, auth, accessCode }) => ({ id: real(id), role, name, email, auth, accessCode })),
+    fields: state.fields.map(assigned), uploads: state.uploads.map(assigned),
+  }
+}
+async function saveDraft() {
+  while (dirty && !stopped) {
+    dirty = false
+    const draft = snapshot()
+    const res = await post('save', { data: JSON.stringify(draft) }).catch(() => ({ ok: false, message: 'No connection. Retrying in 5 seconds.', retry: true }))
+    if (!res.ok) {
+      dirty = true
+      note.textContent = 'Not saved'
+      saveError = true
+      fail(res)
+      refresh()
+      if (res.retry) timer = setTimeout(save, 5000)
+      return false
+    }
+    saveError = false
+    revision = res.revision
+    for (const r of state.recipients) {
+      const sent = draft.recipients.find((x) => x.id === real(r.id))
+      if (!sent) continue
+      serverIds.set(r.id, res.ids[sent.id])
+      r.hasCode = sent.auth === 'code' && (!!sent.accessCode?.trim() || r.hasCode)
+      if (sent.accessCode?.trim() && sent.accessCode === r.accessCode) {
+        r.accessCode = ''
+        const n = root.querySelector(`[data-code="${r.id}"]`)
+        if (n) { n.value = ''; n.placeholder = 'Set. Type to change it' }
+      }
+    }
+    if (!dirty) open = res.problems
+    problems([])
+  }
+  if (stopped) return false
+  note.textContent = 'Saved'
+  refresh()
+  return true
+}
+function save() {
+  clearTimeout(timer)
+  if (stopped) return Promise.resolve(false)
+  running ??= saveDraft().finally(() => { running = null })
+  return running
+}
+async function flush() {
+  if (running && !(await running)) return false
+  return !stopped && (!dirty || save())
+}
+/** Freeze the draft between the final save and a mutation/navigation. */
+async function commit(action) {
+  if (busy || stopped) return
+  busy = true
+  $('work').inert = true
+  try {
+    if (await flush()) await action()
+  } catch {
+    fail({ message: 'The connection failed. Reload to check the latest version before trying again.', conflict: true })
+  } finally {
+    busy = false
+    $('work').inert = stopped
+  }
+}
+addEventListener('beforeunload', (e) => { if (dirty || running) { e.preventDefault(); e.returnValue = true } })
+for (const n of root.querySelectorAll('[data-k]')) n.addEventListener(n.matches('input:not([type=checkbox]), textarea') ? 'input' : 'change', touch)
+share?.addEventListener('change', async () => {
+  await commit(async () => {
+    const res = await post('share', { team: share.value })
+    if (res.ok) shared = share.value
+    else fail(res)
+  })
+  share.value = shared
 })
 
-// ---- people -----------------------------------------------------------------
+// ---- recipients -------------------------------------------------------------
 
 function field(label, input) {
   const wrap = make('label', '', label)
@@ -130,76 +194,161 @@ function input(value, on, attrs = {}) {
   n.addEventListener('input', () => { on(n.value); touch() })
   return n
 }
-function select(options, value, on) {
+function select(options, value, on, autosave = true) {
   const n = make('select')
   for (const [v, text] of options) n.append(new Option(text, v, false, v === value))
-  n.addEventListener('change', () => { on(n.value); touch() })
+  n.addEventListener('change', () => { on(n.value); if (autosave) touch() })
   return n
 }
-const button = (text, on, className = 'sg-link') => {
+function button(text, on, className = 'sg-link') {
   const n = make('button', className, text)
   n.type = 'button'
   n.onclick = on
   return n
 }
+function badge(r) {
+  const n = make('span', 'ce-badge', String(state.recipients.indexOf(r) + 1))
+  n.style.setProperty('--ink', inkOf(r.id))
+  return n
+}
+function changePeople() {
+  people()
+  choices()
+  uploads()
+  draw()
+  touch()
+}
+function confirmChange(title, text, label, targets, apply) {
+  const dialog = $('confirm')
+  dialog.returnValue = ''
+  dialog.querySelector('h2').textContent = title
+  $('consequence').textContent = text
+  $('transfer').hidden = !targets.length
+  const picker = $('transfer').querySelector('select')
+  picker.required = !!targets.length
+  picker.replaceChildren(new Option('Choose what to do', ''), ...targets.map((r) => new Option(`Reassign to ${assignment(r)}`, r.id)), new Option('Remove assigned items', 'remove'))
+  $('confirm-change').textContent = label
+  dialog.onclose = () => { if (!stopped && dialog.returnValue === 'change') apply(picker.value === 'remove' ? '' : picker.value) }
+  dialog.showModal()
+}
+function changeRole(r, role) {
+  const fields = state.fields.filter((f) => f.recipientId === r.id && (role === 'approver' ? mark(f) : role !== 'signer'))
+  const files = role && role !== 'copy' ? [] : state.uploads.filter((u) => u.recipientId === r.id)
+  const affected = [...fields, ...files]
+  const apply = (to) => {
+    const prev = structuredClone(state)
+    if (role) r.role = role
+    else state.recipients.splice(state.recipients.indexOf(r), 1)
+    if (to) for (const x of affected) x.recipientId = to
+    else {
+      state.fields = state.fields.filter((f) => !fields.includes(f))
+      state.uploads = state.uploads.filter((u) => !files.includes(u))
+    }
+    if (role === 'copy') Object.assign(r, { auth: 'none', accessCode: '', hasCode: false })
+    changePeople()
+    const undo = $('undo')
+    undo.hidden = false
+    undo.replaceChildren(make('span', '', affected.length ? `${count(affected.length, 'item')} ${to ? 'reassigned' : 'removed'}.` : role ? 'Role updated.' : 'Recipient removed.'), button('Undo', () => {
+      Object.assign(state, prev)
+      changePeople()
+    }))
+  }
+  if (!affected.length && role && !(r.auth === 'code' && role === 'copy')) return apply('')
+  const targets = affected.length ? acting().filter((x) => x !== r && (x.role === 'signer' || !fields.some(mark))) : []
+  const items = [fields.length && count(fields.length, 'field'), files.length && count(files.length, 'file request')].filter(Boolean).join(' and ')
+  const consequence = items ? `${items} will be removed${targets.length ? ' unless you reassign them' : ''}.`
+    : role ? 'Copy recipients receive the completed PDF without verification.' : 'This recipient will no longer take part.'
+  confirmChange(`${role ? 'Change the role of' : 'Remove'} ${titleOf(r)}?`, consequence, role ? 'Change role' : 'Remove recipient', targets, apply)
+}
+for (const r of state.recipients) r.mode = data.template && !r.email ? r.name ? 'placeholder' : 'guest' : 'fixed'
 
 function people() {
   const host = $('people')
+  $('order').hidden = acting().length < 2 && !setting('ordered')
+  $('add-person').disabled = state.recipients.length >= data.limits.people
   host.replaceChildren(...state.recipients.map((r, i) => {
-    const card = make('fieldset', 'ce-person')
+    const card = make('fieldset', 'ce-recipient')
     card.style.setProperty('--ink', inkOf(r.id))
-    card.append(make('legend', '', r.name || `Person ${i + 1}`))
-    const legend = card.firstChild
-    const email = input(r.email, (v) => { r.email = v }, { type: 'email', maxLength: 254, autocomplete: 'off', placeholder: data.template ? 'Filled in when used' : '' })
-    const name = input(r.name, (v) => { r.name = v; legend.textContent = v || `Person ${i + 1}`; choices() }, { maxLength: 100, autocomplete: 'off', placeholder: data.template ? 'Filled in when used' : '' })
-    card.append(field('Name', name), field('Email', email))
-    card.append(field('Does what', select([['signer', 'Signs'], ['approver', 'Approves, without signing'], ['copy', 'Gets a copy']], r.role, (v) => {
-      r.role = v
-      if (v === 'copy') state.fields = state.fields.filter((f) => f.recipientId !== r.id)
-      if (v === 'approver') state.fields = state.fields.filter((f) => f.recipientId !== r.id || !['signature', 'initials'].includes(f.kind))
-      people(); choices(); draw(); uploads()
-    })))
-    if (r.role !== 'copy') {
-      card.append(field('Extra check', select([['none', 'None, the link is enough'], ['email', 'One-time code by email'], ['code', 'Access code I give them']], r.auth, (v) => { r.auth = v; people() })))
-      if (r.auth === 'code') card.append(field('Access code', input(r.accessCode ?? '', (v) => { r.accessCode = v }, { maxLength: 40, autocomplete: 'off', placeholder: r.hasCode ? 'Set. Type to change it' : 'At least 4 characters' })))
-    }
-    const row = make('div', 'ce-row')
-    if (!r.email && data.me.email && !data.template && !state.recipients.some((x) => x.email === data.me.email)) row.append(button('This is me', () => { Object.assign(r, data.me); people(); choices(); touch() }))
-    if (i > 0) row.append(button('Move up', () => { state.recipients.splice(i - 1, 0, ...state.recipients.splice(i, 1)); people(); choices(); draw(); touch() }))
-    if (state.recipients.length > 1) row.append(button('Remove', () => {
-      state.recipients.splice(i, 1)
-      state.fields = state.fields.filter((f) => f.recipientId !== r.id)
-      state.uploads = state.uploads.filter((u) => u.recipientId !== r.id)
-      people(); choices(); draw(); uploads(); touch()
-    }))
+    card.dataset.recipient = r.id
+    card.append(make('legend', 'pu-sr', `Recipient ${i + 1}`))
+    const row = make('div', 'ce-recipient-row')
+    const who = make('strong', '', titleOf(r))
+    const role = select(roles, r.role, (value) => { role.value = r.role; changeRole(r, value) }, false)
+    role.setAttribute('aria-label', `Role for recipient ${i + 1}`)
+    row.append(badge(r), who, role)
     card.append(row)
+    if (data.template) {
+      const modes = [['guest', 'Booking guest'], ['fixed', 'Fixed recipient'], ['placeholder', 'Fill in each time']]
+      const picker = select(modes, r.mode, (v) => {
+        const update = () => {
+          Object.assign(r, { mode: v, name: '', email: '' })
+          changePeople()
+        }
+        picker.value = r.mode
+        if (r.name || r.email) confirmChange('Change recipient type?', 'This clears the saved name and email. Assigned fields stay in place.', 'Change type', [], update)
+        else update()
+      }, false)
+      picker.setAttribute('aria-label', `Recipient type for recipient ${i + 1}`)
+      picker.className = 'ce-mode'
+      card.append(picker)
+    }
+    const pair = make('div', 'ce-pair')
+    const names = () => { who.textContent = titleOf(r); choices(); uploads() }
+    if (r.mode === 'guest') card.append(make('p', 'pu-help', dynamic().length === 1
+      ? 'Daybound uses the name and email of the person who books. For a one-time send, enter them in the draft.'
+      : 'Enter this person when you use the template. An event can fill in one guest only.'))
+    else {
+      pair.append(field(r.mode === 'fixed' ? 'Name' : 'Role label', input(r.name, (v) => { r.name = v; names() }, { maxLength: 100, autocomplete: 'off', placeholder: r.mode === 'fixed' ? 'Full name' : 'Client' })))
+      if (r.mode === 'fixed') pair.append(field('Email', input(r.email, (v) => { r.email = v; names() }, { type: 'email', maxLength: 254, autocomplete: 'off', placeholder: 'name@example.com' })))
+      card.append(pair)
+    }
+    const actions = make('div', 'ce-actions')
+    if (r.mode === 'fixed' && data.me.email && !state.recipients.some((x) => x.email === data.me.email)) actions.append(button('This is me', () => { Object.assign(r, data.me); changePeople() }))
+    if (i > 0) actions.append(button('Move up', () => { state.recipients.splice(i - 1, 0, ...state.recipients.splice(i, 1)); changePeople() }))
+    if (state.recipients.length > 1) actions.append(button('Remove', () => changeRole(r, null)))
+    if (r.role !== 'copy') {
+      const opts = make('details', 'ce-options')
+      opts.open = r.auth !== 'none'
+      opts.append(make('summary', '', 'Verification'))
+      opts.append(field('Before opening', select([['none', 'Email link only'], ['email', 'One-time code by email'], ['code', 'Access code I provide']], r.auth, (v) => {
+        r.auth = v
+        r.accessCode = ''
+        people()
+      })))
+      if (r.auth === 'code') {
+        const code = input(r.accessCode ?? '', (v) => { r.accessCode = v }, { type: 'password', maxLength: 40, autocomplete: 'new-password', placeholder: r.hasCode ? 'Set. Type to change it' : 'At least 4 characters' })
+        code.dataset.code = r.id
+        opts.append(field('Access code', code))
+      }
+      actions.prepend(opts)
+    }
+    card.append(actions)
     return card
   }))
 }
 $('add-person').onclick = () => {
   if (state.recipients.length >= data.limits.people) return
-  state.recipients.push({ id: id(), role: 'signer', name: '', email: '', auth: 'none', hasCode: false })
-  people(); choices(); touch()
+  state.recipients.push({ id: id(), role: 'signer', mode: 'fixed', name: '', email: '', auth: 'none', hasCode: false })
+  changePeople()
   $('people').lastElementChild.querySelector('input').focus()
 }
-const acting = () => state.recipients.filter((r) => r.role !== 'copy')
-const titleOf = (r) => r.name || r.email || `Person ${state.recipients.indexOf(r) + 1}`
-
 function choices() {
   const list = acting()
   if (!list.some((r) => r.id === forId)) forId = list[0]?.id ?? null
   const pick = $('for')
-  pick.replaceChildren(...list.map((r) => new Option(titleOf(r), r.id, false, r.id === forId)))
+  pick.replaceChildren(...list.map((r) => new Option(`${assignment(r)} · ${roleOf(r)}`, r.id, false, r.id === forId)))
   root.style.setProperty('--ink', inkOf(forId))
   const approver = list.find((r) => r.id === forId)?.role === 'approver'
-  for (const b of $('kinds').children) b.disabled = !forId || (approver && ['signature', 'initials'].includes(b.dataset.kind))
+  for (const b of $('kinds').children) b.disabled = !forId || (approver && mark(b.dataset))
+  arm(null)
 }
-$('for').addEventListener('change', (e) => { forId = e.target.value; choices() })
+$('for').addEventListener('change', (e) => { forId = e.target.value; pick(null); choices() })
 
 // ---- fields -----------------------------------------------------------------
 
 const clamp = (v, max) => Math.max(0, Math.min(max, v))
 function add(kind, layer, cx, cy) {
+  if (stopped || busy || !forId || !layer) return
   if (state.fields.length >= data.limits.fields) return problems([`Place up to ${data.limits.fields} fields.`], true)
   const sheet = layer.parentElement
   const page = pages.get(sheet.dataset.doc)[sheet.dataset.page]
@@ -227,6 +376,7 @@ function draw() {
     const who = state.recipients.find((r) => r.id === f.recipientId)
     const node = make('div', `cf cf-${f.kind}${f.id === selected ? ' is-on' : ''}`)
     node.dataset.id = f.id
+    node.title = `${LABEL[f.kind]} · ${who ? titleOf(who) : ''}`
     node.tabIndex = 0
     node.setAttribute('role', 'button')
     node.setAttribute('aria-label', `${LABEL[f.kind]} for ${who ? titleOf(who) : ''}, page ${f.page + 1}. Arrow keys move it, Delete removes it.`)
@@ -271,6 +421,7 @@ function move(e, f, node, layer) {
   node.focus({ preventScroll: true })
   pick(f.id)
   const size = e.target.tagName === 'I'
+  arm(null)
   const box = layer.getBoundingClientRect()
   const start = { ...f, px: e.clientX, py: e.clientY }
   node.setPointerCapture(e.pointerId)
@@ -291,8 +442,7 @@ function move(e, f, node, layer) {
     node.removeEventListener('pointermove', go)
     if (f.x !== start.x || f.y !== start.y || f.w !== start.w || f.h !== start.h) touch()
   }
-  node.addEventListener('pointerup', end, { once: true })
-  node.addEventListener('pointercancel', end, { once: true })
+  node.addEventListener('lostpointercapture', end, { once: true })
 }
 
 /** What the selected field can be set to. */
@@ -300,13 +450,16 @@ function panel() {
   const host = $('field')
   const f = state.fields.find((x) => x.id === selected)
   host.hidden = !f
-  if (!f) return
+  if (!f) { host.replaceChildren(); return }
   const redraw = () => {
     const n = root.querySelector(`.cf[data-id="${f.id}"] span`)
     if (n) n.textContent = f.label || LABEL[f.kind]
   }
-  const parts = [make('h3', '', LABEL[f.kind])]
-  parts.push(field('For', select(acting().filter((r) => r.role === 'signer' || !['signature', 'initials'].includes(f.kind)).map((r) => [r.id, titleOf(r)]), f.recipientId, (v) => { f.recipientId = v; draw() })))
+  const heading = make('div', 'ce-section-title')
+  heading.append(make('h3', '', LABEL[f.kind]), button('Done', () => pick(null)))
+  const parts = [heading]
+  if (['name', 'email', 'date'].includes(f.kind)) parts.push(make('p', 'pu-help', 'Daybound fills this in automatically.'))
+  parts.push(field('Assigned to', select(acting().filter((r) => r.role === 'signer' || !['signature', 'initials'].includes(f.kind)).map((r) => [r.id, assignment(r)]), f.recipientId, (v) => { f.recipientId = v; forId = v; choices(); draw() })))
   if (['text', 'number', 'checkbox', 'radio', 'dropdown'].includes(f.kind)) {
     parts.push(field('Label', input(f.label, (v) => { f.label = v; redraw() }, { maxLength: 80, placeholder: 'For example: Company' })))
     const need = make('label', 'pu-check')
@@ -323,6 +476,7 @@ function panel() {
   }
   parts.push(button('Remove field', () => remove(f)))
   host.replaceChildren(...parts)
+  host.scrollTop = 0
 }
 
 /** The layer under a point on screen, and where on it. */
@@ -333,20 +487,62 @@ function under(x, y) {
   }
   return null
 }
+const pagePicker = $('page')
+for (const doc of data.documents) {
+  doc.pages.forEach((_, i) => {
+    const label = `${data.documents.length > 1 ? doc.name + ' · ' : ''}Page ${i + 1} of ${doc.pages.length}`
+    pagePicker.append(new Option(label, `${doc.id}/${i}`))
+  })
+}
+pagePicker.addEventListener('change', () => {
+  pick(null)
+  layers.get(pagePicker.value)?.scrollIntoView({ block: 'start' })
+})
+const visiblePage = new IntersectionObserver((entries) => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue
+    const sheet = entry.target
+    pagePicker.value = `${sheet.dataset.doc}/${sheet.dataset.page}`
+  }
+}, { rootMargin: '-40% 0px -35% 0px' })
+for (const layer of layers.values()) visiblePage.observe(layer.parentElement)
+
 function arm(kind) {
+  if (kind) pick(null)
+  $('hint').textContent = !forId ? 'Add a signer in Prepare to place fields.' : kind ? `Tap the PDF to place ${LABEL[kind]} for ${titleOf(state.recipients.find((r) => r.id === forId))}.` : 'Drag a field onto the PDF, or choose one and tap the page.'
   armed = kind
   root.classList.toggle('is-armed', !!kind)
   for (const b of $('kinds').children) b.setAttribute('aria-pressed', String(b.dataset.kind === kind))
+}
+const paths = {
+  signature: 'M3 17Q10 1 11 6C12 10 4 22 12 14S11 19 17 14Q20 11 21 14M3 20H21',
+  initials: 'M2 19L7 5L12 19M4 14H10M15 5V19H18Q25 16 18 12Q24 6 18 5ZM15 12H18',
+  date: 'M4 6H20V20H4ZM4 10H20M8 3V7M16 3V7M8 15H11',
+  name: 'M8 8a4 4 0 1 0 8 0a4 4 0 1 0 -8 0M5 20Q5 14 12 14T19 20',
+  email: 'M3 5H21V19H3ZM3 6L12 13L21 6',
+  text: 'M5 8V5H19V8M12 5V19M8 19H16',
+  number: 'M10 4L6 20M18 4L14 20M4 9H21M3 15H20',
+  checkbox: 'M4 4H20V20H4ZM8 12L11 15L16 9',
+  radio: 'M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0',
+  dropdown: 'M3 5H21V19H3ZM8 10L12 14L16 10',
 }
 for (const kind of data.kinds) {
   const b = make('button', '', LABEL[kind])
   b.type = 'button'
   b.dataset.kind = kind
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('viewBox', '0 0 24 24')
+  svg.setAttribute('aria-hidden', 'true')
+  const path = document.createElementNS(svg.namespaceURI, 'path')
+  path.setAttribute('d', paths[kind])
+  svg.append(path)
+  b.prepend(svg)
   b.setAttribute('aria-pressed', 'false')
   let dragged = false
   b.addEventListener('pointerdown', (e) => {
     if (e.button || b.disabled) return
     dragged = false
+    if (e.pointerType === 'touch') return
     const from = [e.clientX, e.clientY]
     let ghost = null
     const go = (m) => {
@@ -363,7 +559,7 @@ for (const kind of data.kinds) {
       removeEventListener('pointercancel', end)
       ghost?.remove()
       const at = dragged && m.type === 'pointerup' ? under(m.clientX, m.clientY) : null
-      if (at) add(kind, at.layer, at.x, at.y)
+      if (at) { arm(null); add(kind, at.layer, at.x, at.y) }
     }
     addEventListener('pointermove', go)
     addEventListener('pointerup', end)
@@ -372,7 +568,8 @@ for (const kind of data.kinds) {
   b.addEventListener('click', (e) => {
     if (dragged) return void (dragged = false)
     // From the keyboard there is no pointer to click with: it goes on the page in view.
-    if (e.detail === 0) {
+    if (e.detail === 0 && layers.size) {
+      arm(null)
       const middle = innerHeight / 2
       const near = [...layers.values()].sort((p, q) => {
         const gap = (l) => { const r = l.getBoundingClientRect(); return Math.max(r.top - middle, middle - r.bottom, 0) }
@@ -385,26 +582,34 @@ for (const kind of data.kinds) {
   })
   $('kinds').append(b)
 }
-$('docs').addEventListener('pointerdown', (e) => {
-  if (!armed) return void (e.target.closest('.cf') || pick(null))
+// A touch scroll must never plant a field.
+$('docs').addEventListener('click', (e) => {
+  if (e.target.closest('.cf, .cp-fail')) return
+  if (!armed) return pick(null)
   const at = under(e.clientX, e.clientY)
   if (!at) return
   e.preventDefault()
   add(armed, at.layer, at.x, at.y)
   arm(null)
 })
-addEventListener('keydown', (e) => { if (e.key === 'Escape') arm(null) })
+addEventListener('keydown', (e) => { if (e.key === 'Escape') { arm(null); pick(null) } })
 
 // ---- files ------------------------------------------------------------------
 
+const updateDocument = (path, entries) => commit(async () => {
+  note.textContent = 'Updating…'
+  const res = await post(path, entries)
+  if (res.ok) return location.reload()
+  note.textContent = 'Saved'
+  fail(res)
+})
 $('doc-list').replaceChildren(...data.documents.map((d) => {
   const row = make('li')
-  row.append(make('span', '', d.name), make('small', '', `${d.pages.length} ${d.pages.length === 1 ? 'page' : 'pages'}`))
+  row.append(make('strong', 'ce-pdf', 'PDF'), make('span', '', d.name), make('small', '', count(d.pages.length, 'page')))
   if (data.documents.length > 1) {
-    row.append(button('Remove', async () => {
-      if (!(await flush())) return
-      const res = await post('documents/remove', { document: d.id })
-      res.ok ? location.reload() : problems([res.message], true)
+    row.append(button('Remove', () => {
+      const n = state.fields.filter((f) => f.documentId === d.id).length
+      confirmChange(`Remove ${d.name}?`, n ? `This also removes ${count(n, 'field')} from the PDF.` : 'This cannot be undone.', 'Remove PDF', [], () => updateDocument('documents/remove', { document: d.id }))
     }))
   }
   return row
@@ -413,22 +618,18 @@ const addDoc = $('add-doc')
 addDoc.hidden = data.documents.length >= data.limits.documents
 addDoc.querySelector('input').addEventListener('change', async (e) => {
   const file = e.target.files[0]
-  if (!file || !(await flush())) return
-  note.textContent = 'Uploading…'
-  const res = await post('documents', { file }).catch(() => ({ ok: false, message: 'The upload did not go through. Try again.' }))
-  if (res.ok) return location.reload()
-  note.textContent = 'Saved'
+  if (file) await updateDocument('documents', { file })
   e.target.value = ''
-  problems([res.message], true)
 })
 
 function uploads() {
+  $('add-upload').disabled = !acting().length || state.uploads.length >= 10
   $('uploads').replaceChildren(...state.uploads.map((u, i) => {
-    const row = make('fieldset', 'ce-person')
+    const row = make('div', 'ce-request')
     row.style.setProperty('--ink', inkOf(u.recipientId))
     row.append(
-      field('What', input(u.label, (v) => { u.label = v }, { maxLength: 80, placeholder: 'For example: Photo of your ID' })),
-      field('From', select(acting().map((r) => [r.id, titleOf(r)]), u.recipientId, (v) => { u.recipientId = v })),
+      field('File requested', input(u.label, (v) => { u.label = v }, { maxLength: 80, placeholder: 'Proof of address' })),
+      field('From', select(acting().map((r) => [r.id, assignment(r)]), u.recipientId, (v) => { u.recipientId = v; row.style.setProperty('--ink', inkOf(v)) })),
       button('Remove', () => { state.uploads.splice(i, 1); uploads(); touch() }),
     )
     return row
@@ -438,27 +639,140 @@ $('add-upload').onclick = () => {
   if (!acting().length || state.uploads.length >= 10) return
   state.uploads.push({ id: id(), recipientId: acting()[0].id, label: '', required: true })
   uploads()
+  touch()
   $('uploads').lastElementChild.querySelector('input').focus()
+}
+
+// ---- steps and review -------------------------------------------------------
+
+function go(stage) {
+  if (busy || stopped) return
+  root.dataset.step = stage
+  for (const n of root.querySelectorAll('[data-stage]')) n.hidden = n.dataset.stage !== stage
+  for (const n of root.querySelectorAll('nav [data-go]')) {
+    if (n.dataset.go === stage) n.setAttribute('aria-current', 'step')
+    else n.removeAttribute('aria-current')
+  }
+  arm(null)
+  pick(null)
+  if (stage === 'place') draw()
+  if (stage === 'review') {
+    // Ask the server for the final checklist, including when reopening a draft.
+    dirty = true
+    note.textContent = 'Saving…'
+    save()
+  }
+  refresh()
+  root.querySelector(`[data-heading="${stage}"]`).focus({ preventScroll: true })
+  root.scrollIntoView({ block: 'start' })
+}
+for (const n of root.querySelectorAll('[data-go]')) n.onclick = () => go(n.dataset.go)
+$('exit').addEventListener('click', (e) => {
+  if (stopped || e.metaKey || e.ctrlKey || e.shiftKey) return
+  e.preventDefault()
+  commit(() => location.assign($('exit').href))
+})
+
+function issues() {
+  const list = []
+  const issue = (text, stage, person, f) => list.push({ text, stage, person, f })
+  if (!setting('title').trim()) issue('Give the document a title.', 'prepare')
+  if (!state.recipients.some((r) => r.role === 'signer')) issue('Add a signer.', 'prepare')
+  for (const r of state.recipients) {
+    if (r.mode === 'fixed' && (!r.name.trim() || !/^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(r.email.trim()))) issue(`Add a name and a valid email for ${titleOf(r)}.`, 'prepare', r)
+    if (r.mode === 'placeholder' && !r.name.trim()) issue(`Give ${titleOf(r)} a role label.`, 'prepare', r)
+    if (r.auth === 'code' && !r.hasCode && !(r.accessCode?.trim().length >= 4)) issue(`Set an access code for ${titleOf(r)}.`, 'prepare', r)
+    if (r.role === 'signer' && !signature(r)) issue(`Place a signature for ${titleOf(r)}.`, 'place', r)
+  }
+  if (state.uploads.some((u) => !u.label.trim())) issue('Describe each requested file.', 'prepare')
+  for (const f of state.fields) {
+    if (f.kind === 'dropdown' && new Set(f.options).size < 2) issue(`Add two dropdown choices on page ${f.page + 1}.`, 'place', null, f)
+    if (f.kind === 'radio' && (!f.group.trim() || !state.fields.some((g) => g !== f && g.kind === f.kind && g.recipientId === f.recipientId && g.group === f.group))) issue(`Group at least two single-choice buttons on page ${f.page + 1}.`, 'place', null, f)
+  }
+  if (!list.length) for (const text of open) issue(text, 'prepare')
+  return list
+}
+const canConnect = () => dynamic().length === 1
+function fix({ stage, person, f }) {
+  go(stage)
+  if (stage === 'prepare') {
+    if (!person && state.uploads.some((u) => !u.label.trim())) {
+      $('request-settings').open = true
+      $('uploads').querySelector('input')?.focus()
+    } else if (person) root.querySelector(`[data-recipient="${person.id}"]`)?.scrollIntoView({ block: 'center' })
+    else root.querySelector('#ce-title').focus()
+  } else if (f) {
+    const n = root.querySelector(`.cf[data-id="${f.id}"]`)
+    n?.focus({ preventScroll: true })
+    n?.scrollIntoView({ block: 'center' })
+  } else if (person) {
+    forId = person.id
+    choices()
+    arm('signature')
+  }
+}
+function refresh() {
+  if (stopped) return
+  const list = issues()
+  const step = root.dataset.step
+  if (step === 'prepare') {
+    const missing = list.find((x) => x.stage === 'prepare')
+    const checks = [
+      [true, count(data.documents.length, 'PDF')],
+      [!missing, missing?.text || count(state.recipients.length, 'recipient')],
+      [!list.some((x) => x.stage === 'place'), list.find((x) => x.stage === 'place')?.text || count(state.fields.length, 'field')],
+    ]
+    $('checks').replaceChildren(...checks.map(([ok, text]) => make('li', ok ? 'is-ready' : '', text)))
+  } else if (step === 'place') {
+    $('progress').replaceChildren(...acting().map((r) => {
+      const row = make('li')
+      const pickPerson = button('', () => { pick(null); forId = r.id; choices() }, 'ce-pick')
+      pickPerson.append(badge(r), make('span', '', titleOf(r)), make('small', '', r.role === 'signer' && !signature(r) ? 'Needs signature' : fieldCount(r)))
+      row.append(pickPerson)
+      return row
+    }))
+  } else {
+    $('summary').textContent = setting('title')
+    $('sequence').textContent = setting('ordered') ? 'Sent in the order shown.' : 'Sent to everyone at once.'
+    $('reviewed').replaceChildren(...state.recipients.map((r) => {
+      const row = make('li')
+      const name = make('div')
+      const details = [r.mode === 'guest' && canConnect() ? 'Details from the booking' : r.mode !== 'fixed' ? 'Entered when used' : r.email, r.auth === 'code' ? 'Access code' : r.auth === 'email' ? 'Email verification' : '']
+      name.append(make('strong', '', titleOf(r)), make('small', '', details.filter(Boolean).join(' · ')))
+      const requests = state.uploads.filter((u) => u.recipientId === r.id)
+      if (requests.length) name.append(make('small', '', `Requested files · ${requests.map((u) => u.label).join(', ')}`))
+      row.append(badge(r), name, make('span', '', roleOf(r) + (r.role === 'copy' ? '' : ` · ${fieldCount(r)}`)))
+      return row
+    }))
+    $('ready').textContent = saveError ? 'Changes not saved' : list.length ? `${count(list.length, 'item')} to fix` : data.template ? 'Template ready' : data.ready ? 'Ready to send' : 'Draft prepared'
+    $('issues').replaceChildren(...list.map((i) => {
+      const li = make('li')
+      li.append(button(i.text, () => fix(i)))
+      return li
+    }))
+    if (data.template) {
+      $('flush').disabled = saveError || !!list.length
+      $('connect').disabled = saveError || !!list.length || !canConnect()
+      const guest = dynamic()[0]
+      const guestInfo = guest?.mode === 'placeholder' ? `The booking guest fills the “${titleOf(guest)}” role.` : 'The guest’s details come from the booking.'
+      $('connect-info').textContent = canConnect()
+        ? `${guestInfo} ${returnToEvent ? 'Return to your event to confirm when to send.' : 'Choose an event type and when to send.'}`
+        : 'To connect an event, choose one booking guest and set all other recipients to fixed.'
+    } else $('send').disabled = $('later').disabled = saveError || !!list.length || !data.ready
+  }
 }
 
 // ---- sending ----------------------------------------------------------------
 
-async function send(entries, trigger) {
-  trigger.disabled = true
-  try {
-    dirty = true
-    if (!(await flush())) return
-    if (open.length) return problems(open, true)
+function send(entries) {
+  return commit(async () => {
+    if (!data.ready || issues().length) return
     const res = await post('send', entries)
-    if (res.ok) location.href = res.to
-    else problems([res.message], true)
-  } catch {
-    problems(['That did not go through. Check your connection, then reload the page to see if it was sent.'], true)
-  } finally {
-    trigger.disabled = false
-  }
+    if (res.ok) location.assign(res.to)
+    else fail(res)
+  })
 }
-$('send')?.addEventListener('click', (e) => send({}, e.currentTarget))
+$('send')?.addEventListener('click', () => send({}))
 const later = $('later-dialog')
 $('later')?.addEventListener('click', () => {
   const soon = new Date(Date.now() + 86_400_000)
@@ -467,19 +781,33 @@ $('later')?.addEventListener('click', () => {
   at.value = new Date(soon - soon.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
   later.showModal()
 })
-$('later-ok')?.addEventListener('click', (e) => {
+later.querySelector('form').addEventListener('submit', (e) => {
+  if (e.submitter?.value !== 'schedule') return
+  e.preventDefault()
   const at = new Date(later.querySelector('input').value).getTime()
   if (!at) return
   later.close()
-  send({ at }, e.currentTarget)
+  send({ at })
 })
-root.querySelector('[data-flush]')?.addEventListener('click', async (e) => {
-  e.preventDefault()
-  const form = e.currentTarget.form
-  if (await flush()) form.submit()
-})
+$('connect')?.addEventListener('click', () => commit(() => {
+  if (issues().length || !canConnect()) return
+  const to = returnToEvent ? returnToEvent(data.id) : `/dashboard/event-types?template=${encodeURIComponent(data.id)}`
+  if (to) location.assign(to)
+  else problems(['Your event draft is no longer available. Open the event and choose this saved template.'], true)
+}))
+for (const form of root.querySelectorAll('[data-copy], [data-delete]')) {
+  form.addEventListener('submit', (e) => {
+    e.preventDefault()
+    return commit(() => {
+      if (form === $('copy') && issues().length) return
+      form.elements.revision.value = revision
+      form.submit()
+    })
+  })
+}
 
 people()
 choices()
 uploads()
 draw()
+refresh()

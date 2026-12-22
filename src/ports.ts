@@ -908,7 +908,15 @@ export interface NewEvent {
 export interface SigningRepository {
   full(id: string): Promise<FullContract | null>
   byRecipient(recipientId: string): Promise<FullContract | null>
-  listForUser(userId: string, kind: Contract['kind'], limit: number): Promise<Array<{ contract: Contract; people: Array<Pick<Recipient, 'name' | 'email' | 'role' | 'status'>> }>>
+  listForUser(userId: string, kind: Contract['kind'], limit: number): Promise<Array<{ contract: Contract; people: Array<Pick<Recipient, 'name' | 'email' | 'role' | 'status'>>; missingFiles: boolean; uses: number }>>
+  /** Outstanding actions first, plus progress for only the bookings on this page. */
+  overview(userId: string, email: string, bookingIds: string[], now: number): Promise<{
+    items: Array<{ contract: Contract; people: Array<Pick<Recipient, 'name' | 'email' | 'role' | 'status'>>; missingFiles: boolean }>
+    bookings: Array<{ id: string; label: string }>
+    failures: Array<{ id: string; guest: string }>
+  }>
+  /** Read the visible templates and their fields together for the booking picker. */
+  templateOptions(userId: string): Promise<FullContract[]>
   /** Templates teammates share with this user. */
   sharedTemplates(userId: string, limit: number): Promise<Array<{ contract: Contract; people: Array<Pick<Recipient, 'name' | 'email' | 'role' | 'status'>>; owner: string; team: string }>>
   /** Their own template, or one a teammate shares with them right now. */
@@ -923,8 +931,8 @@ export interface SigningRepository {
   create(full: FullContract, actor: string): Promise<boolean>
   /** False when the draft is no longer at `revision`, or no longer a draft. */
   saveDraft(id: string, revision: number, draft: DraftContent, now: number): Promise<boolean>
-  addDocument(id: string, document: ContractDocument, max: number, now: number): Promise<boolean>
-  removeDocument(id: string, documentId: string, now: number): Promise<boolean>
+  addDocument(id: string, document: ContractDocument, max: number, now: number, revision: number): Promise<boolean>
+  removeDocument(id: string, documentId: string, now: number, revision: number): Promise<boolean>
 
   schedule(id: string, revision: number, sendAt: number, e: NewEvent): Promise<boolean>
   unschedule(id: string, now: number, reason: string): Promise<boolean>
@@ -973,7 +981,7 @@ export interface SigningRepository {
   rule(eventTypeId: string): Promise<ContractRule | null>
   /** Rules that send this template, of people who may still use it. */
   rulesForTemplate(templateId: string): Promise<ContractRule[]>
-  setRule(rule: ContractRule): Promise<void>
+  setRule(rule: ContractRule, expectedRevision?: number): Promise<boolean>
   deleteRule(eventTypeId: string): Promise<void>
   /** Confirmed bookings a rule covers and nothing has been done about. */
   dueBookings(now: number, limit: number): Promise<Array<{ bookingId: string; rule: ContractRule }>>

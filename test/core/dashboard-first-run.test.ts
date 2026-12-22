@@ -72,7 +72,12 @@ describe('first-run checklist', () => {
     expect(step(html, 'Create an event type')).toContain('href="/dashboard/event-types/new"')
     // The first outstanding step is the primary action, and the agenda is always available.
     expect(html.indexOf('Connect a calendar')).toBeLessThan(html.indexOf('Add your name'))
-    expect(html.match(/href="\/dashboard\/event-types\/new"/g)).toHaveLength(1)
+    // The global New menu also works before the first event is created.
+    const setup = html.slice(html.indexOf('Get set up'))
+    expect(setup.match(/href="\/dashboard\/event-types\/new"/g)).toHaveLength(1)
+    expect(html).toContain('href="/dashboard/contracts?new=1"')
+    expect(html).toContain('href="/dashboard/contracts?tab=templates&amp;new=1"')
+    expect(html).toContain('id="contracts-h"')
     expect(html).toContain('href="/dashboard/personalise#look"')
     expect(html).not.toContain('db-hide-setup')
     expect(html.indexOf('Upcoming')).toBeGreaterThan(html.indexOf('Get set up'))

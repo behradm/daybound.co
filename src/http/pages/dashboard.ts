@@ -25,7 +25,7 @@
  * two silently diverge.
  */
 
-import { bookingContractSection, eventContractRow, type BookingContractData, type EventContractData } from './signing.js'
+import { bookingContractSection, contractProgress, type ContractSummary, eventContractRow, type BookingContractData, type EventContractData } from './signing.js'
 import { isManagingRole } from '../../core/domain/teams.js'
 import type { CompanyLogo,
   ApiKey,
@@ -444,6 +444,7 @@ export interface DashboardHomeData extends DashboardChrome {
   now?: number
   eventTypes: EventTypeListItem[]
   bookings: OverviewBookings
+  signing?: { items: ContractSummary[]; failures: Array<{ id: string; guest: string }> }
   insights: Omit<InsightsSectionData, 'href' | 'isAdmin'>
   /** Public origin, so the copyable URL is the one a guest would receive. */
   baseUrl: string
@@ -474,16 +475,22 @@ export function dashboardHome(d: DashboardHomeData): string {
     <div class="db-head">${featurePrint('page', 'head')}<h2 id="events-h">Event types</h2></div>
     <div class="db-event-list${d.eventTypes.length === 1 ? ' db-event-solo' : d.eventTypes.length === 2 ? ' db-event-pair' : ''}">${d.eventTypes.map((item, index) => eventTypeCard(d, item, index, thumb)).join('\n')}</div>
   </section>`
-  const share = published || d.eventTypes.length > 0
-    ? `<div class="db-share">
-    ${published ? `<a class="db-link" href="${escapeHtml(profile)}" target="_blank" rel="noopener" title="Open your booking page">${escapeHtml(profile.replace(/^https?:\/\//i, ''))} ${appIcon('preview', 16)}</a>` : ''}
+  const create = `<details class="db-more db-create">
+      <summary>${appIcon('plus', 17)}New</summary>
+      <div>
+        <a class="pu-btn db-add" href="/dashboard/event-types/new">${appIcon('bookings', 19)}New event type</a>
+        <a href="/dashboard/contracts?new=1">${appIcon('contracts', 19)}New contract</a>
+        <a href="/dashboard/contracts?tab=templates&amp;new=1">${appIcon('plus', 19)}New template</a>
+      </div>
+    </details>`
+  const share = published ? `<div class="db-share">
+    <a class="db-link" href="${escapeHtml(profile)}" target="_blank" rel="noopener" title="Open your booking page">${escapeHtml(profile.replace(/^https?:\/\//i, ''))} ${appIcon('preview', 16)}</a>
     <div class="db-share-actions">
-      ${published ? quickCopy(profile, 'your booking page') : ''}
-      ${d.eventTypes.length > 0 ? `<a class="pu-btn db-add" href="/dashboard/event-types/new">${appIcon('plus')}<span>New event type</span></a>` : ''}
+      ${quickCopy(profile, 'your booking page')}
+      ${create}
     </div>
-  </div>`
-    : ''
-
+  </div>` : ''
+  const contracts = signingOverview(d, thumb)
   const href = (change: Partial<OverviewState>, anchor: string) => overviewHref(overviewState(d), change, anchor)
   const showInsights = d.eventTypes.length > 0 || d.user.role === 'admin'
 
@@ -491,18 +498,48 @@ export function dashboardHome(d: DashboardHomeData): string {
     shellTop(d, 'Dashboard', 'events', { overview: true }) +
     (d.notice ? notice(d.notice) : '') + art +
     `<div class="db-hello">
-    <h1>${firstName ? `Hello, ${escapeHtml(firstName)}.` : 'Welcome.'}</h1>
+    ${published ? '' : create}<h1>${firstName ? `Hello, ${escapeHtml(firstName)}.` : 'Welcome.'}</h1>
     <p>${escapeHtml(date)}<span class="db-zone" title="Times in ${escapeHtml(d.user.tz)}">${appIcon('globe', 15)}${escapeHtml(d.user.tz)} (${escapeHtml(offsetLabel(now, d.user.tz))})</span></p>
   </div>
+  <link rel="stylesheet" href="/daybound/contracts.css">
   ${share}
+  ${contracts.attention}
   ${setupChecklist(d, thumb)}
   <div class="db-split">
     ${agenda(d, href, published, thumb)}
-    ${showInsights ? insightsSection({ ...d.insights, isAdmin: d.user.role === 'admin', href: (change) => href(change, 'insights') }) : ''}
+    ${contracts.panel}
   </div>
-  ${events}` +
+  ${events}
+  ${showInsights ? insightsSection({ ...d.insights, isAdmin: d.user.role === 'admin', href: (change) => href(change, 'insights') }) : ''}` +
     shellBottom(d.brandName)
   )
+}
+
+function signingOverview(d: DashboardHomeData, thumb: EventThumb) {
+  const { items, failures } = d.signing ?? { items: [], failures: [] }
+  const attention = failures.map(b => `<a href="/dashboard/bookings/${encodeURIComponent(b.id)}#contract">
+    ${appIcon('contracts', 20)}<span>Contract for ${escapeHtml(b.guest)} wasn’t sent</span><strong>Review</strong>${appIcon('next', 16)}</a>`)
+  const rows = items.map(item => {
+    const { names, detail, action, link, pill } = contractProgress(item, d.user)
+    const c = item.contract
+    if (action) attention.push(`<a href="${link}">${appIcon('contracts', 20)}<span>${escapeHtml(c.title)}</span>${pill}${appIcon('next', 16)}</a>`)
+    const subtitle = [names || 'No recipients yet', detail || (c.bookingId ? 'From booking' : '')].filter(Boolean).join(' · ')
+    return `<li><a href="/dashboard/contracts/${c.id}"><span class="db-doc-icon">${appIcon('contracts', 20)}</span>
+      <span class="db-appointment"><strong>${escapeHtml(c.title)}</strong><span>${escapeHtml(subtitle)}</span></span>${pill}</a></li>`
+  }).join('')
+  const empty = `<div class="db-clear">
+    <div class="db-paper" aria-hidden="true"><div class="db-sample">${thumbBackdrop(thumb.backdrop)}</div>
+      <div class="db-doc-sheet">${appIcon('contracts',36)}</div><span>${appIcon('tick',20)}</span></div>
+    <div><strong>Get your first signature.</strong><p><a href="/dashboard/contracts?new=1">Send a PDF</a> or <a href="/dashboard/contracts?tab=templates">create a template</a> for bookings.</p></div>
+    </div>`
+  return {
+    attention: attention.length ? `<section class="db-attention"><h2>Needs your attention</h2>${attention.join('')}</section>` : '',
+    panel: `<section class="db-contracts" aria-labelledby="contracts-h">
+      <div class="db-head">${featurePrint('contracts', 'head')}<h2 id="contracts-h">Contracts</h2>
+      <a href="/dashboard/contracts">View all ${appIcon('next', 14)}</a></div>
+      ${rows ? `<ul>${rows}</ul>` : empty}
+    </section>`,
+  }
 }
 
 /**
@@ -811,8 +848,7 @@ function agenda(
       </nav>`
     : ''
   return `<section class="db-agenda" id="bookings" data-swap aria-labelledby="bookings-h">
-      <h2 class="pu-sr" id="bookings-h">Bookings</h2>
-      <div class="db-head">${featurePrint('bookings', 'head')}<nav class="db-views" aria-label="Bookings">${tabs}</nav></div>
+      <div class="db-head">${featurePrint('bookings', 'head')}<h2 id="bookings-h">Bookings</h2><nav class="db-views" aria-label="Bookings">${tabs}</nav></div>
       ${list}
       ${pages}
     </section>`
@@ -842,6 +878,7 @@ function agendaRow(row: BookingListRow, when: BookingTime, end: BookingTime): st
       <span class="db-appointment">
         <strong>${escapeHtml(b.guestName)}</strong>
         <span>${escapeHtml(row.eventTitle)}${coHosts}</span>
+        ${row.contractLabel ? `<span class="db-booking-doc">${appIcon('contracts',14)}Contract · ${escapeHtml(row.contractLabel)}</span>` : ''}
         <span class="pu-sr">${escapeHtml(b.guestEmail)}</span>
       </span>${appIcon('next', 16)}
     </a>
@@ -876,10 +913,30 @@ function locationLabel(et: EventType): string {
 // Event type form
 // ---------------------------------------------------------------------------
 
+/** A template is only a suggestion here. The event editor saves the rule. */
+export function attachTemplatePage(d: DashboardChrome & {
+  template: { id: string; title: string; problem: string | null }
+  events: { event: EventType; team?: string }[]
+}): string {
+  const { id, title, problem } = d.template
+  const target = (event: string) => `/dashboard/event-types/${encodeURIComponent(event)}?template=${encodeURIComponent(id)}#contract`
+  return shellTop(d, 'Choose an event type', 'contracts', { detail: true }) +
+    `<link rel="stylesheet" href="/daybound/event-editor.css">
+<section class="ev-editor ev-attach">
+  <a class="ev-back" href="/dashboard/contracts?tab=templates">${appIcon('next', 15)} Templates</a>
+  <h1>Choose an event type</h1>
+  <p class="pu-muted">Send <strong>${escapeHtml(title)}</strong> to guests. Review when it goes out before you save the event type.</p>
+  ${problem ? `<p class="pu-callout">${escapeHtml(problem)} <a href="/dashboard/contracts/${encodeURIComponent(id)}">Open template</a></p>` :
+    `<a class="ev-row" href="${target('new')}">${appIcon('plus', 20)} New event type ${appIcon('next', 17)}</a>
+    ${d.events.map(({ event, team }) => `<a class="ev-row" href="${target(event.id)}">${appIcon('bookings', 20)}
+      <span>${escapeHtml(event.title)}<small>${team ? escapeHtml(team) + ' · ' : ''}${event.durationMinutes} min · /${escapeHtml(event.slug)}</small></span>${appIcon('next', 17)}</a>`).join('')}`}
+</section>` + shellBottom(d.brandName)
+}
+
 export interface EventTypeFormData extends DashboardChrome {
   /** Absent for a create. On a failed create the route passes the draft back. */
   eventType?: EventType
-  /** The contract its guests get, for an event type that exists. */
+  /** The saved rule or the contract chosen for an unsaved draft. */
   contract?: EventContractData
   /**
    * Teams the host belongs to — the owner choices beside "Me (personal)".
@@ -1085,7 +1142,7 @@ export function eventTypeForm(d: EventTypeFormData): string {
   ${d.saved ? snack('Changes saved') : ''}
   ${errorNotice}
 
-  <form method="post" action="${escapeHtml(action)}" class="pu-et-form" id="event-editor">
+  <form method="post" action="${escapeHtml(action)}" class="pu-et-form" id="event-editor" data-user="${escapeHtml(d.user.id)}">
     ${csrfField(d.csrf)}
     <div class="ev-fields">
       <fieldset class="ev-basics">
@@ -1133,6 +1190,7 @@ export function eventTypeForm(d: EventTypeFormData): string {
       </div>
 
       <div class="ev-options">
+        ${d.contract ? eventContractRow(d.contract) : ''}
         ${whoHosts ? `<details class="ev-row" data-hosts${openHosts}>
           <summary>${appIcon('teams', 20)}<span>Hosts &amp; availability<small data-host-summary></small></span>${appIcon('next', 17)}</summary>
           <fieldset>
@@ -1202,7 +1260,6 @@ export function eventTypeForm(d: EventTypeFormData): string {
     </aside>
   </form>
   ${editing ? `<div class="ev-management">
-    ${d.contract ? eventContractRow(d.contract, action, d.csrf) : ''}
     <details class="ev-row"${openOnError('logo')}>
       <summary>${appIcon('brush', 20)}<span>Event logo<small>Customise this event&rsquo;s booking page</small></span>${appIcon('next', 17)}</summary>
       ${logoPanel({ csrf: d.csrf, action: action + '/logo', key: et!.logoKey ?? null, shape: et!.logoShape ?? null, name: et!.title, errorKey: 'logo', errors, hint: 'Save other changes before updating your logo. Square works best.' })}
@@ -1223,7 +1280,7 @@ ${saveBar({
   cancel: editing ? action : '/dashboard',
   save: editing ? 'Save changes' : 'Create event type',
   // Nothing is saved yet: a new event type, or a draft sent back to fix or to finish the hosts.
-  shown: !editing || errorCount > 0 || hostsDraft,
+  shown: !editing || errorCount > 0 || hostsDraft || !!d.contract?.dirty,
 })}` +
     shellBottom(d.brandName)
   )
@@ -3533,6 +3590,7 @@ export function manageLinkErrorPage(brandName: string, message: string): string 
 
 export interface BookingListRow {
   booking: Booking
+  contractLabel?: string
   /** Resolved by the route; a deleted event type leaves "Meeting". */
   eventTitle: string
   /** The other attending hosts, named — empty for a personal booking. */

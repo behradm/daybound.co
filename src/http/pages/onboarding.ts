@@ -239,10 +239,19 @@ export function welcomePage(d: WelcomePageData): string {
           <p>Find more backgrounds and add your own in Personalise.</p>
           <a class="ob-see" href="#welcome-preview">${appIcon('views', 16)} Preview your page</a>
         </div>`, false)}
-    ${checklistStep(3, 'Connect your calendar', `
+    ${checklistStep(3, `Send a contract ${optional}`, `
+        <p class="ob-note">You can send a contract automatically when someone books or after you meet.</p>
+        <ol class="ob-contract" aria-label="Example signing flow">
+          <li>${appIcon('booked')}<span>A guest books <b data-example-meeting>${escapeHtml(v('meeting_title', d.meeting.title))}</b></span></li>
+          <li>${appIcon('message')}<span>They get your NDA by email</span></li>
+          <li>${appIcon('contracts')}<span>They sign in their browser</span></li>
+          <li>${appIcon('addPhoto')}<span>You can ask for a file, like a project brief</span></li>
+        </ol>
+        <p class="ob-note">This is a preview. Nothing will be sent. Create a template, place the guest’s signature field, then choose it under <b>Send contract</b> in your event type.</p>`, false)}
+    ${checklistStep(4, 'Connect your calendar', `
         <div class="ob-cals">${calendarButtons}</div>
         ${noCalendars ? '<p class="ob-note">Calendar connections aren’t set up on this server yet. You can connect one later in Calendars.</p>' : ''}`, false)}
-    ${checklistStep(4, 'Share your booking page', `
+    ${checklistStep(5, 'Share your booking page', `
         <fieldset class="ob-hows">
           <legend class="pu-sr">How guests reach your booking page</legend>
           ${WELCOME_PLACEMENTS.map(
@@ -593,6 +602,7 @@ export interface WelcomeDonePageData {
   brandName: string
   user: User
   how: WelcomePlacement
+  meetingId?: string
   link: string
   /** The code for the host's website; null for a plain link. */
   code: string | null
@@ -633,6 +643,7 @@ export function welcomeDonePage(d: WelcomeDonePageData): string {
         <a class="primary" href="/dashboard">Go to dashboard</a>
         <a class="ob-secondary" href="/dashboard/personalise#look">Continue personalising</a>
       </div>
+      <a class="ob-contract-link" href="/dashboard/event-types/${encodeURIComponent(d.meetingId || 'new')}#contract">${appIcon('contracts', 17)} Set up contract signing ${appIcon('next', 14)}</a>
     </section>
   </main>
   </div>
