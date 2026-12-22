@@ -262,6 +262,8 @@ export function avatarPicks(group, csrf, picked, failed) {
   group.hidden = false
   for (const button of buttons) {
     button.addEventListener('click', async () => {
+      // One at a time: ob-busy stops the pointer, this stops the keyboard.
+      if (group.classList.contains('ob-busy')) return
       const id = button.dataset.av
       const was = buttons.find((other) => other.getAttribute('aria-pressed') === 'true') || null
       press(button)
