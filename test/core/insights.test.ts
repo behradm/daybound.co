@@ -141,6 +141,9 @@ describe('the Analytics Engine adapter', () => {
     expect(calls[0]!.body).toContain("index1 IN ('et_1','et_o\\'neil')")
     expect(calls[0]!.body).toContain(`toDateTime(${Math.floor(Date.UTC(2026, 8, 27) / 1000)})`)
     expect(calls[0]!.body).toContain('FROM punctual_insights')
+    // Analytics Engine has no concat(): the API answers 422 and the sources stay empty.
+    expect(calls[1]!.body).toContain("format('utm:{}', blob6)")
+    expect(calls[1]!.body).not.toMatch(/concat\(/i)
     expect(views).toEqual({
       daily: [
         { eventTypeId: 'et_1', day: '2026-10-01', kind: 'page_view', count: 40 },
