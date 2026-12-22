@@ -2520,13 +2520,14 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const user = c.get('user')
     const connections = await c.get('repos').connections.listForUser(user.id)
 
-    const views: ConnectionView[] = []
-    const lists: Array<Array<{ id: string; name: string }> | null> = []
-    for (const connection of connections) {
-      const { calendars, problem, failed } = await listCalendarsSafely(connection)
-      views.push({ connection, calendars, ...(problem ? { problem } : {}) })
-      lists.push(failed ? null : calendars)
-    }
+    // Asked at the same time: one after another, every account adds its own wait to the page.
+    const results = await Promise.all(connections.map((connection) => listCalendarsSafely(connection)))
+    const views: ConnectionView[] = results.map(({ calendars, problem }, i) => ({
+      connection: connections[i]!,
+      calendars,
+      ...(problem ? { problem } : {}),
+    }))
+    const lists = results.map(({ calendars, failed }) => (failed ? null : calendars))
     // pt14: the lists are in hand, so the stored holiday country is refreshed.
     await detectHolidayCountry(ports, c.get('repos'), user.id, lists)
     const holidaySection = await holidaySectionFor(ports, c.get('repos'), user, c.get('csrf'), c.req.query('holidays') === 'saved')

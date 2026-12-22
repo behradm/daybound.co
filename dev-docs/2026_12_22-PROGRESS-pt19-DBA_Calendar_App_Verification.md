@@ -11,8 +11,8 @@ progress:
   start_heading: "## Progress"
   updated_by: Claude
   summary: >
-    Privacy page corrected. Next: Behrad proves the domain in Search Console,
-    then Google branding, video and submission. Microsoft follows.
+    Google: domain, branding, video and permission text done, submitted by
+    Behrad 22.12.2026, waiting for Google. Microsoft: work account comes first.
 executive_summary: >
   Get Google and Microsoft to verify Daybound, so people connecting a calendar
   see no "unverified app" warning and the 100-user Google cap goes away.
@@ -85,6 +85,15 @@ Requirements from Microsoft's documentation: a verified Microsoft AI Cloud Partn
 - 22.12.2026, Behrad: do both, Google first.
 
 ## Progress
+
+### 2026-12-22 — Claude (Google submitted, Microsoft started)
+
+- **State:** submitted, as reported by Behrad; Google's answer is pending
+- **Changed:** domain verified, app published, branding verified. All 3 permissions added under Data access; only calendar.events is sensitive and needs approval. Demo video: https://youtu.be/AcujqlFYqrM (Unlisted). It shows creating and rescheduling an event, not cancelling.
+- **Microsoft:** the app was registered with a personal Microsoft account, which publisher verification does not accept. Behrad creates a work account (Global Administrator) in the same directory. Try the existing registration first; register again only if Microsoft refuses it.
+- **Owner:** Behrad
+- **Blocker:** none
+- **Next:** work account, then partner program enrolment, then publisher domain and Partner ID.
 
 ### 2026-12-22 — Claude
 

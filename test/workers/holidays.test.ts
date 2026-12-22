@@ -227,6 +227,27 @@ describe('the Calendars page', () => {
     }
   })
 
+  it('asks every connected account for its calendars at the same time (pt20)', async () => {
+    await db.prepare("INSERT INTO calendar_connections (id,user_id,provider,provider_account_email,encrypted_tokens,calendar_ids_read_json,calendar_id_write,sync_status,created_at) VALUES ('conn_second',?,'google','second@holiday.test','x','[\"primary\"]','primary','ok',?)").bind(HOST, NOW).run()
+    const original = provider.listCalendars
+    let waiting = 0
+    let mostAtOnce = 0
+    provider.listCalendars = async () => {
+      mostAtOnce = Math.max(mostAtOnce, ++waiting)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      waiting--
+      return calendarList
+    }
+    try {
+      const html = await (await get('/dashboard/connections')).text()
+      expect(mostAtOnce).toBe(2)
+      expect(html.indexOf('second@holiday.test')).toBeGreaterThan(-1)
+    } finally {
+      provider.listCalendars = original
+      await db.prepare("DELETE FROM calendar_connections WHERE id = 'conn_second'").run()
+    }
+  })
+
   it('without a holiday calendar, falls back to the working-hours time zone', async () => {
     calendarList = [{ id: 'host@holiday.test', name: 'host@holiday.test', primary: true }]
     const html = await (await get('/dashboard/connections')).text()

@@ -1,14 +1,6 @@
-/* Every app page's content fades in as it loads, in every browser. Where the browser can also cross
-   from one page to the next, the old content fades out first while the top bar and the dock hold still;
-   it does that only when both pages carry these rules, so every app head links this file. A region
-   updated in place fades in the same way. */
+/* Every app page's content fades in as it loads, and so does a region updated in place.
+   No cross-page view transition (@view-transition): Chrome could leave the content area blank after one (pt20). */
 @media (prefers-reduced-motion: no-preference) {
-  @view-transition { navigation: auto }
-  .pu-dash-header { view-transition-name: bar }
-  .db-dock { view-transition-name: dock }
-  ::view-transition-old(root) { animation: db-fade-out .16s ease-in both }
-  ::view-transition-new(root) { animation: db-fade-in .3s ease-out .1s both }
   main, [data-swapped] { animation: db-fade-in .35s ease-out both }
 }
-@keyframes db-fade-out { to { opacity: 0 } }
 @keyframes db-fade-in { from { opacity: 0 } }
