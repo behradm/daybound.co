@@ -17,7 +17,7 @@ still change interfaces.
   corners and logo, applied as a ready-made look recoloured in the brand
   colour. Every part of the preview can be edited by clicking it. "Skip
   for now" leaves it for later. Migrations 0029 and 0030.
-- **Personalise.** A button in the dashboard's top bar opens the same
+- **Personalise.** The last item of the dashboard's dock opens the same
   preview with every part of the booking page in a list beside it, one
   open at a time. Leaving with unsaved changes asks whether to save them.
 - **Corners.** Booking pages can have sharp, soft or round corners, set in
@@ -78,13 +78,20 @@ still change interfaces.
 
 ### Changed
 
-- **Dashboard navigation.** A top bar (Overview, Availability, Polls)
-  replaces the side menu; Calendars, Teams, API keys, Settings and Admin
-  sit under the profile menu. Bookings and Insights are no longer pages of
-  their own: the overview has Upcoming / Past / Cancelled tabs with paging,
-  and Insights below them. `/dashboard/bookings` and `/dashboard/insights`
-  redirect there. Form fields across the dashboard now use the onboarding
-  style, with the label inside the field.
+- **Dashboard navigation.** A dock along the bottom (Overview,
+  Availability, Polls, Personalise) replaces the side menu; Calendars,
+  Teams, API keys, Settings and Admin sit under the profile menu. Bookings
+  and Insights are no longer pages of their own: the overview has
+  Upcoming / Past / Cancelled tabs, grouped by day with paging, and
+  Insights beside them, where an "All events" menu shows one event type's
+  numbers. `/dashboard/bookings` and `/dashboard/insights` redirect there.
+  Form fields across the dashboard now use the onboarding style, with the
+  label inside the field.
+- **One look across the dashboard.** Every page, editors included, has the
+  overview's width, title and filled cards. Pages fade in, and tabs,
+  filters and schedule actions update without reloading the page. The
+  event type and schedule editors save from a bar that rises along the
+  bottom once something has changed, and confirm the save in place.
 - **No email to an address that cannot sign in.** With sign-ups closed
   or an allowlist, the sign-in form used to email any address it was
   given — a link that dead-ended on "sign-ups are closed" — which made a

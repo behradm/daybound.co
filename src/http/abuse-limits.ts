@@ -62,6 +62,14 @@ export const MCP_SETTINGS_USER_LIMIT: AbuseLimit = { limit: 120, windowSeconds: 
  */
 export const BRAND_IMPORT_USER_LIMIT: AbuseLimit = { limit: 12, windowSeconds: 3600 }
 
+/**
+ * Onboarding and Personalise: photos and logos stored per user. Each is
+ * stored as it is chosen, before a save points the account at it, so one
+ * nobody keeps stays in storage. A host trying a few pictures is fine; a
+ * script filling the bucket is stopped at 30 an hour.
+ */
+export const IMAGE_UPLOAD_USER_LIMIT: AbuseLimit = { limit: 30, windowSeconds: 3600 }
+
 /** Webhooks one user may register. */
 export const MAX_WEBHOOKS_PER_USER = 10
 

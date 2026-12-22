@@ -102,6 +102,21 @@ const str = (form: FormData, name: string): string | null => {
 export const VIDEO_TOO_LARGE_PAGE = 'That video is larger than 20 MB. Shorten it or export it smaller, then try again.'
 
 /**
+ * Delete an image's objects once nothing points at it — one upload can also
+ * be a photo, a logo or a background somewhere else. Best effort: a failure
+ * leaves an orphan, never a broken page.
+ */
+export async function dropImageIfUnused(ports: EnginePorts, repos: Repositories, key: string | null | undefined): Promise<void> {
+  if (!key) return
+  try {
+    if (await repos.account.imageInUse(key)) return
+    for (const k of blobKeysFor(key)) await ports.blobStorage.delete(k)
+  } catch (err) {
+    console.error(`[punctual] look: removing image ${key} failed`, err)
+  }
+}
+
+/**
  * A request body read to the end, or null as soon as it passes `cap` bytes
  * — the rest is then never read. For an upload that did not declare its
  * size, where Content-Length cannot be checked first.
@@ -211,17 +226,6 @@ export function mountLookRoutes(app: App, deps: LookRouteDeps): void {
     }
   }
 
-  /** The same for a logo's image objects — one upload can also be a photo, a logo or a background somewhere else. */
-  async function dropImageIfUnused(repos: Repositories, key: string | null | undefined): Promise<void> {
-    if (!key) return
-    try {
-      if (await repos.account.imageInUse(key)) return
-      for (const k of blobKeysFor(key)) await ports.blobStorage.delete(k)
-    } catch (err) {
-      console.error(`[punctual] look: removing image ${key} failed`, err)
-    }
-  }
-
   const owners: Array<{ base: string; resolve(c: Ctx): Promise<LookOwner | null> }> = [
     { base: '/dashboard/settings/look', resolve: userOwner },
     { base: '/dashboard/teams/:id/look', resolve: teamOwner },
@@ -307,7 +311,7 @@ export function mountLookRoutes(app: App, deps: LookRouteDeps): void {
       const previous = owner.fields.bookingLogoKey
       await owner.update({ bookingLogoKey: stored.key })
       await advanceBookmark(c)
-      if (previous && previous !== stored.key) await dropImageIfUnused(c.get('repos'), previous)
+      if (previous && previous !== stored.key) await dropImageIfUnused(ports, c.get('repos'), previous)
       return owner.page({ bookingLogoKey: stored.key }, { notice: `${owner.label}Logo updated.` })
     })
 
@@ -319,7 +323,7 @@ export function mountLookRoutes(app: App, deps: LookRouteDeps): void {
       const previous = owner.fields.bookingLogoKey
       await owner.update({ bookingLogoKey: null })
       await advanceBookmark(c)
-      await dropImageIfUnused(c.get('repos'), previous)
+      await dropImageIfUnused(ports, c.get('repos'), previous)
       return owner.page({ bookingLogoKey: null }, { notice: `${owner.label}Logo removed.` })
     })
 

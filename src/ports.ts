@@ -400,7 +400,7 @@ export interface EventTypeRepository {
   bookingPageContext(
     ownerSlug: string,
     eventSlug: string,
-  ): Promise<{ host: User; eventType: EventType; team: Team | null } | null>
+  ): Promise<{ host: User; eventType: EventType; team: Team | null; hasOtherMeetings: boolean } | null>
   listForUser(userId: string): Promise<EventType[]>
   listForTeam(teamId: string): Promise<EventType[]>
   /**
@@ -411,6 +411,8 @@ export interface EventTypeRepository {
   listActiveWithOwners(): Promise<Array<{ eventType: EventType; owner: HomeOwner }>>
   create(et: Omit<EventType, 'createdAt'>): Promise<EventType>
   update(id: string, patch: Partial<EventType>): Promise<void>
+  /** Personalise: write all edits together. Refuse the set if any ID is no longer the user's. */
+  updateMeetingText(userId: string, edits: readonly { id: string; title?: string; description?: string }[]): Promise<boolean>
   /**
    * Refuses (returns `false`, no throw) while any upcoming confirmed booking
    * still references this event type.

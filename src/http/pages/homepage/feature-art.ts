@@ -1,4 +1,4 @@
-/** Seven small prints share the same palette as the booking page artwork. */
+/** Eight small prints share the same palette as the booking page artwork. */
 const prints = {
   page: ['#ffcc11', '#ff526e', '#e400ad', 'M4 27Q4 6 25 6H96V31H4ZM4 37H96V62H4ZM4 68H96Q96 94 74 94H4Z'],
   availability: ['#08ddea', '#3374ff', '#4121d9', 'M50 2A48 48 0 1 0 98 50H50ZM56 1V44H99Q95 6 56 1Z'],
@@ -9,6 +9,7 @@ const prints = {
     const r = i % 2 ? 22 : 50
     return `${i ? 'L' : 'M'}${(50 + Math.sin(i * Math.PI / 16) * r).toFixed(2)} ${(50 + Math.cos(i * Math.PI / 16) * r).toFixed(2)}`
   }).join('') + 'Z'],
+  contracts: ['#adf347', '#00d89a', '#008999', 'M10 2H56V42H92V56H10ZM63 2 92 35H63ZM10 63H92V73H10ZM10 80H58V98H10Z'],
   account: ['#00dee8', '#376bff', '#ab22fb', 'M2 96V51a48 48 0 0 1 96 0v45H73V51a23 23 0 0 0-46 0v45ZM34 96V51a16 16 0 0 1 32 0v45Z'],
 } as const
 

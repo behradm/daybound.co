@@ -36,7 +36,8 @@ body:has(.db-savebar.is-shown) .pu-dash-foot { padding-bottom: 96px }
   position: fixed; z-index: 16; inset: auto 0 clamp(14px, 2vw, 24px); gap: 10px; padding: 12px 20px 12px 16px;
   font-size: .875rem; font-weight: 510; pointer-events: none; animation: db-snack 4s cubic-bezier(.2,.8,.2,1) both
 }
-.db-snack svg { flex: none; color: #8fe3b4 }
+:root { --snack-tick: #8fe3b4 }
+.db-snack svg { flex: none; color: var(--snack-tick) }
 :root[data-theme=dark] .db-snack svg { color: #17845a }
 body:has(.db-savebar.is-shown) .db-snack { display: none }
 @keyframes db-snack {
@@ -44,7 +45,8 @@ body:has(.db-savebar.is-shown) .db-snack { display: none }
   8%, 88% { opacity: 1; transform: none }
   to { opacity: 0; visibility: hidden }
 }
+/* save-bar.js takes a still snack away. */
 @media (prefers-reduced-motion: reduce) {
   .db-savebar, .db-savebar > div { transition: none }
-  @keyframes db-snack { from, 88% { opacity: 1 } to { opacity: 0; visibility: hidden } }
+  .db-snack { animation: none }
 }

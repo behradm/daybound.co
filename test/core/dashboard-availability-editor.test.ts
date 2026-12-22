@@ -267,7 +267,15 @@ describe('scheduleForm weekly editor', () => {
     expect(html).not.toContain('A date on its own is a day off.')
     expect(html).not.toContain('read in this zone')
     expect(html).toContain('placeholder="2026-12-24&#10;2026-12-31 10:00-14:00"')
-    expect(html).toContain('placeholder="Start typing a city, e.g. Europe/Kyiv"')
+  })
+
+  it('offers every timezone in one dropdown, with the saved one chosen', () => {
+    const html = scheduleForm({ ...chrome, schedule: { ...schedule, timezone: 'Europe/London' } })
+    const zones = html.match(/<select id="timezone"[^>]*>(.*?)<\/select>/s)![1]!
+    expect(zones).toContain('<option value="Europe/London" selected>')
+    expect(zones).toContain('<option value="Europe/Berlin">')
+    expect(zones.match(/ selected>/g)).toHaveLength(1)
+    expect(html).not.toContain('<datalist')
   })
 
   it('lays the week out from Monday, each day with a timeline on one shared axis', () => {
@@ -336,9 +344,9 @@ describe('schedulesPage', () => {
     const lone = schedulesPage({ ...chrome, schedules: [schedule] })
     expect(lone).toMatch(/title="Your only schedule is the default">\s*<input class="pu-switch-input" type="checkbox" checked disabled>/)
     const two = schedulesPage({ ...chrome, schedules: [schedule, evenings] })
-    expect(two).toMatch(/action="\/dashboard\/availability\/sch_2\/set-default">[^]*?<input class="pu-switch-input" type="checkbox" onchange="this.form.submit\(\)">.*Make default<\/label>/)
+    expect(two).toMatch(/action="\/dashboard\/availability\/sch_2\/set-default">[^]*?<input class="pu-switch-input" type="checkbox" data-autosubmit>.*Make default<\/label>/)
     expect(lone).toMatch(/checked disabled>.*Default<\/label>/)
     expect(two).not.toContain('pu-badge">Default')
-    expect(two).toMatch(/action="\/dashboard\/availability\/sch_2\/delete">[^]*?type="submit"><svg[^>]*>[^]*?<\/svg>Delete<\/button>/)
+    expect(two).toMatch(/action="\/dashboard\/availability\/sch_2\/delete">[^]*?type="submit" title="Delete" aria-label="Delete [^"]+"><svg[^>]*>[^]*?<\/svg><\/button>/)
   })
 })

@@ -3,7 +3,7 @@ import { backgroundImageUrl, parseHexColor, type BookingLook } from './booking-l
 import { lookMedia } from './look-media.js'
 import type { LookPreset } from './look-presets.js'
 
-export type ThumbBackdrop =
+type ThumbBackdrop =
   | { kind: 'image'; url: string }
   | { kind: 'colour'; colour: string }
   | { kind: 'art'; preset: LookPreset }

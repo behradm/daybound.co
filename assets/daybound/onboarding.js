@@ -1,11 +1,24 @@
-// Onboarding (pages/onboarding.ts): one question group at a time, a photo
-// stored as soon as it is dropped or chosen, the brand read from the
-// website, and a preview of the booking page — on a computer, a phone or the
-// host's own site — that follows every field and edits in place: hovering
-// over a part of it offers to change that part. The last page copies the
-// link and the code. Without this script the form still works as one long
-// page.
-import { STANDARD_ACCENT, chooseImage, colourControls, drawBackdrops, editorPopover, lookPreview, storeImage, tintForBackdrop } from './look-preview.js'
+// Onboarding (pages/onboarding.ts): a checklist with one step open at a
+// time, in any order; a photo stored as soon as it is dropped or chosen;
+// the brand read from the website, or a ready-made look; and a preview of
+// the booking page — on a computer, a phone or the host's own site — that
+// zooms to what the open step changes, follows every field and edits in
+// place: hovering over a part of it offers to change that part. The last
+// page copies the link and the code. Without this script the form still
+// works as one long page.
+import {
+  bindControls,
+  chooseImage,
+  choices,
+  colourEditor,
+  drawBackdrops,
+  editorButtons,
+  editorPopover,
+  lookPreview,
+  storeImage,
+  tintForBackdrop,
+} from './look-preview.js'
+import './swatches.js'
 
 ;(() => {
   const frame = document.querySelector('.ob-frame')
@@ -57,32 +70,53 @@ import { STANDARD_ACCENT, chooseImage, colourControls, drawBackdrops, editorPopo
     return
   }
 
-  // ---- steps ----
+  // ---- the checklist: one step open at a time, in any order ----
   form.noValidate = true
   const csrf = field('csrf').value
-  // No dead step when this installation cannot connect a calendar.
-  form.querySelector('.ob-step[data-unavailable]')?.remove()
   const steps = all('.ob-step', form)
-  const bars = all('.ob-progress i', form)
-  for (const extra of bars.splice(steps.length)) extra.remove()
+  const titles = steps.map((step) => step.querySelector('.ob-row button'))
   const url = field('company_url')
   const company = field('company')
+  const continueButton = form.querySelector('[data-next]')
+  const finishButton = form.querySelector('[data-finish]')
   const PLACE = steps.length - 1
-  let current = 0
+  // What the preview zooms to for each step: the profile, the card, the calendar; the last shows the website.
+  const FOCUS = ['.db-person', '.pu-wrap', '.pu-grid', null]
+  let current = -1
+  // Steps opened and left, which count as done once what they ask is there.
+  const seen = new Set()
 
-  function show(index, focus = true) {
+  /** Open a step; `target`, if given, gets focus — else it stays where it is, as on the step's title. */
+  function show(index, target = null) {
     const from = current
+    if (from >= 0 && from !== index) seen.add(from)
     current = index
-    steps.forEach((step, n) => step.classList.toggle('on', n === index))
-    bars.forEach((bar, n) => bar.classList.toggle('on', n <= index))
+    steps.forEach((step, n) => {
+      step.classList.toggle('on', n === index)
+      titles[n].setAttribute('aria-expanded', String(n === index))
+    })
+    const calendars = steps[index].querySelector('.ob-cals')
+    continueButton.textContent = calendars && !calendars.querySelector('.is-on') ? 'Connect later' : 'Continue'
+    continueButton.hidden = index === PLACE
+    finishButton.hidden = index !== PLACE
+    markDone()
     // Only the sharing step needs the website preview.
     switcher.querySelector('[data-view=site]').hidden = index !== PLACE
     if (index === PLACE && from !== PLACE) view('site')
     else if (from === PLACE && index !== PLACE && frame.dataset.view === 'site') view('desktop')
-    if (!focus) return
-    window.scrollTo({ top: 0 })
-    const first = steps[index].querySelector('input:not([type=file]):not([type=radio]), textarea')
-    ;(first || steps[index].querySelector('h1')).focus({ preventScroll: true })
+    preview.focus(FOCUS[index])
+    if (target) target.focus()
+    else if (from >= 0) steps[index].scrollIntoView({ block: 'nearest' })
+  }
+  const firstField = (index) => steps[index].querySelector('input:not([type=file]):not([type=radio]), textarea')
+  function markDone() {
+    const done = [
+      seen.has(0) && field('name').value.trim() !== '',
+      Boolean(site || field('preset').value),
+      Boolean(form.querySelector('.ob-cal.is-on')),
+      seen.has(PLACE),
+    ]
+    steps.forEach((step, n) => step.classList.toggle('done', done[n]))
   }
   function valid(step, report = true) {
     for (const input of all('input:not([type=hidden]), textarea', step)) {
@@ -92,25 +126,22 @@ import { STANDARD_ACCENT, chooseImage, colourControls, drawBackdrops, editorPopo
     }
     return true
   }
-  for (const el of all('[data-next], [data-back]', form)) el.hidden = false
 
   async function next() {
     const from = current
     if (!valid(steps[from])) return
     if (steps[from].contains(url)) await readBrand()
-    // A second click while the brand was read, or Back, has moved on already.
-    if (current === from) show(from + 1)
+    // A second click while the brand was read, or another step's title, has moved on already.
+    if (current === from) show(from + 1, firstField(from + 1))
   }
-  form.addEventListener('click', (event) => {
-    if (event.target.closest('[data-next]')) next()
-    else if (event.target.closest('[data-back]')) show(current - 1)
-  })
+  titles.forEach((title, n) => title.addEventListener('click', () => show(n)))
+  continueButton.addEventListener('click', next)
   form.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' || !event.target.matches('input:not([type=file])')) return
     event.preventDefault()
     // A new website is read where it was typed; Enter again goes on.
     if (event.target === url && pending()) return readBrand()
-    if (steps[current].querySelector('[data-next]')) next()
+    if (current !== PLACE) next()
   })
   form.addEventListener('submit', (event) => {
     if (event.submitter && event.submitter.classList.contains('ob-skip')) return
@@ -145,6 +176,10 @@ import { STANDARD_ACCENT, chooseImage, colourControls, drawBackdrops, editorPopo
     return frame.dataset.site + '?' + params
   }
   const preview = lookPreview(frame, { draft, pick: edit })
+  // The field in focus points at the part of the preview it changes.
+  const MARKS = { avatar: 'photo', name: 'name', job_title: 'org', profile_description: 'bio' }
+  form.addEventListener('focusin', (event) => preview.mark(MARKS[event.target.name] || null))
+  form.addEventListener('focusout', () => preview.mark(null))
   const { refresh, view, note } = preview
   for (const name of ['name', 'job_title']) field(name).addEventListener('input', () => refresh(450))
   field('profile_description').addEventListener('input', () => refresh(600))
@@ -155,9 +190,12 @@ import { STANDARD_ACCENT, chooseImage, colourControls, drawBackdrops, editorPopo
   const count = form.querySelector('[data-count]')
   about.addEventListener('input', () => (count.textContent = about.value.length + ' / ' + about.maxLength))
   const avatar = form.querySelector('[data-avatar]')
+  const nameTitle = form.querySelector('[data-name-title]')
   field('name').addEventListener('input', () => {
-    const initial = avatar.querySelector('[data-initial]')
-    if (initial) initial.textContent = field('name').value.trim().charAt(0).toUpperCase()
+    const name = field('name').value.trim()
+    nameTitle.textContent = name || 'Your name'
+    for (const initial of all('[data-initial]', form)) initial.textContent = name.charAt(0).toUpperCase()
+    markDone()
   })
 
   // ---- images: dropped or chosen, stored straight away ----
@@ -211,8 +249,9 @@ import { STANDARD_ACCENT, chooseImage, colourControls, drawBackdrops, editorPopo
     upload(event.dataTransfer.files[0])
   })
 
-  // The taster and the preview use the same hidden preset. Importing a
-  // website later must keep a deliberately chosen photo or video.
+  // ---- the background: a ready-made look, a photo or video to try, or the website's ----
+  // The looks, the taster and the preview use the same hidden preset.
+  // Importing a website later must keep a deliberately chosen photo or video.
   const sampler = form.querySelector('.ob-sampler')
   const restore = sampler.querySelector('[data-restore]')
   const preset = field('preset')
@@ -225,24 +264,30 @@ import { STANDARD_ACCENT, chooseImage, colourControls, drawBackdrops, editorPopo
     }
     restore.hidden = !hasMedia()
   }
-  function chooseBackground(id) {
+  // In the brand's colour once there is one, else in the look's own.
+  const brandTint = () => {
+    if (!field('tint').value) field('tint').value = field('accent').value
+  }
+  function chooseBackground(id, tint) {
     preset.value = id
     if (!hasMedia()) {
       original = id
-      tintForBackdrop(field, id)
+      tint(id)
     }
     reflectBackground()
+    markDone()
     refresh(0)
   }
-  function wireBackground(root) {
+  function wireBackground(root, tint) {
     for (const button of all('[data-starter], [data-backdrop]', root)) {
-      button.addEventListener('click', () => chooseBackground(button.dataset.starter ?? button.dataset.backdrop))
+      button.addEventListener('click', () => chooseBackground(button.dataset.starter ?? button.dataset.backdrop, tint))
     }
     reflectBackground()
   }
   sampler.hidden = false
-  restore.addEventListener('click', () => chooseBackground(original))
-  wireBackground(sampler)
+  restore.addEventListener('click', () => chooseBackground(original, brandTint))
+  wireBackground(form.querySelector('[data-looks]'), brandTint)
+  wireBackground(sampler, brandTint)
 
   // ---- the brand, read from the website as it is typed ----
   const urlField = form.querySelector('[data-url-field]')
@@ -310,12 +355,20 @@ import { STANDARD_ACCENT, chooseImage, colourControls, drawBackdrops, editorPopo
     if (data.font) field('font').value = data.font
     if (data.corners) field('corners').value = data.corners
     drawBackdrops(field)
-    site = { page: data.siteBackground, headline: data.headline || '', domain: data.site }
+    site = { page: data.siteBackground, headline: data.headline || '', domain: data.site, url: value }
     try {
       sessionStorage.setItem(SITE_KEY, JSON.stringify(site))
     } catch {}
+    markDone()
     refresh(0)
     note('Matched to ' + (data.name || data.site) + '. Hover over anything in the preview to change it.')
+  }
+  // Kept from another address, or from another account signed in in this tab: not this form's brand.
+  if (site && site.url !== address()) {
+    site = null
+    try {
+      sessionStorage.removeItem(SITE_KEY)
+    } catch {}
   }
   let typing
   url.addEventListener('input', () => {
@@ -329,24 +382,22 @@ import { STANDARD_ACCENT, chooseImage, colourControls, drawBackdrops, editorPopo
   const pop = document.querySelector('.ob-pop')
   const editor = editorPopover(pop, wire)
   const close = editor.close
+  // Parts whose fields are in the first step are changed there, not in a box.
+  const FIRST_STEP = { name: 'name', org: 'job_title', bio: 'profile_description' }
   function edit(part, iframe, scale) {
     preview.hideNote()
-    if (part.kind === 'photo') return picker.click()
+    if (part.kind === 'photo') return current === 0 ? picker.click() : show(0)
+    if (FIRST_STEP[part.kind]) return show(0, field(FIRST_STEP[part.kind]))
     editor.edit(part, iframe, scale)
   }
+  editorButtons(frame, preview.open)
 
   function wire(kind) {
-    for (const control of all('[data-bind]', pop)) {
-      const target = field(control.dataset.bind)
-      control.value = target.value
-      control.addEventListener('input', () => {
-        target.value = control.value
-        if (target.type === 'hidden') {
-          if (target === company) filled = ''
-          refresh(control.tagName === 'SELECT' ? 0 : 450)
-        } else target.dispatchEvent(new Event('input', { bubbles: true }))
-      })
-    }
+    bindControls(pop, field, (target, delay) => {
+      if (target.type !== 'hidden') return target.dispatchEvent(new Event('input', { bubbles: true }))
+      if (target === company) filled = ''
+      refresh(delay)
+    })
     if (kind === 'logo') {
       pop.querySelector('[data-upload]').addEventListener('click', () =>
         chooseImage(async (file) => {
@@ -365,27 +416,20 @@ import { STANDARD_ACCENT, chooseImage, colourControls, drawBackdrops, editorPopo
         close()
       })
     }
-    if (kind === 'background') wireBackground(pop)
-    if (kind === 'colour') {
-      const picked = pop.querySelector('[data-colour]')
-      const hex = pop.querySelector('[data-colour-hex]')
-      picked.value = hex.value = field('accent').value || field('tint').value || STANDARD_ACCENT
-      colourControls(picked, hex, field, () => refresh(250))
-    }
+    if (kind === 'background') wireBackground(pop, (id) => tintForBackdrop(field, id))
+    if (kind === 'colour') colourEditor(pop, field, () => refresh(250))
     if (kind === 'type') {
-      for (const button of all('[data-corners]', pop)) {
-        button.setAttribute('aria-pressed', String(button.dataset.corners === field('corners').value))
-        button.addEventListener('click', () => {
-          field('corners').value = button.dataset.corners
-          for (const other of all('[data-corners]', pop)) other.setAttribute('aria-pressed', String(other === button))
-          refresh(0)
-        })
-      }
+      choices(pop, 'data-corners', field('corners').value, (corners) => {
+        field('corners').value = corners
+        refresh(0)
+      })
     }
   }
 
-  // Back from connecting a calendar: on at the calendar step.
+  // Back from connecting a calendar: on at the calendar step, the ones before it seen.
   const from = Number(new URLSearchParams(location.search).get('step'))
   const firstError = steps.findIndex((step) => step.querySelector('[aria-invalid=true], .ob-err:not([hidden])'))
-  show(firstError >= 0 ? firstError : from >= 1 && from <= steps.length ? from - 1 : 0, false)
+  const start = firstError >= 0 ? firstError : from >= 1 && from <= steps.length ? from - 1 : 0
+  for (let n = 0; n < start; n++) seen.add(n)
+  show(start)
 })()

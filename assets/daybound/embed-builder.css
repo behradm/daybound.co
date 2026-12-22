@@ -2,14 +2,10 @@
 .eb { container: embed-builder / inline-size; --eb-gap: clamp(26px, 3.2vw, 56px) }
 .eb [hidden] { display: none !important }
 .eb p { margin: 0 }
-.eb-back, .eb-head, .eb-actions, .eb .pu-btn, .eb-preview-head, .eb-sizes, .eb-caution {
+.eb-head, .eb-actions, .eb .pu-btn, .eb-preview-head, .eb-sizes, .eb-caution {
   display: flex; align-items: center;
 }
-.eb-back {
-  width: fit-content; max-width: 100%; gap: 5px; margin-bottom: 17px;
-  color: var(--pu-text-secondary); font-size: .875rem; text-decoration: none;
-}
-.eb-back svg { transform: rotate(180deg) }
+.eb-back { max-width: 100%; margin-bottom: 17px }
 .eb-back:hover, .eb-actions a:hover { color: var(--pu-text-primary); text-decoration: underline }
 .eb-head { flex-wrap: wrap; gap: 16px; justify-content: space-between }
 .eb h1 {
@@ -57,7 +53,7 @@
   transform: scale(.6); opacity: 0; transition: opacity .16s, transform .2s;
 }
 .eb-mini-frame > span svg { stroke-width: 2.4 }
-.eb-choice input:focus-visible + .eb-mini-frame { outline: 2px solid #8154f6; outline-offset: 3px }
+.eb-choice input:focus-visible + .eb-mini-frame { outline: 2px solid var(--focus-ring); outline-offset: 3px }
 .eb-choice:hover .eb-mini-frame { background: var(--hover) }
 .eb-choice:hover .eb-mini { transform: translateY(-2px) }
 .eb-choice input:checked + .eb-mini-frame { border-color: var(--pu-ink-950); box-shadow: inset 0 0 0 1px var(--pu-ink-950) }
@@ -113,13 +109,9 @@
   display: flex; align-items: center; border: 1px solid var(--pu-field-border); border-radius: 14px;
   padding-inline: 14px; gap: 8px; height: var(--db-field-h);
 }
-.eb .eb-colour input[type=color] {
-  appearance: none; width: 26px; height: 26px; border: 0; flex: none; padding: 0;
-  overflow: hidden; border-radius: 50%; cursor: pointer;
-}
-.eb-colour input::-webkit-color-swatch-wrapper { padding: 0 }
-.eb-colour input::-webkit-color-swatch { border: 1px solid #7773; border-radius: 50% }
-.eb-colour input::-moz-color-swatch { border: 1px solid #7773; border-radius: 50% }
+/* A colour takes the row: its ready-made colours need the width. */
+.eb-pair > div:has(> .pu-swatches) { flex-basis: 100% }
+.eb-colour + .pu-swatches { margin: 12px 0 8px; gap: 6px }
 .eb .eb-colour input[type=text] {
   border: none; padding: 0; height: 38px; font: 400 .75rem var(--pu-font-mono); text-transform: uppercase;
 }

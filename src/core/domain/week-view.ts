@@ -17,25 +17,21 @@ export interface Axis {
 const DAY_MINUTES = 24 * 60
 
 /** The hours the editor always offers to drag into, whether or not any are used yet. */
-export const EDITOR_HOURS: Axis = { startMinute: 6 * 60, endMinute: 22 * 60 }
-
-const EMPTY_WEEK_AXIS: Axis = { startMinute: 8 * 60, endMinute: 18 * 60 }
+const EDITOR_HOURS: Axis = { startMinute: 6 * 60, endMinute: 22 * 60 }
 
 /**
- * Whole hours from one before the earliest start to one after the latest end,
- * so no bar is flush with an edge, widened to cover `atLeast` when given.
+ * The editor's hours, widened when the week uses more: then whole hours from
+ * one before the earliest start to one after the latest end, so no bar is
+ * flush with an edge.
  */
-export function weekAxis(weekly: WeeklySchedule, atLeast?: Axis): Axis {
+export function weekAxis(weekly: WeeklySchedule): Axis {
   const windows = weekly.flat()
-  if (windows.length === 0) return atLeast ?? EMPTY_WEEK_AXIS
+  if (windows.length === 0) return EDITOR_HOURS
   const earliest = Math.min(...windows.map((w) => w.startMinute))
   const latest = Math.max(...windows.map((w) => w.endMinute))
-  const startMinute = Math.max(0, Math.floor(earliest / 60) * 60 - 60)
-  const endMinute = Math.min(DAY_MINUTES, Math.ceil(latest / 60) * 60 + 60)
-  if (!atLeast) return { startMinute, endMinute }
   return {
-    startMinute: Math.min(startMinute, atLeast.startMinute),
-    endMinute: Math.max(endMinute, atLeast.endMinute),
+    startMinute: Math.min(EDITOR_HOURS.startMinute, Math.max(0, Math.floor(earliest / 60) * 60 - 60)),
+    endMinute: Math.max(EDITOR_HOURS.endMinute, Math.min(DAY_MINUTES, Math.ceil(latest / 60) * 60 + 60)),
   }
 }
 
@@ -52,13 +48,14 @@ export function windowSpan(axis: Axis, w: DayWindow): { offset: number; size: nu
 }
 
 const TICK_HOURS = [1, 2, 3, 4, 6, 12]
+const MAX_LABELS = 9
 
-/** The whole hours to label, on the finest even step that keeps to `maxLabels`. */
-export function hourTicks(axis: Axis, maxLabels: number): number[] {
+/** The whole hours to label, on the finest even step that keeps to nine labels. */
+export function hourTicks(axis: Axis): number[] {
   const firstHour = Math.ceil(axis.startMinute / 60)
   const lastHour = Math.floor(axis.endMinute / 60)
   const step =
-    TICK_HOURS.find((s) => Math.floor(lastHour / s) - Math.ceil(firstHour / s) + 1 <= maxLabels) ?? 24
+    TICK_HOURS.find((s) => Math.floor(lastHour / s) - Math.ceil(firstHour / s) + 1 <= MAX_LABELS) ?? 24
   const ticks: number[] = []
   for (let hour = Math.ceil(firstHour / step) * step; hour <= lastHour; hour += step) ticks.push(hour * 60)
   return ticks

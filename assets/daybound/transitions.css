@@ -1,0 +1,6 @@
+/* Every app page's content fades in as it loads, and so does a region updated in place.
+   No cross-page view transition (@view-transition): Chrome could leave the content area blank after one (pt20). */
+@media (prefers-reduced-motion: no-preference) {
+  main, [data-swapped] { animation: db-fade-in .35s ease-out both }
+}
+@keyframes db-fade-in { from { opacity: 0 } }

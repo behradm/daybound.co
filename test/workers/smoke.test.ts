@@ -297,6 +297,11 @@ describe('a fresh page load shows today, not "pick a day"', () => {
       return result.text()
     }
     const html = await get('')
+    // The timezone form streams before the first day is known: it must ask for
+    // the first day again, or changing timezone jumps back to an empty today.
+    const form = (page: string) => page.match(/<form class="pu-tz-form"[\s\S]*?<select/)?.[0] ?? ''
+    expect(form(html)).toContain('name="first" value="1"')
+    expect(form(html)).not.toMatch(/name="(date|month)"/)
     // Near the end of the last day of the month the whole grid can be empty.
     const first = html.match(/<a class="pu-day"[^>]+>/)?.[0]
     if (first) {
@@ -307,6 +312,7 @@ describe('a fresh page load shows today, not "pick a day"', () => {
     expect(await get('&month=' + month)).toContain('Pick a day to see available times')
     const chosen = await get('&date=' + month + '-03')
     expect(chosen).toContain('name="date" value="' + month + '-03"')
+    expect(form(chosen)).not.toContain('name="first"')
     expect(chosen).toContain('aria-label="Wednesday">Wed')
   })
 

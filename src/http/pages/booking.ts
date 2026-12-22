@@ -156,7 +156,9 @@ ${chrome.description ? `<meta name="twitter:description" content="${escapeHtml(c
 ${look.preloads}<style>${pageCss()}</style>${lookCss ? `\n<style>${lookCss}</style>` : ''}${embedCss(chrome.embed ?? null) ? `\n<style>${embedCss(chrome.embed ?? null)}</style>` : ''}
 ${chrome.welcome ? businessCardStyle(chrome.look) + '<link rel="stylesheet" href="/daybound/booking.css">' : ''}
 ${chrome.dashboard ? `<script>try{if(localStorage.getItem('daybound.theme')==='dark')document.documentElement.dataset.theme='dark'}catch{}</script>
+<link rel="stylesheet" href="/daybound/fields.css">
 <link rel="stylesheet" href="/daybound/dashboard.css">
+<link rel="stylesheet" href="/daybound/transitions.css">
 <script type="module" src="/daybound/dashboard.js"></script>
 ${chrome.dashboard === 'settings' ? `<link rel="stylesheet" href="/daybound/settings.css">
 <script type="module" src="/daybound/settings.js"></script>` : ''}
@@ -222,6 +224,8 @@ export function slotsSkeleton(): string {
 export interface BookingPageData {
   /** Set only on the calendar step. Confirmation keeps its compact summary. */
   design?: BookingLook | null
+  /** Show a way back only when this owner offers another public meeting. */
+  hasOtherMeetings?: boolean
   host: User
   /**
    * The owning team, for a team-owned page. Its name (if it chose to show
@@ -251,6 +255,11 @@ export interface BookingPageData {
   /** Day → whether it has any bookable slot. */
   daysWithSlots: Map<string, boolean>
   selectedDate?: string
+  /**
+   * The day shown is the earliest bookable one, found only after this header
+   * has streamed. The timezone form then asks for that again, not for a date.
+   */
+  firstDay?: boolean
   slots?: Slot[]
   guestTimezone: string
   baseUrl: string
@@ -501,7 +510,9 @@ function pageHead(d: BookingPageData): string {
 export function eventHeader(d: BookingPageData): string {
   const durationLabel = `${d.eventType.durationMinutes} min`
   const location = locationLabel(d.eventType)
+  const overview = `/${encodeURIComponent(d.ownerSlug)}?tz=${encodeURIComponent(d.guestTimezone)}${embedQuery(d)}`
   return `<header class="pu-event-header">
+  ${d.hasOtherMeetings ? `<a class="db-all-meetings" href="${escapeHtml(overview)}"><span aria-hidden="true">←</span> All meetings</a>` : ''}
   ${pageHead(d)}
   <h1>${escapeHtml(d.eventType.title)}</h1>
   ${d.eventType.description ? `<p class="pu-muted">${escapeHtml(d.eventType.description)}</p>` : ''}
@@ -572,7 +583,9 @@ function timezonePicker(d: BookingPageData): string {
   const hiddenFields =
     d.confirmStart !== undefined
       ? `<input type="hidden" name="start" value="${d.confirmStart}">`
-      : `${d.selectedDate ? `<input type="hidden" name="date" value="${escapeHtml(d.selectedDate)}">` : ''}
+      : d.firstDay
+        ? '<input type="hidden" name="first" value="1">'
+        : `${d.selectedDate ? `<input type="hidden" name="date" value="${escapeHtml(d.selectedDate)}">` : ''}
     <input type="hidden" name="month" value="${escapeHtml(d.month)}">`
   // Only numbers interpolated into the style attribute — the zone string
   // itself never is (it's validated upstream, but belt and braces).

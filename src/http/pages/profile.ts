@@ -5,13 +5,13 @@
  * 2026_12_16-Embed_Options_Calendly_TimeTuna.md). The guest picks one and
  * lands on that meeting type's normal booking page.
  *
- * Links always work by themselves. On the full page the browser can also
- * bring that link's availability into the second column, keeping the card
- * and the other meeting types in reach. Launcher teasers stay compact.
+ * Only a launcher's teaser shows a list with a single meeting.
  */
 
 import type { EventType, Team, User } from '../../core/domain/types.js'
 import type { BookingLook } from '../../core/domain/booking-look.js'
+import { appIcon } from './dashboard-icons.js'
+import { meetingFilter } from './meeting-filter.js'
 import type { EmbedOptions } from '../embed-options.js'
 import { businessCard, avatarHtml, embedQuery, escapeHtml, locationLabel, shellFoot, shellHead } from './booking.js'
 
@@ -60,7 +60,7 @@ function header(d: ProfilePageData): string {
   const name = profileName(d.owner)
   // A team that hides its name has no head row (the booking page's rule):
   // the prompt is the heading. Its own look still applies.
-  if (name === null) return `<h1>${CHOOSE}</h1>`
+  if (name === null) return ''
   if (d.owner.kind === 'user') return businessCard(d.owner.user, d.look, 'profile')
   return `<div class="pu-host">
     ${avatarHtml({ key: null, name, size: 56 })}
@@ -68,22 +68,32 @@ function header(d: ProfilePageData): string {
   </div>`
 }
 
-function item(d: ProfilePageData, et: EventType): string {
-  const tz = d.guestTimezone ? `?tz=${encodeURIComponent(d.guestTimezone)}` : ''
-  const carry = embedQuery(d)
-  const query = tz ? `${tz}${carry}` : carry ? `?${carry.slice(1)}` : ''
-  const href = `/${encodeURIComponent(d.ownerSlug)}/${encodeURIComponent(et.slug)}${query}`
+function item(d: ProfilePageData, et: EventType, duplicate: boolean): string {
+  const params = new URLSearchParams()
+  if (!d.panel) params.set('first', '1')
+  if (d.guestTimezone) params.set('tz', d.guestTimezone)
+  const query = [params.toString(), embedQuery(d).slice(1)].filter(Boolean).join('&')
+  const href = `/${encodeURIComponent(d.ownerSlug)}/${encodeURIComponent(et.slug)}${query ? '?' + query : ''}`
   const where = locationLabel(et)
   return `<li><a class="pu-home-item" href="${escapeHtml(href)}">
       <span class="pu-home-item-title">${escapeHtml(et.title)}</span>
-      <span class="pu-home-item-meta">${et.durationMinutes} min${where ? ` · ${escapeHtml(where)}` : ''}</span>
+      <span class="pu-home-item-meta">${appIcon('availability', 14)} ${et.durationMinutes} min${where ? ` · ${escapeHtml(where)}` : ''}${duplicate ? ` · /${escapeHtml(et.slug)}` : ''}</span>
+      <span class="db-go">${appIcon('next', 17)}</span>
       ${et.description ? `<span class="pu-home-item-desc">${escapeHtml(et.description)}</span>` : ''}
     </a></li>`
 }
 
 export function profilePage(d: ProfilePageData): string {
   const base = d.baseUrl.replace(/\/$/, '')
+  const identity = header(d)
   const name = profileName(d.owner) ?? CHOOSE
+  const filter = meetingFilter(d.eventTypes.length)
+  const titles = new Set<string>()
+  const duplicates = new Set<string>()
+  for (const { title } of d.eventTypes) {
+    if (titles.has(title)) duplicates.add(title)
+    titles.add(title)
+  }
   const operator = d.owner.kind === 'user' ? d.owner.user.company : null
   return (
     shellHead({
@@ -95,17 +105,18 @@ export function profilePage(d: ProfilePageData): string {
       welcome: true,
       embed: d.embedOptions,
     }) +
-    `<div class="db-meetings">
-      <header class="pu-event-header">${header(d)}</header>
-      ${profileName(d.owner) === null ? '' : '<h2>Choose a meeting type</h2>'}
+    `${identity ? `<header class="pu-event-header">${identity}</header>` : ''}
+    <section class="db-meetings"${d.panel ? ' data-panel' : ''}>
+      <div class="db-options-head">
+        ${identity ? `<h2>${CHOOSE}</h2>` : `<h1>${CHOOSE}</h1>`}
+        <span>${d.eventTypes.length}</span>
+      </div>
+      ${filter}
       <ul class="pu-home-list" aria-label="Meeting types">
-        ${d.eventTypes.map((et) => item(d, et)).join('\n    ')}
+        ${d.eventTypes.map((et) => item(d, et, duplicates.has(et.title))).join('\n    ')}
       </ul>
-    </div>` +
-    (d.panel ? '' : `<div class="db-availability" hidden aria-label="Availability" role="region">
-      <p class="db-status" role="status">Finding available times…</p>
-      <div class="db-dates"></div>
-    </div><script src="/daybound/availability.js" defer></script>`) +
+    </section>` +
+    (filter ? '<script type="module" src="/daybound/meeting-filter.js"></script>' : '') +
     shellFoot(true, d.embed, operator, d.panel ? 'teaser' : 'profile')
   )
 }

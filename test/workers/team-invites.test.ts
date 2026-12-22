@@ -188,7 +188,7 @@ describe('who may invite and revoke', () => {
   it('an admin sees waiting invitations with Send again and Revoke', async () => {
     const html = await (await get('/dashboard/teams', await seedSession(ADMIN.id))).text()
     expect(html).toContain('someone@example.test')
-    expect(html).toContain('Waiting &mdash; until')
+    expect(html).toContain('Waiting until')
     expect(html).toContain('>Send again</button>')
     expect(html).toContain('>Revoke</button>')
   })

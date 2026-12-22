@@ -19,27 +19,31 @@
  *
  * Finishing or skipping marks the account onboarded, so later sign-ins go
  * to the dashboard; connecting a calendar on the way saves without that, so
- * the next sign-in still comes back here. Images are only stored by the JSON routes; the final
- * save is what points the account at them, after checking each key names a
- * stored image. The profile rules are the Settings form's, and the look
- * rules are shared with the preview (core/domain/onboarding.ts), so the
- * preview shows exactly what a save would keep.
+ * the next sign-in still comes back here. Images are stored as they are
+ * chosen, by the JSON routes, or by the save itself for a photo chosen
+ * without scripts. Only a save points the account at them, after checking
+ * each key names a stored image, and it deletes the photo or logo it
+ * replaces once nothing else uses it. The profile rules are the Settings
+ * form's, and the look rules are shared with the preview
+ * (core/domain/onboarding.ts), so the preview shows exactly what a save
+ * would keep.
  */
 
 import type { Context, MiddlewareHandler } from 'hono'
 import type { EnginePorts } from '../ports.js'
 import type { App, Vars } from './dashboard-routes.js'
-import type { User } from '../core/domain/types.js'
+import type { EventType, User } from '../core/domain/types.js'
 import { tintArt } from '../core/domain/art-tint.js'
 import { lookForRequest, lookLogoUrl, lookOf, lookScheme, parseHexColor } from '../core/domain/booking-look.js'
-import { withScheme } from '../core/domain/brand-import.js'
+import { DARK_PAGE, HEADLINE_MAX, withScheme } from '../core/domain/brand-import.js'
 import { isHttpUrl } from '../core/domain/home.js'
 import { validateSlug } from '../core/domain/slugs.js'
-import { LOOK_KEYFRAMES, LOOK_PRESET_IDS, lookArtCss, lookFont, lookPreset } from '../core/domain/look-presets.js'
+import { LOOK_KEYFRAMES, LOOK_PRESET_IDS, lookArtCss, lookPreset } from '../core/domain/look-presets.js'
 import { THUMB_KEY_PATTERN, fitKeyFor } from '../core/domain/media.js'
 import {
   LOGO_KEY_ERROR,
   WELCOME_BACKDROPS,
+  WELCOME_FIELDS,
   WELCOME_MEETING,
   brandLook,
   draftMeeting,
@@ -55,10 +59,10 @@ import {
 } from '../core/domain/onboarding.js'
 import type { CalendarProviderName } from '../ports.js'
 import { DEFAULT_SNIPPET_OPTIONS, embedSnippet } from './embed-snippets.js'
-import { PROFILE_DESCRIPTION_MAX, profileCardChanges } from '../core/domain/profile-card.js'
-import { BRAND_IMPORT_USER_LIMIT } from './abuse-limits.js'
+import { PROFILE_DESCRIPTION_MAX, PROFILE_FIELD_MAX, profileCardChanges } from '../core/domain/profile-card.js'
+import { BRAND_IMPORT_USER_LIMIT, IMAGE_UPLOAD_USER_LIMIT } from './abuse-limits.js'
 import { fetchBrand } from './brand-fetch.js'
-import { capUndeclaredImageBody, lookPreviewPage } from './look-routes.js'
+import { capUndeclaredImageBody, dropImageIfUnused, lookPreviewPage } from './look-routes.js'
 import { personalisePage, welcomeDonePage, welcomePage, welcomeSitePage, type PersonalisePageData, type WelcomePageData } from './pages/onboarding.js'
 import { SAME_ORIGIN_FRAME_HEADERS } from './security-headers.js'
 
@@ -79,18 +83,67 @@ export interface OnboardingRouteDeps {
   reservedEventSlugs: ReadonlySet<string>
 }
 
-const TEXT_FIELDS = [
-  'name', 'job_title', 'company', 'company_url', 'profile_description', 'profile_card', 'avatar_shape', 'slug',
-  'accent', 'tint', 'scheme', 'preset', 'font', 'corners', 'avatar_key', 'logo_key', 'how',
-  'meeting_title', 'meeting_description',
-] as const
-
 /** The draft values the preview and the website sketch take, as the page sends them. */
 const DRAFT_KEYS = ['name', 'job_title', 'company', 'about', 'meeting_title', 'meeting_description', 'accent', 'tint', 'scheme', 'preset', 'font', 'corners', 'logo', 'avatar'] as const
 
 function field(form: FormData | URLSearchParams, name: string): string | null {
   const value = form.get(name)
   return typeof value === 'string' ? value : null
+}
+
+/**
+ * The selected meeting only controls the preview. Use the IDs on the inputs
+ * for writes so switching types or a changed event order can't retarget a draft.
+ * Check the entire submission against this host's meetings before saving any.
+ */
+function meetingChanges(form: FormData, own: EventType[]) {
+  const ids = new Set(own.map((e) => e.id))
+  const selected = field(form, 'meeting_id') ?? undefined
+  const values: Record<string, string> = {}
+  const errors: Record<string, string> = {}
+  const updates: { id: string; title?: string; description?: string }[] = []
+  const stale = 'Your meeting types have changed. Review them and save again.'
+  if (form.has('meeting_id') && (!selected || !ids.has(selected) || form.getAll('meeting_id').length > 1)) errors.meeting = stale
+
+  // Older tabs posted a single unnamed pair. With more than one type, the
+  // original target is ambiguous. With none, Personalise never creates one.
+  const legacy = form.has('meeting_title') || form.has('meeting_description')
+  for (const [key, value] of form.entries()) {
+    const match = /^(meeting_title|meeting_description)(?::(.*))?$/.exec(key)
+    if (!match) continue
+    if (match[2] === undefined && own.length === 0) continue
+    const id = match[2] ?? (own.length === 1 ? own[0]?.id : undefined)
+    if (!id || !ids.has(id) || (legacy && match[2] !== undefined)) {
+      errors.meeting = stale
+      continue
+    }
+    const name = `${match[1]}:${id}`
+    if (typeof value !== 'string' || name in values) errors.meeting = 'Send one name and description per meeting type.'
+    else values[name] = value
+  }
+
+  let invalid: string | undefined
+  for (const event of own) {
+    const { id } = event
+    const title = values[`meeting_title:${id}`]
+    const description = values[`meeting_description:${id}`]
+    if (title === undefined && description === undefined) continue
+    const result = welcomeMeeting(
+      { title: title ?? event.title, description: description ?? event.description },
+      { title: event.title, description: event.description ?? '' },
+    )
+    if (Object.keys(result.errors).length > 0) {
+      invalid ??= id
+      for (const [key, message] of Object.entries(result.errors)) errors[`${key}:${id}`] = message
+      continue
+    }
+    if (!result.meeting) continue
+    const patch: Partial<Pick<EventType, 'title' | 'description'>> = {}
+    if (title !== undefined && result.meeting.title !== event.title) patch.title = result.meeting.title
+    if (description !== undefined && result.meeting.description !== event.description) patch.description = result.meeting.description
+    if (Object.keys(patch).length) updates.push({ id, ...patch })
+  }
+  return { values, errors, updates, selectedMeetingId: invalid ?? selected }
 }
 
 function lookInput(form: FormData | URLSearchParams, logoKey: string | null): WelcomeLookInput {
@@ -107,7 +160,7 @@ function lookInput(form: FormData | URLSearchParams, logoKey: string | null): We
 
 /** The profile fields as the preview shows them: trimmed, capped, and the saved name when the field is empty. */
 function draftHost(user: User, query: URLSearchParams, personal: boolean): User {
-  const text = (name: string, saved: string | null, max = 120) => {
+  const text = (name: string, saved: string | null, max = PROFILE_FIELD_MAX) => {
     const value = query.get(name)
     if (value === null) return saved
     const trimmed = value.trim().slice(0, max)
@@ -137,18 +190,23 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
 
   const bookingLink = (user: User) => `${ports.config.baseUrl.replace(/\/$/, '')}/${encodeURIComponent(user.slug)}`
 
+  /** The meeting the page shows (`firstMeeting`), with its name and description as the page sends them back. */
+  async function shownMeeting(c: Ctx): Promise<{ eventType: EventType; fields: { title: string; description: string } } | undefined> {
+    const eventType = firstMeeting(await c.get('repos').eventTypes.listForUser(c.get('user').id))
+    return eventType && { eventType, fields: { title: eventType.title, description: eventType.description ?? '' } }
+  }
+
   async function page(c: Ctx, extra: Pick<WelcomePageData, 'values' | 'errors'> = {}, status: 200 | 400 = 200): Promise<Response> {
     const user = c.get('user')
-    const repos = c.get('repos')
-    const connected = [...new Set((await repos.connections.listForUser(user.id)).map((conn) => conn.provider))]
-    const shown = firstMeeting(await repos.eventTypes.listForUser(user.id))
+    const [connections, shown] = await Promise.all([c.get('repos').connections.listForUser(user.id), shownMeeting(c)])
+    const connected = [...new Set(connections.map((conn) => conn.provider))]
     return c.html(
       welcomePage({
         brandName,
         user,
         csrf: c.get('csrf'),
         link: bookingLink(user),
-        meeting: shown ? { title: shown.title, description: shown.description ?? '' } : WELCOME_MEETING,
+        meeting: shown?.fields ?? WELCOME_MEETING,
         calendars: { available: ports.calendars.available(), connected },
         ...extra,
       }),
@@ -175,19 +233,13 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
     return { look: lookForRequest(lookOf({ ...user, ...patch }), c.req.raw.headers), host: draftHost(user, query, personal), errors }
   }
 
-  /**
-   * The meeting the preview shows, as named and described; in onboarding, for
-   * a host with none a new one, so the booking link works from the start.
-   */
-  async function saveMeeting(c: Ctx, user: User, meeting: { title: string; description: string }, create: boolean): Promise<void> {
+  /** Only onboarding may create a first meeting to make the booking link work. */
+  async function saveWelcomeMeeting(c: Ctx, user: User, meeting: { title: string; description: string }, shown: EventType | undefined): Promise<void> {
     const repos = c.get('repos')
-    const own = await repos.eventTypes.listForUser(user.id)
-    const shown = firstMeeting(own)
     if (shown) {
-      if (shown.title !== meeting.title || (shown.description ?? '') !== meeting.description) await repos.eventTypes.update(shown.id, meeting)
+      await repos.eventTypes.update(shown.id, meeting)
       return
     }
-    if (!create) return
     await repos.eventTypes.create(
       newMeeting({
         id: `evt_${ports.crypto.randomToken(12)}`,
@@ -201,7 +253,7 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
   }
 
   /**
-   * The profile, photo, brand and meeting as onboarding and Personalise send
+   * The profile, photo and brand as onboarding and Personalise send
    * them, checked by the Settings form's rules. `patch` is what a save keeps.
    */
   async function readDraft(form: FormData, user: User, page: 'welcome' | 'personalise') {
@@ -223,29 +275,29 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
     const submittedAvatar = field(form, 'avatar_key')
     let avatarKey = submittedAvatar?.trim() || null
     const avatarFile = form.get('avatar')
-    if (avatarFile instanceof File && avatarFile.size > 0) {
-      const result = await storeImage(avatarFile, false)
-      if (result.ok) avatarKey = result.key
-      else errors['avatar'] = result.message
-    } else if (avatarKey && !(await stored(avatarKey, false))) {
-      errors['avatar'] = 'Upload the photo again.'
-    }
+    const upload = avatarFile instanceof File && avatarFile.size > 0 ? avatarFile : null
     const logoKey = field(form, 'logo_key')
-    if (logoKey && logoKey.trim() !== '' && !(await stored(logoKey.trim(), true))) errors['logo'] = LOGO_KEY_ERROR
+    const [uploaded, avatarStored, logoStored] = await Promise.all([
+      upload ? storeImage(upload, false) : null,
+      !upload && avatarKey ? stored(avatarKey, false) : true,
+      logoKey && logoKey.trim() !== '' ? stored(logoKey.trim(), true) : true,
+    ])
+    if (uploaded?.ok) avatarKey = uploaded.key
+    else if (uploaded) errors['avatar'] = uploaded.message
+    if (!avatarStored) errors['avatar'] = 'Upload the photo again.'
+    if (!logoStored) errors['logo'] = LOGO_KEY_ERROR
     const look = parseLook(lookInput(form, logoKey), user)
     Object.assign(errors, look.errors)
-    const meeting = welcomeMeeting({ title: field(form, 'meeting_title'), description: field(form, 'meeting_description') })
-    Object.assign(errors, meeting.errors)
 
     const values: NonNullable<WelcomePageData['values']> = {}
-    for (const key of TEXT_FIELDS) {
+    for (const key of WELCOME_FIELDS) {
       const value = field(form, key)
       if (value !== null) values[key] = value
     }
     if (avatarKey) values.avatar_key = avatarKey
     // Personalise may submit just part of the profile. Empty fields clear
     // values, omitted fields leave them alone. A blank onboarding photo has
-    // always meant no change. Neither route deletes the shared image itself.
+    // always meant no change.
     const patch: Partial<User> = {
       ...(!personal || form.has('name') ? { name } : {}),
       ...(!personal || form.has('job_title') ? { jobTitle: jobTitle || null } : {}),
@@ -255,26 +307,38 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
       ...(avatarKey || (personal && submittedAvatar === '') ? { avatarKey } : {}),
       ...look.patch,
     }
-    return { errors, values, patch, meeting: meeting.meeting }
+    return { errors, values, patch }
   }
 
-  async function personalise(c: Ctx, extra: Pick<PersonalisePageData, 'values' | 'errors' | 'saved'> = {}, status: 200 | 400 = 200): Promise<Response> {
+  /** The photo and logo a save replaced, deleted once nothing else uses them. */
+  async function dropReplacedImages(c: Ctx, before: User, patch: Partial<User>): Promise<void> {
+    for (const [was, now] of [[before.avatarKey, patch.avatarKey], [before.bookingLogoKey, patch.bookingLogoKey]]) {
+      if (was && now !== undefined && now !== was) await dropImageIfUnused(ports, c.get('repos'), was)
+    }
+  }
+
+  function personalise(c: Ctx, own: EventType[], extra: Pick<PersonalisePageData, 'values' | 'errors' | 'saved' | 'selectedMeetingId'>, status: 200 | 400 = 200) {
     const user = c.get('user')
-    const shown = firstMeeting(await c.get('repos').eventTypes.listForUser(user.id))
+    const selected = own.find((e) => e.id === extra.selectedMeetingId) ?? firstMeeting(own)
     return c.html(
       personalisePage({
         brandName,
         user,
         csrf: c.get('csrf'),
         link: bookingLink(user),
-        meeting: shown ? { title: shown.title, description: shown.description ?? '', durationMinutes: shown.durationMinutes, hasLogo: !!shown.logoKey } : null,
+        meetings: own.map(({ id, slug, title, description, durationMinutes, logoKey, active }) =>
+          ({ id, slug, title, description: description ?? '', durationMinutes, hasLogo: !!logoKey, active })),
         ...extra,
+        selectedMeetingId: selected?.id,
       }),
       status,
     )
   }
 
-  app.get('/dashboard/personalise', requireSession, (c) => personalise(c, { saved: c.req.query('saved') === '1' }))
+  app.get('/dashboard/personalise', requireSession, async (c) => {
+    const own = await c.get('repos').eventTypes.listForUser(c.get('user').id)
+    return personalise(c, own, { saved: c.req.query('saved') === '1', selectedMeetingId: c.req.query('meeting_id') })
+  })
 
   app.post('/dashboard/personalise', requireSession, async (c) => {
     const tooBig = await capUndeclaredImageBody(c, brandName)
@@ -306,18 +370,35 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
         else draft.patch.slug = slug
       }
     }
-    if (Object.keys(draft.errors).length > 0) return personalise(c, { values: draft.values, errors: draft.errors }, 400)
-    // The full profile and the shared user/team slug claim commit in one
-    // batch. A concurrent claimant must also stop the subsequent meeting edit.
+    const own = await repos.eventTypes.listForUser(user.id)
+    const meetings = meetingChanges(form, own)
+    const errors = { ...draft.errors, ...meetings.errors }
+    const retry = () => personalise(c, own, {
+      values: { ...draft.values, ...meetings.values }, errors, selectedMeetingId: meetings.selectedMeetingId,
+    }, 400)
+    if (Object.keys(errors).length > 0) return retry()
+    // A concurrent claimant of the booking link must stop every meeting edit.
     if (!(await repos.users.update(user.id, draft.patch))) {
-      return personalise(c, { values: draft.values, errors: { slug: taken } }, 400)
+      errors.slug = taken
+      return retry()
     }
-    if (draft.meeting) await saveMeeting(c, user, draft.meeting, false)
+    await dropReplacedImages(c, user, draft.patch)
+    const saved = await repos.eventTypes.updateMeetingText(user.id, meetings.updates)
     await advanceBookmark(c)
+    if (!saved) {
+      // A type changed hands after validation. Keep the new profile and link
+      // as the baseline, and show drafts only for types the user still owns.
+      c.set('user', { ...user, ...draft.patch })
+      return personalise(c, await repos.eventTypes.listForUser(user.id), {
+        values: meetings.values, selectedMeetingId: meetings.selectedMeetingId,
+        errors: { meeting: 'Your profile was saved, but your meeting types changed. Review them and save again.' },
+      }, 400)
+    }
     const then = form.get('then')
     if (then === 'uploads') return c.redirect('/dashboard/settings#background-media', 303)
     if (then === 'dashboard') return c.redirect('/dashboard', 303)
-    return c.redirect('/dashboard/personalise?saved=1', 303)
+    const selected = meetings.selectedMeetingId
+    return c.redirect('/dashboard/personalise?saved=1' + (selected ? `&meeting_id=${encodeURIComponent(selected)}` : ''), 303)
   })
 
   app.get('/dashboard/welcome', requireSession, (c) => page(c))
@@ -344,8 +425,10 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
     if (!(await csrfOk(c, form))) return csrfRejected(c)
     const user = c.get('user')
 
-    const draft = await readDraft(form, user, 'welcome')
+    const [draft, shown] = await Promise.all([readDraft(form, user, 'welcome'), shownMeeting(c)])
     const { errors } = draft
+    const { meeting, errors: meetingErrors } = welcomeMeeting({ title: field(form, 'meeting_title'), description: field(form, 'meeting_description') }, shown?.fields)
+    Object.assign(errors, meetingErrors)
     const connect = field(form, 'connect')
     const calendar = (['google', 'microsoft'] as const).find((p): p is CalendarProviderName => p === connect) ?? null
 
@@ -355,7 +438,8 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
       ...draft.patch,
       ...(calendar ? {} : { onboardedAt: user.onboardedAt ?? ports.clock.now() }),
     })
-    if (draft.meeting) await saveMeeting(c, user, draft.meeting, true)
+    await dropReplacedImages(c, user, draft.patch)
+    if (meeting) await saveWelcomeMeeting(c, user, meeting, shown?.eventType)
     await advanceBookmark(c)
     if (calendar) return c.redirect(`/auth/${calendar}/start?purpose=calendar&then=welcome`, 303)
     return c.redirect(`/dashboard/welcome/done?how=${welcomePlacement(field(form, 'how'))}`, 303)
@@ -378,6 +462,8 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
     if (tooBig) return tooBig
     const form = await c.req.formData()
     if (!(await csrfOk(c, form))) return csrfRejected(c)
+    const gate = await ports.rateLimiter.check('onboarding:image:user', c.get('user').id, IMAGE_UPLOAD_USER_LIMIT.limit, IMAGE_UPLOAD_USER_LIMIT.windowSeconds)
+    if (!gate.allowed) return c.json({ ok: false, message: 'That’s a lot of pictures in one go. Try again in an hour.' }, 429)
     const logo = field(form, 'kind') === 'logo'
     const result = await storeImage(form.get('file'), logo)
     if (!result.ok) return c.json({ ok: false, message: result.message }, 400)
@@ -401,9 +487,7 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
       headline: brand.headline,
       siteBackground: brand.siteBackground,
       ...brandLook(brand),
-      fontName: lookFont(brand.font)?.name ?? null,
       logoKey: brand.logoKey,
-      logoUrl: lookLogoUrl(brand.logoKey),
     })
   })
 
@@ -412,8 +496,10 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
     const query = new URL(c.req.url).searchParams
     const personal = query.get('personalise') === '1'
     const { look, host } = draftLook(c, query, personal)
-    const own = await c.get('repos').eventTypes.listForUser(user.id)
-    const shown = firstMeeting(own)
+    const events = c.get('repos').eventTypes
+    const selected = personal ? query.get('meeting_id') : null
+    const shown = selected === null ? firstMeeting(await events.listForUser(user.id)) : await events.byId(selected)
+    if (selected !== null && shown?.ownerUserId !== user.id) return c.notFound()
     return c.html(
       lookPreviewPage({
         look,
@@ -448,9 +534,9 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
       welcomeSitePage({
         how: welcomePlacement(query.get('how')),
         name: host.company ?? host.name,
-        headline: (query.get('headline') ?? '').trim().slice(0, 90),
+        headline: (query.get('headline') ?? '').trim().slice(0, HEADLINE_MAX),
         look,
-        page: parseHexColor(query.get('page')) ?? (scheme === 'dark' ? '#0b0c0e' : '#ffffff'),
+        page: parseHexColor(query.get('page')) ?? (scheme === 'dark' ? DARK_PAGE : '#ffffff'),
         preview: `/dashboard/welcome/preview?${draft}`,
       }),
       200,

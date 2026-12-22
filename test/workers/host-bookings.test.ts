@@ -347,6 +347,18 @@ describe('bookings on the overview', () => {
     expect(outsider).not.toContain('/dashboard/bookings/bk_')
   })
 
+  it('names a meeting that is not among the host’s own, and calls one that is gone a meeting', async () => {
+    const dave = 'usr_hb_dave'
+    await db.prepare('INSERT INTO users (id,email,name,tz,slug,created_at) VALUES (?,?,?,?,?,?)').bind(dave, 'dave-hb@example.test', 'Dave Former', 'UTC', 'dave-hb', NOW).run()
+    // Booked before Dave left the team, and through a meeting type since deleted.
+    await seedBooking({ id: 'bk_hb_former', eventTypeId: ET_TEAM, hosts: [dave, OUTSIDER_ID], start: NOW + 2 * DAY })
+    await seedBooking({ id: 'bk_hb_gone', eventTypeId: 'et_hb_gone', hosts: [dave], start: NOW + 3 * DAY })
+    const html = await (await get('/dashboard', await seedSession(dave))).text()
+    const row = (id: string) => new RegExp(`/dashboard/bookings/${id}"[\\s\\S]*?</a>`).exec(html)?.[0] ?? ''
+    expect(row('bk_hb_former')).toContain('<span>Support call · with Outsider</span>')
+    expect(row('bk_hb_gone')).toContain('<span>Meeting</span>')
+  })
+
   it('pages a view: a later page shows the rows after the first, and says there were earlier ones', async () => {
     const cookie = await seedSession(ALICE_ID)
     // Alice has fewer upcoming bookings than one page, so the second is empty and only goes back.

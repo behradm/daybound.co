@@ -98,7 +98,7 @@ function update(event) {
 }
 
 for (const pair of form.querySelectorAll('.eb-colour')) {
-  const picker = pair.querySelector('[type=color]')
+  const picker = pair.parentElement.querySelector('[type=color]')
   const hex = pair.querySelector('[type=text]')
   hex.hidden = false
   picker.addEventListener('input', () => {

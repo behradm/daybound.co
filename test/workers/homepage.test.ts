@@ -206,10 +206,15 @@ describe('the instance homepage', () => {
     ['team', 'teams', 'team_home', 'support'],
   ] as const)('keeps a legacy %s booking page and its embeds at /features', (_kind, table, owner, meeting) =>
     asFeatures(table, owner, async () => {
-      expect(await (await app.request(`${BASE}/features`)).text()).toContain(`href="/features/${meeting}"`)
-      const profile = await app.request(`${BASE}/features?embed=1`)
-      expect(profile.headers.get('x-frame-options')).toBeNull()
-      expect(await profile.text()).toContain(`href="/features/${meeting}?embed=1`)
+      const profile = await app.request(`${BASE}/features`)
+      expect(profile.status).toBe(200)
+      const calendar = await profile.text()
+      expect(calendar).toContain('aria-label="Choose a day"')
+      expect(calendar).toContain(`href="/features/${meeting}?month=`)
+      expect(calendar).not.toContain('All meetings')
+      const embed = await app.request(`${BASE}/features?embed=1`)
+      expect(embed.headers.get('x-frame-options')).toBeNull()
+      expect(await embed.text()).toContain(`s:'calendar'`)
       const home = await (await app.request(`${BASE}/`)).text()
       expect(home).toContain('href="/features?catalog=1"')
       const directory = await (await app.request(`${BASE}/features?catalog=1`)).text()

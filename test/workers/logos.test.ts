@@ -401,3 +401,44 @@ describe('logo shape', () => {
   })
 
 })
+
+describe('the overview switch on each meeting', () => {
+  const active = async (id: string) =>
+    (await db.prepare('SELECT active FROM event_types WHERE id = ?').bind(id).first<{ active: number }>())?.active
+
+  it('turns a meeting off and on without opening its editor, and changes nothing else', async () => {
+    const cookie = await seedSession(L_ALICE)
+    const csrf = await csrfFor(cookie)
+    const row = () => db.prepare('SELECT * FROM event_types WHERE id = ?').bind(L_PERSONAL).first<Record<string, unknown>>()
+    const before = await row()
+    const home = async () => (await app.fetch(new Request(`${BASE}/dashboard`, { headers: { cookie } }))).text()
+    expect(await home()).toContain(`action="/dashboard/event-types/${L_PERSONAL}/visible"`)
+
+    // Unticked checkbox = the field is absent from the post.
+    const off = await postForm(`/dashboard/event-types/${L_PERSONAL}/visible`, cookie, { csrf })
+    expect(off.status).toBe(302)
+    expect(off.headers.get('location')).toBe('/dashboard')
+    expect(await row()).toEqual({ ...before, active: 0 })
+    expect(await home()).toContain('>Hidden</span>')
+    expect((await app.fetch(new Request(`${BASE}/logo-alice/intro`))).status).toBe(404)
+
+    expect((await postForm(`/dashboard/event-types/${L_PERSONAL}/visible`, cookie, { csrf, active: '1' })).status).toBe(302)
+    expect(await row()).toEqual(before)
+    expect((await app.fetch(new Request(`${BASE}/logo-alice/intro`))).status).toBe(200)
+  })
+
+  it('refuses a team member who is not an admin, a stranger, and a post without the token', async () => {
+    const bob = await seedSession(L_BOB)
+    const csrf = await csrfFor(bob)
+    for (const id of [L_ET, L_PERSONAL]) {
+      expect((await postForm(`/dashboard/event-types/${id}/visible`, bob, { csrf })).status).toBe(404)
+      expect(await active(id)).toBe(1)
+    }
+    const home = await (await app.fetch(new Request(`${BASE}/dashboard`, { headers: { cookie: bob } }))).text()
+    expect(home).not.toContain(`/dashboard/event-types/${L_ET}/visible`)
+
+    const alice = await seedSession(L_ALICE)
+    expect((await postForm(`/dashboard/event-types/${L_PERSONAL}/visible`, alice, {})).status).toBe(403)
+    expect(await active(L_PERSONAL)).toBe(1)
+  })
+})

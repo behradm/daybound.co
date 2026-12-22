@@ -1,4 +1,4 @@
-import { LOOK_PICKER_DEFAULTS, accentPalette, backgroundImageUrl, lookLogoUrl, lookVideoUrl, parseHexColor, relativeLuminance, type BookingLook } from '../../core/domain/booking-look.js'
+import { LOOK_PICKER_DEFAULTS, accentPalette, backgroundImageUrl, lookLogoUrl, lookVideoUrl, parseHexColor, textOn, type BookingLook } from '../../core/domain/booking-look.js'
 import { LOOK_CORNERS, LOOK_FONTS, LOOK_PRESETS, lookCorners, lookFont, lookPreset, type LookCorners } from '../../core/domain/look-presets.js'
 import {
   MEETING_DESCRIPTION_MAX,
@@ -7,23 +7,21 @@ import {
   WELCOME_DESCRIPTION,
   WELCOME_MEDIA,
   WELCOME_PLACEMENTS,
+  type WelcomeField,
   type WelcomePlacement,
 } from '../../core/domain/onboarding.js'
 import { AVATAR_SHAPES, PROFILE_CARDS, PROFILE_DEFAULTS, PROFILE_DESCRIPTION_MAX } from '../../core/domain/profile-card.js'
 import type { User } from '../../core/domain/types.js'
 import type { CalendarProviderName } from '../../ports.js'
 import { lookFontFaces } from '../look-render.js'
+import { APP_THEME_COLOR } from '../styles.js'
 import { brandMark, escapeHtml } from './booking.js'
-import { colourPairs, csrfField, saveBar, snack } from './dashboard.js'
+import { csrfField, saveBar, snack } from './dashboard.js'
 import { CALENDARS } from './calendar-providers.js'
 import { LOOK_MEDIA, lookMedia, type LookMedia } from '../../core/domain/look-media.js'
+import { colourSwatches } from './colour-swatches.js'
 import { appIcon } from './dashboard-icons.js'
-
-type WelcomeField =
-  | 'name' | 'job_title' | 'company' | 'company_url' | 'profile_description'
-  | 'accent' | 'tint' | 'scheme' | 'preset' | 'font' | 'corners' | 'avatar_key' | 'logo_key' | 'how'
-  | 'meeting_title' | 'meeting_description'
-  | 'profile_card' | 'avatar_shape' | 'slug'
+import { meetingFilter } from './meeting-filter.js'
 
 export interface WelcomePageData {
   brandName: string
@@ -40,8 +38,6 @@ export interface WelcomePageData {
   errors?: Record<string, string>
 }
 
-const STEPS = 4
-
 function head(title: string, brandName: string, extra = '', script: 'onboarding' | 'personalise' = 'onboarding'): string {
   return `<!doctype html>
 <html lang="en">
@@ -50,10 +46,13 @@ function head(title: string, brandName: string, extra = '', script: 'onboarding'
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(title)} · ${escapeHtml(brandName)}</title>
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#faf9f6">
+<meta name="theme-color" content="${APP_THEME_COLOR}">
 <link rel="icon" href="/daybound/mark.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/daybound/onboarding.css">${extra}
+<link rel="stylesheet" href="/daybound/fields.css">
+<link rel="stylesheet" href="/daybound/onboarding.css">
+<link rel="stylesheet" href="/daybound/transitions.css">
+<link rel="stylesheet" href="/daybound/save-bar.css">${extra}
 <script type="module" src="/daybound/${script}.js"></script>
 </head>`
 }
@@ -68,15 +67,15 @@ const shown = (values: Partial<Record<WelcomeField, string>> | undefined) => (na
 function fieldErrors(errors: Record<string, string>) {
   return {
     err: (...names: string[]) =>
-      names.filter((n) => errors[n]).map((n) => `<p class="ob-err" id="err-${n}" role="alert">${escapeHtml(errors[n]!)}</p>`).join(''),
-    invalid: (name: string) => (errors[name] ? ` aria-invalid="true" aria-describedby="err-${name}"` : ''),
+      names.filter((n) => errors[n]).map((n) => `<p class="ob-err" id="err-${escapeHtml(n)}" role="alert">${escapeHtml(errors[n]!)}</p>`).join(''),
+    invalid: (name: string) => (errors[name] ? ` aria-invalid="true" aria-describedby="err-${escapeHtml(name)}"` : ''),
   }
 }
 
+const initial = (name: string) => `<span data-initial>${escapeHtml(name.trim().charAt(0).toUpperCase())}</span>`
+
 function avatar(key: string, name: string, className = 'ob-avatar'): string {
-  return `<span class="${className}" data-avatar>${
-    key ? `<img src="/avatars/${encodeURIComponent(key)}" alt="">` : `<span data-initial>${escapeHtml(name.trim().charAt(0).toUpperCase())}</span>`
-  }</span>`
+  return `<span class="${className}" data-avatar>${key ? `<img src="/avatars/${encodeURIComponent(key)}" alt="">` : initial(name)}</span>`
 }
 
 // The gallery only fetches stills. Playback belongs to the selected preview.
@@ -94,10 +93,49 @@ function starterBackgrounds(): string {
 
 const TICK_PATH = 'M5 12.5l4.5 4.5L19 7.5'
 
+/** Artwork a host can wear instead of a photo, from the landing page's prints. */
+const AVATAR_ART = [
+  ['prism', 'Prism'],
+  ['grove', 'Grove'],
+  ['tide', 'Tide'],
+  ['solar', 'Solar'],
+  ['ribbon', 'Ribbon'],
+] as const
+
+/**
+ * The saved photo (or the initial) and the artwork, to pick instead of
+ * uploading; a pick is stored as a photo (look-preview.js avatarPicks).
+ * Picking the first puts the saved photo back. Shown by the script.
+ */
+function avatarPicks(key: string, name: string): string {
+  const saved = `<button type="button" class="ob-av" data-av="" aria-pressed="true" aria-label="${escapeHtml(name.trim() || 'Your name')}">${
+    key ? `<img src="/avatars/${encodeURIComponent(key)}" alt="">` : initial(name)
+  }</button>`
+  const art = AVATAR_ART.map(
+    ([id, label]) => `<button type="button" class="ob-av" data-av="${id}" aria-pressed="false" aria-label="${label}"><img src="/daybound/${id}.svg" alt=""></button>`,
+  ).join('')
+  return `<div class="ob-avs" role="group" aria-label="Avatars" data-avs hidden>${saved}${art}</div>`
+}
+
+const UPLOAD_BADGE =
+  '<span class="ob-badge" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></span>'
+
+/** One step of onboarding's checklist: a dot on the rail, its title, and what it asks. */
+function checklistStep(n: number, title: string, body: string, last: boolean): string {
+  return `<li class="ob-step">
+      <span class="ob-dot" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="${TICK_PATH}"/></svg></span>
+      ${last ? '' : '<span class="ob-line" aria-hidden="true"><i></i></span>'}
+      <h2 class="ob-row"><button type="button" id="ob-h-${n}" aria-expanded="true" aria-controls="ob-s-${n}">${title}</button></h2>
+      <div class="ob-body" id="ob-s-${n}" role="region" aria-labelledby="ob-h-${n}">${body}
+      </div>
+    </li>`
+}
+
 /**
  * Onboarding: who the host is, their website — from which the brand is
  * read — their calendar, and how the booking page goes on their website,
- * beside a live preview of it on a computer, on a phone and on their site.
+ * as a checklist in a panel over a live preview of it on a computer, on a
+ * phone and on their site, which zooms to what the open step changes.
  * Hovering over a part of the preview edits it in place.
  *
  * One form, saved once at the end (or before connecting a calendar, which
@@ -127,13 +165,6 @@ export function welcomePage(d: WelcomePageData): string {
   const description = d.values?.profile_description ?? u.profileDescription ?? WELCOME_DESCRIPTION
   const how = v('how', u.companyUrl ? 'badge' : 'link')
 
-  const skip = '<button type="submit" class="ob-skip" formaction="/dashboard/welcome/skip" formnovalidate>Skip setup</button>'
-  const nav = (n: number) =>
-    `<div class="ob-nav">${n > 1 ? '<button type="button" class="ob-back" data-back hidden aria-label="Back">←</button>' : ''}${
-      n < STEPS
-        ? `<button type="button" class="primary" data-next hidden>${n === 3 && !d.calendars.connected.length ? 'Connect later' : 'Continue'}</button>`
-        : '<button type="submit" class="primary">Finish setup</button>'
-    }${n === 1 ? skip : ''}</div>`
   const optional = '<span class="ob-optional">Optional</span>'
 
   const calendarButtons = CALENDARS.map((cal) => {
@@ -162,84 +193,80 @@ export function welcomePage(d: WelcomePageData): string {
     ${hidden('corners', u.bookingCorners)}
     ${hidden('meeting_title', d.meeting.title)}
     ${hidden('meeting_description', d.meeting.description)}
-    <div class="ob-progress" aria-hidden="true">${Array.from({ length: STEPS }, () => '<i></i>').join('')}</div>
+    <h1 tabindex="-1">Let’s set up your booking page</h1>
 
-    <section class="ob-step" aria-labelledby="ob-h-1">
-      <h1 id="ob-h-1" tabindex="-1">Let’s set up your booking page</h1>
-      <label class="ob-drop" data-drop>
-        ${avatar(avatarKey, name)}
-        <span class="ob-drop-text"><b data-drop-title>${avatarKey ? 'Change your photo' : 'Add your photo'}</b><span>Drop it here or click to browse. PNG, JPEG or WebP, up to 5&nbsp;MB.</span></span>
-        <input type="file" name="avatar" accept="image/png,image/jpeg,image/webp"${invalid('avatar')}>
-      </label>
-      ${err('avatar')}
-      <div class="ob-q">
-        <label for="ob-name">Your name</label>
-        <input id="ob-name" name="name" required maxlength="120" autocomplete="name" placeholder="Type your name" value="${escapeHtml(name)}"${invalid('name')}>
-        ${err('name')}
-      </div>
-      <div class="ob-q">
-        <label for="ob-job">Your role ${optional}</label>
-        <input id="ob-job" name="job_title" maxlength="120" autocomplete="organization-title" placeholder="Founder, designer, coach…" value="${escapeHtml(v('job_title', u.jobTitle))}"${invalid('job_title')}>
-        ${err('job_title')}
-      </div>
-      <div class="ob-q">
-        <label for="ob-about">About you ${optional}</label>
-        <textarea id="ob-about" name="profile_description" maxlength="${PROFILE_DESCRIPTION_MAX}" rows="2" placeholder="A line or two for your guests"${invalid('profile_description')}>${escapeHtml(description)}</textarea>
-        <span class="ob-count" data-count>${description.length} / ${PROFILE_DESCRIPTION_MAX}</span>
-        ${err('profile_description')}
-      </div>
-      ${nav(1)}
-    </section>
+    <ol class="ob-steps">
+    ${checklistStep(1, `<span data-name-title>${escapeHtml(name.trim()) || 'Your name'}</span>`, `
+        <label class="ob-drop" data-drop>
+          <svg class="ob-dash" aria-hidden="true"><rect width="100%" height="100%" rx="18" ry="18"/></svg>
+          <span class="ob-drop-pic">${avatar(avatarKey, name)}${UPLOAD_BADGE}</span>
+          <span class="ob-drop-text"><b data-drop-title>${avatarKey ? 'Change your photo' : 'Add your photo'}</b><span>Drop it here</span></span>
+          <input type="file" name="avatar" accept="image/png,image/jpeg,image/webp"${invalid('avatar')}>
+        </label>
+        ${err('avatar')}
+        <div class="ob-q">
+          <label for="ob-name">Your name</label>
+          <input id="ob-name" name="name" required maxlength="120" autocomplete="name" placeholder="Type your name" value="${escapeHtml(name)}"${invalid('name')}>
+          ${err('name')}
+        </div>
+        <div class="ob-q">
+          <label for="ob-job">Your role ${optional}</label>
+          <input id="ob-job" name="job_title" maxlength="120" autocomplete="organization-title" placeholder="Founder, designer, coach…" value="${escapeHtml(v('job_title', u.jobTitle))}"${invalid('job_title')}>
+          ${err('job_title')}
+        </div>
+        <div class="ob-q">
+          <label for="ob-about">About you ${optional}</label>
+          <textarea id="ob-about" name="profile_description" maxlength="${PROFILE_DESCRIPTION_MAX}" rows="2" placeholder="A line or two for your guests"${invalid('profile_description')}>${escapeHtml(description)}</textarea>
+          <span class="ob-count" data-count>${description.length} / ${PROFILE_DESCRIPTION_MAX}</span>
+          ${err('profile_description')}
+        </div>`, false)}
+    ${checklistStep(2, 'Make it yours', `
+        <div class="ob-q">
+          <span class="ob-field" data-url-field>
+            <input id="ob-url" name="company_url" aria-label="Your website" inputmode="url" autocapitalize="off" spellcheck="false" maxlength="200" autocomplete="url" placeholder="yourcompany.com" value="${escapeHtml(v('company_url', u.companyUrl))}"${urlInvalid}>
+            <i class="ob-spin" aria-hidden="true"></i>
+          </span>
+          <p class="ob-brand-hint">Add your website to match your logo and colours.</p>
+          <p class="ob-err" data-brand-error role="alert" hidden></p>
+          ${err('company_url')}
+          ${err('company')}
+          ${brandErrors.length > 0 ? `<p class="ob-err" id="err-brand" role="alert">${brandErrors.map((e) => escapeHtml(e!)).join(' ')}</p>` : ''}
+        </div>
+        <div class="ob-bds" role="group" aria-label="Looks" data-looks>${backdropButtons()}</div>
+        <div class="ob-sampler" hidden>
+          <div class="ob-sampler-head"><h3>Try a photo or video</h3><button type="button" data-restore hidden>Reset</button></div>
+          ${starterBackgrounds()}
+          <p>Find more backgrounds and add your own in Personalise.</p>
+          <a class="ob-see" href="#welcome-preview">${appIcon('views', 16)} Preview your page</a>
+        </div>`, false)}
+    ${checklistStep(3, 'Connect your calendar', `
+        <div class="ob-cals">${calendarButtons}</div>
+        ${noCalendars ? '<p class="ob-note">Calendar connections aren’t set up on this server yet. You can connect one later in Calendars.</p>' : ''}`, false)}
+    ${checklistStep(4, 'Share your booking page', `
+        <fieldset class="ob-hows">
+          <legend class="pu-sr">How guests reach your booking page</legend>
+          ${WELCOME_PLACEMENTS.map(
+            (p) =>
+              `<label class="ob-how"><input type="radio" name="how" value="${p.id}"${p.id === how ? ' checked' : ''}><i class="ob-how-${p.id}" aria-hidden="true"></i><b>${p.title}</b></label>`,
+          ).join('')}
+        </fieldset>
+        ${err('meeting_title')}
+        ${err('meeting_description')}`, true)}
+    </ol>
 
-    <section class="ob-step" aria-labelledby="ob-h-2">
-      <h1 id="ob-h-2" tabindex="-1">Make it yours</h1>
-      <div class="ob-sampler" hidden>
-        <div class="ob-sampler-head"><h2>Try a photo or video</h2><button type="button" data-restore hidden>Reset</button></div>
-        ${starterBackgrounds()}
-        <p>Find more backgrounds and add your own in Personalise.</p>
-        <a class="ob-see" href="#welcome-preview">${appIcon('views', 16)} Preview your page</a>
-      </div>
-      <div class="ob-q">
-        <label for="ob-url">Your website ${optional}</label>
-        <span class="ob-field" data-url-field>
-          <input id="ob-url" name="company_url" inputmode="url" autocapitalize="off" spellcheck="false" maxlength="200" autocomplete="url" placeholder="yourcompany.com" value="${escapeHtml(v('company_url', u.companyUrl))}"${urlInvalid}>
-          <i class="ob-spin" aria-hidden="true"></i>
-        </span>
-        <p class="ob-brand-hint">Add your website to match your logo and colours.</p>
-        <p class="ob-err" data-brand-error role="alert" hidden></p>
-        ${err('company_url')}
-        ${err('company')}
-        ${brandErrors.length > 0 ? `<p class="ob-err" id="err-brand" role="alert">${brandErrors.map((e) => escapeHtml(e!)).join(' ')}</p>` : ''}
-      </div>
-      ${nav(2)}
-    </section>
-
-    <section class="ob-step" aria-labelledby="ob-h-3"${noCalendars ? ' data-unavailable' : ''}>
-      <h1 id="ob-h-3" tabindex="-1">Connect your calendar</h1>
-      <div class="ob-cals">${calendarButtons}</div>
-      ${noCalendars ? '<p class="ob-note">Calendar connections aren’t set up on this server yet. You can connect one later in Calendars.</p>' : ''}
-      ${nav(3)}
-    </section>
-
-    <section class="ob-step" aria-labelledby="ob-h-4">
-      <h1 id="ob-h-4" tabindex="-1">Share your booking page</h1>
-      <fieldset class="ob-hows">
-        <legend class="pu-sr">How guests reach your booking page</legend>
-        ${WELCOME_PLACEMENTS.map(
-          (p) =>
-            `<label class="ob-how"><input type="radio" name="how" value="${p.id}"${p.id === how ? ' checked' : ''}><i class="ob-how-${p.id}" aria-hidden="true"></i><b>${p.title}</b></label>`,
-        ).join('')}
-      </fieldset>
-      ${err('meeting_title')}
-      ${err('meeting_description')}
-      ${nav(4)}
-    </section>
+    <div class="ob-nav">
+      <button type="button" class="primary" data-next hidden>Continue</button>
+      <button type="submit" class="primary" data-finish>Finish setup</button>
+      <button type="submit" class="ob-skip" formaction="/dashboard/welcome/skip" formnovalidate>Skip setup</button>
+    </div>
   </form>`
 
   return `${head('Set up your booking page', d.brandName, `\n<link rel="stylesheet" href="/dashboard/welcome/backdrops.css?tint=${encodeURIComponent(u.bookingTint ?? '')}" data-backdrops>`)}
 <body>
-  ${mark(d.brandName)}
-  <main>${body}</main>
+  <div class="ob-panel">
+    ${mark(d.brandName)}
+    <main>${body}</main>
+  </div>
   <aside class="ob-preview" id="welcome-preview" aria-label="Preview of your booking page">
     <a class="ob-see" href="#ob-h-2">${appIcon('back', 16)} Back to setup</a>
     ${previewFrame({ link: d.link, src: '/dashboard/welcome/preview?view=desktop', view: 'desktop', switcher: true })}
@@ -269,26 +296,33 @@ function previewFrame(o: { link: string; src: string; view: 'desktop' | 'site'; 
     </div>`
 }
 
+/** A control under onboarding's floating label. */
+const field = (id: string, label: string, control: string) => `<div class="ob-q"><label for="${id}">${label}</label>${control}</div>`
+
+function backdropButtons(): string {
+  return WELCOME_BACKDROPS.map((id) => {
+    const preset = lookPreset(id)
+    return preset ? `<button type="button" class="ob-bd ob-bd-${id}" data-backdrop="${id}" title="${escapeHtml(preset.name)}" aria-label="${escapeHtml(preset.name)}"><i></i><i></i><i></i></button>` : ''
+  }).join('')
+}
+
 /**
  * What hovering over a part of the preview edits, one template per part.
  * A `data-bind` control writes to the form field of that name; the rest are
- * wired by onboarding.js.
+ * wired by onboarding.js and personalise.js, through `editorPopover` in
+ * look-preview.js.
  */
 function editors(gallery?: string, editMeeting = true): string {
-  const backdrops = WELCOME_BACKDROPS.map((id) => {
-    const preset = lookPreset(id)
-    return preset ? `<button type="button" class="ob-bd ob-bd-${id}" data-backdrop="${id}" title="${escapeHtml(preset.name)}"><i></i><i></i><i></i></button>` : ''
-  }).join('')
   return `
   <div class="ob-pop" role="dialog" aria-label="Edit" hidden></div>
-  <template data-editor="name"><div class="ob-q"><label for="pop-name">Your name</label><input id="pop-name" data-bind="name" maxlength="120" placeholder=" "></div></template>
-  <template data-editor="org"><div class="ob-q"><label for="pop-job">Your role</label><input id="pop-job" data-bind="job_title" maxlength="120" placeholder="Founder"></div><div class="ob-q"><label for="pop-company">Company</label><input id="pop-company" data-bind="company" maxlength="120" placeholder=" "></div></template>
-  ${editMeeting ? `<template data-editor="meeting"><div class="ob-q"><label for="pop-meeting">Meeting name</label><input id="pop-meeting" data-bind="meeting_title" maxlength="${MEETING_TITLE_MAX}" required placeholder=" "></div><div class="ob-q"><label for="pop-meeting-about">Description</label><textarea id="pop-meeting-about" data-bind="meeting_description" maxlength="${MEETING_DESCRIPTION_MAX}" rows="4" placeholder=" "></textarea></div></template>` : ''}
-  <template data-editor="bio"><div class="ob-q"><label for="pop-about">About you</label><textarea id="pop-about" data-bind="profile_description" maxlength="${PROFILE_DESCRIPTION_MAX}" rows="4" placeholder=" "></textarea></div></template>
+  <template data-editor="name">${field('pop-name', 'Your name', '<input id="pop-name" data-bind="name" maxlength="120" placeholder=" ">')}</template>
+  <template data-editor="org">${field('pop-job', 'Your role', '<input id="pop-job" data-bind="job_title" maxlength="120" placeholder="Founder">')}${field('pop-company', 'Company', '<input id="pop-company" data-bind="company" maxlength="120" placeholder=" ">')}</template>
+  ${editMeeting ? `<template data-editor="meeting">${field('pop-meeting', 'Meeting name', `<input id="pop-meeting" data-bind="meeting_title" maxlength="${MEETING_TITLE_MAX}" required placeholder=" ">`)}${field('pop-meeting-about', 'Description', `<textarea id="pop-meeting-about" data-bind="meeting_description" maxlength="${MEETING_DESCRIPTION_MAX}" rows="4" placeholder=" "></textarea>`)}</template>` : ''}
+  <template data-editor="bio">${field('pop-about', 'About you', `<textarea id="pop-about" data-bind="profile_description" maxlength="${PROFILE_DESCRIPTION_MAX}" rows="4" placeholder=" "></textarea>`)}</template>
   <template data-editor="logo"><p class="ob-pop-title">Logo</p><div class="ob-pop-row"><button type="button" class="ob-pop-btn" data-upload="logo">Upload logo</button><button type="button" class="ob-pop-btn" data-remove-logo>Remove</button></div></template>
-  <template data-editor="background"><p class="ob-pop-title">Background</p>${gallery ?? `${starterBackgrounds()}<div class="ob-bds">${backdrops}</div><button type="button" class="ob-pop-link" data-backdrop="">No background</button>`}</template>
-  <template data-editor="colour"><p class="ob-pop-title">Brand colour</p><div class="ob-pop-row"><input type="color" data-colour aria-label="Brand colour"><div class="ob-q"><label for="pop-hex">Hex</label><input id="pop-hex" data-colour-hex maxlength="7" spellcheck="false" placeholder="${LOOK_PICKER_DEFAULTS.accent}"></div></div></template>
-  <template data-editor="type"><div class="ob-q"><label for="pop-font">Font</label><select id="pop-font" data-bind="font"><option value="">Standard</option>${LOOK_FONTS.map((f) => `<option value="${f.id}">${escapeHtml(f.name)}</option>`).join('')}</select></div><p class="ob-pop-title">Corners</p><div class="ob-seg">${LOOK_CORNERS.map((c) => `<button type="button" data-corners="${c.id}">${c.name}</button>`).join('')}</div></template>`
+  <template data-editor="background"><p class="ob-pop-title">Background</p>${gallery ?? `${starterBackgrounds()}<div class="ob-bds">${backdropButtons()}</div><button type="button" class="ob-pop-link" data-backdrop="">No background</button>`}</template>
+  <template data-editor="colour"><p class="ob-pop-title">Brand colour</p>${colourSwatches('<input type="color" data-colour aria-label="Custom colour">', null, 'Brand colours')}${field('pop-hex', 'Hex', `<input id="pop-hex" data-colour-hex maxlength="7" spellcheck="false" placeholder="${LOOK_PICKER_DEFAULTS.accent}">`)}</template>
+  <template data-editor="type">${field('pop-font', 'Font', `<select id="pop-font" data-bind="font"><option value="">Standard</option>${LOOK_FONTS.map((f) => `<option value="${f.id}">${escapeHtml(f.name)}</option>`).join('')}</select>`)}<p class="ob-pop-title">Corners</p><div class="ob-seg">${LOOK_CORNERS.map((c) => `<button type="button" data-corners="${c.id}">${c.name}</button>`).join('')}</div></template>`
 }
 
 export interface PersonalisePageData {
@@ -296,8 +330,8 @@ export interface PersonalisePageData {
   user: User
   csrf: string
   link: string
-  /** The meeting the preview shows; null when the host has none, which is then not edited here. */
-  meeting: { title: string; description: string; durationMinutes: number; hasLogo?: boolean } | null
+  meetings: Array<{ id: string; slug: string; title: string; description: string; durationMinutes: number; hasLogo: boolean; active: boolean }>
+  selectedMeetingId?: string
   values?: Partial<Record<WelcomeField, string>>
   errors?: Record<string, string>
   saved?: boolean
@@ -305,8 +339,9 @@ export interface PersonalisePageData {
 
 /**
  * Personalise: every part of the booking page in a list, each opening its
- * own controls, beside the live preview. Clicking a part of the preview
- * edits it in a box beside it, as onboarding does. One save, the onboarding rules.
+ * own controls, in a panel over the live preview, which can be hidden to see
+ * the page whole. Clicking a part of the preview edits it in a box beside
+ * it, as onboarding does. One save, the onboarding rules.
  */
 export function personalisePage(d: PersonalisePageData): string {
   const u = d.user
@@ -388,7 +423,6 @@ export function personalisePage(d: PersonalisePageData): string {
   const face = lookFont(font) ?? lookFont(theme?.font)
   const fontName = face?.name ?? 'Standard'
   const cornersName = LOOK_CORNERS.find((c) => c.id === corners)?.name ?? 'Default'
-  const palette = [['Automatic', ''], ...colourPairs, ['Iris', '#6437cc'], ['Rose', '#c72666']] as const
   const identity = [name, v('company', u.company) || v('job_title', u.jobTitle)].filter(Boolean).join(' · ')
   const layout = PROFILE_CARDS.find(id => id === card) ?? PROFILE_DEFAULTS.profileCard
   const radius = lookCorners(corners)?.radius ?? theme?.radius ?? 10
@@ -397,7 +431,33 @@ export function personalisePage(d: PersonalisePageData): string {
     return `data-font="${look?.font ?? ''}" data-ink-default="${look?.accent ?? LOOK_PICKER_DEFAULTS.accent}" data-radius="${look?.radius ?? 10}"`
   }
   const logo = lookLogoUrl(logoKey)
-
+  const selected = d.meetings.find(m => m.id === d.selectedMeetingId) ?? d.meetings[0]
+  const many = d.meetings.length > 1
+  const previewQuery = selected ? `&meeting_id=${encodeURIComponent(selected.id)}` : ''
+  // Each pair keeps its own draft, even while a different meeting is on screen.
+  // The selection is navigation only. The ID on each field determines its target.
+  const meetingPicker = many ? `<div data-meeting-picker hidden>
+    ${meetingFilter(d.meetings.length)}
+    <div class="pz-options" role="group" aria-label="Choose a meeting to edit">
+      ${d.meetings.map((m, i) => `<button type="button" data-meeting-option="${escapeHtml(m.id)}" aria-pressed="${m === selected}" aria-controls="pz-editor-${i}">
+        <span class="pz-option-text"><strong>${escapeHtml(v(`meeting_title:${m.id}`, m.title))}</strong><small>/${escapeHtml(m.slug)}${m.active ? '' : ' · Paused'}</small></span>
+        <span class="pz-option-duration">${m.durationMinutes} min</span>
+        <span class="pz-option-state">${appIcon('tick', 14)}</span>
+      </button>`).join('')}
+    </div>
+  </div>` : ''
+  const meetingFields = d.meetings.map((m, i) => {
+    const title = `meeting_title:${m.id}` as const
+    const about = `meeting_description:${m.id}` as const
+    const retry = (key: typeof title | typeof about) => d.values?.[key] !== undefined ? ' data-retry' : ''
+    return `<div class="pz-editor" id="pz-editor-${i}" data-meeting-fields="${escapeHtml(m.id)}" data-minutes="${m.durationMinutes}"${m.hasLogo ? ' data-custom-logo' : ''}>
+      ${many ? `<noscript><b>/${escapeHtml(m.slug)} · ${m.durationMinutes} min</b></noscript>` : ''}
+      <div class="ob-q"><label for="pz-meeting-${i}">Meeting name</label><input id="pz-meeting-${i}" name="${escapeHtml(title)}" required maxlength="${MEETING_TITLE_MAX}" placeholder=" " value="${escapeHtml(v(title, m.title))}"${retry(title)}${invalid(title)}></div>
+      <div class="ob-q"><label for="pz-meeting-about-${i}">Description</label><textarea id="pz-meeting-about-${i}" name="${escapeHtml(about)}" maxlength="${MEETING_DESCRIPTION_MAX}" rows="4" placeholder=" "${retry(about)}${invalid(about)}>${escapeHtml(v(about, m.description))}</textarea></div>
+      ${err(title, about)}
+    </div>`
+  }).join('')
+  const meetingErrors = Object.keys(errors).filter(key => key.startsWith('meeting'))
   const body = `
   <form class="pz" id="pz" method="post" action="/dashboard/personalise" enctype="multipart/form-data">
     ${csrfField(d.csrf)}
@@ -438,8 +498,9 @@ export function personalisePage(d: PersonalisePageData): string {
         <div class="pz-file" data-shape="${escapeHtml(shape)}">${avatar(avatarKey, name, 'ob-avatar pz-avatar')}
           <label class="ob-pop-btn"><span data-photo-label>${avatarKey ? 'Change photo' : 'Upload photo'}</span><input type="file" name="avatar" accept="image/png,image/jpeg,image/webp" class="pu-sr"${invalid('avatar')}></label>
           <button type="button" class="ob-pop-btn" data-remove-photo hidden>Remove photo</button></div>
-        <p class="pz-help">PNG, JPEG or WebP up to 5 MB.${d.meeting?.hasLogo ? ' This meeting uses its own logo. Your photo appears on your profile.' : ''}</p>
+        <p class="pz-help">PNG, JPEG or WebP up to 5 MB.<span data-custom-logo-note${selected?.hasLogo ? '' : ' hidden'}> This meeting uses its own logo. Your photo appears on your profile.</span></p>
         <span class="pz-transfer" data-transfer="photo" role="status" hidden></span>
+        ${avatarPicks(avatarKey, name)}
         ${err('avatar')}
         ${styles('avatar_shape', 'Photo shape')}
         ${err('avatar_shape')}
@@ -460,11 +521,9 @@ export function personalisePage(d: PersonalisePageData): string {
         ${err('profile_card')}`, failed('profile_card'))}
       ${part('colour', 'Colour & logo', (parseHexColor(accent)?.toUpperCase() || 'Automatic') + (logo ? ' · Logo added' : ''),
         `<span class="pz-chips"><i></i><i></i><i></i></span><span class="pz-brand">${logo ? `<img src="${logo}" alt="">` : ''}</span>`, `
-        <div class="pz-palette" role="group" aria-label="Quick colours" hidden>
-          ${palette.map(([title, hex]) => `<button type="button" data-ink="${hex}" title="${title}" aria-label="${title}" style="--ink-sample:${hex || 'transparent'}"></button>`).join('')}
-        </div>
-        <div class="ob-pop-row"><input type="color" data-colour value="${swatch}" aria-label="Brand colour"><div class="ob-q"><label for="pz-hex">Hex</label><input id="pz-hex" data-colour-hex maxlength="7" spellcheck="false" value="${escapeHtml(accent)}" placeholder="${swatch}"${invalid('accent')}></div></div>
-        <p class="pz-help">Colours the buttons, links and selected times. Choose the striped circle to reset.</p>
+        ${colourSwatches(`<input type="color" data-colour value="${swatch}" aria-label="Custom colour">`, swatch, 'Brand colours')}
+        ${field('pz-hex', 'Hex', `<input id="pz-hex" data-colour-hex maxlength="7" spellcheck="false" value="${escapeHtml(accent)}" placeholder="${swatch}"${invalid('accent')}>`)}
+        <p class="pz-help">Colours the buttons, links and selected times.</p>
         ${err('accent')}
         <div class="pz-file" data-part="logo"><span class="pz-logo" data-logo>${logo ? `<img src="${logo}" alt="">` : ''}</span>
           <button type="button" class="ob-pop-btn" data-upload="logo">Upload logo</button>
@@ -485,16 +544,20 @@ export function personalisePage(d: PersonalisePageData): string {
           ${LOOK_CORNERS.map(c => choice('corners', c.id, c.name, c.id === corners, `<i style="border-radius:${c.radius}px"></i>`)).join('')}
         </div>
         ${err('corners')}`, failed('font', 'corners'))}
-      ${d.meeting
-        ? part('meeting', 'Meeting', v('meeting_title', d.meeting.title),
-          `<span class="pz-duration">${d.meeting.durationMinutes}<small>min</small></span>`, `
-        <div class="ob-q"><label for="pz-meeting">Meeting name</label><input id="pz-meeting" name="meeting_title" required maxlength="${MEETING_TITLE_MAX}" placeholder=" " value="${escapeHtml(v('meeting_title', d.meeting.title))}"${invalid('meeting_title')}></div>
-        <div class="ob-q"><label for="pz-meeting-about">Description</label><textarea id="pz-meeting-about" name="meeting_description" maxlength="${MEETING_DESCRIPTION_MAX}" rows="4" placeholder=" "${invalid('meeting_description')}>${escapeHtml(v('meeting_description', d.meeting.description))}</textarea></div>
-        ${err('meeting_title', 'meeting_description')}`, failed('meeting_title', 'meeting_description'))
-        : ''}
+      ${selected
+        ? part('meeting', many ? `Meeting types (${d.meetings.length})` : 'Meeting', v(`meeting_title:${selected.id}`, selected.title),
+          `<span class="pz-duration">${selected.durationMinutes}<small>min</small></span>`, `
+        <input type="hidden" name="meeting_id" value="${escapeHtml(selected.id)}">
+        ${err('meeting')}
+        ${meetingPicker}
+        ${meetingFields}`, failed(...meetingErrors))
+        : err('meeting')}
     </section>
     <p class="pz-tip">${appIcon('views', 16)} Click the preview to edit your page directly.</p>
-  </form>
+  </form>`
+
+  // Outside the panel, which slides away with whatever is in it: the bar and the note stay over the page.
+  const after = `
   ${saveBar({ form: 'pz', cancel: '/dashboard/personalise', save: 'Save changes', shown: Object.keys(errors).length > 0 })}
   ${d.saved ? snack('Saved. Guests see the new look now') : ''}
   <dialog class="pz-leave" aria-labelledby="pz-leave-h">
@@ -506,18 +569,23 @@ export function personalisePage(d: PersonalisePageData): string {
     </div>
   </dialog>`
 
-  return `${head('Personalise', d.brandName, `\n<link rel="stylesheet" href="/daybound/save-bar.css"><style>${LOOK_FONTS.map(lookFontFaces).join('')}</style>\n<link rel="stylesheet" href="/dashboard/welcome/backdrops.css?personalise=1&amp;tint=${encodeURIComponent(tint)}" data-backdrops>`, 'personalise')}
+  return `${head('Personalise', d.brandName, `\n<style>${LOOK_FONTS.map(lookFontFaces).join('')}</style>\n<link rel="stylesheet" href="/dashboard/welcome/backdrops.css?personalise=1&amp;tint=${encodeURIComponent(tint)}" data-backdrops>`, 'personalise')}
 <body class="ob-pz"${d.saved ? ' data-saved' : ''}>
-  <header>
-    <a class="pz-back" href="/dashboard">${appIcon('next', 15)} Dashboard</a>
-    <button class="pz-jump" type="button" data-jump="editor" hidden>${appIcon('back', 16)} Back to editor</button>
-    <button class="pz-jump" type="button" data-jump="preview">${appIcon('views', 16)} Preview</button>
-  </header>
-  <main>${body}</main>
+  <button type="button" class="pz-show" data-panel-show aria-controls="pz-panel" aria-expanded="true" hidden>${appIcon('panelShow', 20)}Personalise</button>
+  <div class="ob-panel" id="pz-panel">
+    <header>
+      <a class="pz-back" href="/dashboard">${appIcon('next', 15)} Dashboard</a>
+      <button class="pz-jump" type="button" data-jump="editor" hidden>${appIcon('back', 16)} Back to editor</button>
+      <button class="pz-jump" type="button" data-jump="preview">${appIcon('views', 16)} Preview</button>
+      <button type="button" class="pz-hide" data-panel-hide aria-controls="pz-panel" aria-expanded="true" aria-label="Hide the settings" hidden>${appIcon('panelHide', 20)}</button>
+    </header>
+    <main>${body}</main>
+  </div>
+  ${after}
   <aside class="ob-preview" aria-label="Preview of your booking page">
-    ${previewFrame({ link: d.link, src: '/dashboard/welcome/preview?view=desktop&personalise=1', view: 'desktop', switcher: true })}
+    ${previewFrame({ link: d.link, src: '/dashboard/welcome/preview?view=desktop&personalise=1' + previewQuery, view: 'desktop', switcher: true })}
   </aside>
-  ${editors(gallery(true), !!d.meeting)}
+  ${editors(gallery(true), !!selected)}
 </body></html>`
 }
 
@@ -538,9 +606,10 @@ export function welcomeDonePage(d: WelcomeDonePageData): string {
   const url = new URL(d.link)
   return `${head('You’re all set', d.brandName)}
 <body class="ob-done">
+  <div class="ob-panel">
   ${mark(d.brandName)}
   <main>
-    <section class="ob-step on">
+    <section>
       <span class="ob-tick" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="${TICK_PATH}"/></svg></span>
       <h1 tabindex="-1">You’re all set, here’s your booking link</h1>
       <div class="ob-out">
@@ -553,8 +622,7 @@ export function welcomeDonePage(d: WelcomeDonePageData): string {
       ${
         d.code
           ? `<div class="ob-out">
-        <p class="ob-out-label">${escapeHtml(placement.name)} code</p>
-        <div class="ob-code">
+        <div class="ob-code" role="group" aria-label="${escapeHtml(placement.name)} code">
           <div class="ob-code-bar"><span>HTML</span>${copy('ob-code', 'Copy code')}</div>
           <pre id="ob-code">${codeLines(d.code)}</pre>
         </div>
@@ -567,6 +635,7 @@ export function welcomeDonePage(d: WelcomeDonePageData): string {
       </div>
     </section>
   </main>
+  </div>
   <aside class="ob-preview" aria-label="Preview of your booking page">
     ${previewFrame({
       link: d.link,
@@ -591,8 +660,11 @@ function codeLines(code: string): string {
   return `<span class="ob-c-tag">&lt;${tag[1]}</span>${attrs.join('')}<span class="ob-c-tag">&gt;&lt;/${tag[1]}&gt;</span>`
 }
 
-const FLOATING_BUTTON =
-  '<label class="floating" for="open"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Book a meeting</label>'
+/** The pointer that shows a guest opening the booking page, on a loop. */
+const CURSOR =
+  '<i class="cursor" aria-hidden="true"><svg width="40" height="40" viewBox="0 0 24 24"><path d="M5 3l14 8-6.2 1.6L9.5 19z" fill="#141412" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg></i>'
+
+const FLOATING_BUTTON = `<label class="floating" for="open"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Book a meeting${CURSOR}</label>`
 
 export interface WelcomeSitePageData {
   how: WelcomePlacement
@@ -613,17 +685,16 @@ export interface WelcomeSitePageData {
  * the page, or the calendar inline — in the site's colour, logo, typeface
  * and headline, the rest drawn as placeholder lines. A button opens the
  * booking page in a pop-up: a checkbox and labels, so the sketch needs no
- * script.
+ * script. Until it is opened, a pointer opens it on a loop, to show how.
  */
 export function welcomeSitePage(d: WelcomeSitePageData): string {
-  const dark = relativeLuminance(d.page) < 0.2
-  const ink = dark ? '#f4f4f1' : '#141412'
+  const ink = textOn(d.page)
   const accent = parseHexColor(d.look?.accent)
   const fill = accent ? accentPalette(accent) : null
   const font = lookFont(d.look?.font)
   const logo = lookLogoUrl(d.look?.logoKey)
-  const display = font ? `${font.display}` : 'Inter, Arial, sans-serif'
-  const weight = font ? font.displayWeight : 600
+  const display = font?.display ?? 'Inter, Arial, sans-serif'
+  const weight = font?.displayWeight ?? 600
   const radius = ({ sharp: '6px', soft: '14px', round: '99px' } satisfies Record<LookCorners['id'], string>)[lookCorners(d.look?.corners)?.id ?? 'round']
   const css = `${font ? lookFontFaces(font) : ''}
 @font-face{font-family:Inter;font-weight:100 900;font-display:swap;src:url(/fonts/inter-variable.woff2) format("woff2")}
@@ -666,6 +737,20 @@ h1 i{display:block;height:58px;width:640px;border-radius:12px;background:current
   box-shadow:0 10px 34px rgb(0 0 0 / 22%);animation:lift .6s .5s ease both}
 .floating svg{flex:none}
 @keyframes lift{from{transform:translateY(16px);opacity:0}}
+.book{position:relative}
+.cursor{position:absolute;left:60%;top:62%;margin:-5px 0 0 -8px;pointer-events:none;opacity:0;transform-origin:8px 5px;filter:drop-shadow(0 2px 4px rgb(0 0 0 / 25%))}
+.cursor svg{display:block}
+.floating .cursor{--fx:-280px;--fy:-180px}
+.book .cursor{--fx:320px;--fy:160px}
+:is(.badge,.button):has(#open:not(:checked)) .cursor{animation:cursor 7s 1.4s infinite}
+:is(.badge,.button):has(#open:not(:checked)) .scrim{animation:scrim 7s 1.4s infinite}
+:is(.badge,.button):has(#open:not(:checked)) .popup{animation:popup 7s 1.4s infinite}
+.badge:has(#open:not(:checked)) .floating{animation:lift .6s .5s ease both,press 7s 1.4s infinite}
+.button:has(#open:not(:checked)) .book{animation:pulse 1.6s .6s ease-out 2,press 7s 1.4s infinite}
+@keyframes cursor{0%{opacity:0;transform:translate(var(--fx),var(--fy))}8%{opacity:1;transform:translate(var(--fx),var(--fy))}30%{transform:none}33%{transform:scale(.85)}36%{opacity:1;transform:none}44%,100%{opacity:0;transform:none}}
+@keyframes press{0%,31%,37%,100%{scale:1}34%{scale:.95}}
+@keyframes scrim{0%,34%{opacity:0}40%,84%{opacity:1}90%,100%{opacity:0}}
+@keyframes popup{0%,34%{opacity:0;transform:translate(-50%,-50%) scale(.97)}40%,84%{opacity:1;transform:translate(-50%,-50%)}90%,100%{opacity:0;transform:translate(-50%,-50%) scale(.97)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}`
   return `<!doctype html>
 <html lang="en">
@@ -683,7 +768,7 @@ h1 i{display:block;height:58px;width:640px;border-radius:12px;background:current
   <main class="hero">
     <h1>${d.headline ? escapeHtml(d.headline) : '<i aria-hidden="true"></i>'}</h1>
     <p class="lines" aria-hidden="true"><i></i><i></i></p>
-    ${d.how === 'button' ? '<label class="book" for="open">Book a meeting</label>' : d.how === 'inline' ? '' : '<span class="cta" aria-hidden="true"></span>'}
+    ${d.how === 'button' ? `<label class="book" for="open">Book a meeting${CURSOR}</label>` : d.how === 'inline' ? '' : '<span class="cta" aria-hidden="true"></span>'}
   </main>
   ${d.how === 'inline' ? `<div class="embed"><iframe src="${escapeHtml(d.preview)}" title="Your booking page on your website" tabindex="-1"></iframe></div>` : ''}
   <input type="checkbox" id="open" aria-label="Show the booking pop-up">

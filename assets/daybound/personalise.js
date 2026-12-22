@@ -1,10 +1,23 @@
-// Personalise (pages/onboarding.ts personalisePage): the list of parts on
-// the left opens one at a time, the preview on the right follows every
-// change, and clicking a part of the preview edits it in a box beside it, as
-// onboarding does. Without this script the form still saves everything but
+// Personalise (pages/onboarding.ts personalisePage): the list of parts in
+// the panel opens one at a time, the preview behind it zooms to the open
+// part and follows every change, and clicking a part of the preview edits it
+// in a box beside it, as onboarding does. The panel can be hidden to see the
+// page whole. Saving keeps the page; a save the server refuses reloads it
+// with the reasons. Without this script the form still saves everything but
 // the colour and uploads.
-import { STANDARD_ACCENT, chooseImage, colourControls, drawBackdrops, editorPopover, lookPreview, storeImage } from './look-preview.js'
-import { watchChanges } from './save-bar.js'
+import {
+  STANDARD_ACCENT,
+  avatarPicks,
+  chooseImage,
+  colourControls,
+  drawBackdrops,
+  editorPopover,
+  lookPreview,
+  storeImage,
+} from './look-preview.js'
+import { dismissSnack, watchChanges } from './save-bar.js'
+import { meetingFilter } from './meeting-filter.js'
+import './swatches.js'
 
 ;(() => {
   const form = document.querySelector('form.pz')
@@ -12,7 +25,11 @@ import { watchChanges } from './save-bar.js'
   if (!form || !frame) return
   document.documentElement.classList.add('js')
   const all = (selector, root = form) => Array.from(root.querySelectorAll(selector))
-  const field = (name) => form.elements.namedItem(name)
+  const selection = form.elements.namedItem('meeting_id')
+  let meetingId = selection?.value
+  const field = name => form.elements.namedItem(
+    name === 'meeting_title' || name === 'meeting_description' ? name + ':' + meetingId : name,
+  )
   const csrf = field('csrf').value
   const parts = all('[data-part]')
   const part = (kind) => parts.find((p) => p.dataset.part === kind)
@@ -34,6 +51,7 @@ import { watchChanges } from './save-bar.js'
       if (value !== null) params.set(key, value)
     }
     for (const name of ['name', 'job_title', 'company', 'company_url', 'profile_card', 'avatar_shape', 'accent', 'tint', 'preset', 'font', 'corners', 'meeting_title', 'meeting_description']) put(name)
+    if (meetingId) params.set('meeting_id', meetingId)
     put('about', 'profile_description')
     put('logo', 'logo_key')
     put('avatar', 'avatar_key')
@@ -46,6 +64,74 @@ import { watchChanges } from './save-bar.js'
   const sidebar = form.querySelector('.pz-sec')
   const rows = all('details.pz-part')
   const row = kind => part(kind)?.closest('details')
+  const picker = form.querySelector('[data-meeting-picker]')
+  const options = all('[data-meeting-option]')
+  const groups = all('[data-meeting-fields]')
+  const meetingInputs = all('.pz-editor input, .pz-editor textarea')
+  const edited = input => input.hasAttribute('data-retry') || input.value !== input.defaultValue
+  const resetFilter = picker && meetingFilter(picker, options)
+
+  // Don't submit untouched text from a stale tab, or count navigating the
+  // list as an edit. The form still has a fully usable no-script fallback.
+  form.addEventListener('formdata', event => {
+    for (const input of meetingInputs) {
+      if (!edited(input)) event.formData.delete(input.name)
+    }
+  })
+  function showSelection() {
+    for (const group of groups) group.hidden = group.dataset.meetingFields !== meetingId
+    for (const option of options) {
+      const active = option.dataset.meetingOption === meetingId
+      option.setAttribute('aria-pressed', String(active))
+      // A long list is a single Tab stop. Arrows move within it.
+      option.tabIndex = active ? 0 : -1
+    }
+  }
+  function revealSelection() {
+    const option = options.find(button => button.dataset.meetingOption === meetingId)
+    if (!option) return
+    const list = option.parentElement
+    const top = option.offsetTop
+    if (top < list.scrollTop || top + option.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = top - (list.clientHeight - option.offsetHeight) / 2
+    }
+  }
+  function switchMeeting(id) {
+    editor.close()
+    resetFilter?.()
+    meetingId = id
+    showSelection()
+    revealSelection()
+    summarise()
+    refresh(0)
+  }
+  if (picker) {
+    picker.hidden = false
+    showSelection()
+    for (const option of options) {
+      const fields = document.getElementById(option.getAttribute('aria-controls'))
+      option.classList.toggle('is-edited', !!fields.querySelector('[data-retry]'))
+      option.classList.toggle('has-error', !!fields.querySelector('.ob-err'))
+      option.addEventListener('click', () => {
+        switchMeeting(option.dataset.meetingOption)
+        option.focus({ preventScroll: true })
+        reveal(row('meeting'))
+      })
+      option.addEventListener('keydown', event => {
+        const keys = ['ArrowUp', 'ArrowDown', 'Home', 'End']
+        if (!keys.includes(event.key)) return
+        event.preventDefault()
+        const shown = options.filter(button => !button.hidden)
+        const i = shown.indexOf(option) + (event.key === 'ArrowUp' ? -1 : 1)
+        const next = event.key === 'Home' ? shown[0] : event.key === 'End' ? shown.at(-1) : shown[i]
+        next?.focus()
+      })
+    }
+    row('meeting').addEventListener('toggle', () => {
+      if (row('meeting').open) revealSelection()
+      else resetFilter?.()
+    })
+  }
   const address = form.querySelector('.pz-address')
   const bookingLink = form.querySelector('#booking-link')
   const copy = address.querySelector('[data-copy-link]')
@@ -96,6 +182,8 @@ import { watchChanges } from './save-bar.js'
     if (event.target !== form.querySelector('input:invalid, textarea:invalid, select:invalid')) return
     const details = event.target.closest('details')
     if (details) details.open = true
+    const invalid = event.target.closest('[data-meeting-fields]')
+    if (invalid && invalid.hidden) switchMeeting(invalid.dataset.meetingFields)
   }, true)
   const jump = document.querySelector('[data-jump=preview]')
   const back = document.querySelector('[data-jump=editor]')
@@ -135,21 +223,44 @@ import { watchChanges } from './save-bar.js'
     const offset = Math.min(box.top - top, Math.max(0, box.bottom - bottom))
     if (offset) window.scrollBy(0, offset)
   }
+  // The open part stays marked in the preview, which zooms to it.
+  const ZOOM = { background: 'body', photo: '.db-person', card: '.db-person', colour: '.pu-wrap', type: '.pu-wrap', meeting: '.pu-event-header' }
+  const openPart = () => sidebar.querySelector('details[open]')?.dataset.part ?? null
+  const zoom = () => preview.focus(ZOOM[openPart()] ?? '.pu-wrap')
   for (const item of rows) {
     const title = item.querySelector('summary')
     const mark = () => preview.mark(item.dataset.part)
+    const unmark = () => preview.mark(openPart())
     title.addEventListener('mouseenter', mark)
-    title.addEventListener('mouseleave', () => preview.mark(null))
+    title.addEventListener('mouseleave', unmark)
     title.addEventListener('focus', mark)
-    title.addEventListener('blur', () => preview.mark(null))
+    title.addEventListener('blur', unmark)
     item.addEventListener('toggle', () => {
       if (item.open) {
         form.action = '/dashboard/personalise#' + item.dataset.part
         requestAnimationFrame(() => reveal(item))
       } else if (!sidebar.querySelector('details[open]')) form.action = '/dashboard/personalise'
+      preview.mark(openPart())
+      zoom()
     })
   }
   navigate()
+  zoom()
+
+  // ---- the panel, hidden to see the page whole ----
+  const hide = document.querySelector('[data-panel-hide]')
+  const show = document.querySelector('[data-panel-show]')
+  function panel(open) {
+    document.body.classList.toggle('pz-hidden', !open)
+    for (const button of [hide, show]) button.setAttribute('aria-expanded', String(open))
+    show.hidden = open
+    preview.mark(open ? openPart() : null)
+    preview.fit(true)
+    ;(open ? hide : show).focus()
+  }
+  hide.hidden = false
+  hide.addEventListener('click', () => panel(false))
+  show.addEventListener('click', () => panel(true))
 
   // Mirror the same artwork, portrait and font used by the controls in each closed row.
   const selected = name => form.querySelector('input[name=' + name + ']:checked')
@@ -190,7 +301,18 @@ import { watchChanges } from './save-bar.js'
     sum('type', (label(effective) || 'Standard') + ' · ' + (label(corners) || 'Default'))
 
     sum('photo', [read('name').trim(), read('company').trim() || read('job_title').trim()].filter(Boolean).join(' · ') || 'Add your details')
-    sum('meeting', read('meeting_title') || 'Add a meeting name')
+    if (meetingId) {
+      const current = groups.find(group => group.dataset.meetingFields === meetingId)
+      const title = read('meeting_title').trim() || 'Add a meeting name'
+      sum('meeting', title)
+      sample('meeting').querySelector('.pz-duration').firstChild.nodeValue = current.dataset.minutes
+      form.querySelector('[data-custom-logo-note]').hidden = !current.hasAttribute('data-custom-logo')
+      const option = options.find(button => button.dataset.meetingOption === meetingId)
+      if (option) {
+        option.querySelector('strong').textContent = title
+        option.classList.toggle('is-edited', edited(field('meeting_title')) || edited(field('meeting_description')))
+      }
+    }
     const bio = field('profile_description')
     form.querySelector('[data-count]').textContent = bio.value.length + ' / ' + bio.maxLength
     const initial = avatar.querySelector('[data-initial]')
@@ -220,15 +342,16 @@ import { watchChanges } from './save-bar.js'
       brand.replaceChildren()
       if (lastLogo) brand.append(lastLogo.cloneNode(true))
     }
-    for (const chip of all('[data-ink]')) chip.setAttribute('aria-pressed', String(chip.dataset.ink === accent.toLowerCase()))
   }
 
   const bar = document.querySelector('[data-save-bar=pz]')
-  const counted = watchChanges(form)
-  let dirty = bar.classList.contains('is-shown')
+  const counted = watchChanges(form, name => name.replace(/^meeting_(?:title|description):/, 'meeting:'))
+  // Saving, Cancel and Discard leave on purpose; anything else with changes asks first.
+  let leaving = false
+  let uploading = 0
+  const unsaved = () => !leaving && (uploading > 0 || bar.classList.contains('is-shown'))
   function changed(delay) {
     counted()
-    dirty = bar.classList.contains('is-shown')
     linkState()
     summarise()
     if (delay !== null) refresh(delay)
@@ -240,13 +363,60 @@ import { watchChanges } from './save-bar.js'
     if (event.target.matches('input[type=radio], select')) changed(0)
     if (event.target.name === 'preset') reveal(row('background'))
   })
-  let uploading = 0
-  form.addEventListener('submit', event => {
-    if (uploading) event.preventDefault()
-    else dirty = false
+  form.addEventListener('submit', (event) => {
+    // A picked avatar is stored first too, or the save would land on the photo before it.
+    if (uploading || form.querySelector('[data-avs].ob-busy')) return event.preventDefault()
+    if (selection) selection.value = meetingId
+    leaving = true
+  })
+  // Saved in place: the bar goes down and the note comes up, with nothing reloaded. Saving on the way
+  // out (the leave dialog), a new booking link, a refusal and a failed request take the usual way.
+  let saving = false
+  form.addEventListener('submit', async (event) => {
+    if (event.defaultPrevented || (event.submitter && event.submitter.name === 'then')) return
+    if (slug.value.trim() !== read('original_slug')) return
+    event.preventDefault()
+    // The page stays, so leaving it mid-save still asks.
+    leaving = false
+    if (saving) return
+    saving = true
+    // Only what is sent becomes the saved state. Typing goes on during a save.
+    const sent = new FormData(form)
+    const typed = meetingInputs.map(input => input.value)
+    bar.setAttribute('aria-busy', 'true')
+    // The save deletes the photo it replaces, so none is picked until it is done.
+    const photos = [saved.parentElement, avatar.closest('.pz-file')]
+    for (const box of photos) box.inert = true
+    const res = await fetch(form.action, { method: 'POST', body: sent, credentials: 'same-origin' }).catch(() => null)
+    const html = res && res.redirected && new URL(res.url).pathname === location.pathname ? await res.text().catch(() => null) : null
+    saving = false
+    bar.removeAttribute('aria-busy')
+    for (const box of photos) box.inert = false
+    if (html === null) {
+      leaving = true
+      return form.submit()
+    }
+    for (const [i, input] of meetingInputs.entries()) {
+      // A changed default can carry an untouched field's value with it; a typed one stays.
+      const now = input.value
+      input.defaultValue = typed[i]
+      input.value = now
+      // Now the saved text, so the form leaves it out again (formdata, above).
+      sent.delete(input.name)
+      input.removeAttribute('data-retry')
+    }
+    counted.reset(sent)
+    if (field('avatar_key').value === sent.get('avatar_key')) savedPhoto()
+    summarise()
+    const done = new DOMParser().parseFromString(html, 'text/html').querySelector('.db-snack')
+    document.querySelector('.db-snack')?.remove()
+    if (done) {
+      bar.after(done)
+      dismissSnack(done)
+    }
   })
   window.addEventListener('beforeunload', (event) => {
-    if (dirty || uploading) event.preventDefault()
+    if (unsaved()) event.preventDefault()
   })
 
   // Leaving by a link asks here; closing or reloading the tab falls back to the browser's own question.
@@ -254,10 +424,10 @@ import { watchChanges } from './save-bar.js'
   let away = null
   document.addEventListener('click', (event) => {
     const link = event.target.closest('a[href]')
-    if (!dirty || !link || link.target === '_blank' || event.metaKey || event.ctrlKey) return
+    if (!link || link.target === '_blank' || event.metaKey || event.ctrlKey || !unsaved()) return
     // Cancel means discard: no question.
     if (link.closest('[data-save-bar]')) {
-      dirty = false
+      leaving = true
       return
     }
     event.preventDefault()
@@ -266,7 +436,7 @@ import { watchChanges } from './save-bar.js'
     leave.showModal()
   })
   leave.querySelector('[data-discard]').addEventListener('click', () => {
-    dirty = false
+    leaving = true
     location.href = away
   })
   leave.addEventListener('click', (event) => {
@@ -275,7 +445,7 @@ import { watchChanges } from './save-bar.js'
     if (!inside) leave.close()
   })
 
-  // ---- the background and the colour, which follow each other ----
+  // ---- the background and the colour ----
   // Browsing a category shouldn't change the selection, preview or save bar.
   function gallery(root) {
     const filters = root.querySelector('.pz-filters')
@@ -300,7 +470,6 @@ import { watchChanges } from './save-bar.js'
   const colour = form.querySelector('[data-colour]')
   const hexInput = form.querySelector('[data-colour-hex]')
   colourControls(colour, hexInput, field, () => changed(250))
-  form.querySelector('.pz-palette').hidden = false
   function resetColour() {
     if (read('tint') === read('accent')) field('tint').value = ''
     field('accent').value = ''
@@ -308,11 +477,6 @@ import { watchChanges } from './save-bar.js'
     listColour()
     changed(0)
   }
-  for (const chip of all('[data-ink]')) chip.addEventListener('click', () => {
-    if (!chip.dataset.ink) return resetColour()
-    colour.value = chip.dataset.ink
-    colour.dispatchEvent(new Event('input'))
-  })
   hexInput.addEventListener('change', () => {
     if (!hexInput.value.trim()) return resetColour()
     // Accept a pasted hex value with or without the leading hash.
@@ -370,21 +534,53 @@ import { watchChanges } from './save-bar.js'
   const photo = field('avatar')
   const avatar = form.querySelector('.pz-file [data-avatar]')
   const removePhoto = form.querySelector('[data-remove-photo]')
+  const saved = form.querySelector('[data-av=""]')
+  let savedKey = field('avatar_key').value
+  /** After a save: the first avatar is the photo saved now. */
+  function savedPhoto() {
+    savedKey = field('avatar_key').value
+    saved.replaceChildren(...Array.from(avatar.childNodes, (node) => node.cloneNode(true)))
+    picks.press(saved)
+    picks.forget()
+  }
+  /** A stored image, or, with null, the photo the page started with, as the first avatar shows it. */
+  function showPhoto(image) {
+    if (!image) return avatar.replaceChildren(...Array.from(saved.childNodes, (node) => node.cloneNode(true)))
+    avatar.innerHTML = '<img alt="">'
+    avatar.firstChild.src = image.url
+  }
   removePhoto.addEventListener('click', () => {
     field('avatar_key').value = ''
     photo.value = ''
     avatar.innerHTML = '<span data-initial></span>'
+    picks.press(null)
     changed(0)
     photo.focus()
   })
   photo.addEventListener('change', () => {
     const file = photo.files[0]
+    // Stored already: the save points at it rather than sending it again.
     photo.value = ''
     upload(file, 'photo', (data) => {
       field('avatar_key').value = data.key
-      avatar.innerHTML = '<img alt="">'
-      avatar.firstChild.src = data.url
+      showPhoto(data)
+      picks.press(null)
     })
+  })
+  const picks = avatarPicks(
+    form.querySelector('[data-avs]'),
+    csrf,
+    (image) => {
+      field('avatar_key').value = image ? image.key : savedKey
+      showPhoto(image)
+      changed(0)
+    },
+    (err) => note(err.message),
+  )
+  field('name').addEventListener('input', () => {
+    const name = field('name').value.trim()
+    saved.setAttribute('aria-label', name || 'Your name')
+    for (const initial of all('[data-initial]')) initial.textContent = name.charAt(0).toUpperCase()
   })
   summarise()
 
@@ -394,8 +590,16 @@ import { watchChanges } from './save-bar.js'
   const editor = editorPopover(pop, wire)
   function edit(picked, iframe, scale) {
     preview.hideNote()
+    // Ignore clicks on the old preview during the crossfade to another type.
+    if (picked.kind === 'meeting' && new URL(iframe.contentDocument.URL).searchParams.get('meeting_id') !== meetingId) return
     const item = row(picked.kind)
     if (!item) return
+    // With the panel hidden, the click brings it back, open at that part.
+    if (document.body.classList.contains('pz-hidden')) {
+      panel(true)
+      item.open = true
+      return item.querySelector('summary').focus()
+    }
     // Keep the mobile preview still when editing in a popup.
     if (picked.kind === 'card' || picked.kind === 'photo') {
       item.open = true
@@ -456,5 +660,9 @@ import { watchChanges } from './save-bar.js'
     }
   }
 
-  if (document.body.hasAttribute('data-saved')) history.replaceState(history.state, '', location.pathname)
+  if (document.body.hasAttribute('data-saved')) {
+    const url = new URL(location.href)
+    url.searchParams.delete('saved')
+    history.replaceState(history.state, '', url)
+  }
 })()

@@ -4,7 +4,7 @@
  * scan of a busy host's history.
  */
 
-export const BOOKINGS_PER_PAGE = 8
+export const BOOKINGS_PER_PAGE = 5
 export const LAST_PAGE = 500
 
 /** A whole page number from 1 to `LAST_PAGE`; anything else is the first page. */

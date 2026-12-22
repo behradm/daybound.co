@@ -6,6 +6,7 @@
  */
 
 import { appIcon } from './dashboard-icons.js'
+import { featurePrint } from './homepage/feature-art.js'
 import { pollExtras } from './poll-extras.js'
 import { pollIntro } from './poll-intro.js'
 import type { DashboardChrome } from './dashboard.js'
@@ -162,10 +163,10 @@ const pollBack = `<a class="pl-back" href="/dashboard/polls">${appIcon('next', 1
 export function pollsPage(d: DashboardChrome & { polls: Poll[] }): string {
   const label = { open: 'Open', booking: 'Booking', booked: 'Booked', closed: 'Closed' }
   const action = `<a class="pu-btn" href="/dashboard/polls/new">${appIcon('plus')}New poll</a>`
-  const list = d.polls.map((p) => {
+  const list = d.polls.map((p, index) => {
     const dates = byDay(p.options, d.user.tz)
     return `<li><a href="/dashboard/polls/${escapeHtml(p.id)}">
-      <span class="pl-row-icon">${appIcon('polls', 21)}</span>
+      ${featurePrint('website', `pl${index}`)}
       <span><strong>${escapeHtml(p.title)}</strong>
         <small>${p.options.length} times · ${dates.length} ${dates.length === 1 ? 'day' : 'days'}</small></span>
       <span class="pl-state" data-state="${p.status}">${label[p.status]}</span>${appIcon('next')}
@@ -269,7 +270,7 @@ export function pollTimes(d: NewPollData): string {
 
 export function newPollPage(d: NewPollData): string {
   const v = d.draft ?? { title: '', message: '', places: '', invitees: '', starts: [] }
-  const head = dashboardShell.top(d, 'New poll', 'polls', { overview: true }) + pollStyle +
+  const head = dashboardShell.top(d, 'New poll', 'polls', { detail: true }) + pollStyle +
     `<link rel="stylesheet" href="/daybound/poll-extras.css">
     <div class="pl-builder">${pollBack}<h1>New poll</h1>`
   const foot = '</div>' + dashboardShell.bottom(d.brandName)
@@ -318,9 +319,8 @@ export function newPollPage(d: NewPollData): string {
         </div>
       </div>
       <aside class="pl-review" id="poll-summary" aria-label="Poll summary">
-        <div class="pl-cover" aria-hidden="true"></div>
         <div class="pl-recap">
-          <h2 data-title>${escapeHtml(v.title || 'Your poll')}</h2>
+          <div class="pl-recap-head">${featurePrint('website', 'recap')}<h2 data-title>${escapeHtml(v.title || 'Your poll')}</h2></div>
           <p data-summary-facts>${d.eventType ? eventFacts(d.eventType) : ''}</p>
           <div class="pl-count" hidden>
             <strong aria-live="polite"></strong><button type="button" data-clear>Clear all</button>
@@ -408,7 +408,7 @@ export function hostPollPage(d: HostPollData): string {
         : '',
     ].join('')
     const control = open
-      ? `<input type="radio" name="start" value="${t}" form="pu-book" required${t === best ? ' checked' : ''} aria-label="${escapeHtml(dayLabel(t, tz))}, ${escapeHtml(clock(t, tz))}">`
+      ? `<input type="radio" name="start" value="${t}" form="pu-book" required${t === best ? ' checked' : ''} aria-label="${escapeHtml(dayLabel(t, tz))}, ${escapeHtml(clock(t, tz))}" data-when="${escapeHtml(shortDay(t, tz))}, ${escapeHtml(clock(t, tz))}">`
       : ''
     return `<label class="pu-pl-opt${t === best ? ' pu-pl-opt-best' : ''}">${control}
   <span class="pu-pl-when"><strong>${escapeHtml(clock(t, tz))}</strong><span>${escapeHtml(clock(t + minutes * 60_000, tz))}</span></span>
@@ -432,19 +432,21 @@ export function hostPollPage(d: HostPollData): string {
   const share = open
     ? `<section class="pl-share">
   <div><h2>${answered.length ? 'Share your poll' : 'Your poll is ready'}</h2>
-    <p>Send this link to your guests. <a href="${escapeHtml(url)}" target="_blank" rel="noopener">Preview poll ${appIcon('preview', 13)}</a></p></div>
-  <div class="pu-url"><input class="pu-url-input" readonly value="${escapeHtml(url)}" aria-label="Poll link">${copyButton(url)}</div>
+    <p>Send this link to your guests.</p></div>
+  <div class="pl-share-actions">
+    <div class="pu-url"><input class="pu-url-input" readonly value="${escapeHtml(url)}" aria-label="Poll link">${copyButton(url)}</div>
+    <a class="pl-preview" href="${escapeHtml(url)}" target="_blank" rel="noopener">${appIcon('preview', 16)}Preview poll</a>
+  </div>
 </section>`
     : ''
 
   const book = open && best !== null
-    ? `<form id="pu-book" method="post" action="/dashboard/polls/${poll.id}/book" class="pu-card pu-pl-side">${csrfField(d.csrf)}
-  <h2>Book the meeting</h2>
-  <p class="pu-pl-pick">The best match is <strong>${escapeHtml(shortDay(best, tz))}, ${escapeHtml(clock(best, tz))}</strong>. You can select a different time.</p>
-  <label for="address">Meeting in person? Address</label>
-  <input id="address" name="address" maxlength="300" placeholder="Empty: ${escapeHtml(d.eventType ? locationLabel(d.eventType) : 'the usual place')}">
-  <button class="pu-btn pu-pl-go" type="submit">Book and invite ${total}</button>
-  <p class="pu-pl-hint">Everyone in People gets an invitation, answered or not. Nobody sees the others' addresses.</p>
+    ? `<form id="pu-book" method="post" action="/dashboard/polls/${poll.id}/book" class="db-savebar is-shown pl-book">${csrfField(d.csrf)}
+  <div>
+    <strong data-book-when aria-live="polite">${escapeHtml(shortDay(best, tz))}, ${escapeHtml(clock(best, tz))}</strong>
+    <input name="address" maxlength="300" aria-label="Address, if you meet in person" placeholder="In person? Address">
+    <button class="pu-btn" type="submit" title="Everyone in People gets an invitation, answered or not. Nobody sees the others' addresses.">Book and invite ${total}</button>
+  </div>
 </form>`
     : ''
 
@@ -482,7 +484,7 @@ export function hostPollPage(d: HostPollData): string {
 </form>`
 
   return (
-    dashboardShell.top(d, poll.title, 'polls') + pollStyle + pollBack +
+    dashboardShell.top(d, poll.title, 'polls', { detail: true }) + pollStyle + '<link rel="stylesheet" href="/daybound/save-bar.css">' + pollBack +
     `
 <header class="pu-pl-head">
   <div><h1>${escapeHtml(poll.title)}</h1><p class="pu-muted">${facts}</p></div>
@@ -499,8 +501,7 @@ ${open && !answered.length ? `<section class="pl-wait">
   ${poll.places.length ? `<p>Places to vote on · ${poll.places.map(escapeHtml).join(' · ')}</p>` : ''}
 </section>${people}` : `<div class="pu-pl-layout">
   <div class="pu-pl-main">${board}${people}</div>
-  ${book ? `<aside class="pu-pl-aside">${book}</aside>` : ''}
-</div>`}
+</div>${book}`}
 ${open ? `<form method="post" action="/dashboard/polls/${poll.id}/close" class="pu-pl-close">${csrfField(d.csrf)}<button class="pu-btn-plain" type="submit">Close the poll without booking</button></form>` : ''}` +
     dashboardShell.bottom(d.brandName)
   )

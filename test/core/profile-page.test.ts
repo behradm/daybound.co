@@ -70,20 +70,31 @@ describe('the page', () => {
     expect(html).toContain('<p class="db-bio">Research &amp; design.\n&lt;/p&gt;&lt;script&gt;bad()&lt;/script&gt;</p>')
     expect(html).not.toContain('<script>bad()')
     expect(html).toContain('<h1 class="pu-host-name">Grace &lt;script&gt;')
-    expect(html).toContain('href="/grace/intro"')
+    expect(html).toContain('href="/grace/intro?first=1"')
   })
 
-  it('keeps the original link usable before the availability script runs, and the launcher compact', () => {
+  it('keeps links usable without scripts and waits for the guest to choose before loading availability', () => {
     const html = profilePage(data())
     expect(html).toContain('data-card="studio" data-shape="circle"')
     expect(html).not.toContain('class="db-bio"')
-    expect(html).toContain('href="/grace/intro"')
-    expect(html).toContain('aria-label="Availability"')
-    expect(html).toContain('src="/daybound/availability.js"')
+    expect(html).toContain('href="/grace/intro?first=1"')
+    expect(html).not.toContain('aria-label="Availability"')
+    expect(html).not.toContain('src="/daybound/availability.js"')
     const teaser = profilePage(data({ embed: true, panel: true }))
     expect(teaser).toContain('href="/grace/intro?embed=1"')
     expect(teaser).not.toContain('src="/daybound/availability.js"')
     expect(teaser).not.toContain('aria-label="Availability"')
+  })
+
+  it('lets guests find a type in a long list and distinguishes identical titles by link', () => {
+    const eventTypes = Array.from({ length: 12 }, (_, i) => et({ slug: `design-${i}`, title: i < 2 ? 'Design' : `Workshop ${i}` }))
+    const html = profilePage(data({ eventTypes }))
+    expect(html).toContain('data-meeting-search')
+    expect(html).toContain(' · /design-0</span>')
+    expect(html).toContain(' · /design-1</span>')
+    expect(html).not.toContain(' · /design-2</span>')
+    expect(html).not.toContain('db-availability')
+    expect(profilePage(data({ eventTypes: eventTypes.slice(0, 2) }))).not.toContain('data-meeting-search')
   })
 
   it('uses the active theme, colour or library poster on the cover, without duplicating video playback', () => {
@@ -101,7 +112,7 @@ describe('the page', () => {
   it('carries the embed options and posts its step', () => {
     const embedOptions = embedOptionsFromQuery(new URLSearchParams('embed=1&hide_details=1&accent=%23aa0000'))
     const html = profilePage(data({ embed: true, embedOptions, guestTimezone: 'Europe/Berlin' }))
-    expect(html).toContain('href="/grace/intro?tz=Europe%2FBerlin&amp;embed=1&amp;hide_details=1&amp;accent=%23aa0000"')
+    expect(html).toContain('href="/grace/intro?first=1&amp;tz=Europe%2FBerlin&amp;embed=1&amp;hide_details=1&amp;accent=%23aa0000"')
     expect(html).toContain(`s:'profile'`)
     expect(html).toContain('.pu-event-header>:not(.pu-meta)')
     expect(profilePage(data({ embed: true, embedOptions, panel: true }))).toContain(`s:'teaser'`)

@@ -1,0 +1,36 @@
+.tm-teams { display: grid; gap: 20px }
+.tm-head { display: flex; align-items: center; gap: 12px; margin-bottom: 20px }
+.tm-head .ft-print { flex: none; width: 32px; height: 32px }
+.tm-head h2 { margin: 0 }
+.tm-slug { margin-left: auto; font-size: .875rem; color: var(--pu-text-secondary) }
+/* Rows share their list's columns, so tags, weights and actions line up from row to row. */
+.tm-rows { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 8px 0; margin: 0; padding: 0; list-style: none }
+.tm-members { grid-template-columns: auto minmax(0, 1fr) auto auto auto }
+.tm-row { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; column-gap: 16px; min-height: 64px; padding: 12px 12px 12px 16px; border-radius: 20px; background: var(--selected) }
+.tm-row > .tm-role { justify-self: start }
+.tm-who { display: grid; min-width: 0; line-height: 1.35 }
+.tm-who strong { font-weight: 560; letter-spacing: -.02em; overflow-wrap: anywhere }
+.tm-who > span { font-size: .875rem; color: var(--pu-text-secondary); overflow-wrap: anywhere }
+.tm-role { padding: 4px 11px; border-radius: 99px; background: var(--box); color: var(--pu-text-secondary); font-size: .75rem; font-weight: 540 }
+.tm-role[data-role=admin] { background: var(--violet-tint); color: var(--violet-ink) }
+.tm-weight { min-width: 5.5em; font-size: .75rem; color: var(--pu-text-secondary) }
+.tm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px }
+.tm-actions form { margin: 0 }
+.tm-actions .pu-btn { display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border: 0; border-radius: 99px; background: var(--box); font-size: .875rem; font-weight: 520 }
+.tm-actions .pu-btn:hover { background: var(--hover) }
+.tm-sub { margin: 24px 0 10px; font-size: 1rem }
+.tm-leave { margin: 12px 0 0 }
+.tm-invite, .tm-create .tm-fields { margin-top: 20px }
+.tm-invite .tm-fields { grid-template-columns: minmax(0, 1fr) 11rem auto }
+.tm-fields { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; align-items: start; gap: 12px }
+.tm-fields label { margin-top: 0 }
+.tm-fields > .pu-btn { align-self: start; height: 48px }
+.tm-create { margin-top: 20px }
+@media (max-width: 650px) {
+  .tm-fields, .tm-invite .tm-fields { grid-template-columns: minmax(0, 1fr) }
+  .tm-rows { grid-template-columns: minmax(0, 1fr) }
+  .tm-row { display: flex; flex-wrap: wrap; gap: 10px 12px }
+  .tm-who { flex: 1 1 10rem }
+  .tm-actions { flex-basis: 100%; justify-content: flex-start }
+  .tm-weight { min-width: 0 }
+}
