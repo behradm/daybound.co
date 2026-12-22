@@ -1,20 +1,19 @@
 ---
 date_created: 2026-12-21
-date_edited: 2026-12-21T17:40
+date_edited: 2026-12-22T00:30
 last_session_id: 8e629006-76ee-4021-a78a-4be6a310520c
 status: PROGRESS
 series: daybound-booking-app
 part: 14
 lineage: ["DBA"]
 progress:
-  start_line: 160
+  start_line: 159
   start_heading: "## Progress"
   updated_by: Claude
   summary: >
-    Built, Codex PASS (round 4), deployed to staging with Jarek's pt13 merged and the
-    onboarding-then-plan order. Staging email now goes through Resend (domain verified).
-    Next: Behrad checks the test email lands in his inbox and tests the new-account path;
-    then merge to main and production on his go.
+    Live on daybound.co since 22.12.2026 (merged via pt15 into main, Codex PASS,
+    migrations 0029-0031 applied). Email on staging and production goes through Resend;
+    the key is stored in Cloudflare for both. Next: Behrad's sign-off.
 executive_summary: >
   Daybound should close the booking page on public holidays without the host doing
   anything. It finds the host's country from their calendar, and the Calendars tab
@@ -158,6 +157,15 @@ Source: 25 Calendly help articles, fetched 21.12.2026, in `dev-docs/evidence/pt1
 Not gaps: Calendly also has no email alert when a calendar disconnects, no iCloud, and no stated sync speed. Daybound already shows a broken connection on the Calendars tab.
 
 ## Progress
+
+### 2026-12-22 — Claude (merged + live)
+
+- **State:** deployed (production)
+- **Changed:** `feat/pt15-DBA_Calendars` (4d9073a, contains pt13 Jarek UX + this pt14 + pt15 Calendars/Personalise) fast-forwarded into main after typecheck, 1,949 tests, cli 43 tests, production build dry-run, and Codex verbatim "VERDICT: PASS". Production D1 migrations 0029, 0030, 0031 applied; production deployed (version 312f4475), then redeployed with Resend (version 1426c638). Production email switched to Resend: `RESEND_API_KEY` stored as a Cloudflare secret in BOTH staging and production (persists across deploys; never needs re-entering), `EMAIL_PROVIDER = "resend"` in `[env.production.vars]` (main 7e2e15a).
+- **Proof:** daybound.co /health → "emailDelivery":"resend", warnings none; /, /login, /behrad, /behrad/30-min 200; Codex review in scratchpad codex-pt15/review1.md.
+- **Owner:** Behrad
+- **Blocker:** none
+- **Next:** Behrad's sign-off on the live site → DONE.
 
 ### 2026-12-21 — Claude (email: sign-up list + Resend)
 
