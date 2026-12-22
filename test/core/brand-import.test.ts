@@ -125,25 +125,41 @@ describe('readBrand', () => {
     expect(readBrand(html, []).accent).toBe('#db2777')
   })
 
-  it('has no accent when the site is black and white, or shows a colour only once or as a pure highlight', () => {
-    expect(readBrand('', ['body{color:#111;background:#fafafa}.btn{background:#000;color:#fff}']).accent).toBeNull()
+  it('has no accent when the site shows a colour only once or as a pure highlight', () => {
     expect(readBrand('', ['.notice{color:#3a7bd5}mark{background:#ffff00}::selection{background:#ffff00}']).accent).toBeNull()
+  })
+
+  it('takes black buttons as a black brand, over the colours of its pictures', () => {
+    expect(readBrand('', ['body{color:#111;background:#fafafa}.btn{background:#000;color:#fff}']).accent).toBe('#000000')
+    const css = ':root{--ink:#141412}.button{background:var(--ink)}.button:hover{background:#383836}.palette span{background:#c63260;outline:1px solid #c63260}.slot{background:#c63260}'
+    expect(readBrand('', [css]).accent).toBe('#141412')
+  })
+
+  it('reads the headings of the site, not those of a demo styled under an attribute', () => {
+    const css = 'body{font-family:Inter,Arial,sans-serif}[data-look=casa] .host h3{font:normal 1.84em/1.1 Georgia,serif}'
+    expect(readBrand('', [css]).font).toBe('inter')
   })
 
   it('maps the heading family to the closest of our fonts', () => {
     const brand = readBrand('', ['body{font-family:"Open Sans",sans-serif}h1,h2{font-family:"Playfair Display",Georgia,serif}'])
-    expect(brand).toMatchObject({ font: 'instrument', fontFamily: 'Playfair Display' })
+    expect(brand.font).toBe('instrument')
   })
 
   it('uses the body family, through custom properties and the font shorthand', () => {
     const css = ':root{--font-sans:"Poppins", system-ui, sans-serif}body{font:400 1rem/1.5 var(--font-sans)}'
-    expect(readBrand('', [css])).toMatchObject({ font: 'sora', fontFamily: 'Poppins' })
+    expect(readBrand('', [css]).font).toBe('sora')
   })
 
   it('ignores icon fonts and falls back to a Google Font the page loads', () => {
     const html = '<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Text&family=Lato:wght@400" rel="stylesheet">'
     const brand = readBrand(html, ['.fa{font-family:"Font Awesome 6 Free"}'])
-    expect(brand).toMatchObject({ font: 'fraunces', fontFamily: 'DM Serif Text' })
+    expect(brand.font).toBe('fraunces')
+  })
+
+  it('skips a Google Font whose name is not valid URL encoding, and reads the rest', () => {
+    expect(readBrand('<link href="https://fonts.googleapis.com/css2?family=Open+Sans%3', []).font).toBeNull()
+    const html = '<link href="https://fonts.googleapis.com/css2?family=Bad%E0%A4%A&family=DM+Serif+Text" rel="stylesheet">'
+    expect(readBrand(html, []).font).toBe('fraunces')
   })
 
   it('reads corners from the buttons, by their typical radius', () => {

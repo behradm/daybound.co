@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { WeeklySchedule } from '../../src/core/domain/types.js'
-import { EDITOR_HOURS, MONDAY_FIRST, axisPercent, hourTicks, weekAxis, windowSpan } from '../../src/core/domain/week-view.js'
+import { MONDAY_FIRST, axisPercent, hourTicks, weekAxis, windowSpan } from '../../src/core/domain/week-view.js'
 
 const h = (hours: number): number => hours * 60
 
@@ -19,29 +19,20 @@ describe('MONDAY_FIRST', () => {
 })
 
 describe('weekAxis', () => {
-  it('spans the hours in use plus one either side', () => {
-    expect(weekAxis(week({ 1: [[h(9), h(17)]], 3: [[h(8), h(12)], [h(13), h(19)]] }))).toEqual({
-      startMinute: h(7),
-      endMinute: h(20),
-    })
+  const editorHours = { startMinute: h(6), endMinute: h(22) }
+
+  it("draws the editor's 06:00–22:00 for a week inside them, or an empty week", () => {
+    expect(weekAxis(week({ 1: [[h(9), h(17)]], 3: [[h(8), h(12)], [h(13), h(19)]] }))).toEqual(editorHours)
+    expect(weekAxis(week({}))).toEqual(editorHours)
   })
 
-  it('rounds out to whole hours', () => {
-    expect(weekAxis(week({ 2: [[h(9) + 30, h(16) + 15]] }))).toEqual({ startMinute: h(8), endMinute: h(18) })
+  it('widens to the hours in use plus one either side, in whole hours', () => {
+    expect(weekAxis(week({ 1: [[h(5), h(23)]] }))).toEqual({ startMinute: h(4), endMinute: h(24) })
+    expect(weekAxis(week({ 2: [[h(5) + 30, h(21) + 15]] }))).toEqual({ startMinute: h(4), endMinute: h(23) })
   })
 
   it('stays within the day', () => {
     expect(weekAxis(week({ 5: [[0, h(24)]] }))).toEqual({ startMinute: 0, endMinute: h(24) })
-  })
-
-  it('draws an empty week on a working day', () => {
-    expect(weekAxis(week({}))).toEqual({ startMinute: h(8), endMinute: h(18) })
-  })
-
-  it('never narrows below the hours it is asked to cover', () => {
-    expect(weekAxis(week({ 1: [[h(9), h(17)]] }), EDITOR_HOURS)).toEqual(EDITOR_HOURS)
-    expect(weekAxis(week({ 1: [[h(5), h(23)]] }), EDITOR_HOURS)).toEqual({ startMinute: h(4), endMinute: h(24) })
-    expect(weekAxis(week({}), EDITOR_HOURS)).toEqual(EDITOR_HOURS)
   })
 })
 
@@ -61,16 +52,16 @@ describe('windowSpan', () => {
 
 describe('hourTicks', () => {
   it('labels every hour when they fit', () => {
-    expect(hourTicks({ startMinute: h(9), endMinute: h(13) }, 5)).toEqual([h(9), h(10), h(11), h(12), h(13)])
+    expect(hourTicks({ startMinute: h(9), endMinute: h(13) })).toEqual([h(9), h(10), h(11), h(12), h(13)])
   })
 
-  it('steps to round hours to keep within the limit', () => {
-    expect(hourTicks({ startMinute: h(8), endMinute: h(18) }, 4)).toEqual([h(9), h(12), h(15), h(18)])
-    expect(hourTicks(EDITOR_HOURS, 9)).toEqual([6, 8, 10, 12, 14, 16, 18, 20, 22].map(h))
-    expect(hourTicks({ startMinute: 0, endMinute: h(24) }, 5)).toEqual([0, 6, 12, 18, 24].map(h))
+  it('steps to round hours to keep to nine labels', () => {
+    expect(hourTicks({ startMinute: h(8), endMinute: h(18) })).toEqual([8, 10, 12, 14, 16, 18].map(h))
+    expect(hourTicks({ startMinute: h(6), endMinute: h(22) })).toEqual([6, 8, 10, 12, 14, 16, 18, 20, 22].map(h))
+    expect(hourTicks({ startMinute: 0, endMinute: h(24) })).toEqual([0, 3, 6, 9, 12, 15, 18, 21, 24].map(h))
   })
 
   it('skips the part hours at either end of the axis', () => {
-    expect(hourTicks({ startMinute: h(7) + 30, endMinute: h(10) + 30 }, 5)).toEqual([h(8), h(9), h(10)])
+    expect(hourTicks({ startMinute: h(7) + 30, endMinute: h(10) + 30 })).toEqual([h(8), h(9), h(10)])
   })
 })

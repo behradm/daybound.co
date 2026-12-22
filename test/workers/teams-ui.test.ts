@@ -285,8 +285,9 @@ describe('teams page', () => {
     expect(reserved.status).toBe(400)
     const reservedHtml = await reserved.text()
     expect(reservedHtml).toContain('That link name is reserved — pick another')
-    // Directly under the slug input, before the format hint — not after it.
-    expect(reservedHtml.indexOf('id="err-team-slug"')).toBeLessThan(reservedHtml.indexOf('Lowercase letters, numbers and hyphens, 2'))
+    // Directly under the slug input, before the Create button.
+    expect(reservedHtml.indexOf('id="err-team-slug"')).toBeGreaterThan(reservedHtml.indexOf('id="team-slug"'))
+    expect(reservedHtml.indexOf('id="err-team-slug"')).toBeLessThan(reservedHtml.indexOf('>Create team</button>'))
     expect(await db.prepare('SELECT id FROM teams WHERE slug = ?').bind('dashboard').first()).toBeNull()
   })
 })
@@ -342,17 +343,16 @@ describe('team members', () => {
     expect(member?.rr_weight).toBe(3)
   })
 
-  it('marks the signed-in member "(you)", badges the role, and explains the last-admin rule once under the table', async () => {
+  it('marks the signed-in member "(you)" and tags both roles alike', async () => {
     const cookie = await seedSession(ALICE_ID)
     const html = await (await get('/dashboard/teams', cookie)).text()
     expect(html).toContain('Alice Host <span class="pu-muted">(you)</span>')
     expect(html).not.toContain('Bob Host <span class="pu-muted">(you)</span>')
-    expect(html).toContain('<span class="pu-badge">Admin</span>')
-    expect(html).toContain('<span class="pu-muted">Member</span>')
-    expect(html).toContain("A team's last admin can't be demoted or removed.")
+    expect(html).toContain('<span class="tm-role" data-role="admin">Admin</span>')
+    expect(html).toContain('<span class="tm-role">Member</span>')
     expect(html).not.toContain('Only admin')
     expect(html).toContain(`/members/${BOB_ID}/availability">Set availability</a>`)
-    expect(html).toContain('<table class="pu-dash-table pu-members"')
+    expect(html).toContain('<ul class="tm-rows tm-members"')
   })
 
   // Was "refuses an email with no account on this instance". An invitation
@@ -1055,7 +1055,7 @@ describe('team roles', () => {
     const cookie = await seedSession(BOB_ID)
     const html = await (await get('/dashboard/teams', cookie)).text()
     expect(html).toContain('Roles Crew')
-    expect(html).toContain('managed by its admins')
+    expect(html).not.toContain('>Set availability</a>')
     expect(html).not.toContain(`/dashboard/teams/${crewId}/members"`)
     expect(html).not.toContain(`/members/${ALICE_ID}/remove`)
     expect(html).not.toContain(`/members/${ALICE_ID}/role`)

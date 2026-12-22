@@ -41,7 +41,7 @@ import type {
   SignupPolicy,
 } from '../ports.js'
 import type { SlotService } from '../engine.js'
-import { profileCardChanges } from '../core/domain/profile-card.js'
+import { PROFILE_FIELD_MAX, profileCardChanges } from '../core/domain/profile-card.js'
 import type { WebhookEvent, CompanyLogo,
   Booking,
   CalendarConnection,
@@ -790,11 +790,13 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
 
     const view = bookingView(c.req.query('view'))
     const page = pageNumber(c.req.query('page'))
-    const found = await repos.bookings.listForHostByStatus(user.id, { view, now, ...pageWindow(page, BOOKINGS_PER_PAGE) })
 
     // Onboarding may already have created a meeting while other setup steps remain.
-    const [rows, connections, defaultSchedule, insights] = await Promise.all([
-      bookingListRows(c, found.slice(0, BOOKINGS_PER_PAGE)),
+    const [list, connections, defaultSchedule, insights] = await Promise.all([
+      repos.bookings.listForHostByStatus(user.id, { view, now, ...pageWindow(page, BOOKINGS_PER_PAGE) }).then(async (found) => ({
+        rows: await bookingListRows(c, found.slice(0, BOOKINGS_PER_PAGE), eventTypes),
+        more: found.length > BOOKINGS_PER_PAGE,
+      })),
       repos.connections.listForUser(user.id),
       repos.availability.forUser(user.id),
       overviewInsights(c, now, eventTypes),
@@ -810,7 +812,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         emailDelivery,
         ...(emailProblem ? { emailProblem } : {}),
         eventTypes,
-        bookings: { view, rows, page, more: found.length > BOOKINGS_PER_PAGE },
+        bookings: { view, page, ...list },
         insights,
         baseUrl: ports.config.baseUrl,
         hasCalendarConnection,
@@ -3564,35 +3566,27 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
 
   /**
    * Each booking with its meeting's title and the other attending hosts'
-   * names, each id looked up once: a hundred bookings of one event type is
-   * one read, not a hundred.
+   * names. Titles come from `known` where it has them; every other event
+   * type and co-host is read once, all together: a hundred bookings of one
+   * event type is one read, not a hundred.
    */
-  async function bookingListRows(c: Ctx, bookings: Booking[]): Promise<BookingListRow[]> {
+  async function bookingListRows(c: Ctx, bookings: Booking[], known: EventTypeListItem[]): Promise<BookingListRow[]> {
     const repos = c.get('repos')
     const user = c.get('user')
-    const titles = new Map<string, string>()
-    const names = new Map<string, string>()
-    const rows: BookingListRow[] = []
-    for (const booking of bookings) {
-      let title = titles.get(booking.eventTypeId)
-      if (title === undefined) {
-        title = (await repos.eventTypes.byId(booking.eventTypeId))?.title ?? 'Meeting'
-        titles.set(booking.eventTypeId, title)
-      }
-      const coHostNames: string[] = []
-      for (const id of booking.hostUserIds) {
-        if (id === user.id) continue
-        let name = names.get(id)
-        if (name === undefined) {
-          const coHost = await repos.users.byId(id)
-          name = coHost ? coHost.name || coHost.slug : ''
-          names.set(id, name)
-        }
-        if (name !== '') coHostNames.push(name)
-      }
-      rows.push({ booking, eventTitle: title, coHostNames })
-    }
-    return rows
+    const titles = new Map(known.map((item) => [item.eventType.id, item.eventType.title]))
+    const unknownIds = [...new Set(bookings.map((b) => b.eventTypeId))].filter((id) => !titles.has(id))
+    const coHostIds = [...new Set(bookings.flatMap((b) => b.hostUserIds))].filter((id) => id !== user.id)
+    const [unknown, coHosts] = await Promise.all([
+      Promise.all(unknownIds.map((id) => repos.eventTypes.byId(id))),
+      Promise.all(coHostIds.map((id) => repos.users.byId(id))),
+    ])
+    unknownIds.forEach((id, i) => titles.set(id, unknown[i]?.title ?? 'Meeting'))
+    const names = new Map(coHostIds.map((id, i) => [id, coHosts[i]?.name || coHosts[i]?.slug || '']))
+    return bookings.map((booking) => ({
+      booking,
+      eventTitle: titles.get(booking.eventTypeId) ?? 'Meeting',
+      coHostNames: booking.hostUserIds.filter((id) => id !== user.id).map((id) => names.get(id) ?? '').filter((name) => name !== ''),
+    }))
   }
 
   // Bookings and insights were pages of their own; old links land on the overview.
@@ -4650,10 +4644,11 @@ function locationTypeOf(value: string): EventType['locationType'] {
  */
 export function validateProfileFields(input: { name: string; jobTitle: string; company: string; companyUrl: string }): Record<string, string> {
   const errors: Record<string, string> = {}
+  const tooLong = `Must be ${PROFILE_FIELD_MAX} characters or fewer`
   if (input.name.length === 0) errors['name'] = 'Name is required'
-  else if (input.name.length > 120) errors['name'] = 'Must be 120 characters or fewer'
-  if (input.jobTitle.length > 120) errors['job_title'] = 'Must be 120 characters or fewer'
-  if (input.company.length > 120) errors['company'] = 'Must be 120 characters or fewer'
+  else if (input.name.length > PROFILE_FIELD_MAX) errors['name'] = tooLong
+  if (input.jobTitle.length > PROFILE_FIELD_MAX) errors['job_title'] = tooLong
+  if (input.company.length > PROFILE_FIELD_MAX) errors['company'] = tooLong
   // The URL lands in an href on a public page — only absolute http(s), so a
   // stored value can never be a javascript:/data: scheme.
   if (input.companyUrl.length > 200) errors['company_url'] = 'Must be 200 characters or fewer'

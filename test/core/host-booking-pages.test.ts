@@ -129,11 +129,20 @@ describe('bookings on the overview', () => {
         coHostNames: ['Bob Host', 'Dana Host'],
       }],
     })
-    expect(html).toContain('<span>Sep</span>10</time>')
-    expect(html).toContain('1:15 AM')
+    expect(html).toContain('<h3>Thu <span>Sep 10</span></h3>')
+    expect(html).toContain('>1:15 AM</time>')
     expect(html).toContain('&lt;Sam&gt;')
     expect(html).toContain('with Bob Host and Dana Host')
     expect(html).toContain('href="/dashboard/bookings/bk_1"')
+  })
+
+  it('groups the page under one heading per day in the host\'s zone', () => {
+    const row = (startUtc: number) => ({ booking: booking({ startUtc }), eventTitle: 'Review', coHostNames: [] })
+    // 23:30 UTC on the 9th is already the 10th in Kyiv, like the morning after.
+    const html = overview({ rows: [row(Date.UTC(2026, 8, 9, 23, 30)), row(Date.UTC(2026, 8, 10, 9)), row(Date.UTC(2026, 8, 11, 9))] })
+    expect(html.match(/<section class="db-day">/g)).toHaveLength(2)
+    expect(html.match(/<h3>Thu <span>Sep 10<\/span><\/h3>/g)).toHaveLength(1)
+    expect(html).toContain('<h3>Fri <span>Sep 11</span></h3>')
   })
 
   it('marks the current tab and shows that tab\'s empty state', () => {
@@ -141,7 +150,7 @@ describe('bookings on the overview', () => {
     expect(upcoming).toContain('<a href="/dashboard#bookings" aria-current="page">Upcoming</a>')
     expect(upcoming).toContain('<a href="/dashboard?view=past#bookings">Past</a>')
     expect(upcoming).toContain('Nothing booked yet.')
-    expect(upcoming).toContain('<a class="pu-nav-link" href="/dashboard" aria-current="page">Overview</a>')
+    expect(upcoming).toMatch(/<a class="db-dock-link" href="\/dashboard" aria-current="page"><svg[^]*?<\/svg>Overview<\/a>/)
 
     expect(overview({ view: 'past' })).toContain('No meetings have happened yet.')
     expect(overview({ view: 'cancelled' })).toContain('Nothing has been cancelled.')

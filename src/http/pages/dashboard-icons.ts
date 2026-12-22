@@ -9,6 +9,9 @@ const paths = {
   bookings: 'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM3 10h18M8 3v4m8-4v4M8 15h2m4 0h2',
   message: 'M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-8l-6 3v-4a3 3 0 0 1-1-2V7a3 3 0 0 1 3-3ZM8 9h8m-8 4h5',
   pin: 'M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 0 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+  phone: 'M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z',
+  video: 'M16 10l5-3v10l-5-3M3 6h11q2 0 2 2v8q0 2-2 2H3q-2 0-2-2V8q0-2 2-2Z',
+  filter: 'M3 5h18l-7 8.5V19l-4 2v-7.5Z',
   polls: 'M4 20v-6m8 6V4m8 16V9',
   availability: 'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0M12 6.5V12l3.5 2',
   teams: 'M2 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1M12.5 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0M16 4.2a3.5 3.5 0 0 1 0 6.6M18 14a5 5 0 0 1 4 5v1',
@@ -36,6 +39,8 @@ const paths = {
   conversion: 'M3 17l6-6 4 4 8-8m-6 0h6v6',
   rescheduled: 'M20 11a8 8 0 0 0-14.9-3.5M4 4v4h4m-4 5a8 8 0 0 0 14.9 3.5M20 20v-4h-4',
   cancelled: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM9 9l6 6m0-6-6 6',
+  panelHide: 'M6 4h12q3 0 3 3v10q0 3-3 3H6q-3 0-3-3V7q0-3 3-3ZM9 4v16m6-10-2 2 2 2',
+  panelShow: 'M6 4h12q3 0 3 3v10q0 3-3 3H6q-3 0-3-3V7q0-3 3-3ZM9 4v16m4-10 2 2-2 2',
 }
 
 export function appIcon(name: keyof typeof paths, size = 18): string {
@@ -43,10 +48,3 @@ export function appIcon(name: keyof typeof paths, size = 18): string {
     stroke-width="${name === 'more' ? 3.2 : 1.75}" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`
 }
 
-/** Personalise's mark: sixteen rays, warm at the top turning violet at the bottom. */
-export function personaliseMark(size = 18): string {
-  const rays = [0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5]
-    .map((turn) => `<rect x="10.9" y="1" width="2.2" height="22" transform="rotate(${turn} 12 12)"/>`)
-    .join('')
-  return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24"><defs><linearGradient id="db-burst" x1="5" y1="2" x2="19" y2="22" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#f7a63c"/><stop offset=".42" stop-color="#e6388e"/><stop offset=".72" stop-color="#a540df"/><stop offset="1" stop-color="#5b6ff5"/></linearGradient></defs><g fill="url(#db-burst)">${rays}</g></svg>`
-}

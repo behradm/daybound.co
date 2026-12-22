@@ -8,13 +8,10 @@
 }
 .ev-editor [hidden] { display: none !important }
 .ev-editor :is(input, select, textarea, button, summary, .pu-err) { scroll-margin-block: 32px 96px }
-.ev-back, .ev-header, .ev-header > div, .ev-info, .ev-info > span, .ev-host,
+.ev-header, .ev-header > div, .ev-info, .ev-info > span, .ev-host,
 .ev-url summary, .ev-preview summary, .ev-row > summary, a.ev-row,
 .ev-answer, .ev-question-head, [data-add] { display: flex; align-items: center }
-.ev-back, .ev-header a, a.ev-row { text-decoration: none }
-.ev-editor .ev-back { width: fit-content; gap: 5px; font-size: .875rem; color: var(--pu-text-secondary) }
-.ev-editor .ev-back:hover { color: var(--pu-text-primary) }
-.ev-back svg { transform: rotate(180deg) }
+.ev-header a, a.ev-row { text-decoration: none }
 .ev-editor a:hover { color: var(--pu-text-primary) }
 .ev-header {
   flex-wrap: wrap; gap: 14px 24px; justify-content: space-between; padding-block: 16px 21px;
@@ -100,7 +97,7 @@
 }
 
 /* Questions are edited as a list, without exposing the server's text encoding. */
-.ev-question { --db-field-bg: var(--side); padding: 15px; border-radius: 16px; background: var(--side); margin-bottom: 12px }
+.ev-question { --field-bg: var(--side); padding: 15px; border-radius: 16px; background: var(--side); margin-bottom: 12px }
 .ev-question-head { gap: 8px; align-items: flex-end; margin-bottom: 16px }
 .ev-question-head > label, .ev-answer > label:first-child { flex: 1; min-width: 0 }
 .ev-question label { margin: 0; font-size: .875rem }

@@ -33,7 +33,6 @@ export interface PasskeyPanelData {
 export function passkeySignInSection(error?: string): string {
   return `<form method="post" action="/auth/passkey" data-passkey-signin${error ? '' : ' hidden'} aria-label="Passkey sign-in">
     <input type="hidden" name="response" value="">
-    <div class="divider">or</div>
     <button class="secondary" type="button" data-passkey-start>${appIcon('fingerprint', 21)} Sign in with passkey</button>
     <p class="pu-err" role="alert" data-passkey-error${error ? '' : ' hidden'}>${error ? escapeHtml(error) : ''}</p>
   </form>

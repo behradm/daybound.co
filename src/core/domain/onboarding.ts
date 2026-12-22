@@ -148,8 +148,11 @@ export function personaliseLookChanges(input: WelcomeLookInput, current: LookFie
   return lookChanges(input, current, 'personalise')
 }
 
-/** Where the booking page goes on the host's website — the embed styles onboarding offers, and a plain link. */
-/** `title` is the choice as offered; `name` is what its code is called afterwards. */
+/**
+ * Where the booking page goes on the host's website — the embed styles
+ * onboarding offers, and a plain link. `title` is the choice as offered;
+ * `name` is what its code is called afterwards.
+ */
 export const WELCOME_PLACEMENTS = [
   { id: 'link', name: 'Link', title: 'Just a link to share' },
   { id: 'badge', name: 'Floating button', title: 'Floating button in the corner' },
@@ -163,6 +166,14 @@ export function welcomePlacement(value: unknown): WelcomePlacement {
   return WELCOME_PLACEMENTS.find((p) => p.id === value)?.id ?? 'badge'
 }
 
+/** The fields onboarding and Personalise send back with a refused save, so nothing typed is lost. */
+export const WELCOME_FIELDS = [
+  'name', 'job_title', 'company', 'company_url', 'profile_description', 'profile_card', 'avatar_shape', 'slug',
+  'accent', 'tint', 'scheme', 'preset', 'font', 'corners', 'avatar_key', 'logo_key', 'how',
+  'meeting_title', 'meeting_description',
+] as const
+export type WelcomeField = (typeof WELCOME_FIELDS)[number] | `meeting_title:${string}` | `meeting_description:${string}`
+
 /** The meeting a new host starts with, named and described in the preview. */
 export const WELCOME_MEETING = {
   title: 'Intro call',
@@ -174,18 +185,33 @@ export const MEETING_DESCRIPTION_MAX = 2000
 export const MEETING_TITLE_ERROR = 'Give the meeting a name (up to 120 characters).'
 export const MEETING_DESCRIPTION_ERROR = 'Keep the meeting’s description under 2,000 characters.'
 
-/** The meeting's name and description as typed; null when the form sent neither, which leaves the meeting alone. */
-export function welcomeMeeting(input: { title?: string | null; description?: string | null }): {
+/**
+ * The meeting's name and description as typed; null when the form sent
+ * neither, or sent back the `saved` ones unchanged, which leaves the meeting
+ * alone. Only an edit is held to the caps: the page always sends the saved
+ * name and description back, and REST and MCP allow longer ones.
+ */
+export function welcomeMeeting(
+  input: { title?: string | null; description?: string | null },
+  saved?: { title: string; description: string },
+): {
   meeting: { title: string; description: string } | null
   errors: Record<string, string>
 } {
   if (input.title == null && input.description == null) return { meeting: null, errors: {} }
   const title = (input.title ?? '').trim()
   const description = (input.description ?? '').trim()
+  // A form sends a textarea's line breaks as CRLF, whatever was stored.
+  const lf = (s: string) => s.replace(/\r\n?/g, '\n')
+  const kept = (typed: string, was: string | undefined) => (was !== undefined && lf(typed) === lf(was.trim()) ? was : undefined)
+  const keptTitle = kept(title, saved?.title)
+  const keptDescription = kept(description, saved?.description)
+  if (keptTitle !== undefined && keptDescription !== undefined) return { meeting: null, errors: {} }
   const errors: Record<string, string> = {}
-  if (title === '' || title.length > MEETING_TITLE_MAX) errors['meeting_title'] = MEETING_TITLE_ERROR
-  if (description.length > MEETING_DESCRIPTION_MAX) errors['meeting_description'] = MEETING_DESCRIPTION_ERROR
-  return { meeting: Object.keys(errors).length > 0 ? null : { title, description }, errors }
+  if (title === '' || (keptTitle === undefined && title.length > MEETING_TITLE_MAX)) errors['meeting_title'] = MEETING_TITLE_ERROR
+  if (keptDescription === undefined && description.length > MEETING_DESCRIPTION_MAX) errors['meeting_description'] = MEETING_DESCRIPTION_ERROR
+  if (Object.keys(errors).length > 0) return { meeting: null, errors }
+  return { meeting: { title: keptTitle ?? title, description: keptDescription ?? description }, errors }
 }
 
 /** The meeting's name and description as the preview is sent them, capped; null when it was sent neither. */

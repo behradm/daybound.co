@@ -458,7 +458,7 @@ describe('feature highlights and directory', async () => {
     expect(entry('insights')).toContain('booked, moved or cancelled, for each meeting type')
     const page = source('src/http/pages/insights.ts')
     expect(page).toContain('function eventPicker(')
-    for (const label of ['Booked', 'Rescheduled', 'Cancelled']) expect(page).toContain(`'${label}', n(t.`)
+    for (const total of ['booked', 'rescheduled', 'cancelled']) expect(page).toContain(`n(t.${total})`)
   })
 
   // AI assistant and developers
