@@ -29,7 +29,7 @@
 import type { Context, MiddlewareHandler } from 'hono'
 import type { EnginePorts } from '../ports.js'
 import type { App, Vars } from './dashboard-routes.js'
-import type { User } from '../core/domain/types.js'
+import type { EventType, User } from '../core/domain/types.js'
 import { tintArt } from '../core/domain/art-tint.js'
 import { lookForRequest, lookLogoUrl, lookOf, lookScheme, parseHexColor } from '../core/domain/booking-look.js'
 import { withScheme } from '../core/domain/brand-import.js'
@@ -91,6 +91,57 @@ const DRAFT_KEYS = ['name', 'job_title', 'company', 'about', 'meeting_title', 'm
 function field(form: FormData | URLSearchParams, name: string): string | null {
   const value = form.get(name)
   return typeof value === 'string' ? value : null
+}
+
+/**
+ * The selected meeting only controls the preview. Use the IDs on the inputs
+ * for writes so switching types or a changed event order can't retarget a draft.
+ * Check the entire submission against this host's meetings before saving any.
+ */
+function meetingChanges(form: FormData, own: EventType[]) {
+  const ids = new Set(own.map((e) => e.id))
+  const selected = field(form, 'meeting_id') ?? undefined
+  const values: Record<string, string> = {}
+  const errors: Record<string, string> = {}
+  const updates: { id: string; title?: string; description?: string }[] = []
+  const stale = 'Your meeting types have changed. Review them and save again.'
+  if (form.has('meeting_id') && (!selected || !ids.has(selected) || form.getAll('meeting_id').length > 1)) errors.meeting = stale
+
+  // Older tabs posted a single unnamed pair. With more than one type, the
+  // original target is ambiguous. With none, Personalise never creates one.
+  const legacy = form.has('meeting_title') || form.has('meeting_description')
+  for (const [key, value] of form.entries()) {
+    const match = /^(meeting_title|meeting_description)(?::(.*))?$/.exec(key)
+    if (!match) continue
+    if (match[2] === undefined && own.length === 0) continue
+    const id = match[2] ?? (own.length === 1 ? own[0]?.id : undefined)
+    if (!id || !ids.has(id) || (legacy && match[2] !== undefined)) {
+      errors.meeting = stale
+      continue
+    }
+    const name = `${match[1]}:${id}`
+    if (typeof value !== 'string' || name in values) errors.meeting = 'Send one name and description per meeting type.'
+    else values[name] = value
+  }
+
+  let invalid: string | undefined
+  for (const event of own) {
+    const { id } = event
+    const title = values[`meeting_title:${id}`]
+    const description = values[`meeting_description:${id}`]
+    if (title === undefined && description === undefined) continue
+    const result = welcomeMeeting({ title: title ?? event.title, description: description ?? event.description })
+    if (!result.meeting) {
+      invalid ??= id
+      for (const [key, message] of Object.entries(result.errors)) errors[`${key}:${id}`] = message
+      continue
+    }
+    const patch: Partial<Pick<EventType, 'title' | 'description'>> = {}
+    if (title !== undefined && result.meeting.title !== event.title) patch.title = result.meeting.title
+    if (description !== undefined && result.meeting.description !== event.description) patch.description = result.meeting.description
+    if (Object.keys(patch).length) updates.push({ id, ...patch })
+  }
+  return { values, errors, updates, selectedMeetingId: invalid ?? selected }
 }
 
 function lookInput(form: FormData | URLSearchParams, logoKey: string | null): WelcomeLookInput {
@@ -175,11 +226,8 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
     return { look: lookForRequest(lookOf({ ...user, ...patch }), c.req.raw.headers), host: draftHost(user, query, personal), errors }
   }
 
-  /**
-   * The meeting the preview shows, as named and described; in onboarding, for
-   * a host with none a new one, so the booking link works from the start.
-   */
-  async function saveMeeting(c: Ctx, user: User, meeting: { title: string; description: string }, create: boolean): Promise<void> {
+  /** Only onboarding may create a first meeting to make the booking link work. */
+  async function saveWelcomeMeeting(c: Ctx, user: User, meeting: { title: string; description: string }): Promise<void> {
     const repos = c.get('repos')
     const own = await repos.eventTypes.listForUser(user.id)
     const shown = firstMeeting(own)
@@ -187,7 +235,6 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
       if (shown.title !== meeting.title || (shown.description ?? '') !== meeting.description) await repos.eventTypes.update(shown.id, meeting)
       return
     }
-    if (!create) return
     await repos.eventTypes.create(
       newMeeting({
         id: `evt_${ports.crypto.randomToken(12)}`,
@@ -201,7 +248,7 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
   }
 
   /**
-   * The profile, photo, brand and meeting as onboarding and Personalise send
+   * The profile, photo and brand as onboarding and Personalise send
    * them, checked by the Settings form's rules. `patch` is what a save keeps.
    */
   async function readDraft(form: FormData, user: User, page: 'welcome' | 'personalise') {
@@ -234,8 +281,6 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
     if (logoKey && logoKey.trim() !== '' && !(await stored(logoKey.trim(), true))) errors['logo'] = LOGO_KEY_ERROR
     const look = parseLook(lookInput(form, logoKey), user)
     Object.assign(errors, look.errors)
-    const meeting = welcomeMeeting({ title: field(form, 'meeting_title'), description: field(form, 'meeting_description') })
-    Object.assign(errors, meeting.errors)
 
     const values: NonNullable<WelcomePageData['values']> = {}
     for (const key of TEXT_FIELDS) {
@@ -255,26 +300,31 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
       ...(avatarKey || (personal && submittedAvatar === '') ? { avatarKey } : {}),
       ...look.patch,
     }
-    return { errors, values, patch, meeting: meeting.meeting }
+    return { errors, values, patch }
   }
 
-  async function personalise(c: Ctx, extra: Pick<PersonalisePageData, 'values' | 'errors' | 'saved'> = {}, status: 200 | 400 = 200): Promise<Response> {
+  function personalise(c: Ctx, own: EventType[], extra: Pick<PersonalisePageData, 'values' | 'errors' | 'saved' | 'selectedMeetingId'>, status: 200 | 400 = 200) {
     const user = c.get('user')
-    const shown = firstMeeting(await c.get('repos').eventTypes.listForUser(user.id))
+    const selected = own.find((e) => e.id === extra.selectedMeetingId) ?? firstMeeting(own)
     return c.html(
       personalisePage({
         brandName,
         user,
         csrf: c.get('csrf'),
         link: bookingLink(user),
-        meeting: shown ? { title: shown.title, description: shown.description ?? '', durationMinutes: shown.durationMinutes, hasLogo: !!shown.logoKey } : null,
+        meetings: own.map(({ id, slug, title, description, durationMinutes, logoKey, active }) =>
+          ({ id, slug, title, description: description ?? '', durationMinutes, hasLogo: !!logoKey, active })),
         ...extra,
+        selectedMeetingId: selected?.id,
       }),
       status,
     )
   }
 
-  app.get('/dashboard/personalise', requireSession, (c) => personalise(c, { saved: c.req.query('saved') === '1' }))
+  app.get('/dashboard/personalise', requireSession, async (c) => {
+    const own = await c.get('repos').eventTypes.listForUser(c.get('user').id)
+    return personalise(c, own, { saved: c.req.query('saved') === '1', selectedMeetingId: c.req.query('meeting_id') })
+  })
 
   app.post('/dashboard/personalise', requireSession, async (c) => {
     const tooBig = await capUndeclaredImageBody(c, brandName)
@@ -306,18 +356,34 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
         else draft.patch.slug = slug
       }
     }
-    if (Object.keys(draft.errors).length > 0) return personalise(c, { values: draft.values, errors: draft.errors }, 400)
-    // The full profile and the shared user/team slug claim commit in one
-    // batch. A concurrent claimant must also stop the subsequent meeting edit.
+    const own = await repos.eventTypes.listForUser(user.id)
+    const meetings = meetingChanges(form, own)
+    const errors = { ...draft.errors, ...meetings.errors }
+    const retry = () => personalise(c, own, {
+      values: { ...draft.values, ...meetings.values }, errors, selectedMeetingId: meetings.selectedMeetingId,
+    }, 400)
+    if (Object.keys(errors).length > 0) return retry()
+    // A concurrent claimant of the booking link must stop every meeting edit.
     if (!(await repos.users.update(user.id, draft.patch))) {
-      return personalise(c, { values: draft.values, errors: { slug: taken } }, 400)
+      errors.slug = taken
+      return retry()
     }
-    if (draft.meeting) await saveMeeting(c, user, draft.meeting, false)
+    const saved = await repos.eventTypes.updateMeetingText(user.id, meetings.updates)
     await advanceBookmark(c)
+    if (!saved) {
+      // A type changed hands after validation. Keep the new profile and link
+      // as the baseline, and show drafts only for types the user still owns.
+      c.set('user', { ...user, ...draft.patch })
+      return personalise(c, await repos.eventTypes.listForUser(user.id), {
+        values: meetings.values, selectedMeetingId: meetings.selectedMeetingId,
+        errors: { meeting: 'Your profile was saved, but your meeting types changed. Review them and save again.' },
+      }, 400)
+    }
     const then = form.get('then')
     if (then === 'uploads') return c.redirect('/dashboard/settings#background-media', 303)
     if (then === 'dashboard') return c.redirect('/dashboard', 303)
-    return c.redirect('/dashboard/personalise?saved=1', 303)
+    const selected = meetings.selectedMeetingId
+    return c.redirect('/dashboard/personalise?saved=1' + (selected ? `&meeting_id=${encodeURIComponent(selected)}` : ''), 303)
   })
 
   app.get('/dashboard/welcome', requireSession, (c) => page(c))
@@ -346,6 +412,8 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
 
     const draft = await readDraft(form, user, 'welcome')
     const { errors } = draft
+    const { meeting, errors: meetingErrors } = welcomeMeeting({ title: field(form, 'meeting_title'), description: field(form, 'meeting_description') })
+    Object.assign(errors, meetingErrors)
     const connect = field(form, 'connect')
     const calendar = (['google', 'microsoft'] as const).find((p): p is CalendarProviderName => p === connect) ?? null
 
@@ -355,7 +423,7 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
       ...draft.patch,
       ...(calendar ? {} : { onboardedAt: user.onboardedAt ?? ports.clock.now() }),
     })
-    if (draft.meeting) await saveMeeting(c, user, draft.meeting, true)
+    if (meeting) await saveWelcomeMeeting(c, user, meeting)
     await advanceBookmark(c)
     if (calendar) return c.redirect(`/auth/${calendar}/start?purpose=calendar&then=welcome`, 303)
     return c.redirect(`/dashboard/welcome/done?how=${welcomePlacement(field(form, 'how'))}`, 303)
@@ -412,8 +480,10 @@ export function mountOnboardingRoutes(app: App, deps: OnboardingRouteDeps): void
     const query = new URL(c.req.url).searchParams
     const personal = query.get('personalise') === '1'
     const { look, host } = draftLook(c, query, personal)
-    const own = await c.get('repos').eventTypes.listForUser(user.id)
-    const shown = firstMeeting(own)
+    const events = c.get('repos').eventTypes
+    const selected = personal ? query.get('meeting_id') : null
+    const shown = selected === null ? firstMeeting(await events.listForUser(user.id)) : await events.byId(selected)
+    if (selected !== null && shown?.ownerUserId !== user.id) return c.notFound()
     return c.html(
       lookPreviewPage({
         look,

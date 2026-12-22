@@ -714,7 +714,11 @@ describe('personalising', () => {
     const html = await (await page(who)).text()
     expect(html).toContain('data-part="meeting"')
     expect(html).toContain('data-editor="meeting"')
+    expect(html).toContain('name="meeting_title:et_ob_persona"')
+    expect(html).toContain('name="meeting_description:et_ob_persona"')
+    expect(html).not.toContain('data-meeting-picker')
     expect(html).not.toContain('/dashboard/event-types/new')
+    // A page opened before the picker shipped can still save a single meeting.
     await post('/dashboard/personalise', who, { ...look, meeting_title: 'Discovery call', meeting_description: 'Half an hour.' })
     expect(await meetings(PERSONA)).toEqual([{ title: 'Discovery call', description: 'Half an hour.' }])
   })
@@ -783,6 +787,108 @@ describe('the profile in Personalise', () => {
     ])
     return as(id)
   }
+
+  async function withMeetings(id: string, count: number) {
+    const who = await host(id)
+    const insert = db.prepare(`INSERT INTO event_types
+      (id,owner_user_id,slug,title,description,duration_minutes,active,created_at) VALUES (?,?,?,?,?,?,?,?)`)
+    await db.batch(Array.from({ length: count - 1 }, (_, i) => {
+      const n = i + 2
+      // The first two share a name. The last of twelve is paused.
+      return insert.bind(`et_${id}_${n}`, id, `call-${n}`, n === 2 ? 'Intro' : `Call ${n}`, `Details ${n}`, n * 10, n === 12 ? 0 : 1, NOW + n)
+    }))
+    const get = async (path: string) => app.fetch(new Request(BASE + path, { headers: { cookie: who.cookie } }))
+    const saved = async () => (await db.prepare(
+      'SELECT slug,title,description,duration_minutes,active FROM event_types WHERE owner_user_id = ? ORDER BY created_at',
+    ).bind(id).all()).results
+    return { who, get, saved }
+  }
+
+  it('switches between two identically named meetings by ID and previews the selected duration without saving', async () => {
+    const { get, saved } = await withMeetings('ob-pair', 2)
+    const before = await saved()
+    const html = await (await get('/dashboard/personalise')).text()
+    expect(html).toContain('data-meeting-picker')
+    expect(html).toContain('data-meeting-option="et_ob-pair"')
+    expect(html).toContain('data-meeting-option="et_ob-pair_2"')
+    const preview = '/dashboard/welcome/preview?personalise=1&meeting_id='
+    const second = await (await get(preview + 'et_ob-pair_2&meeting_title=New+draft&meeting_description=New+details')).text()
+    expect(second).toContain('<h1>New draft</h1>')
+    expect(second).toContain('New details')
+    expect(second).toContain('20 min</li>')
+    const first = await (await get(preview + 'et_ob-pair')).text()
+    expect(first).toContain('<h1>Intro</h1>')
+    expect(first).toContain('30 min</li>')
+    expect(await saved()).toEqual(before)
+  })
+
+  it('offers all twelve types in one searchable section and saves only the edited names and descriptions', async () => {
+    const { who, get, saved } = await withMeetings('ob-many', 12)
+    const before = await saved()
+    const html = await (await get('/dashboard/personalise')).text()
+    expect(html.match(/data-part="meeting"/g)).toHaveLength(1)
+    expect(html).toContain('Meeting types')
+    expect(html).toContain('data-meeting-search')
+    expect(html.match(/data-meeting-option="/g)).toHaveLength(12)
+    expect(html).not.toContain('/dashboard/event-types/new')
+    for (const id of ['et_ob-many_2', 'et_ob-many_12']) {
+      expect(html).toContain(`data-meeting-option="${id}"`)
+      expect(html).toContain(`name="meeting_title:${id}"`)
+      expect(html).toContain(`name="meeting_description:${id}"`)
+    }
+    const response = await post('/dashboard/personalise', who, {
+      meeting_id: 'et_ob-many_12',
+      'meeting_title:et_ob-many_12': 'Workshop', 'meeting_description:et_ob-many_12': '',
+      'meeting_title:et_ob-many_2': 'Quick chat', 'meeting_description:et_ob-many_2': 'Bring a question.',
+    })
+    expect(response.status).toBe(303)
+    expect(response.headers.get('location')).toBe('/dashboard/personalise?saved=1&meeting_id=et_ob-many_12')
+    const reopened = await (await get(response.headers.get('location')!)).text()
+    expect(reopened).toContain('name="meeting_id" value="et_ob-many_12"')
+    expect(await saved()).toEqual(before.map((meeting, i) =>
+      i === 1 ? { ...meeting, title: 'Quick chat', description: 'Bring a question.' }
+        : i === 11 ? { ...meeting, title: 'Workshop', description: '' } : meeting,
+    ))
+  })
+
+  it('returns both drafts and selects the invalid meeting before writing any meeting or profile change', async () => {
+    const { who, saved } = await withMeetings('ob-drafts', 2)
+    const before = await saved()
+    const response = await post('/dashboard/personalise', who, {
+      name: 'New name', meeting_id: 'et_ob-drafts',
+      'meeting_title:et_ob-drafts': 'Research & design', 'meeting_description:et_ob-drafts': 'First draft',
+      'meeting_title:et_ob-drafts_2': ' ', 'meeting_description:et_ob-drafts_2': 'Second draft',
+    })
+    expect(response.status).toBe(400)
+    const html = await response.text()
+    expect(html).toContain(MEETING_TITLE_ERROR)
+    expect(html).toContain('data-part="meeting" open')
+    expect(html).toContain('name="meeting_id" value="et_ob-drafts_2"')
+    expect(html).toContain('value="Research &amp; design"')
+    expect(html).toContain('First draft')
+    expect(html).toContain('Second draft')
+    expect(await saved()).toEqual(before)
+    expect(await row('ob-drafts')).toMatchObject({ name: 'Alex' })
+  })
+
+  it('refuses foreign, deleted or ambiguous targets instead of falling back to the first meeting', async () => {
+    const { who, get, saved } = await withMeetings('ob-owner', 2)
+    const before = await saved()
+    const foreign = await withMeetings('ob-other', 2)
+    const others = await foreign.saved()
+    for (const id of ['et_ob-other_2', 'et_deleted']) {
+      expect((await get('/dashboard/welcome/preview?personalise=1&meeting_id=' + id)).status).toBe(404)
+      const res = await post('/dashboard/personalise', who, {
+        name: 'Rejected', 'meeting_title:et_ob-owner_2': 'Also rejected', 'meeting_description:et_ob-owner_2': '',
+        [`meeting_title:${id}`]: 'Wrong target', [`meeting_description:${id}`]: '',
+      })
+      expect(res.status).toBe(400)
+    }
+    expect((await post('/dashboard/personalise', who, { meeting_title: 'Ambiguous', meeting_description: '' })).status).toBe(400)
+    expect(await saved()).toEqual(before)
+    expect(await foreign.saved()).toEqual(others)
+    expect(await row('ob-owner')).toMatchObject({ name: 'Alex' })
+  })
 
   it('shows the saved design in one visual sidebar without loading video in the controls', async () => {
     const who = await host('ob-visual')

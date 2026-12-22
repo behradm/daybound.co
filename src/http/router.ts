@@ -408,9 +408,16 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     const denied = await bookingPageRateLimited(ports, c)
     if (denied) return denied
 
-    const repos = ports.repositories(publicScope)
     const { userSlug, eventSlug } = c.req.param()
+    return renderCalendar(c, userSlug, eventSlug, false)
+  })
 
+  // A single-type profile and an explicit meeting link share the exact same
+  // calendar, including billing gates, availability, timezone and embed options.
+  async function renderCalendar(
+    c: Context<{ Bindings: Env; Variables: FramingVars }>, userSlug: string, eventSlug: string, fromProfile: boolean,
+  ) {
+    const repos = ports.repositories(publicScope)
     // One round trip, not two awaits — see EventTypeRepository.bookingPageContext.
     const ctx = await repos.eventTypes.bookingPageContext(userSlug, eventSlug)
     if (!ctx) return notFound(c, ports)
@@ -488,6 +495,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     // we already have.
     const headerData: BookingPageData = {
       design: look,
+      hasOtherMeetings: ctx.hasOtherMeetings,
       host,
       team,
       brandName: ports.config.brandName,
@@ -581,7 +589,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
       // When a guest opens a meeting from the profile, start on the earliest
       // bookable day in this grid. Never move an explicit date or month.
       const available = daysWithSlots(monthSlots, guestTimezone)
-      const day = !dateParam && !monthParam && c.req.query('first') === '1'
+      const day = !dateParam && !monthParam && (fromProfile || c.req.query('first') === '1')
         ? [...available.keys()].filter(date => date.slice(0, 7) === month).sort()[0] ?? selectedDate
         : selectedDate
       const daySlots = day
@@ -601,7 +609,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
 
       return `${hostsRow(data)}<div class="pu-grid">${monthGrid(data)}${slotList(data)}</div>`
     }, shellFoot(true, embed, displayCompany(headerData)))
-  })
+  }
 
   // -------------------------------------------------------------------------
   // Confirm form
@@ -881,6 +889,8 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
   ) {
     allowFraming(c)
     const embed = c.req.query('embed') === '1'
+    const panel = embed && c.req.query('view') === 'panel'
+    if (!panel && eventTypes.length === 1) return renderCalendar(c, slug, eventTypes[0]!.slug, true)
     const embedOptions = embed ? embedOptionsFromQuery(new URL(c.req.url).searchParams) : null
     const look = lookForRequest(embedLook(
       bookingLookFor({
@@ -902,7 +912,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
         look,
         embed,
         embedOptions,
-        panel: embed && c.req.query('view') === 'panel',
+        panel,
       }),
     )
   }

@@ -419,6 +419,41 @@ h1 + .ob-out { margin-top: 36px }
 .pz-body .ob-q:has(input):not(:focus-within):has(:placeholder-shown) label { top: 25px }
 .pz-body .ob-q textarea { font-size: 16px; min-height: 96px; padding: 16px 13px }
 .pz-body :is(input,textarea,button) { scroll-margin-block: 26px 96px }
+/* One meeting editor, with a short list even when a host offers dozens. */
+.pz-editor { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) }
+.pz-editor .ob-q + .ob-q { margin-top: 0 }
+.pz-editor noscript { overflow-wrap: anywhere }
+.pz-body .db-filter label {
+  display: flex; align-items: center; gap: 9px; padding-inline: 13px;
+  color: var(--muted); background: var(--paper); border-radius: 12px; margin-bottom: 8px;
+}
+.pz-body .db-filter label:focus-within { outline: 2px solid var(--focus) }
+.pz-body .db-filter input {
+  min-width: 0; flex: 1; color: var(--ink); font-size: 16px; padding: 12px 0;
+  outline: 0; border: 0; background: transparent;
+}
+.pz-body .db-filter p:not(.pu-sr) { font-size: 14px; color: var(--muted); margin: 16px 0 }
+.pz-options { position: relative; overflow-y: auto; max-height: clamp(122px, 25svh, 226px); scrollbar-width: thin }
+.pz-options.has-more { scroll-padding-bottom: 16px; mask-image: linear-gradient(#000 calc(100% - 16px), transparent) }
+.pz-options button {
+  width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 12px;
+  border-radius: 12px; background: none; border: 0; text-align: left; font-size: 15px;
+  scroll-margin-block: 0; outline-offset: -2px; transition: background .15s;
+}
+.pz-option-text { display: grid; min-width: 0; gap: 3px; flex: 1 }
+.pz-option-text > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.pz-option-text strong { font-weight: 550 }
+.pz-option-text small, .pz-option-duration { font-size: 13px; color: var(--muted) }
+.pz-option-duration { font-variant-numeric: tabular-nums; white-space: nowrap }
+.pz-options button:hover { background: var(--paper) }
+.pz-options button[aria-pressed=true] { background: var(--soft) }
+.pz-option-state { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50% }
+.pz-options button[aria-pressed=true] .pz-option-state { background: var(--ink); color: white }
+.pz-options button[aria-pressed=false] svg { display: none }
+.pz-options button.is-edited strong::before {
+  content: ''; display: inline-block; width: 7px; height: 7px; margin: 0 6px 2px 0; border-radius: 50%; background: var(--focus);
+}
+.pz-options button.has-error strong { color: var(--error) }
 .pz-choice { position: relative; cursor: pointer }
 .pz-choice input { position: absolute; opacity: 0; pointer-events: none }
 .pz-bds { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 12px 8px }

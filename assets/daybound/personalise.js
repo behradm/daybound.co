@@ -5,6 +5,7 @@
 // the colour and uploads.
 import { STANDARD_ACCENT, chooseImage, colourControls, drawBackdrops, editorPopover, lookPreview, storeImage } from './look-preview.js'
 import { watchChanges } from './save-bar.js'
+import { meetingFilter } from './meeting-filter.js'
 
 ;(() => {
   const form = document.querySelector('form.pz')
@@ -12,7 +13,11 @@ import { watchChanges } from './save-bar.js'
   if (!form || !frame) return
   document.documentElement.classList.add('js')
   const all = (selector, root = form) => Array.from(root.querySelectorAll(selector))
-  const field = (name) => form.elements.namedItem(name)
+  const selection = form.elements.namedItem('meeting_id')
+  let meetingId = selection?.value
+  const field = name => form.elements.namedItem(
+    name === 'meeting_title' || name === 'meeting_description' ? name + ':' + meetingId : name,
+  )
   const csrf = field('csrf').value
   const parts = all('[data-part]')
   const part = (kind) => parts.find((p) => p.dataset.part === kind)
@@ -34,6 +39,7 @@ import { watchChanges } from './save-bar.js'
       if (value !== null) params.set(key, value)
     }
     for (const name of ['name', 'job_title', 'company', 'company_url', 'profile_card', 'avatar_shape', 'accent', 'tint', 'preset', 'font', 'corners', 'meeting_title', 'meeting_description']) put(name)
+    if (meetingId) params.set('meeting_id', meetingId)
     put('about', 'profile_description')
     put('logo', 'logo_key')
     put('avatar', 'avatar_key')
@@ -46,6 +52,74 @@ import { watchChanges } from './save-bar.js'
   const sidebar = form.querySelector('.pz-sec')
   const rows = all('details.pz-part')
   const row = kind => part(kind)?.closest('details')
+  const picker = form.querySelector('[data-meeting-picker]')
+  const options = all('[data-meeting-option]')
+  const groups = all('[data-meeting-fields]')
+  const meetingInputs = all('.pz-editor input, .pz-editor textarea')
+  const edited = input => input.hasAttribute('data-retry') || input.value !== input.defaultValue
+  const resetFilter = picker && meetingFilter(picker, options)
+
+  // Don't submit untouched text from a stale tab, or count navigating the
+  // list as an edit. The form still has a fully usable no-script fallback.
+  form.addEventListener('formdata', event => {
+    for (const input of meetingInputs) {
+      if (!edited(input)) event.formData.delete(input.name)
+    }
+  })
+  function showSelection() {
+    for (const group of groups) group.hidden = group.dataset.meetingFields !== meetingId
+    for (const option of options) {
+      const active = option.dataset.meetingOption === meetingId
+      option.setAttribute('aria-pressed', String(active))
+      // A long list is a single Tab stop. Arrows move within it.
+      option.tabIndex = active ? 0 : -1
+    }
+  }
+  function revealSelection() {
+    const option = options.find(button => button.dataset.meetingOption === meetingId)
+    if (!option) return
+    const list = option.parentElement
+    const top = option.offsetTop
+    if (top < list.scrollTop || top + option.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = top - (list.clientHeight - option.offsetHeight) / 2
+    }
+  }
+  function switchMeeting(id) {
+    editor.close()
+    resetFilter?.()
+    meetingId = id
+    showSelection()
+    revealSelection()
+    summarise()
+    refresh(0)
+  }
+  if (picker) {
+    picker.hidden = false
+    showSelection()
+    for (const option of options) {
+      const fields = document.getElementById(option.getAttribute('aria-controls'))
+      option.classList.toggle('is-edited', !!fields.querySelector('[data-retry]'))
+      option.classList.toggle('has-error', !!fields.querySelector('.ob-err'))
+      option.addEventListener('click', () => {
+        switchMeeting(option.dataset.meetingOption)
+        option.focus({ preventScroll: true })
+        reveal(row('meeting'))
+      })
+      option.addEventListener('keydown', event => {
+        const keys = ['ArrowUp', 'ArrowDown', 'Home', 'End']
+        if (!keys.includes(event.key)) return
+        event.preventDefault()
+        const shown = options.filter(button => !button.hidden)
+        const i = shown.indexOf(option) + (event.key === 'ArrowUp' ? -1 : 1)
+        const next = event.key === 'Home' ? shown[0] : event.key === 'End' ? shown.at(-1) : shown[i]
+        next?.focus()
+      })
+    }
+    row('meeting').addEventListener('toggle', () => {
+      if (row('meeting').open) revealSelection()
+      else resetFilter?.()
+    })
+  }
   const address = form.querySelector('.pz-address')
   const bookingLink = form.querySelector('#booking-link')
   const copy = address.querySelector('[data-copy-link]')
@@ -96,6 +170,8 @@ import { watchChanges } from './save-bar.js'
     if (event.target !== form.querySelector('input:invalid, textarea:invalid, select:invalid')) return
     const details = event.target.closest('details')
     if (details) details.open = true
+    const invalid = event.target.closest('[data-meeting-fields]')
+    if (invalid && invalid.hidden) switchMeeting(invalid.dataset.meetingFields)
   }, true)
   const jump = document.querySelector('[data-jump=preview]')
   const back = document.querySelector('[data-jump=editor]')
@@ -190,7 +266,18 @@ import { watchChanges } from './save-bar.js'
     sum('type', (label(effective) || 'Standard') + ' · ' + (label(corners) || 'Default'))
 
     sum('photo', [read('name').trim(), read('company').trim() || read('job_title').trim()].filter(Boolean).join(' · ') || 'Add your details')
-    sum('meeting', read('meeting_title') || 'Add a meeting name')
+    if (meetingId) {
+      const current = groups.find(group => group.dataset.meetingFields === meetingId)
+      const title = read('meeting_title').trim() || 'Add a meeting name'
+      sum('meeting', title)
+      sample('meeting').querySelector('.pz-duration').firstChild.nodeValue = current.dataset.minutes
+      form.querySelector('[data-custom-logo-note]').hidden = !current.hasAttribute('data-custom-logo')
+      const option = options.find(button => button.dataset.meetingOption === meetingId)
+      if (option) {
+        option.querySelector('strong').textContent = title
+        option.classList.toggle('is-edited', edited(field('meeting_title')) || edited(field('meeting_description')))
+      }
+    }
     const bio = field('profile_description')
     form.querySelector('[data-count]').textContent = bio.value.length + ' / ' + bio.maxLength
     const initial = avatar.querySelector('[data-initial]')
@@ -224,7 +311,7 @@ import { watchChanges } from './save-bar.js'
   }
 
   const bar = document.querySelector('[data-save-bar=pz]')
-  const counted = watchChanges(form)
+  const counted = watchChanges(form, name => name.replace(/^meeting_(?:title|description):/, 'meeting:'))
   let dirty = bar.classList.contains('is-shown')
   function changed(delay) {
     counted()
@@ -243,7 +330,10 @@ import { watchChanges } from './save-bar.js'
   let uploading = 0
   form.addEventListener('submit', event => {
     if (uploading) event.preventDefault()
-    else dirty = false
+    else {
+      if (selection) selection.value = meetingId
+      dirty = false
+    }
   })
   window.addEventListener('beforeunload', (event) => {
     if (dirty || uploading) event.preventDefault()
@@ -394,6 +484,8 @@ import { watchChanges } from './save-bar.js'
   const editor = editorPopover(pop, wire)
   function edit(picked, iframe, scale) {
     preview.hideNote()
+    // Ignore clicks on the old preview during the crossfade to another type.
+    if (picked.kind === 'meeting' && new URL(iframe.contentDocument.URL).searchParams.get('meeting_id') !== meetingId) return
     const item = row(picked.kind)
     if (!item) return
     // Keep the mobile preview still when editing in a popup.
@@ -456,5 +548,9 @@ import { watchChanges } from './save-bar.js'
     }
   }
 
-  if (document.body.hasAttribute('data-saved')) history.replaceState(history.state, '', location.pathname)
+  if (document.body.hasAttribute('data-saved')) {
+    const url = new URL(location.href)
+    url.searchParams.delete('saved')
+    history.replaceState(history.state, '', url)
+  }
 })()

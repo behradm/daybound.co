@@ -271,6 +271,12 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
       // the REAL host list for slot generation; this is display-only.
       const row = await first<Record<string, unknown>>(
         `SELECT
+           EXISTS (
+             SELECT 1 FROM event_types peer
+             WHERE peer.id <> et.id AND peer.active = 1
+               AND (peer.owner_team_id = et.owner_team_id OR
+                    (peer.owner_user_id = et.owner_user_id AND peer.owner_team_id IS NULL AND et.owner_team_id IS NULL))
+           ) AS has_other_meetings,
            COALESCE(u.id, ru.id) AS u_id,
            COALESCE(u.email, ru.email) AS u_email,
            COALESCE(u.name, ru.name) AS u_name,
@@ -364,7 +370,7 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
             })
       // No instance company logo here: that is the operator's own mark, and
       // this context feeds customers' pages (booking, confirm, social card).
-      return host && eventType ? { host, eventType, team } : null
+      return host && eventType ? { host, eventType, team, hasOtherMeetings: row['has_other_meetings'] === 1 } : null
     },
 
     async listForUser(userId) {
@@ -507,6 +513,28 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
         ...entries.map(([, v]) => v),
         id,
       )
+    },
+    async updateMeetingText(userId, edits) {
+      if (edits.length === 0) return true
+      // One statement even for a large catalogue. The count guards the whole
+      // edit set against a concurrent deletion or transfer to a team. Omitted
+      // fields stay unchanged, while an empty string clears the description.
+      const result = await q(
+        `WITH edits AS (
+           SELECT json_extract(value, '$.id') AS event_id,
+                  json_extract(value, '$.title') AS new_title,
+                  json_extract(value, '$.description') AS new_description
+           FROM json_each(?1)
+         )
+         UPDATE event_types
+         SET title = COALESCE(new_title, title), description = COALESCE(new_description, description)
+         FROM edits
+         WHERE id = event_id AND owner_user_id = ?2
+           AND (SELECT COUNT(*) FROM event_types WHERE owner_user_id = ?2
+                AND id IN (SELECT event_id FROM edits)) = ?3`,
+        JSON.stringify(edits), userId, edits.length,
+      ).run()
+      return result.meta.changes === edits.length
     },
     async delete(id, now) {
       // Upcoming CONFIRMED bookings only: a past meeting's event type is

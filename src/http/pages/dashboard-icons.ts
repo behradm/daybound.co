@@ -1,5 +1,6 @@
 /** Small, single-stroke icons for the signed-in workspace. Labels live in the markup. */
 const paths = {
+  search: 'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5',
   expand: 'M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5',
   addPhoto: 'M13 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7m-6 9-6-6-5 5m8-2 4-4 5 5M16 5h6m-3-3v6M10 9a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z',
   fingerprint: 'M3 9a9.5 9.5 0 0 1 18 0M5 18c1-2 1-4 1-6a6 6 0 1 1 12 0c0 3 .3 5.5 1 6.5M9 21c1.8-3 3-5.7 3-9M3 12v2m6-2a14 14 0 0 1-2.2 7.8M15 15c.4 2 .3 4 1.2 5.5M9 12a3 3 0 1 1 6 0m-2.6 6.3L12 22M21 12v2.5',

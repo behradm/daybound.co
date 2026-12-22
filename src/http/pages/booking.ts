@@ -222,6 +222,8 @@ export function slotsSkeleton(): string {
 export interface BookingPageData {
   /** Set only on the calendar step. Confirmation keeps its compact summary. */
   design?: BookingLook | null
+  /** Show a way back only when this owner offers another public meeting. */
+  hasOtherMeetings?: boolean
   host: User
   /**
    * The owning team, for a team-owned page. Its name (if it chose to show
@@ -501,7 +503,9 @@ function pageHead(d: BookingPageData): string {
 export function eventHeader(d: BookingPageData): string {
   const durationLabel = `${d.eventType.durationMinutes} min`
   const location = locationLabel(d.eventType)
+  const overview = `/${encodeURIComponent(d.ownerSlug)}?tz=${encodeURIComponent(d.guestTimezone)}${embedQuery(d)}`
   return `<header class="pu-event-header">
+  ${d.hasOtherMeetings ? `<a class="db-all-meetings" href="${escapeHtml(overview)}"><span aria-hidden="true">←</span> All meetings</a>` : ''}
   ${pageHead(d)}
   <h1>${escapeHtml(d.eventType.title)}</h1>
   ${d.eventType.description ? `<p class="pu-muted">${escapeHtml(d.eventType.description)}</p>` : ''}

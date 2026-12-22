@@ -165,7 +165,7 @@ export function embedHiddenInputs(o: EmbedOptions | null, opts: { prefill: boole
  */
 export function embedCss(o: EmbedOptions | null): string {
   if (!o?.hideDetails) return ''
-  return '.pu-event-header>:not(.pu-meta),.pu-meta>li:not(:last-child),.pu-hosts{display:none!important}'
+  return '.pu-event-header>:not(.pu-meta):not(.db-all-meetings),.pu-meta>li:not(:last-child),.pu-hosts{display:none!important}'
 }
 
 /**

@@ -324,6 +324,27 @@ function listedTitles(html: string): string[] {
 }
 
 describe('all meeting types page (/:slug)', () => {
+  it('opens the only active meeting directly, without a redundant choice or back link', async () => {
+    const ports = makePorts()
+    const page = await seedBookable('solo')
+    await addEventType(`${page.eventTypeId}_paused`, { user: page.userId }, 'paused', 'Paused call', 0)
+    const team = await seedTeam('solo', page.userId)
+    await addEventType(`${team.teamId}_et`, { team: team.teamId }, 'team-call', 'Team call')
+
+    for (const path of [`/${page.slug}`, page.path]) {
+      const res = await fetchVia(ports, `${path}?date=${DATE}&tz=UTC`)
+      expect(res.status).toBe(200)
+      expectFrameable(res)
+      const html = await res.text()
+      expect(html).toContain('aria-label="Choose a day"')
+      expect(html).toContain(`${page.path}/confirm?start=`)
+      expect(html).not.toContain('All meetings')
+      expect(html).not.toContain('aria-label="Meeting types"')
+      expect(html).not.toContain('Paused call')
+      expect(html).not.toContain('Team call')
+    }
+  })
+
   it("lists only the host's own active meeting types, each linking to its booking page", async () => {
     const ports = makePorts()
     const page = await seedBookable('prof')
@@ -342,10 +363,41 @@ describe('all meeting types page (/:slug)', () => {
     expect(html).not.toContain('Hidden one')
     expect(html).not.toContain('Team call')
     expect(html).not.toContain(other.slug)
-    expect(html).toContain(`href="/${page.slug}/intro"`)
-    expect(html).toContain(`href="/${page.slug}/deep-dive"`)
+    expect(html).toContain(`href="/${page.slug}/intro?first=1"`)
+    expect(html).toContain(`href="/${page.slug}/deep-dive?first=1"`)
+    expect(html).not.toContain('/daybound/availability.js')
+    expect(html).not.toContain('/daybound/meeting-filter.js')
+    expect(html).not.toContain('aria-label="Choose a day"')
     expect(html).toContain(`<link rel="canonical" href="${BASE}/${page.slug}">`)
     expect(html).toContain('Grace Host')
+  })
+
+  it('offers a searchable list with every active link even when meetings share a name', async () => {
+    const ports = makePorts()
+    const page = await seedBookable('many')
+    await addEventType(`${page.eventTypeId}_old`, { user: page.userId }, 'old', 'Old call', 0)
+    for (let i = 2; i <= 12; i++) {
+      await addEventType(`${page.eventTypeId}_${i}`, { user: page.userId }, `review-${i}`, i <= 3 ? 'Design review' : `Review ${i}`)
+    }
+
+    const res = await fetchVia(ports, `/${page.slug}?tz=Europe%2FBerlin`)
+    expect(res.status).toBe(200)
+    const html = await res.text()
+    expect(listedTitles(html)).toHaveLength(12)
+    expect(listedTitles(html).filter((t) => t === 'Design review')).toHaveLength(2)
+    expect(html).toContain('/daybound/meeting-filter.js')
+    expect(html).not.toContain('/daybound/availability.js')
+    expect(html).not.toContain('aria-label="Choose a day"')
+    expect(html).not.toContain('Old call')
+    for (let i = 2; i <= 12; i++) {
+      expect(html).toContain(`href="/${page.slug}/review-${i}?first=1&amp;tz=Europe%2FBerlin"`)
+    }
+    const detail = await fetchVia(ports, `/${page.slug}/review-12?date=${DATE}&tz=Europe%2FBerlin`)
+    expect(detail.status).toBe(200)
+    const calendar = await detail.text()
+    expect(calendar).toContain('All meetings')
+    expect(calendar).toContain(`href="/${page.slug}?tz=Europe%2FBerlin"`)
+    expect(calendar).toContain(`/${page.slug}/review-12/confirm?start=`)
   })
 
   it("a team's page lists the team's active meeting types, not its members'", async () => {
@@ -354,8 +406,13 @@ describe('all meeting types page (/:slug)', () => {
     const team = await seedTeam('teamprof', member.userId)
     await addEventType(`${team.teamId}_a`, { team: team.teamId }, 'sales', 'Sales call')
     await addEventType(`${team.teamId}_b`, { team: team.teamId }, 'old', 'Old call', 0)
+    await addEventType(`${team.teamId}_c`, { team: team.teamId }, 'support', 'Support call')
     const html = await (await fetchVia(ports, `/${team.slug}`)).text()
-    expect(listedTitles(html)).toEqual(['Sales call'])
+    expect(listedTitles(html)).toEqual(['Sales call', 'Support call'])
+    expect(html).toContain(`href="/${team.slug}/sales?first=1"`)
+    const detail = await (await fetchVia(ports, `/${team.slug}/sales?tz=UTC&month=${DATE.slice(0, 7)}`)).text()
+    expect(detail).toContain('All meetings')
+    expect(detail).toContain(`href="/${team.slug}?tz=UTC"`)
     expect(html).not.toContain('Intro call')
     // The team's name is escaped.
     expect(html).toContain('Crew &lt;b&gt;')
@@ -389,7 +446,7 @@ describe('all meeting types page (/:slug)', () => {
     expect((await fetchVia(ports, '/health')).headers.get('content-type')).toContain('json')
   })
 
-  it('works embedded: options carried on every link; the launcher panel is its teaser', async () => {
+  it('opens one meeting in the embedded calendar but keeps the launcher teaser', async () => {
     const ports = makePorts()
     const page = await seedBookable('profembed')
     const res = await fetchVia(ports, `/${page.slug}?embed=1&view=panel&theme=dark&utm_source=site&tz=Europe%2FBerlin`)
@@ -400,8 +457,30 @@ describe('all meeting types page (/:slug)', () => {
     expect(html).toContain(`href="/${page.slug}/intro?tz=Europe%2FBerlin&amp;embed=1&amp;theme=dark&amp;utm_source=site"`)
     expect(html).toContain(`s:'teaser'`)
     const plain = await (await fetchVia(ports, `/${page.slug}?embed=1`)).text()
-    expect(plain).toContain(`s:'profile'`)
-    expect(plain).toContain(`href="/${page.slug}/intro?embed=1"`)
+    expect(plain).toContain(`s:'calendar'`)
+    expect(plain).toContain('aria-label="Choose a day"')
+    expect(plain).not.toContain('All meetings')
+  })
+
+  it('keeps the time zone and embed options when choosing a meeting and returning to the list', async () => {
+    const ports = makePorts()
+    const page = await seedBookable('embedlist')
+    await addEventType(`${page.eventTypeId}_review`, { user: page.userId }, 'review', 'Review')
+    const options = 'tz=Europe%2FBerlin&embed=1&theme=dark&hide_details=1&utm_source=site'
+    const escaped = options.replaceAll('&', '&amp;')
+    const list = await fetchVia(ports, `/${page.slug}?${options}`)
+    expectFrameable(list)
+    const html = await list.text()
+    expect(html).toContain(`s:'profile'`)
+    expect(html).toContain(`href="${page.path}?first=1&amp;${escaped}"`)
+    expect(html).toContain(`href="/${page.slug}/review?first=1&amp;${escaped}"`)
+    const detail = await fetchVia(ports, `/${page.slug}/review?first=1&${options}`)
+    expectFrameable(detail)
+    const calendar = await detail.text()
+    expect(calendar).toContain(`s:'calendar'`)
+    expect(calendar).toContain('All meetings')
+    expect(calendar).toContain(`href="/${page.slug}?${escaped}"`)
+    expect(calendar).toContain(':not(.db-all-meetings)')
   })
 })
 

@@ -18,11 +18,13 @@ import { colourPairs, csrfField, saveBar, snack } from './dashboard.js'
 import { CALENDARS } from './calendar-providers.js'
 import { LOOK_MEDIA, lookMedia, type LookMedia } from '../../core/domain/look-media.js'
 import { appIcon } from './dashboard-icons.js'
+import { meetingFilter } from './meeting-filter.js'
 
 type WelcomeField =
   | 'name' | 'job_title' | 'company' | 'company_url' | 'profile_description'
   | 'accent' | 'tint' | 'scheme' | 'preset' | 'font' | 'corners' | 'avatar_key' | 'logo_key' | 'how'
   | 'meeting_title' | 'meeting_description'
+  | `meeting_title:${string}` | `meeting_description:${string}`
   | 'profile_card' | 'avatar_shape' | 'slug'
 
 export interface WelcomePageData {
@@ -68,8 +70,8 @@ const shown = (values: Partial<Record<WelcomeField, string>> | undefined) => (na
 function fieldErrors(errors: Record<string, string>) {
   return {
     err: (...names: string[]) =>
-      names.filter((n) => errors[n]).map((n) => `<p class="ob-err" id="err-${n}" role="alert">${escapeHtml(errors[n]!)}</p>`).join(''),
-    invalid: (name: string) => (errors[name] ? ` aria-invalid="true" aria-describedby="err-${name}"` : ''),
+      names.filter((n) => errors[n]).map((n) => `<p class="ob-err" id="err-${escapeHtml(n)}" role="alert">${escapeHtml(errors[n]!)}</p>`).join(''),
+    invalid: (name: string) => (errors[name] ? ` aria-invalid="true" aria-describedby="err-${escapeHtml(name)}"` : ''),
   }
 }
 
@@ -296,8 +298,8 @@ export interface PersonalisePageData {
   user: User
   csrf: string
   link: string
-  /** The meeting the preview shows; null when the host has none, which is then not edited here. */
-  meeting: { title: string; description: string; durationMinutes: number; hasLogo?: boolean } | null
+  meetings: Array<{ id: string; slug: string; title: string; description: string; durationMinutes: number; hasLogo: boolean; active: boolean }>
+  selectedMeetingId?: string
   values?: Partial<Record<WelcomeField, string>>
   errors?: Record<string, string>
   saved?: boolean
@@ -397,7 +399,33 @@ export function personalisePage(d: PersonalisePageData): string {
     return `data-font="${look?.font ?? ''}" data-ink-default="${look?.accent ?? LOOK_PICKER_DEFAULTS.accent}" data-radius="${look?.radius ?? 10}"`
   }
   const logo = lookLogoUrl(logoKey)
-
+  const selected = d.meetings.find(m => m.id === d.selectedMeetingId) ?? d.meetings[0]
+  const many = d.meetings.length > 1
+  const previewQuery = selected ? `&meeting_id=${encodeURIComponent(selected.id)}` : ''
+  // Each pair keeps its own draft, even while a different meeting is on screen.
+  // The selection is navigation only. The ID on each field determines its target.
+  const meetingPicker = many ? `<div data-meeting-picker hidden>
+    ${meetingFilter(d.meetings.length)}
+    <div class="pz-options" role="group" aria-label="Choose a meeting to edit">
+      ${d.meetings.map((m, i) => `<button type="button" data-meeting-option="${escapeHtml(m.id)}" aria-pressed="${m === selected}" aria-controls="pz-editor-${i}">
+        <span class="pz-option-text"><strong>${escapeHtml(v(`meeting_title:${m.id}`, m.title))}</strong><small>/${escapeHtml(m.slug)}${m.active ? '' : ' · Paused'}</small></span>
+        <span class="pz-option-duration">${m.durationMinutes} min</span>
+        <span class="pz-option-state">${appIcon('tick', 14)}</span>
+      </button>`).join('')}
+    </div>
+  </div>` : ''
+  const meetingFields = d.meetings.map((m, i) => {
+    const title = `meeting_title:${m.id}` as const
+    const about = `meeting_description:${m.id}` as const
+    const retry = (key: typeof title | typeof about) => d.values?.[key] !== undefined ? ' data-retry' : ''
+    return `<div class="pz-editor" id="pz-editor-${i}" data-meeting-fields="${escapeHtml(m.id)}" data-minutes="${m.durationMinutes}"${m.hasLogo ? ' data-custom-logo' : ''}>
+      ${many ? `<noscript><b>/${escapeHtml(m.slug)} · ${m.durationMinutes} min</b></noscript>` : ''}
+      <div class="ob-q"><label for="pz-meeting-${i}">Meeting name</label><input id="pz-meeting-${i}" name="${escapeHtml(title)}" required maxlength="${MEETING_TITLE_MAX}" placeholder=" " value="${escapeHtml(v(title, m.title))}"${retry(title)}${invalid(title)}></div>
+      <div class="ob-q"><label for="pz-meeting-about-${i}">Description</label><textarea id="pz-meeting-about-${i}" name="${escapeHtml(about)}" maxlength="${MEETING_DESCRIPTION_MAX}" rows="4" placeholder=" "${retry(about)}${invalid(about)}>${escapeHtml(v(about, m.description))}</textarea></div>
+      ${err(title, about)}
+    </div>`
+  }).join('')
+  const meetingErrors = Object.keys(errors).filter(key => key.startsWith('meeting'))
   const body = `
   <form class="pz" id="pz" method="post" action="/dashboard/personalise" enctype="multipart/form-data">
     ${csrfField(d.csrf)}
@@ -438,7 +466,7 @@ export function personalisePage(d: PersonalisePageData): string {
         <div class="pz-file" data-shape="${escapeHtml(shape)}">${avatar(avatarKey, name, 'ob-avatar pz-avatar')}
           <label class="ob-pop-btn"><span data-photo-label>${avatarKey ? 'Change photo' : 'Upload photo'}</span><input type="file" name="avatar" accept="image/png,image/jpeg,image/webp" class="pu-sr"${invalid('avatar')}></label>
           <button type="button" class="ob-pop-btn" data-remove-photo hidden>Remove photo</button></div>
-        <p class="pz-help">PNG, JPEG or WebP up to 5 MB.${d.meeting?.hasLogo ? ' This meeting uses its own logo. Your photo appears on your profile.' : ''}</p>
+        <p class="pz-help">PNG, JPEG or WebP up to 5 MB.<span data-custom-logo-note${selected?.hasLogo ? '' : ' hidden'}> This meeting uses its own logo. Your photo appears on your profile.</span></p>
         <span class="pz-transfer" data-transfer="photo" role="status" hidden></span>
         ${err('avatar')}
         ${styles('avatar_shape', 'Photo shape')}
@@ -485,13 +513,14 @@ export function personalisePage(d: PersonalisePageData): string {
           ${LOOK_CORNERS.map(c => choice('corners', c.id, c.name, c.id === corners, `<i style="border-radius:${c.radius}px"></i>`)).join('')}
         </div>
         ${err('corners')}`, failed('font', 'corners'))}
-      ${d.meeting
-        ? part('meeting', 'Meeting', v('meeting_title', d.meeting.title),
-          `<span class="pz-duration">${d.meeting.durationMinutes}<small>min</small></span>`, `
-        <div class="ob-q"><label for="pz-meeting">Meeting name</label><input id="pz-meeting" name="meeting_title" required maxlength="${MEETING_TITLE_MAX}" placeholder=" " value="${escapeHtml(v('meeting_title', d.meeting.title))}"${invalid('meeting_title')}></div>
-        <div class="ob-q"><label for="pz-meeting-about">Description</label><textarea id="pz-meeting-about" name="meeting_description" maxlength="${MEETING_DESCRIPTION_MAX}" rows="4" placeholder=" "${invalid('meeting_description')}>${escapeHtml(v('meeting_description', d.meeting.description))}</textarea></div>
-        ${err('meeting_title', 'meeting_description')}`, failed('meeting_title', 'meeting_description'))
-        : ''}
+      ${selected
+        ? part('meeting', many ? `Meeting types (${d.meetings.length})` : 'Meeting', v(`meeting_title:${selected.id}`, selected.title),
+          `<span class="pz-duration">${selected.durationMinutes}<small>min</small></span>`, `
+        <input type="hidden" name="meeting_id" value="${escapeHtml(selected.id)}">
+        ${err('meeting')}
+        ${meetingPicker}
+        ${meetingFields}`, failed(...meetingErrors))
+        : err('meeting')}
     </section>
     <p class="pz-tip">${appIcon('views', 16)} Click the preview to edit your page directly.</p>
   </form>
@@ -515,9 +544,9 @@ export function personalisePage(d: PersonalisePageData): string {
   </header>
   <main>${body}</main>
   <aside class="ob-preview" aria-label="Preview of your booking page">
-    ${previewFrame({ link: d.link, src: '/dashboard/welcome/preview?view=desktop&personalise=1', view: 'desktop', switcher: true })}
+    ${previewFrame({ link: d.link, src: '/dashboard/welcome/preview?view=desktop&personalise=1' + previewQuery, view: 'desktop', switcher: true })}
   </aside>
-  ${editors(gallery(true), !!d.meeting)}
+  ${editors(gallery(true), !!selected)}
 </body></html>`
 }
 
