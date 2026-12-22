@@ -592,7 +592,7 @@ describe('dashboardHome — event type cards', () => {
 
   it('puts Edit and Preview in the header beside the badges, and drops the decorative dot', () => {
     const html = dashboardHome(home)
-    const card = html.slice(html.indexOf('<article class="db-et">'), html.indexOf('</article>'))
+    const card = html.slice(html.indexOf('<article class="db-et"'), html.indexOf('</article>'))
     const head = card.slice(card.indexOf('class="db-et-head"'), card.indexOf('class="db-et-meta"'))
     expect(head).toContain('>Edit</a>')
     expect(head).toContain('>Preview</a>')

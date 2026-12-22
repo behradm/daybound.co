@@ -260,6 +260,12 @@ body:has(.db-dock) .db-snack { bottom: 118px }
 .db-et-meta p:first-child span { overflow: hidden; text-overflow: ellipsis }
 .db-et-meta svg { width: 17px; height: 17px; color: var(--pu-text-primary) }
 .db-et-team { padding-left: 25px }
+.db-et-meta:has(.db-visible) { grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px }
+.db-et-meta > p { grid-column: 1 }
+/* Above the title's link, which covers the whole card. */
+.db-visible { position: relative; z-index: 1; grid-column: 2; grid-row: 1; align-self: center; margin: 0 }
+.db-visible .pu-switch { padding: 8px 0 8px 8px; margin-block: -8px }
+.db-visible[aria-busy] { opacity: .6 }
 /* One meeting: a banner, its artwork across the whole width. */
 .db-event-solo { grid-template-columns: minmax(0, 1fr) }
 .db-event-solo .db-et { grid-template-columns: minmax(0, 400px) minmax(0, 1fr); min-height: 300px; padding: 12px; border-radius: 30px; overflow: clip; isolation: isolate }

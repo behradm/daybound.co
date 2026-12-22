@@ -669,7 +669,18 @@ function eventTypeCard(d: DashboardHomeData, item: EventTypeListItem, index: num
   const title = item.canEdit === false ? name : `<a href="${editor}" title="Edit ${name}">${name}</a>`
   const location = et.locationType === 'custom_link' ? 'Online' : locationLabel(et)
   const team = item.teamName ? (item.teamName !== location ? `${item.teamName} · ${schedulingLabel(et)}` : schedulingLabel(et)) : ''
-  return `<article class="db-et">
+  // Off keeps the meeting and its bookings; guests can no longer see or book it.
+  const visible = item.canEdit === false
+    ? ''
+    : `<form class="db-visible" method="post" action="${editor}/visible">
+      ${csrfField(d.csrf)}
+      <label class="pu-switch" title="${et.active ? 'On: guests can book it' : 'Off: hidden from guests'}">
+        <input class="pu-switch-input" name="active" type="checkbox" role="switch" value="1" aria-label="${name}: visible on your booking page"${et.active ? ' checked' : ''}>
+        <span class="pu-switch-track" aria-hidden="true"><span class="pu-switch-thumb"></span></span>
+      </label>
+      <noscript><button class="pu-btn pu-btn-ghost" type="submit">Save</button></noscript>
+    </form>`
+  return `<article class="db-et" data-meeting="${escapeHtml(et.id)}">
   ${eventThumbnail(d, item, index, thumb)}
   <div class="db-et-body">
   <div class="db-et-head">
@@ -689,6 +700,7 @@ function eventTypeCard(d: DashboardHomeData, item: EventTypeListItem, index: num
   <div class="db-et-meta">
     <p>${locationIcon(et)}<span>${escapeHtml(location)} · ${et.durationMinutes} min</span></p>
     ${team ? `<p class="db-et-team">${escapeHtml(team)}</p>` : ''}
+    ${visible}
   </div>
   </div>
 </article>`

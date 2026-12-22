@@ -28,7 +28,7 @@ document.addEventListener('keydown', (event) => {
   panel.querySelector('summary').focus()
 })
 
-for (const button of document.querySelectorAll('.db-copy')) {
+const wireCopy = (button) => {
   button.hidden = false
   const label = button.querySelector('span')
   let timer
@@ -55,6 +55,7 @@ for (const button of document.querySelectorAll('.db-copy')) {
     }
   })
 }
+for (const button of document.querySelectorAll('.db-copy')) wireCopy(button)
 
 // Some hosts use UTC or schedule without a connected calendar. Hiding
 // suggestions here doesn't change any settings or affect a different host.
@@ -149,5 +150,29 @@ document.addEventListener('change', (event) => {
   else if (control.matches('[data-when]')) {
     const when = document.querySelector('[data-book-when]')
     if (when) when.textContent = control.dataset.when
+  }
+})
+
+// A meeting's on/off switch saves at once and redraws only its own card.
+document.addEventListener('change', async (event) => {
+  const form = event.target.closest('.db-visible')
+  if (!form) return
+  const card = form.closest('[data-meeting]')
+  const selector = `[data-meeting="${CSS.escape(card.dataset.meeting)}"]`
+  const body = new FormData(form)
+  form.setAttribute('aria-busy', 'true')
+  event.target.disabled = true
+  try {
+    const res = await fetch(form.action, { method: 'POST', body })
+    if (!res.ok) throw new Error()
+    const next = new DOMParser().parseFromString(await res.text(), 'text/html').querySelector(selector)
+    if (!next) throw new Error()
+    const focused = document.activeElement === event.target || document.activeElement === document.body
+    card.replaceWith(next)
+    next.querySelectorAll('.db-copy').forEach(wireCopy)
+    if (focused) next.querySelector('.db-visible input[name=active]').focus({ preventScroll: true })
+  } catch {
+    // Show what was really saved, not what was clicked.
+    location.reload()
   }
 })

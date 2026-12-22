@@ -1360,6 +1360,17 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     return c.html(eventTypeForm({ ...(await editFormData(c, { ...existing, logoKey: null })), notice: 'Logo removed.' }))
   })
 
+  /** The overview's switch on each meeting: the editor's "Visible on the booking page", without opening it. */
+  app.post('/dashboard/event-types/:id/visible', requireSession, async (c) => {
+    const form = await c.req.formData()
+    if (!(await csrfOk(c, form))) return csrfRejected(c)
+    const existing = await ownedEventType(c)
+    if (!existing) return notFound(c)
+    await c.get('repos').eventTypes.update(existing.id, { active: form.get('active') === '1' })
+    await advanceBookmark(c)
+    return c.redirect('/dashboard', 302)
+  })
+
   app.post('/dashboard/event-types/:id/delete', requireSession, async (c) => {
     const form = await c.req.formData()
     if (!(await csrfOk(c, form))) return csrfRejected(c)
