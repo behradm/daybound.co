@@ -383,10 +383,14 @@ import './swatches.js'
     const sent = new FormData(form)
     const typed = meetingInputs.map(input => input.value)
     bar.setAttribute('aria-busy', 'true')
+    // The save deletes the photo it replaces, so none is picked until it is done.
+    const photos = [saved.parentElement, avatar.closest('.pz-file')]
+    for (const box of photos) box.inert = true
     const res = await fetch(form.action, { method: 'POST', body: sent, credentials: 'same-origin' }).catch(() => null)
     const html = res && res.redirected && new URL(res.url).pathname === location.pathname ? await res.text().catch(() => null) : null
     saving = false
     bar.removeAttribute('aria-busy')
+    for (const box of photos) box.inert = false
     if (html === null) {
       leaving = true
       return form.submit()
@@ -536,6 +540,7 @@ import './swatches.js'
     savedKey = field('avatar_key').value
     saved.replaceChildren(...Array.from(avatar.childNodes, (node) => node.cloneNode(true)))
     picks.press(saved)
+    picks.forget()
   }
   /** A stored image, or, with null, the photo the page started with, as the first avatar shows it. */
   function showPhoto(image) {

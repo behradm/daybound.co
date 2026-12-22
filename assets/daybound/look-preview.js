@@ -252,7 +252,8 @@ async function artPhoto(src) {
  * avatarPicks). Artwork is stored as a photo, once each; the first avatar is
  * the saved photo. `picked` gets the stored image, or null for the saved one;
  * `failed` the error when storing is refused. `press(null)` shows none
- * picked, as after an upload.
+ * picked, as after an upload. `forget()` after a save: the photo it replaced
+ * is gone from storage, so picking that artwork again stores it again.
  */
 export function avatarPicks(group, csrf, picked, failed) {
   const buttons = Array.from(group.querySelectorAll('[data-av]'))
@@ -277,7 +278,7 @@ export function avatarPicks(group, csrf, picked, failed) {
       }
     })
   }
-  return { press }
+  return { press, forget: () => stored.clear() }
 }
 
 export function lookPreview(frame, { draft = null, pick = null } = {}) {
