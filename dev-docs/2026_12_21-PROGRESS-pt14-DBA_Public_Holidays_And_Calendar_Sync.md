@@ -158,6 +158,15 @@ Not gaps: Calendly also has no email alert when a calendar disconnects, no iClou
 
 ## Progress
 
+### 2026-12-22 — Claude (Resend key, final)
+
+- **State:** deployed (staging + production)
+- **Changed:** Creating a new Resend key and deleting the old one broke sign-in emails (Resend 401) on staging, then production. One current key now sits in both environments; both use `EMAIL_PROVIDER = "resend"`. The key's source is `/Users/abm/.daybound-secrets.env` on Behrad's Mac (private, outside the repo). To reload it: `npx wrangler secret bulk /Users/abm/.daybound-secrets.env --env <staging|production>`. Never ask Behrad for it again, and never delete that file or the key in Resend.
+- **Proof:** /health shows `"emailDelivery":"resend"` on both; a sign-in email request to behrad@bonanza.design returned 200 on both (versions 728d7913 staging, 8797dc7c production).
+- **Owner:** Behrad
+- **Blocker:** none
+- **Next:** Behrad runs the staging test cases.
+
 ### 2026-12-22 — Claude (merged + live)
 
 - **State:** deployed (production)
