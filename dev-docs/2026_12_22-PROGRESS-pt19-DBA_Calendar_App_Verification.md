@@ -7,12 +7,13 @@ series: daybound-booking-app
 part: 19
 lineage: ["DBA"]
 progress:
-  start_line: 87
+  start_line: 88
   start_heading: "## Progress"
   updated_by: Claude
   summary: >
     Google: domain, branding, video and permission text done, submitted by
-    Behrad 22.12.2026, waiting for Google. Microsoft: work account comes first.
+    Behrad 22.12.2026, waiting for Google. Microsoft: partner
+    enrolment blocked (715-123160), needs a manual review.
 executive_summary: >
   Get Google and Microsoft to verify Daybound, so people connecting a calendar
   see no "unverified app" warning and the 100-user Google cap goes away.
@@ -85,6 +86,15 @@ Requirements from Microsoft's documentation: a verified Microsoft AI Cloud Partn
 - 22.12.2026, Behrad: do both, Google first.
 
 ## Progress
+
+### 2026-12-22 — Claude (Microsoft partner enrolment blocked)
+
+- **State:** blocked by Microsoft
+- **Changed:** work account created in the app's directory. Enrolment in the Microsoft AI Cloud Partner Program was refused by the automatic trust check: reference 715-123160, correlation ID d14230fa-5300-4177-8b23-1ad1e1a783c7, no reason given.
+- **Support is circular:** the Partner Center ticket form requires a workspace, and the list is empty until enrolment succeeds. The public support form and the marketplace support link lead back to the same place. Six public Microsoft threads with this code show no confirmed fix. Do not keep retrying the enrolment.
+- **Owner:** Behrad
+- **Blocker:** a manual review by Microsoft
+- **Next:** try Help & support in the Microsoft 365 admin centre; otherwise leave the badge for later.
 
 ### 2026-12-22 — Claude (Google submitted, Microsoft started)
 
