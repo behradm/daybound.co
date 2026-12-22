@@ -67,7 +67,7 @@ import { signInShell } from './sign-in.js'
 import { eventPreview } from './event-editor.js'
 import { publicMeetingTypes } from './profile.js'
 import { LOOK_MEDIA } from '../../core/domain/look-media.js'
-import { avatarHtml, businessCard, businessCardStyle, escapeHtml, hostsSentence, joinNames, logoHtml, shellFoot, shellHead } from './booking.js'
+import { avatarHtml, businessCard, businessCardStyle, escapeHtml, hostsSentence, joinNames, logoHtml, shellFoot, shellHead, timezoneOptionsHtml } from './booking.js'
 import { HEADLINE_MAX, LOOK_PICKER_DEFAULTS, NOTE_MAX, lookLogoUrl, lookOf, lookVideoUrl, parseHexColor, type BookingLook, type LookFields } from '../../core/domain/booking-look.js'
 import { LOOK_CORNERS, LOOK_FONTS, LOOK_PRESETS, lookArtCss, lookFont, lookPreset } from '../../core/domain/look-presets.js'
 import { eventThumb, type EventThumb } from '../../core/domain/event-thumb.js'
@@ -1525,30 +1525,6 @@ const DAY_NAMES: readonly string[] = [
   'Saturday',
 ]
 
-/** Enough to cover most hosts without shipping the whole tz database. */
-const COMMON_ZONES: readonly string[] = [
-  'UTC',
-  'Europe/London',
-  'Europe/Dublin',
-  'Europe/Lisbon',
-  'Europe/Madrid',
-  'Europe/Paris',
-  'Europe/Berlin',
-  'Europe/Warsaw',
-  'Europe/Kyiv',
-  'Europe/Istanbul',
-  'Asia/Dubai',
-  'Asia/Kolkata',
-  'Asia/Singapore',
-  'Asia/Tokyo',
-  'Australia/Sydney',
-  'America/New_York',
-  'America/Chicago',
-  'America/Denver',
-  'America/Los_Angeles',
-  'America/Sao_Paulo',
-]
-
 /** A short, honest readout — not a redesign; the visual widget itself is the weekly-hours editor. */
 function scheduleSummary(s: Schedule): string {
   const activeDays = s.weekly.filter((day) => day.length > 0).length
@@ -1831,7 +1807,6 @@ export function scheduleForm(d: ScheduleFormData): string {
   const { lines, hours } = weekScale(axis)
   const rows = MONDAY_FIRST.map((index) => dayRow(index, DAY_NAMES[index]!, draft[index]!, errors, lines)).join('\n    ')
 
-  const zones = [...new Set([d.schedule.timezone, ...COMMON_ZONES])]
   // As on the list, the default can only be handed on; here the switch saves with the rest.
   const defaultSwitch = `<label class="pu-switch sc-default"${d.schedule.isDefault ? ' title="Switch on another schedule to make it the default"' : ''}>
       <input class="pu-switch-input" type="checkbox"${d.schedule.isDefault ? ' checked disabled' : ` name="default"${d.makeDefault ? ' checked' : ''}`}>
@@ -1869,15 +1844,10 @@ export function scheduleForm(d: ScheduleFormData): string {
       </div>
       <div>
         <label for="timezone">Timezone</label>
-        <input id="timezone" name="timezone" list="pu-zones" required aria-required="true" class="pu-tz-input"
-               placeholder="Start typing a city, e.g. Europe/Kyiv" autocomplete="off"
-               value="${escapeHtml(d.schedule.timezone)}"${describedBy('timezone', errors)}>
+        <select id="timezone" name="timezone" required aria-required="true"${describedBy('timezone', errors)}>${timezoneOptionsHtml(d.schedule.timezone)}</select>
         ${fieldError('timezone', errors)}
       </div>
     </div>
-    <datalist id="pu-zones">
-      ${zones.map((z) => `<option value="${escapeHtml(z)}"></option>`).join('\n      ')}
-    </datalist>
 
     <div class="pu-week-editor sc-week" data-axis="${axis.startMinute} ${axis.endMinute}" data-max="${MAX_RANGES_PER_DAY}">
       <div class="sc-head"><h2 class="sc-title">Weekly hours</h2></div>

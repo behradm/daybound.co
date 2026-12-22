@@ -52,7 +52,7 @@
 .sc-editor-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; padding-block: 16px 4px }
 .sc-editor-head h1 { margin: 0; font-size: 3rem; letter-spacing: -.06em; font-weight: 540 }
 .sc-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; align-items: start }
-.sc-fields input { width: 100% }
+.sc-fields :is(input, select) { width: 100% }
 #workspace label.sc-overrides { margin-top: 2.25rem }
 
 /* One timeline per day, on a shared axis */
