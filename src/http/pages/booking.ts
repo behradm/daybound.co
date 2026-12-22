@@ -156,7 +156,9 @@ ${chrome.description ? `<meta name="twitter:description" content="${escapeHtml(c
 ${look.preloads}<style>${pageCss()}</style>${lookCss ? `\n<style>${lookCss}</style>` : ''}${embedCss(chrome.embed ?? null) ? `\n<style>${embedCss(chrome.embed ?? null)}</style>` : ''}
 ${chrome.welcome ? businessCardStyle(chrome.look) + '<link rel="stylesheet" href="/daybound/booking.css">' : ''}
 ${chrome.dashboard ? `<script>try{if(localStorage.getItem('daybound.theme')==='dark')document.documentElement.dataset.theme='dark'}catch{}</script>
+<link rel="stylesheet" href="/daybound/fields.css">
 <link rel="stylesheet" href="/daybound/dashboard.css">
+<link rel="stylesheet" href="/daybound/transitions.css">
 <script type="module" src="/daybound/dashboard.js"></script>
 ${chrome.dashboard === 'settings' ? `<link rel="stylesheet" href="/daybound/settings.css">
 <script type="module" src="/daybound/settings.js"></script>` : ''}

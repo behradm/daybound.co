@@ -1,5 +1,7 @@
 /** Personal profile cards. Only these IDs can select a layout or photo frame. */
 export const PROFILE_DESCRIPTION_MAX = 400
+/** The longest name, job title or company a profile keeps. */
+export const PROFILE_FIELD_MAX = 120
 export const PROFILE_CARDS = ['studio', 'folio', 'editorial', 'portrait', 'minimal'] as const
 export const AVATAR_SHAPES = ['circle', 'rounded', 'square', 'arch', 'portrait'] as const
 

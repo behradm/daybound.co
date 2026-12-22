@@ -310,4 +310,3 @@ small.addEventListener('change', sizePreview)
 sizePreview()
 preview.hidden = false
 watchChanges(form)
-if (new URLSearchParams(location.search).has('saved')) history.replaceState(history.state, '', location.pathname)

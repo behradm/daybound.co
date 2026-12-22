@@ -149,6 +149,18 @@ describe('the meeting onboarding names', () => {
     expect(welcomeMeeting({ title: 'Call', description: 'x'.repeat(2001) }).errors).toEqual({ meeting_description: MEETING_DESCRIPTION_ERROR })
   })
 
+  it('leaves a saved meeting longer than the caps alone when it comes back unchanged, and caps only what was edited', () => {
+    // REST takes a 200-character name, REST and MCP a 5,000-character description.
+    const saved = { title: 'T'.repeat(150), description: `Line one\n${'d'.repeat(3000)}` }
+    const back = { title: saved.title, description: saved.description.replace('\n', '\r\n') }
+    expect(welcomeMeeting(back, saved)).toEqual({ meeting: null, errors: {} })
+    expect(welcomeMeeting({ ...back, title: 'Call' }, saved)).toEqual({ meeting: { title: 'Call', description: saved.description }, errors: {} })
+    expect(welcomeMeeting({ ...back, description: 'Hi' }, saved)).toEqual({ meeting: { title: saved.title, description: 'Hi' }, errors: {} })
+    expect(welcomeMeeting({ ...back, title: 'T'.repeat(151) }, saved).errors).toEqual({ meeting_title: MEETING_TITLE_ERROR })
+    expect(welcomeMeeting({ ...back, description: 'd'.repeat(2001) }, saved).errors).toEqual({ meeting_description: MEETING_DESCRIPTION_ERROR })
+    expect(welcomeMeeting({ ...back, title: ' ' }, saved).errors).toEqual({ meeting_title: MEETING_TITLE_ERROR })
+  })
+
   it('gets its address from its name, or "meeting" when that gives none or one the router needs', () => {
     const reserved = new Set(['dashboard'])
     expect(meetingSlug('Intro call', reserved)).toBe('intro-call')

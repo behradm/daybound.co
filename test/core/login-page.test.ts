@@ -19,10 +19,9 @@ describe('loginPage', () => {
     }
   })
 
-  it('says the link also creates an account when sign-ups are open', () => {
+  it('says the link also creates an account when sign-ups are open, in the heading alone', () => {
     const html = loginPage({ brandName: 'Punctual', signupsOpen: true })
-    expect(html).toContain('<h1>Sign in or create an account</h1>')
-    expect(html).toContain('the same link creates your account if you are new')
+    expect(html).toContain('<h1>Sign in or create an account</h1>\n  <form method="post" action="/login">')
   })
 
   it('says only "Sign in" on a closed or allowlisted instance, and when the caller passed nothing', () => {
@@ -67,6 +66,17 @@ describe('loginPage', () => {
     expect(html).not.toContain('create an account')
   })
 
+  it('links the terms, privacy policy and imprint under the form, and the home page from the logo on every state', () => {
+    const legal = loginPage({ brandName: 'Daybound' }).split('<p class="legal">')[1]!.split('</p>')[0]!
+    for (const href of ['/terms', '/dpa', '/privacy', '/imprint']) expect(legal).toContain(`href="${href}"`)
+    for (const html of [
+      loginPage({ brandName: 'Daybound', sent: true }),
+      confirmSignInPage({ brandName: 'Daybound', email: 'someone@example.com', token: 'test', nonce: 'nonce', action: '/auth/verify' }),
+    ]) {
+      expect(html).toContain('<a class="pu-mark" href="/">')
+    }
+  })
+
   it('keeps the artwork, clock and photo picker separate from every sign-in form', () => {
     for (const html of [
       loginPage({ brandName: 'Daybound' }),
@@ -75,8 +85,6 @@ describe('loginPage', () => {
       confirmSignInPage({ brandName: 'Daybound', email: 'someone@example.com', token: 'test', nonce: 'nonce', action: '/auth/verify' }),
     ]) {
       expect(html).toContain('<meta name="robots" content="noindex">')
-      expect(html).toContain('href="/privacy"')
-      expect(html).toContain('href="/imprint"')
       expect(html).toContain('src="/daybound/clock.js"')
       expect(html).toContain('class="clock-ui" hidden')
       const clock = html.slice(html.indexOf('<aside class="clock"'))

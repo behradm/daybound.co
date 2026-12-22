@@ -378,6 +378,12 @@ function brandish(hex: string): boolean {
   return s >= 0.35
 }
 
+/** Near black, with next to no hue: a monochrome brand's buttons. */
+function blackish(hex: string): boolean {
+  const [, s, l] = hexToHsl(hex)
+  return l < 0.15 || (l < 0.25 && s < 0.2)
+}
+
 const BUTTON = /(^|[\s,>+~.#-])(button|btn|cta|wp-element-button|wp-block-button__link)\b|\[type=["']?submit/
 const BRAND_VAR = /^--(?:[\w-]*[-_])?(primary|brand|accent|main|theme)(?:[-_](?:color|colour|500|600))?$/
 const HEADING = /(^|[\s,>])(h1|h2|h3)\b|heading|title|display|hero|headline/
@@ -417,7 +423,13 @@ function googleFonts(html: string, css: string): string[] {
     const query = (m[1] ?? '').replace(/&amp;/g, '&')
     for (const pair of query.split('&')) {
       if (!pair.startsWith('family=')) continue
-      for (const fam of decodeURIComponent(pair.slice(7).replace(/\+/g, ' ')).split('|')) {
+      let families: string
+      try {
+        families = decodeURIComponent(pair.slice(7).replace(/\+/g, ' '))
+      } catch {
+        continue
+      }
+      for (const fam of families.split('|')) {
         const name = fam.split(':')[0]!.trim()
         if (name && !names.includes(name)) names.push(name)
       }
@@ -497,8 +509,6 @@ export interface Brand {
   siteBackground: string
   /** One of `LOOK_FONTS`' ids. */
   font: string | null
-  /** The family the site uses, as it names it — to say what the font was matched from. */
-  fontFamily: string | null
   corners: LookCorners['id'] | null
 }
 
@@ -508,8 +518,8 @@ export interface Brand {
  *
  * Colour: the page's theme-color, else a custom property named as the
  * brand's (--primary, --brand-color, …), else the commonest colour on its
- * buttons, else its commonest colour overall. Font: its headings' family,
- * else its body's, else the first Google Font it loads. Corners: its
+ * buttons, black included, else its commonest colour overall. Font: its
+ * headings' family, else its body's, else the first Google Font it loads. Corners: its
  * buttons' typical radius, else its radius custom properties'.
  */
 export function readBrand(html: string, css: string[]): Brand {
@@ -535,12 +545,13 @@ export function readBrand(html: string, css: string[]): Brand {
       for (const [prop, raw] of rule.decls) {
         if (prop.startsWith('--')) continue
         if (!/^(background|background-color|color|border-color|border|fill|outline-color)$/.test(prop)) continue
-        const found = colours(resolveVars(raw, vars)).filter(brandish)
-        everywhere.push(...found)
+        const found = colours(resolveVars(raw, vars))
+        everywhere.push(...found.filter(brandish))
         if (BUTTON.test(rule.selector) && /^background/.test(prop)) onButtons.push(...found)
       }
     }
-    accent = mostCommon(onButtons) ?? mostCommon(everywhere, 2)
+    // Black buttons make a black brand: the colours of its pictures and demos are not its own.
+    accent = mostCommon(onButtons.filter(brandish)) ?? mostCommon(onButtons.filter(blackish)) ?? mostCommon(everywhere, 2)
   }
 
   // Font
@@ -555,7 +566,8 @@ export function readBrand(html: string, css: string[]): Brand {
       if (!stack) continue
       const family = firstFamily(resolveVars(stack, vars))
       if (!family) continue
-      if (!fontFamily && HEADING.test(rule.selector)) fontFamily = family
+      // A heading styled only under an attribute ([data-look=…], [data-theme=…]) is a demo's or a theme's, not the site's.
+      if (!fontFamily && HEADING.test(rule.selector) && !rule.selector.includes('[')) fontFamily = family
       if (!bodyFamily && BODY.test(rule.selector)) bodyFamily = family
     }
   }
@@ -584,7 +596,6 @@ export function readBrand(html: string, css: string[]): Brand {
     scheme,
     siteBackground: page ?? (scheme === 'dark' ? DARK_PAGE : '#ffffff'),
     font: fontFamily ? closestFont(fontFamily) : null,
-    fontFamily,
     corners: radius === null ? null : cornersFor(radius),
   }
 }
@@ -596,7 +607,7 @@ export function readBrand(html: string, css: string[]): Brand {
 /** Relative luminance under which a page counts as dark. */
 const DARK_BELOW = 0.2
 /** The page a site marked dark-only gets when it names no colour. */
-const DARK_PAGE = '#0b0c0e'
+export const DARK_PAGE = '#0b0c0e'
 const BACKGROUND_VAR = /^--(?:color-|colour-|page-|body-|site-)?(background|bg)(?:-(?:color|colour|primary|default|base))?$/
 const DARK_CONTEXT = /prefers-color-scheme:\s*dark|\.dark\b|\[data-theme=["']?dark|\[data-mode=["']?dark/
 
@@ -678,7 +689,7 @@ function titleParts(html: string): string[] {
 }
 
 const NAME_MAX = 60
-const HEADLINE_MAX = 90
+export const HEADLINE_MAX = 90
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
 
 /**

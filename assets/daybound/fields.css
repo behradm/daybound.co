@@ -1,0 +1,97 @@
+/*
+ * Outlined fields, on the dashboard and on onboarding and Personalise: the
+ * label inside as the placeholder until the field has focus or a value, then
+ * floating onto the border; a select's label always sits on the border, and
+ * a floated label's background (--field-bg) follows the surface. Linked
+ * before dashboard.css and onboarding.css. Onboarding has none of the
+ * dashboard's tokens: hence the fallbacks.
+ *
+ * On the dashboard, labels stay where the forms put them, just before the
+ * field (or first in a label wrapping it), and are pulled over it. On
+ * onboarding, .ob-q places its label over the field.
+ */
+:where(.db-page) :is(input:where(:not([type=checkbox],[type=radio],[type=file],[type=color],[type=range],[type=hidden])), select, textarea),
+.ob-q :is(input, select, textarea) {
+  border-radius: 14px; background-color: transparent; letter-spacing: -.02em; transition: border-color .2s, box-shadow .2s;
+}
+:where(.db-page) :is(input:where(:not([type=checkbox],[type=radio],[type=file],[type=color],[type=range],[type=hidden])), select, textarea) {
+  padding: 14px 16px; border-color: var(--pu-field-border); font-size: 1rem;
+}
+.ob-q :is(input, select, textarea) { display: block; width: 100%; height: 60px; padding: 0 18px; border: 1px solid var(--line); font-size: 18px; color: var(--ink) }
+:where(.db-page) select, .ob-q select {
+  appearance: none; cursor: pointer; background-repeat: no-repeat; background-size: 5px 5px;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+}
+:where(.db-page) select { height: var(--db-field-h); padding-block: 0; padding-right: 42px; background-position: right 22px center, right 17px center }
+.ob-q select { padding-right: 44px; background-position: right 24px center, right 19px center }
+:where(.db-page) textarea { display: block; min-height: 6.5rem }
+.ob-q textarea { height: auto; min-height: calc(2lh + 36px); padding: 18px 18px 16px; resize: none; field-sizing: content; font-size: 16px; line-height: 1.45 }
+:where(.db-page) ::placeholder { color: var(--pu-text-secondary); opacity: .75 }
+.ob-q input::placeholder, .ob-q textarea::placeholder { color: #a3a29c }
+:where(.db-page) :is(input:where(:not([type=checkbox],[type=radio],[type=file],[type=color],[type=range],[type=hidden])), select, textarea):focus,
+.db-tint:focus-within, .eb-colour:focus-within, .ob-q :is(input, select, textarea):focus {
+  outline: 0; border-color: var(--pu-text-primary, var(--ink)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--pu-text-primary, var(--ink)) 9%, transparent);
+}
+:where(.db-page) :is(input, select, textarea):is([aria-invalid=true], :has(+ .pu-err)) { border-color: var(--pu-status-danger) !important }
+
+:where(.db-page label):has(+ :is(input:not([type=checkbox],[type=radio],[type=file],[type=color],[type=range],[type=hidden]), select, textarea)) { margin-top: 1.5rem }
+#workspace label:not(.pu-sr):has(+ :is(input:not([type=checkbox],[type=radio],[type=file],[type=color],[type=range],[type=hidden]), select, textarea, .db-tint, .eb-colour)),
+#workspace label:has(> :is(input:not([type=checkbox],[type=radio],[type=file],[type=color],[type=range],[type=hidden]), select, textarea)) > span:first-child,
+.ob-q > label {
+  z-index: 1; padding: 0 5px; border-radius: 4px; font-size: 1rem; font-weight: 400; color: var(--pu-text-secondary, var(--muted));
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
+  transition: translate .18s ease, top .18s ease, font-size .18s ease, color .18s ease, background-color .18s ease;
+}
+#workspace label:not(.pu-sr):has(+ :is(input:not([type=checkbox],[type=radio],[type=file],[type=color],[type=range],[type=hidden]), select, textarea, .db-tint, .eb-colour)),
+#workspace label:has(> :is(input:not([type=checkbox],[type=radio],[type=file],[type=color],[type=range],[type=hidden]), select, textarea)) > span:first-child {
+  width: fit-content; max-width: calc(100% - 22px); height: 20px; line-height: 20px; letter-spacing: -.02em;
+  translate: 0 calc(var(--db-field-h) / 2 - 10px);
+}
+#workspace label:not(.pu-sr):has(+ :is(input:not([type=checkbox],[type=radio],[type=file],[type=color],[type=range],[type=hidden]), select, textarea, .db-tint, .eb-colour)) { position: relative; display: block; margin-bottom: -20px; margin-left: 11px }
+#workspace label:has(> :is(input:not([type=checkbox],[type=radio],[type=file],[type=color],[type=range],[type=hidden]), select, textarea)) { position: relative; display: block }
+#workspace label:has(> :is(input:not([type=checkbox],[type=radio],[type=file],[type=color],[type=range],[type=hidden]), select, textarea)) > span:first-child { position: absolute; top: 0; left: 11px }
+.ob-q { position: relative }
+.ob-q > label { position: absolute; left: 13px; top: 30px; max-width: calc(100% - 26px); transform: translateY(-50%); line-height: 1.2 }
+#workspace label:not(.pu-sr):has(+ :is(input:not([type=checkbox],[type=radio],[type=file],[type=color],[type=range],[type=hidden]), select, textarea):is(:focus, :not(:placeholder-shown))),
+#workspace label:not(.pu-sr):has(+ div:is(.db-tint, .eb-colour)),
+#workspace label:has(> :is(input:not([type=checkbox],[type=radio],[type=file],[type=color],[type=range],[type=hidden]), select, textarea):is(:focus, :not(:placeholder-shown))) > span:first-child,
+.ob-q:has(:focus) > label, .ob-q:has(input:not(:placeholder-shown), textarea:not(:placeholder-shown), select) > label {
+  font-size: .875rem; font-weight: 520; background-color: var(--field-bg, var(--paper));
+}
+#workspace label:not(.pu-sr):has(+ :is(input:not([type=checkbox],[type=radio],[type=file],[type=color],[type=range],[type=hidden]), select, textarea):is(:focus, :not(:placeholder-shown))),
+#workspace label:not(.pu-sr):has(+ div:is(.db-tint, .eb-colour)),
+#workspace label:has(> :is(input:not([type=checkbox],[type=radio],[type=file],[type=color],[type=range],[type=hidden]), select, textarea):is(:focus, :not(:placeholder-shown))) > span:first-child { translate: 0 -10px }
+.ob-q:has(:focus) > label, .ob-q:has(input:not(:placeholder-shown), textarea:not(:placeholder-shown), select) > label { top: 0 }
+#workspace label:not(.pu-sr):has(+ :is(input:not([type=checkbox],[type=radio],[type=file],[type=color],[type=range],[type=hidden]), select, textarea):focus),
+#workspace label:has(> :is(input:not([type=checkbox],[type=radio],[type=file],[type=color],[type=range],[type=hidden]), select, textarea):focus) > span:first-child,
+.ob-q:has(:focus) > label { color: var(--pu-text-primary, var(--ink)) }
+#workspace label:not(.pu-sr):has(+ :is(input:not([type=checkbox],[type=radio],[type=file],[type=color],[type=range],[type=hidden]), select, textarea)[aria-invalid=true], + :is(input:not([type=checkbox],[type=radio],[type=file],[type=color],[type=range],[type=hidden]), select, textarea) + .pu-err),
+#workspace label:has(> :is(input:not([type=checkbox],[type=radio],[type=file],[type=color],[type=range],[type=hidden]), select, textarea)[aria-invalid=true]) > span:first-child,
+.ob-q:has([aria-invalid=true]) > label { color: var(--pu-status-danger, var(--error)) }
+#workspace label:not(.pu-sr) + :is(input, textarea):not(:focus)::placeholder,
+#workspace label > span:first-child + :is(input, textarea):not(:focus)::placeholder,
+.ob-q:has(> label) :is(input, textarea):not(:focus)::placeholder { color: transparent }
+
+/* Ready-made colours, the picker last as a rainbow button for any other (pages/colour-swatches.ts). */
+.pu-swatches { display: flex; flex-wrap: wrap; gap: 8px }
+.pu-swatches :is(button, input[type=color]) {
+  flex: none; width: 28px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
+  transition: scale .15s, box-shadow .15s;
+}
+.pu-swatches button { background: var(--chip); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 10%) }
+.pu-swatches :is(button, input[type=color]):hover { scale: 1.1 }
+.pu-swatches:not([data-ready]) button { display: none }
+.pu-swatches button[aria-pressed=true], .pu-swatches[data-ready]:not([data-preset]) input[type=color] {
+  box-shadow: 0 0 0 2px var(--ring-gap, #fff), 0 0 0 4px #141412;
+}
+.pu-swatches input[type=color] {
+  -webkit-appearance: none; appearance: none; overflow: hidden;
+  background: conic-gradient(#f43f5e, #f59e0b, #eab308, #22c55e, #06b6d4, #3b82f6, #8b5cf6, #ec4899, #f43f5e);
+}
+.pu-swatches input[type=color]::-webkit-color-swatch-wrapper { padding: 5px }
+.pu-swatches input[type=color]::-webkit-color-swatch { border: 2px solid #fff; border-radius: 50% }
+.pu-swatches input[type=color]::-moz-color-swatch { border: 2px solid #fff; border-radius: 50% }
+/* On a ready-made colour the rainbow shows whole; its middle shows a colour of one's own. */
+.pu-swatches[data-preset] input[type=color]::-webkit-color-swatch { opacity: 0 }
+.pu-swatches[data-preset] input[type=color]::-moz-color-swatch { opacity: 0 }
+.pu-swatches :is(button, input[type=color]):focus-visible { outline: 2px solid #553adf; outline-offset: 4px }

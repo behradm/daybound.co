@@ -1,3 +1,4 @@
+import { APP_THEME_COLOR } from '../styles.js'
 import { escapeHtml } from './booking.js'
 import { appIcon } from './dashboard-icons.js'
 
@@ -22,16 +23,18 @@ export function signInShell(brandName: string, content: string): string {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sign in · ${title}</title>
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#faf9f6">
+<meta name="theme-color" content="${APP_THEME_COLOR}">
 <link rel="icon" href="/daybound/mark.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/daybound/sign-in.css">
+<link rel="stylesheet" href="/daybound/transitions.css">
 <script src="/daybound/clock.js" defer></script>
 </head>
 <body>
-  <header><a class="pu-mark" href="/">${escapeHtml(brandName.toLowerCase())}<span>:</span></a></header>
-  <main>${content}</main>
-  <footer><a href="/privacy" target="_blank" rel="noopener">Privacy</a><a href="/imprint" target="_blank" rel="noopener">Imprint</a></footer>
+  <div class="panel">
+    <header><a class="pu-mark" href="/">${escapeHtml(brandName.toLowerCase())}<span>:</span></a></header>
+    <main>${content}</main>
+  </div>
   <aside class="clock" aria-label="Personalise your clock" data-art="alpenglow" data-face="modern">
     <img class="art" src="/daybound/alpenglow.webp" alt="">
     <canvas class="art" hidden></canvas>

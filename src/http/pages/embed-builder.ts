@@ -20,6 +20,7 @@ import {
   type SnippetOptions,
   type EmbedStyle,
 } from '../embed-snippets.js'
+import { BRAND_COLOURS, PAGE_COLOURS, colourSwatches } from './colour-swatches.js'
 import { appIcon } from './dashboard-icons.js'
 import { escapeHtml } from './booking.js'
 import { dashboardShell, type DashboardChrome } from './dashboard.js'
@@ -79,8 +80,7 @@ function miniature(style: EmbedStyle): string {
   </svg>`
 }
 
-/** Where each style's code goes on a site; onboarding's last page says the same. */
-export const EMBED_INSTALL_ADVICE: Record<EmbedStyle, string> = {
+const EMBED_INSTALL_ADVICE: Record<EmbedStyle, string> = {
   inline: 'Add a custom HTML block where you want guests to book. Give it the full width of the section.',
   button: 'Add a custom HTML block where the button should sit, for example below a service description.',
   text: 'Open the HTML editor where your link belongs. The code creates the link and its text.',
@@ -90,12 +90,13 @@ export const EMBED_INSTALL_ADVICE: Record<EmbedStyle, string> = {
 }
 
 function colour(name: string, label: string, value: string): string {
+  const picker = `<input id="embed-${name}" name="${name}" type="color" value="${escapeHtml(value)}">`
   return `<div>
     <label for="embed-${name}">${label}</label>
     <div class="eb-colour">
-      <input id="embed-${name}" name="${name}" type="color" value="${escapeHtml(value)}">
       <input type="text" aria-label="${label} hex code" hidden value="${escapeHtml(value)}" maxlength="7" spellcheck="false" autocomplete="off">
     </div>
+    ${colourSwatches(picker, value, `${label} colours`, name === 'bg' ? PAGE_COLOURS : BRAND_COLOURS)}
   </div>`
 }
 

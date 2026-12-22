@@ -1,6 +1,9 @@
 # Lessons Learned — Daybound
 > Entries dated ≤ 2026-12-16 are compressed one-liners; full narratives in dev-docs/lessons-archive.md.
 
+### 2026-12-21 — A form that sends saved values back must not hold them to a stricter cap
+Onboarding and Personalise send the first meeting's name and description back on every save and checked them against 120/2,000 characters, while REST accepts 200/5,000; a meeting made through the API blocked every save. Check only what the person changed (`welcomeMeeting` compares with the saved meeting, CRLF and LF alike), or use one cap everywhere.
+
 ### 2026-12-21 — A dark ready-made look sets color-scheme, not data-theme
 The preview's edit outline turned white only for `data-theme=dark` or a dark system, so on Aurora it stayed black on a dark page. Ready-made looks pin `color-scheme: dark` in their tokens (look-render.ts) and never set `data-theme`. Decide light or dark from what is drawn (the body's computed text colour, `darkPage` in look-preview.js), not from one of the ways a page can get dark.
 

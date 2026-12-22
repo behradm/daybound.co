@@ -48,14 +48,15 @@ describe('dashboard chrome', () => {
   it('lays the header out from the stylesheet, not an inline style the phone rule cannot beat', () => {
     const html = apiKeysPage({ ...chrome, keys: [] })
     expect(html).toContain('<header class="pu-dash-header">')
-    expect(html).toContain('<nav class="pu-nav" aria-label="Dashboard">')
+    expect(html).toContain('<nav class="db-dock" aria-label="Dashboard">')
     expect(html).toContain('<form class="pu-dash-signout" method="post" action="/logout">')
   })
 
-  it('puts the pages in a top bar and the account under the profile menu, role-aware, and leaves public login alone', () => {
+  it('puts the pages in the dock and the account under the profile menu, role-aware, and leaves public login alone', () => {
     const html = apiKeysPage({ ...chrome, keys: [] })
-    expect(html.match(/<nav class="pu-nav"/g)).toHaveLength(1)
-    const bar = html.slice(html.indexOf('<nav class="pu-nav"'), html.indexOf('</nav>'))
+    expect(html.match(/<nav class="db-dock"/g)).toHaveLength(1)
+    const bar = html.slice(html.indexOf('<nav class="db-dock"'), html.indexOf('</nav>'))
+    expect(bar).toContain('href="/dashboard/personalise"')
     expect(bar).toContain('href="/dashboard/availability"')
     expect(bar).toContain('href="/dashboard/polls"')
     expect(bar).not.toContain('/dashboard/bookings')

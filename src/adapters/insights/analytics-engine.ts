@@ -81,21 +81,23 @@ export function createAnalyticsEngineInsights(opts: AnalyticsEngineInsightsOptio
       const until = `toDateTime(${Math.floor(period.until / 1000)})`
       const table = opts.datasetName
       const signal = AbortSignal.timeout(QUERY_TIMEOUT_MS)
-      const daily = await sql<{ kind: string; event_type_id: string; day: string; n: string | number }>(
-        `SELECT blob1 AS kind, blob2 AS event_type_id, toStartOfInterval(timestamp, INTERVAL '1' DAY) AS day, SUM(_sample_interval) AS n
-         FROM ${table}
-         WHERE timestamp >= ${since} AND timestamp < ${until} AND index1 IN (${ids})
-         GROUP BY kind, event_type_id, day`,
-        signal,
-      )
+      const [daily, sources] = await Promise.all([
+        sql<{ kind: string; event_type_id: string; day: string; n: string | number }>(
+          `SELECT blob1 AS kind, blob2 AS event_type_id, toStartOfInterval(timestamp, INTERVAL '1' DAY) AS day, SUM(_sample_interval) AS n
+           FROM ${table}
+           WHERE timestamp >= ${since} AND timestamp < ${until} AND index1 IN (${ids})
+           GROUP BY kind, event_type_id, day`,
+          signal,
+        ),
+        sql<{ source: string; n: string | number }>(
+          `SELECT if(blob6 != '', format('utm:{}', blob6), blob5) AS source, SUM(_sample_interval) AS n
+           FROM ${table}
+           WHERE timestamp >= ${since} AND timestamp < ${until} AND index1 IN (${ids}) AND blob1 = 'page_view' AND (blob5 != '' OR blob6 != '')
+           GROUP BY source ORDER BY n DESC LIMIT 12`,
+          signal,
+        ),
+      ])
       if (daily === null) return null
-      const sources = await sql<{ source: string; n: string | number }>(
-        `SELECT if(blob6 != '', format('utm:{}', blob6), blob5) AS source, SUM(_sample_interval) AS n
-         FROM ${table}
-         WHERE timestamp >= ${since} AND timestamp < ${until} AND index1 IN (${ids}) AND blob1 = 'page_view' AND (blob5 != '' OR blob6 != '')
-         GROUP BY source ORDER BY n DESC LIMIT 12`,
-        signal,
-      )
       const views: InsightsViews = {
         daily: daily
           .filter((r) => r.kind === 'page_view' || r.kind === 'confirm_view')

@@ -50,6 +50,9 @@ export const FONT_FACES = `
   unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 `
 
+/** The paper behind the app's own screens (sign-in, onboarding, dashboard), for the browser's theme-color. */
+export const APP_THEME_COLOR = '#faf9f6'
+
 export const TOKENS = `
 :root{
   --pu-ink-950:#0F1512; --pu-ink-900:#17201B; --pu-ink-700:#2E3B34;
@@ -323,18 +326,10 @@ time,.pu-time{font-family:var(--pu-font-mono);font-variant-numeric:tabular-nums}
 .pu-home-foot-by{font-size:.8125rem}
 .pu-channel-add summary{cursor:pointer;font-weight:500}
 .pu-channel-add{margin-top:.25rem}
-.pu-ins-kpis{display:grid;gap:1rem 1.25rem;grid-template-columns:repeat(auto-fit,minmax(6.75rem,1fr))}
 .pu-ins-kpi{display:flex;flex-direction:column;gap:.15rem}
 .pu-ins-kpi-value{font-family:var(--pu-font-mono);font-weight:700;font-size:1.5rem;font-variant-numeric:tabular-nums}
 .pu-ins-kpi-label{font-size:.8125rem;color:var(--pu-text-secondary)}
-.pu-ins-chart{margin:1.25rem 0 0}
-.pu-ins-chart svg{display:block;width:100%;height:120px}
-.pu-ins-bar-views{fill:var(--pu-green-tint)}
-.pu-ins-bar-booked{fill:var(--pu-green-fill)}
-.pu-ins-chart figcaption{font-size:.8125rem;margin-top:.4rem}
-.pu-ins-key{display:inline-block;width:.7rem;height:.7rem;border-radius:2px;vertical-align:-1px;margin:0 .2rem 0 .4rem}
-.pu-ins-key-views{background:var(--pu-green-tint)}
-.pu-ins-key-booked{background:var(--pu-green-fill)}
+.pu-ins-note{font-size:.75rem}
 .pu-dash-table .pu-num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .pu-hosts-more{display:inline}
 .pu-hosts-more summary{display:inline;cursor:pointer;color:var(--pu-green-700);list-style:none}
@@ -490,10 +485,8 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
 .pu-pl-progress span{display:block;height:100%;background:var(--pu-green-fill);border-radius:99px}
 .pu-pl-hint{font-size:.8125rem;color:var(--pu-text-secondary);margin:.4rem 0 0}
 .pu-pl-layout{display:grid;gap:1.25rem;margin-top:1.25rem}
-@media(min-width:860px){.pu-pl-layout{grid-template-columns:minmax(0,1fr) 18.5rem;align-items:start}
-  .pu-pl-aside{position:sticky;top:1rem}}
-.pu-pl-aside,.pu-pl-main{display:grid;gap:1.25rem;min-width:0}
-.pu-pl-board h2,.pu-pl-side h2,.pu-pl-people h2,.pu-pl-done h2{margin:0 0 .25rem;font-size:1.0625rem}
+.pu-pl-main{display:grid;gap:1.25rem;min-width:0}
+.pu-pl-board h2,.pu-pl-people h2,.pu-pl-done h2{margin:0 0 .25rem;font-size:1rem}
 .pu-pl-day{margin:1.25rem 0 .4rem;font-size:.8125rem;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--pu-text-secondary)}
 .pu-pl-opt{display:grid;grid-template-columns:auto 5.5rem minmax(0,1fr);grid-template-areas:"r when mid" "r chips chips";gap:.15rem .85rem;align-items:center;
   margin:0 0 .4rem;padding:.7rem .85rem;border:1px solid var(--pu-border-subtle);border-radius:var(--pu-radius);font-weight:400;cursor:pointer;transition:border-color .12s ease,background .12s ease}
@@ -515,8 +508,6 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{
 .pu-pl-chip{display:inline-flex;align-items:center;justify-content:center;min-width:1.7rem;height:1.7rem;padding:0 .3rem;border-radius:99px;
   background:var(--pu-green-fill);color:var(--pu-text-on-accent);font-size:.6875rem;font-weight:700;font-family:var(--pu-font-mono)}
 .pu-pl-chip-maybe{background:var(--pu-green-tint);color:var(--pu-green-700)}
-.pu-pl-pick{margin:.25rem 0 0;font-size:.9375rem}
-.pu-pl-go{width:100%;margin-top:1rem}
 .pu-pl-people ul{list-style:none;margin:.75rem 0 0;padding:0;display:grid;gap:.25rem}
 .pu-pl-person{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"a who tier" "a who copy";gap:.35rem .85rem;align-items:center;
   padding:.75rem 0;border-top:1px solid var(--pu-line)}
@@ -711,12 +702,6 @@ input:has(+ .pu-err),select:has(+ .pu-err),textarea:has(+ .pu-err){border-color:
    danger palette would make every on-behalf page look like an error. */
 .pu-context-strip{display:block;margin:0 0 1rem;padding:.55rem .85rem;font-size:.875rem;
   background:var(--pu-paper-dim);border:1px solid var(--pu-border-subtle);border-radius:var(--pu-radius)}
-.pu-members{border-collapse:collapse;font-size:.9375rem}
-.pu-members th,.pu-members td{text-align:left;padding:.55rem .6rem;vertical-align:middle;
-  border-bottom:1px solid var(--pu-border-subtle)}
-.pu-members th{font-family:var(--pu-font-display);font-size:.8125rem;font-weight:600}
-.pu-members td:first-child{padding-left:0}
-.pu-members th:first-child{padding-left:0}
 /* The two no-JS range controls are small ghost buttons, left-aligned under
    their row — a stretched flex item centred its own label before. */
 .pu-add-range,.pu-remove-range{align-self:flex-start;padding:.25rem .6rem;font-size:.8125rem}

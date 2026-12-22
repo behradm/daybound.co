@@ -1,7 +1,7 @@
 /**
  * The booking funnel, as a host sees it: how many people reached a booking
  * page, how many went on to pick a time, how many booked, cancelled or
- * moved — per event type, per day, and by where the visitors came from.
+ * moved — per event type, and by where the visitors came from.
  *
  * Two sources, deliberately: the bookings themselves are rows in D1 and
  * are always there; page and confirm views are a stream, written to
@@ -62,18 +62,11 @@ export function periodFrom(raw: string | undefined, until: number): InsightsPeri
 
 /**
  * The period is the last `days` UTC calendar days INCLUDING today: it
- * starts at the UTC midnight `days - 1` days before `until`. Aligned to
- * midnight so the chart, the table and the totals all cover the same
- * days — an unaligned start left today's bookings in the totals but off
- * the chart (caught by review).
+ * starts at the UTC midnight `days - 1` days before `until`.
  */
 export function periodStart(p: InsightsPeriod): number {
   const d = new Date(p.until - (p.days - 1) * 86_400_000)
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())
-}
-
-export function utcDay(ms: number): string {
-  return new Date(ms).toISOString().slice(0, 10)
 }
 
 /**
@@ -141,19 +134,12 @@ export interface InsightsRow {
   conversion: number | null
 }
 
-export interface InsightsDay {
-  day: string
-  views: number
-  booked: number
-}
-
 export interface InsightsReport {
   period: InsightsPeriod
   /** False when views could not be read: no binding, no token, or the read failed. */
   hasViews: boolean
   totals: Omit<InsightsRow, 'eventType' | 'ownerName'>
   rows: InsightsRow[]
-  days: InsightsDay[]
   sources: Array<{ source: string; count: number }>
 }
 
@@ -164,13 +150,6 @@ export function buildInsightsReport(input: {
   views: InsightsViews | null
 }): InsightsReport {
   const { period } = input
-  const start = periodStart(period)
-  const dayKeys: string[] = []
-  for (let t = start; t < period.until; t += 86_400_000) dayKeys.push(utcDay(t))
-  if (dayKeys[dayKeys.length - 1] !== utcDay(period.until - 1)) dayKeys.push(utcDay(period.until - 1))
-  const dayIndex = new Map(dayKeys.map((d, i) => [d, i]))
-  const days: InsightsDay[] = dayKeys.map((day) => ({ day, views: 0, booked: 0 }))
-
   const perType = new Map<string, InsightsRow>()
   for (const { eventType, ownerName } of input.eventTypes) {
     perType.set(eventType.id, { eventType, ownerName, views: 0, confirms: 0, booked: 0, cancelled: 0, rescheduled: 0, conversion: null })
@@ -181,19 +160,12 @@ export function buildInsightsReport(input: {
     row.booked += b.booked
     row.cancelled += b.cancelled
     row.rescheduled += b.rescheduled
-    const i = dayIndex.get(b.day)
-    if (i !== undefined) days[i]!.booked += b.booked
   }
   for (const v of input.views?.daily ?? []) {
     const row = perType.get(v.eventTypeId)
     if (!row) continue
-    if (v.kind === 'page_view') {
-      row.views += v.count
-      const i = dayIndex.get(v.day)
-      if (i !== undefined) days[i]!.views += v.count
-    } else {
-      row.confirms += v.count
-    }
+    if (v.kind === 'page_view') row.views += v.count
+    else row.confirms += v.count
   }
   const rows = [...perType.values()].map((r) => ({ ...r, conversion: r.views > 0 ? Math.min(1, r.booked / r.views) : null }))
   rows.sort((a, b) => b.booked - a.booked || b.views - a.views || a.eventType.title.localeCompare(b.eventType.title))
@@ -205,7 +177,6 @@ export function buildInsightsReport(input: {
     hasViews: input.views !== null,
     totals: { views, confirms: sum('confirms'), booked, cancelled: sum('cancelled'), rescheduled: sum('rescheduled'), conversion: views > 0 ? Math.min(1, booked / views) : null },
     rows,
-    days,
     sources: [...(input.views?.sources ?? [])].sort((a, b) => b.count - a.count).slice(0, 12),
   }
 }

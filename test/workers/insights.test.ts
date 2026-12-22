@@ -193,7 +193,7 @@ describe('insights', () => {
     expect(html).toContain('<h2 id="insights-h">Insights</h2>')
     expect(html).toContain('aria-current="page">7 days</a>')
     // Two event types to choose from: all of them by default, each one a link that keeps the period.
-    expect(html).toContain('<span class="pu-sr">Event type: </span>All events')
+    expect(html).toContain('<span class="pu-sr">Event type: All events</span>')
     expect(html).toContain(`<a href="/dashboard?days=7#insights" aria-current="true">All events</a>`)
     expect(html).toContain(`<a href="/dashboard?days=7&amp;event=${ET}#insights">Intro call</a>`)
     // The team's event type is in, named after the team; the admin's own is not; the 200-day-old booking is not.
@@ -201,22 +201,27 @@ describe('insights', () => {
     expect(html).not.toContain('Admin only')
     expect(html).toContain('<span class="pu-ins-kpi-value">3</span><span class="pu-ins-kpi-label">Booked</span>')
     expect(html).toContain('<td>linkedin.com</td><td class="pu-num">5</td>')
-    expect(html).toContain('<svg viewBox=')
+    // A number to a row, no chart.
+    expect(html).toContain('<ul class="db-ins-rows">')
+    expect(html).not.toContain('pu-ins-chart')
     // A member sees no instance switch.
     expect(html).not.toContain('whole instance')
 
     // Intro alone: 20 views, 4 picked a time, 2 booked (the cancelled one still counts as booked that day), 1 rescheduled, 1 cancelled → 10% conversion.
     const intro = await (await app.fetch(new Request(`${BASE}/dashboard?days=7&event=${ET}`, { headers: { cookie } }))).text()
-    expect(intro).toContain('<span class="pu-sr">Event type: </span>Intro call')
+    expect(intro).toContain('<span class="pu-sr">Event type: Intro call</span>')
+    expect(intro).toContain('<details class="db-more db-pick db-pick-on">')
     expect(intro).toContain(`<a href="/dashboard?days=7&amp;event=${ET}#insights" aria-current="true">Intro call</a>`)
-    for (const [value, label] of [['20', 'Page views'], ['4', 'Picked a time'], ['2', 'Booked'], ['10%', 'Conversion'], ['1', 'Rescheduled'], ['1', 'Cancelled']]) {
+    for (const [value, label] of [['20', 'Page views'], ['2', 'Booked'], ['10%', 'Conversion']]) {
       expect(intro).toContain(`<span class="pu-ins-kpi-value">${value}</span><span class="pu-ins-kpi-label">${label}</span>`)
     }
+    expect(intro).toContain('<span class="db-ins-also">1 rescheduled · 1 cancelled</span>')
+    expect(intro).not.toContain('Picked a time')
     expect(intro).toContain('<td>linkedin.com</td><td class="pu-num">5</td>')
     expect(intro).toContain(`href="/dashboard?days=90&amp;event=${ET}#insights">90 days</a>`)
     // An event type outside the signed-in host's reach is no choice: the numbers stay on all of theirs.
     const elsewhere = await (await app.fetch(new Request(`${BASE}/dashboard?days=7&event=${ET_OTHER}`, { headers: { cookie } }))).text()
-    expect(elsewhere).toContain('<span class="pu-sr">Event type: </span>All events')
+    expect(elsewhere).toContain('<span class="pu-sr">Event type: All events</span>')
     expect(elsewhere).toContain('<span class="pu-ins-kpi-value">3</span><span class="pu-ins-kpi-label">Booked</span>')
   })
 
@@ -240,6 +245,9 @@ describe('insights', () => {
       expect(noViews).toContain('INSIGHTS_API_TOKEN')
       expect(noViews).not.toContain('Conversion')
       expect(noViews).toContain('<span class="pu-ins-kpi-value">4</span><span class="pu-ins-kpi-label">Booked</span>')
+      // Without views the three numbers are the bookings: booked, moved and cancelled.
+      for (const label of ['Rescheduled', 'Cancelled']) expect(noViews).toContain(`<span class="pu-ins-kpi-label">${label}</span>`)
+      expect(noViews).not.toContain('db-ins-also')
     } finally {
       insights.readable = true
     }

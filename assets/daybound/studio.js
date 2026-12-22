@@ -51,7 +51,7 @@ for (const root of document.querySelectorAll('.pu-look[data-preview]')) {
       const top = summary.getBoundingClientRect().top
       const limit = stacked && getComputedStyle(preview).position === 'sticky'
         ? preview.getBoundingClientRect().bottom + 4
-        : root.closest('.db-settings').querySelector('.db-tabs').getBoundingClientRect().bottom + 8
+        : Math.max(root.closest('.db-settings').querySelector('.db-tabs').getBoundingClientRect().bottom, 0) + 8
       if (top < limit || top > window.innerHeight - 190) window.scrollBy(0, top - limit)
     }))
   }
@@ -152,9 +152,6 @@ for (const root of document.querySelectorAll('.pu-look[data-preview]')) {
       event.preventDefault()
       change('')
     })
-    for (const swatch of group.querySelectorAll('.db-swatches button')) {
-      swatch.addEventListener('click', () => change(swatch.value))
-    }
     hex.addEventListener('input', () => {
       const code = hex.value.trim().replace(/^#/, '')
       if (/^[a-f0-9]{6}$/i.test(code)) change('#' + code, true)

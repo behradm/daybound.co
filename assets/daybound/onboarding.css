@@ -3,9 +3,11 @@
   src: url(/fonts/inter-variable.woff2) format("woff2");
 }
 :root {
-  --paper: #faf9f6; --ink: #141412; --muted: #605f5a; --faint: #9a9993; --line: #cecdc7; --soft: #efeee9; --panel: #f0efea;
-  --focus: #553adf; --error: #a52319; --error-line: #b03125;
+  --paper: #faf9f6; --ink: #141412; --muted: #605f5a; --faint: #9a9993; --line: #cecdc7; --soft: #efeee9; --panel: #f0efea; --wash: #f1f0eb;
+  --focus: #553adf; --error: #a52319; --error-line: #b03125; --done: #0e7c4c; --done-soft: #93c3ac;
   --edge: clamp(40px, 6.5vw, 128px);
+  /* What the floating panel covers on the left: the preview centres in the rest (look-preview.js). */
+  --ob-left: 528px;
   font-family: Inter, "Helvetica Neue", Arial, sans-serif;
   letter-spacing: -.025em; color: var(--ink); background: var(--paper);
   -webkit-font-smoothing: antialiased;
@@ -13,12 +15,7 @@
 * { box-sizing: border-box }
 body, h1, p, form { margin: 0 }
 [hidden] { display: none !important }
-body {
-  min-height: 100vh; min-height: 100svh;
-  display: grid; grid-template-columns: 1fr 1fr;
-  grid-template-areas: "brand preview" "form preview";
-  grid-template-rows: auto 1fr;
-}
+body { min-height: 100vh; min-height: 100svh }
 button, input, textarea { font: inherit; letter-spacing: inherit; color: inherit }
 button, a, label { -webkit-tap-highlight-color: transparent }
 button, a { cursor: pointer; touch-action: manipulation }
@@ -26,69 +23,71 @@ a { color: inherit; text-underline-offset: .17em }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px }
 ::selection { color: var(--ink); background: #ffd651 }
 
-header {
-  grid-area: brand; display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  padding: clamp(30px, 5vh, 68px) var(--edge) 0;
+/* The form floats over the booking page, which fills the screen behind it. */
+.ob-panel {
+  position: fixed; z-index: 5; left: 24px; top: 24px; bottom: 24px; width: 480px;
+  display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain;
+  padding: 34px 40px 0; border-radius: 28px; background: var(--paper);
+  box-shadow: 0 30px 90px rgb(20 20 18 / 14%), 0 0 0 1px rgb(20 20 18 / 4%);
 }
+/* Onboarding opens with the panel coming in from the left while the preview zooms in. */
+.ob-panel:has(.ob-steps) { animation: ob-panel-in .8s cubic-bezier(.2, .7, .2, 1) both }
+@keyframes ob-panel-in { from { translate: -64px 0; opacity: 0 } }
+header { display: flex; align-items: center; justify-content: space-between; gap: 16px }
 .pu-mark {
   display: inline-flex; gap: 9px; align-items: center;
-  text-decoration: none; font-size: 32px; letter-spacing: -.068em; font-weight: 690; line-height: 1.1;
+  text-decoration: none; font-size: 22px; letter-spacing: -.065em; font-weight: 690; line-height: 1.1;
 }
 .pu-mark span { display: none }
-.pu-mark::before { content: ""; flex: 0 0 34px; height: 32px; background: url(/daybound/mark.svg) center / contain no-repeat }
+.pu-mark::before { content: ""; flex: 0 0 24px; height: 22px; background: url(/daybound/mark.svg) center / contain no-repeat }
 .ob-skip { border: 0; background: none; padding: 6px 4px; margin-left: 6px; font-size: 16px; color: var(--muted); text-decoration: none }
 .ob-skip:hover { color: var(--ink); text-decoration: underline; text-underline-offset: .17em }
 
-main { grid-area: form; padding: clamp(28px, 7vh, 110px) var(--edge) 56px; min-width: 0 }
-.ob { width: min(100%, 540px) }
-.ob-progress { display: none }
-.js .ob-progress { display: flex; gap: 6px; margin-bottom: clamp(24px, 4.5vh, 52px) }
-.ob-progress i { flex: 1; height: 4px; border-radius: 4px; background: #e3e2dc; transition: background .3s }
-.ob-progress i.on { background: var(--ink) }
+main { flex: 1; display: flex; flex-direction: column; margin-top: 36px; min-width: 0 }
+.ob { flex: 1; display: flex; flex-direction: column }
 
-.ob-step + .ob-step { margin-top: 64px; padding-top: 48px; border-top: 1px solid #e3e2dc }
-.js .ob-step + .ob-step { margin-top: 0; padding-top: 0; border: 0 }
-.js .ob-step:not(.on) { display: none }
-.js .ob-step.on { animation: ob-in .4s cubic-bezier(.2, .7, .2, 1) both }
-@keyframes ob-in { from { opacity: 0; transform: translateY(14px) } }
-
-h1 { font-size: 48px; line-height: 1.05; letter-spacing: -.06em; font-weight: 560; text-wrap: balance }
+h1 { font-size: 30px; line-height: 1.08; letter-spacing: -.05em; font-weight: 600; text-wrap: balance }
 h1:focus { outline: 0 }
 
-/*
- * Questions: an outlined field a size up from the sign-in page's, its label
- * inside as the placeholder until the field has focus or a value, then
- * floating onto the border.
- */
-.ob-q { position: relative; margin-top: 14px }
-.ob-drop + .ob-q, .ob-drop + .ob-err + .ob-q { margin-top: 20px }
-h1 + .ob-q { margin-top: 28px }
-.ob-q > label {
-  position: absolute; z-index: 1; left: 13px; top: 30px; max-width: calc(100% - 26px); padding: 0 5px;
-  transform: translateY(-50%); font-size: 16px; line-height: 1.2; color: var(--muted); pointer-events: none;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 4px;
-  transition: top .18s ease, font-size .18s ease, color .18s ease, background-color .18s ease;
+/* The steps: a checklist on a rail, one open at a time. Each dot is a step to
+   do, the open one, or a tick once done; the line to the next fills in. */
+.ob-steps { margin: 24px 0 0; padding: 0; list-style: none }
+.ob-step { position: relative; padding-left: 42px }
+.ob-row { margin: 0; font: inherit }
+.ob-row button {
+  display: flex; align-items: center; width: 100%; min-height: 48px; padding: 0; border: 0; background: none;
+  font-size: 16px; font-weight: 500; color: var(--muted); text-align: left; transition: color .3s;
 }
-.ob-q:has(:focus) > label, .ob-q:has(input:not(:placeholder-shown), textarea:not(:placeholder-shown), select) > label {
-  top: 0; font-size: 14px; font-weight: 520; background: var(--field-bg, var(--paper));
+.ob-row button:hover, .ob-step:is(.on, .done) .ob-row button { color: var(--ink) }
+.ob-step.on .ob-row button { font-weight: 600 }
+.ob-step.done:not(.on) .ob-row button { opacity: .5; transition: opacity .3s }
+/* Faded in a solid colour, not by opacity, so the line does not show through the dot. */
+.ob-step.done:not(.on) .ob-dot { border-color: var(--done-soft); background: var(--done-soft) }
+.ob-step.done:not(.on) .ob-line i { background: var(--done-soft) }
+.ob-step.done:not(.on) .ob-row button:hover { opacity: 1 }
+.ob-dot {
+  position: absolute; z-index: 1; left: 14px; top: 24px; width: 14px; height: 14px; translate: -50% -50%;
+  display: grid; place-items: center; border: 2px solid #cfcec8; border-radius: 50%; background: var(--paper); color: #fff;
+  transition: width .45s cubic-bezier(.34, 1.56, .64, 1), height .45s cubic-bezier(.34, 1.56, .64, 1), background .35s, border-color .35s, box-shadow .35s;
 }
-.ob-q:has(:focus) > label { color: var(--ink) }
-.ob-q:has([aria-invalid=true]) > label { color: var(--error) }
-.ob-q input:not(:focus)::placeholder, .ob-q textarea:not(:focus)::placeholder { color: transparent }
+.ob-dot svg { flex: none; opacity: 0; scale: 0; transition: opacity .3s .15s, scale .45s .1s cubic-bezier(.34, 1.56, .64, 1) }
+.ob-step.on .ob-dot { border-color: var(--ink); background: var(--ink); box-shadow: 0 0 0 6px rgb(20 20 18 / 8%) }
+.ob-step.done .ob-dot { width: 24px; height: 24px; border-color: var(--done); background: var(--done); box-shadow: none }
+.ob-step.done .ob-dot svg { opacity: 1; scale: 1 }
+.ob-line { position: absolute; left: 13px; top: 24px; bottom: -24px; width: 2px; background: #e1e0da; overflow: hidden }
+.ob-line i { display: block; height: 0; background: var(--done); transition: height .7s cubic-bezier(.65, 0, .35, 1), background .35s }
+.ob-step.done .ob-line i { height: 100% }
+.ob-body { display: grid; gap: 10px; padding: 2px 0 18px; min-width: 0 }
+.js .ob-step:not(.on) .ob-body { display: none }
+.js .ob-step.on .ob-body { animation: ob-in .4s .05s both }
+@keyframes ob-in { from { opacity: 0; transform: translateY(-6px) } }
+.ob-body > .ob-err { margin-top: 0 }
+
+/* Questions: fields.css's outlined field. */
+.ob-q { margin-top: 14px }
+.ob-body .ob-q { margin-top: 0 }
 .ob-optional { color: var(--faint); margin-left: 3px }
 .ob-count { display: block; margin-top: 6px; text-align: right; font-size: 12px; color: var(--faint) }
-.ob-q input, .ob-q textarea, .ob-q select {
-  display: block; width: 100%; height: 60px; padding: 0 18px; border: 1px solid var(--line); border-radius: 14px;
-  background: transparent; font-size: 18px; letter-spacing: -.02em; color: var(--ink); transition: border-color .2s, box-shadow .2s;
-}
-.ob-q select {
-  appearance: none; padding-right: 44px; cursor: pointer; background-repeat: no-repeat; background-size: 5px 5px;
-  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
-  background-position: right 24px center, right 19px center;
-}
-.ob-q textarea { height: auto; min-height: calc(2lh + 36px); padding: 18px 18px 16px; resize: none; field-sizing: content; font-size: 16px; line-height: 1.45 }
-.ob-q input::placeholder, .ob-q textarea::placeholder { color: #a3a29c }
-.ob-q :is(input, textarea, select):focus { outline: 0; border-color: var(--ink); box-shadow: 0 0 0 3px rgb(22 20 17 / 9%) }
 [aria-invalid=true] { border-color: var(--error-line) !important }
 .ob-field { position: relative; display: block }
 .ob-field input { padding-right: 52px }
@@ -107,82 +106,101 @@ h1 + .ob-q { margin-top: 28px }
 }
 .primary:hover { background: #302f2c }
 .primary:active { transform: scale(.985) }
+/* Continue, or Finish setup, and Skip stay at the panel's foot while the steps scroll. */
 .ob-nav { display: flex; align-items: center; gap: 14px; margin-top: clamp(24px, 4vh, 44px) }
-.ob-back {
-  display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; padding: 0;
-  border: 1px solid var(--line); background: none; font-size: 20px; transition: background .2s;
-}
-.ob-back:hover { background: var(--soft) }
+.ob .ob-nav { position: sticky; z-index: 2; bottom: 0; gap: 8px; margin-top: auto; padding: 16px 0 32px; background: var(--paper) }
 .ob-busy { opacity: .55; pointer-events: none }
 
-/* The photo: one field to drop onto or click. */
+/* The photo: one field to drop onto or click, its dashes marching while a file is over it. */
 .ob-drop {
-  position: relative; display: flex; align-items: center; gap: 18px; margin-top: clamp(22px, 3.4vh, 38px); padding: 12px 22px 12px 12px;
-  border: 1.5px dashed var(--line); border-radius: 22px; cursor: pointer; transition: border-color .2s, background .2s;
+  position: relative; display: flex; align-items: center; gap: 14px; padding: 12px 18px 12px 12px;
+  border-radius: 18px; cursor: pointer; transition: background .2s;
 }
-.ob-drop:hover, .ob-drop.ob-over { border-color: var(--ink); background: #fff }
+.ob-dash { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; color: #c4c3bc; transition: color .2s }
+.ob-dash rect { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-dasharray: 7 7; stroke-linecap: round }
+.ob-drop:hover, .ob-drop.ob-over { background: #fff }
+.ob-drop:is(:hover, .ob-over) .ob-dash { color: var(--ink) }
+.ob-drop.ob-over .ob-dash rect { animation: ob-march .8s linear infinite }
+@keyframes ob-march { to { stroke-dashoffset: -14 } }
 .ob-drop:focus-within { outline: 3px solid var(--focus); outline-offset: 3px }
 .ob-drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; font-size: 0 }
+.ob-drop-pic { position: relative; flex: none }
 .ob-avatar {
-  flex: none; width: 64px; height: 64px; border-radius: 50%; overflow: hidden;
-  display: grid; place-items: center; background: #ecebfb; color: #2c2a6b; font-size: 32px; font-weight: 600;
+  flex: none; width: 52px; height: 52px; border-radius: 50%; overflow: hidden;
+  display: grid; place-items: center; background: #ecebfb; color: #2c2a6b; font-size: 20px; font-weight: 600;
 }
 .ob-avatar img { width: 100%; height: 100%; object-fit: cover }
-.ob-drop-text { display: grid; gap: 4px; font-size: 14px; line-height: 1.45; color: var(--muted) }
-.ob-drop-text b { font-size: 16px; font-weight: 560; color: var(--ink) }
+.ob-badge {
+  position: absolute; right: -3px; bottom: -3px; width: 22px; height: 22px; display: grid; place-items: center;
+  border: 2px solid var(--paper); border-radius: 50%; background: var(--ink); color: #fff;
+}
+.ob-drop-text { display: grid; gap: 2px; font-size: 14px; line-height: 1.45; color: var(--muted) }
+.ob-drop-text b { font-size: 16px; font-weight: 600; color: var(--ink) }
+
+/* Avatars to pick instead of a photo: the saved one first, then the artwork. */
+.ob-avs { display: flex; gap: 10px; padding: 4px 4px 6px }
+.ob-av {
+  flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; overflow: hidden;
+  background: #ecebfb; color: #2c2a6b; font-size: 15px; font-weight: 650; transition: box-shadow .25s;
+}
+.ob-av img { display: block; width: 100%; height: 100%; object-fit: cover }
+.ob-av[aria-pressed=true] { box-shadow: 0 0 0 2px var(--ring-gap, var(--paper)), 0 0 0 4px var(--ink) }
 
 /* Calendars: one button per provider, its logo first. */
-.ob-cals { display: grid; gap: 12px; margin-top: clamp(28px, 4.2vh, 42px) }
+.ob-cals { display: grid; gap: 8px }
 .ob-cal {
-  display: flex; align-items: center; gap: 14px; width: 100%; height: 64px; padding: 0 20px; margin: 0;
-  border: 1px solid var(--line); border-radius: 14px; background: transparent; font-size: 16px; font-weight: 520; text-align: left;
-  transition: border-color .2s, background .2s;
+  display: flex; align-items: center; gap: 12px; width: 100%; height: 52px; padding: 0 16px; margin: 0;
+  border: 1px solid #e1e0da; border-radius: 14px; background: #fff; font-size: 16px; font-weight: 500; text-align: left;
+  transition: border-color .2s;
 }
-button.ob-cal:hover:not(:disabled) { border-color: var(--ink); background: #fff }
+button.ob-cal:hover:not(:disabled) { border-color: var(--ink) }
 .ob-cal:disabled { opacity: .45; cursor: not-allowed }
 .ob-cal svg { flex: none }
-.ob-cal b { margin-left: auto; font-size: 14px; font-weight: 560; color: #0e6b43 }
+.ob-cal b { margin-left: auto; font-size: 14px; font-weight: 600; color: var(--done) }
 .ob-cal b::before { content: "✓ " }
-.ob-cal.is-on { background: #fff }
-.ob-note { margin-top: 14px; font-size: 14px; line-height: 1.5; color: var(--muted) }
+.ob-note { font-size: 14px; line-height: 1.5; color: var(--muted) }
 
-/* Where it goes on the website: a card per choice, each with a sketch of it. */
-.ob-hows { display: grid; gap: 10px; margin: clamp(24px, 3.6vh, 38px) 0 0; padding: 0; border: 0; min-width: 0 }
+/* Where it goes on the website: a row per choice, each with a sketch of it. */
+.ob-hows { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0 }
 .pu-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap }
 .ob-how {
-  position: relative; display: grid; grid-template-columns: 104px 1fr; align-items: center; gap: 16px;
-  padding: 12px 18px 12px 12px; border: 1px solid var(--line); border-radius: 16px; cursor: pointer;
-  transition: border-color .2s, background .2s, box-shadow .2s;
+  position: relative; display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 6px;
+  border-radius: 14px; background: var(--wash); cursor: pointer; transition: background .2s, box-shadow .2s;
 }
-.ob-how:hover { border-color: #9d9c96 }
-.ob-how:has(:checked) { border-color: var(--ink); background: #fff; box-shadow: 0 0 0 1px var(--ink) }
+.ob-how:hover { background: #ebeae4 }
+.ob-how:has(:checked) { background: #fff; box-shadow: 0 0 0 2px var(--ink) }
 .ob-how:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 3px }
 .ob-how input { position: absolute; opacity: 0; pointer-events: none }
-.ob-how b { font-size: 16px; font-weight: 540; line-height: 1.3 }
-.ob-how i { position: relative; display: block; height: 60px; border-radius: 9px; background: var(--soft); overflow: hidden }
-.ob-how i::before { content: ""; position: absolute; left: 12px; top: 12px; width: 46%; height: 6px; border-radius: 3px; background: #d6d5cf; box-shadow: 0 12px 0 #e0dfd9, 0 24px 0 -1px #e0dfd9 }
-.ob-how i::after { content: ""; position: absolute; background: var(--ink) }
-.ob-how-badge::after { right: 10px; bottom: 9px; width: 36px; height: 13px; border-radius: 99px }
-.ob-how-button::after { left: 12px; bottom: 9px; width: 40px; height: 12px; border-radius: 99px }
-.ob-how-inline::after { right: 10px; top: 10px; bottom: 10px; width: 38%; border-radius: 6px; background: #fff; box-shadow: inset 0 0 0 1.5px var(--ink) }
-.ob-how-link::after { left: 12px; bottom: 11px; width: 54%; height: 4px; border-radius: 2px; background: #2a6dff }
-
-/* The preview: the real booking page in a warm panel that stays put while the form scrolls. */
-.ob-preview {
-  grid-area: preview; position: sticky; top: 0; height: 100vh; height: 100svh;
-  padding: clamp(12px, 1.25vw, 24px) clamp(12px, 1.25vw, 24px) clamp(12px, 1.25vw, 24px) 0;
+.ob-how b { font-size: 16px; font-weight: 500; line-height: 1.3 }
+.ob-how i { position: relative; flex: none; width: 56px; height: 40px; border-radius: 10px; background: #fff; box-shadow: inset 0 0 0 1px #e6e5df; overflow: hidden }
+.ob-how i::before {
+  content: ""; position: absolute; left: 8px; top: 9px; width: 28px; height: 12px;
+  background: linear-gradient(#dddcd6 0 0) 0 0 / 28px 4px no-repeat, linear-gradient(#dddcd6 0 0) 0 8px / 20px 4px no-repeat;
 }
-.ob-frame { position: relative; height: 100%; border-radius: 28px; overflow: hidden; background: var(--panel); isolation: isolate }
-/* A new render loads in the frame on top, fades in, then becomes the one underneath. */
+.ob-how i::after { content: ""; position: absolute; border-radius: 4px; background: var(--ink) }
+.ob-how-badge::after { left: 34px; top: 27px; width: 16px; height: 7px }
+.ob-how-button::after { left: 8px; top: 25px; width: 18px; height: 7px }
+.ob-how-inline::after { left: 28px; top: 7px; width: 20px; height: 26px }
+.ob-how-link::after { left: 8px; top: 29px; width: 38px; height: 3px; border-radius: 2px }
+
+/* The preview: the real booking page, filling the screen behind the panel. */
+.ob-preview { position: fixed; inset: 0 }
+.ob-frame { position: relative; height: 100%; overflow: hidden; background: var(--panel); isolation: isolate }
+/* A new render loads in the frame on top, fades in, then becomes the one underneath. A
+   phone or the website sketch centres in the room beside the panel. */
 .ob-frame iframe {
   position: absolute; left: 50%; top: 50%; z-index: 1; border: 0; transform-origin: 50% 50%; background: transparent;
   transform: translate(-50%, -50%);
 }
+.ob-frame:not([data-view=desktop]) iframe { left: calc(50% + var(--ob-left) / 2) }
+/* The first page fades in as it loads; a new render fades in over the last one. */
+.ob-frame iframe { animation: ob-frame-in .6s .15s ease-out backwards }
+@keyframes ob-frame-in { from { opacity: 0 } }
 .ob-frame iframe.ob-next { z-index: 2; opacity: 0; pointer-events: none }
 .ob-frame iframe.ob-next.ob-ready { opacity: 1; transition: opacity .3s ease }
 .ob-frame[data-view=mobile] iframe { top: calc(50% + 22px); border-radius: 46px; background: #fafaf7; box-shadow: 0 0 0 11px #161614, 0 40px 90px rgb(40 32 20 / 22%) }
 .ob-browser {
-  position: absolute; z-index: 1; top: 76px; left: 24px; right: 24px; height: 38px;
+  position: absolute; z-index: 1; top: 76px; left: calc(var(--ob-left) + 24px); right: 24px; height: 38px;
   display: flex; align-items: center; gap: 7px; padding: 0 14px; border-radius: 14px 14px 0 0;
   background: #fff; border-bottom: 1px solid #ebeae5; box-shadow: 0 -1px 0 #e6e5df inset;
 }
@@ -194,7 +212,7 @@ button.ob-cal:hover:not(:disabled) { border-color: var(--ink); background: #fff 
 }
 .ob-frame[data-view=site] iframe { box-shadow: 0 30px 80px rgb(40 32 20 / 14%) }
 .ob-views {
-  position: absolute; z-index: 3; top: 16px; left: 50%; transform: translateX(-50%);
+  position: absolute; z-index: 3; top: 16px; left: calc(50% + var(--ob-left) / 2); transform: translateX(-50%);
   display: flex; gap: 2px; padding: 4px; border-radius: 99px;
   background: rgb(255 255 255 / 82%); backdrop-filter: blur(14px); box-shadow: 0 1px 4px rgb(0 0 0 / 8%);
 }
@@ -211,13 +229,13 @@ button.ob-cal:hover:not(:disabled) { border-color: var(--ink); background: #fff 
 
 /* A note over the preview, in the dark of the buttons. */
 .ob-snack {
-  position: absolute; z-index: 4; left: 50%; bottom: 22px; max-width: calc(100% - 48px); width: max-content;
+  position: absolute; z-index: 4; left: calc(50% + var(--ob-left) / 2); bottom: 22px; max-width: calc(100% - var(--ob-left) - 48px); width: max-content;
   display: flex; align-items: center; gap: 10px; padding: 12px 10px 12px 16px; border-radius: 16px;
   background: var(--ink); color: #fff; font-size: 14px; line-height: 1.4; box-shadow: 0 14px 40px rgb(20 18 14 / 28%);
   opacity: 0; transform: translate(-50%, 12px); transition: opacity .25s, transform .25s;
 }
 .ob-snack.on { opacity: 1; transform: translate(-50%, 0) }
-.ob-snack svg { flex: none; color: #8fe3b4 }
+.ob-snack svg { flex: none; color: var(--snack-tick) }
 .ob-snack button { flex: none; width: 28px; height: 28px; border: 0; border-radius: 50%; background: none; color: #bdbcb6; font-size: 20px; line-height: 1 }
 .ob-snack button:hover { background: rgb(255 255 255 / 10%); color: #fff }
 
@@ -225,9 +243,17 @@ button.ob-cal:hover:not(:disabled) { border-color: var(--ink); background: #fff 
 .ob-pop {
   position: fixed; z-index: 50; width: min(300px, calc(100vw - 32px)); padding: 16px; display: grid; gap: 12px;
   border-radius: 18px; background: #fff; border: 1px solid #e6e5df; box-shadow: 0 22px 60px rgb(20 18 14 / 18%);
-  animation: ob-pop .18s ease both;
+  transform-origin: top left; animation: ob-pop .32s cubic-bezier(.2, .8, .2, 1) both;
 }
-@keyframes ob-pop { from { opacity: 0; transform: translateY(-4px) } }
+.ob-pop.ob-closing { animation: ob-pop-out .18s ease-in both }
+@keyframes ob-pop { from { opacity: 0; transform: translateY(8px) scale(.97) } }
+@keyframes ob-pop-out { to { opacity: 0; transform: translateY(4px) scale(.98) } }
+/* The keyboard's way into the preview (look-preview.js editorButtons): like a skip link, each shows only while focused. */
+.ob-keys button {
+  position: absolute; z-index: 4; top: 16px; left: calc(var(--ob-left) + 16px); height: 40px; padding: 0 16px; border: 0; border-radius: 99px;
+  background: var(--ink); color: #fff; font-size: 14px; font-weight: 530; white-space: nowrap
+}
+.ob-keys button:not(:focus) { width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%) }
 /* The fields are onboarding's own (.ob-q), on white. */
 .ob-pop, .pz-sec { --field-bg: #fff }
 .ob-pop .ob-q, .pz-body .ob-q { margin-top: 0 }
@@ -237,12 +263,12 @@ button.ob-cal:hover:not(:disabled) { border-color: var(--ink); background: #fff 
 .ob-pop-btn { height: 40px; padding: 0 16px; border-radius: 99px; border: 1px solid var(--line); background: none; font-size: 14px; font-weight: 520 }
 .ob-pop-btn:hover { background: var(--soft) }
 .ob-pop-link { justify-self: start; border: 0; background: none; padding: 2px 0; font-size: 14px; color: var(--muted); text-decoration: underline; text-underline-offset: .17em }
-.ob-pop input[type=color], .pz-body input[type=color] {
-  flex: none; width: 60px; height: 60px; padding: 5px; border: 1px solid var(--line); border-radius: 14px; background: transparent; cursor: pointer
-}
 .ob-bds { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px }
 .ob-bd { height: 38px; padding: 0; border: 0; border-radius: 8px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 8%) }
 .ob-bd[aria-pressed=true] { outline: 2px solid var(--ink); outline-offset: 2px }
+.ob-body .ob-bds { gap: 8px; margin-top: 6px }
+.ob-body .ob-bd { height: 52px; border-radius: 12px; transition: scale .2s }
+.ob-body .ob-bd:hover { scale: 1.04 }
 .ob-seg { display: flex; gap: 2px; padding: 3px; border-radius: 99px; background: var(--soft) }
 .ob-seg button { flex: 1; height: 34px; border: 0; border-radius: 99px; background: none; font-size: 14px; font-weight: 530; color: var(--muted) }
 .ob-seg [aria-pressed=true] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / 10%) }
@@ -250,7 +276,7 @@ button.ob-cal:hover:not(:disabled) { border-color: var(--ink); background: #fff 
 /* The short selection in setup also appears when the preview is clicked. */
 .ob-sampler { margin: 28px 0 }
 .ob-sampler-head { display: flex; align-items: baseline; justify-content: space-between; min-height: 34px }
-.ob-sampler h2 { margin: 0; font-size: 17px; font-weight: 550; letter-spacing: -.03em }
+.ob-sampler h3 { margin: 0; font-size: 17px; font-weight: 550; letter-spacing: -.03em }
 .ob-sampler-head button { font-size: 14px; padding: 0; border: 0; color: var(--muted); background: transparent; text-decoration: underline; text-underline-offset: 3px }
 .ob-starters { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px }
 .ob-starters button { display: grid; gap: 8px; padding: 0; background: none; border: 0; font-size: 13px; color: var(--muted) }
@@ -281,23 +307,19 @@ button.ob-cal:hover:not(:disabled) { border-color: var(--ink); background: #fff 
 @keyframes ob-tick { from { transform: scale(.4); opacity: 0 } }
 .ob-out { margin-top: 28px }
 h1 + .ob-out { margin-top: 36px }
-.ob-out-label { margin: 0 0 12px; font-size: 14px; font-weight: 560 }
 .ob-copy {
   flex: none; display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 14px; border-radius: 99px;
   border: 0; font-size: 14px; font-weight: 540; white-space: nowrap; transition: background .2s;
 }
 .ob-copy svg { flex: none }
 
-.ob-link {
-  display: flex; align-items: center; gap: 6px; min-height: 60px; padding: 0 11px 0 20px;
-  border: 1px solid #e2e1db; border-radius: 16px; background: #fff; box-shadow: 0 1px 2px rgb(20 20 18 / 4%);
-}
-.ob-link-url { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; color: var(--muted); user-select: all }
-.ob-link-url b { font-weight: 560; color: var(--ink) }
-.ob-link-open { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; color: var(--muted); transition: background .2s, color .2s }
-.ob-link-open:hover { background: var(--soft); color: var(--ink) }
-.ob-link .ob-copy { background: var(--ink); color: #fff }
-.ob-link .ob-copy:hover { background: #302f2c }
+.ob-link { display: flex; align-items: center; gap: 2px; min-height: 68px; padding: 12px 12px 12px 22px; border-radius: 22px; background: var(--wash) }
+.ob-link-url { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; font-weight: 560; letter-spacing: -.035em; color: var(--ink); user-select: all }
+.ob-link-url b { font-weight: inherit }
+.ob-link-open { flex: none; display: grid; place-items: center; width: 32px; height: 32px; color: var(--muted); transition: color .2s, transform .18s }
+.ob-link-open:hover { color: var(--ink); transform: translate(2px, -2px) }
+.ob-link .ob-copy { margin-left: auto; height: 44px; padding: 0 18px 0 16px; background: #fff; color: var(--ink) }
+.ob-link .ob-copy:hover { background: var(--paper) }
 
 .ob-code { border-radius: 16px; background: #1c1c1a; color: #e9e8e2; overflow: hidden }
 .ob-code-bar {
@@ -314,31 +336,41 @@ h1 + .ob-out { margin-top: 36px }
 .ob-c-attr { color: #a5a49d }
 .ob-c-str { color: #ffd27a }
 
-.ob-done main { padding-top: clamp(24px, 4.5vh, 80px) }
-.ob-done .ob-nav { margin-top: 36px }
+.ob-done main { margin-top: 60px }
+.ob-done section { animation: ob-in .4s .05s both }
+.ob-done h1 { font-size: 36px; line-height: 1.06; letter-spacing: -.055em }
+.ob-done .ob-nav { margin-top: 36px; padding-bottom: 32px }
 .ob-secondary {
   display: inline-flex; align-items: center; justify-content: center; min-height: 54px; padding: 12px 26px;
   border: 1px solid var(--line); border-radius: 30px; font-size: 16px; font-weight: 540; text-decoration: none; transition: background .2s;
 }
 .ob-secondary:hover { background: var(--soft) }
 
-/* Personalise: the parts of the page in a list, one open at a time, beside the preview. */
-.ob-pz { --pz-col: clamp(440px, 37vw, 520px); grid-template-columns: var(--pz-col) 1fr }
-.ob-pz header { padding-top: clamp(24px, 3.4vh, 40px); padding-inline: clamp(24px, 3vw, 48px) }
+/* Personalise: the parts of the page in a list, one open at a time, in the
+   panel, which can slide away to show the page whole and come back. */
+.ob-pz .ob-panel { padding: 24px 20px 0; transition: translate .6s cubic-bezier(.65, 0, .25, 1), opacity .4s, visibility 0s }
+.pz-hidden { --ob-left: 0px }
+.pz-hidden .ob-panel { translate: -540px 0; opacity: 0; visibility: hidden; transition: translate .6s cubic-bezier(.65, 0, .25, 1), opacity .4s, visibility 0s .6s }
+.ob-pz header { padding: 0 4px 0 12px; min-height: 40px }
+.pz-hide {
+  display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%;
+  background: none; color: var(--muted); transition: background .2s, color .2s;
+}
+.pz-hide:hover { background: var(--soft); color: var(--ink) }
+.pz-show {
+  position: fixed; z-index: 5; left: 24px; top: 24px; display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 20px 0 14px;
+  border: 0; border-radius: 99px; background: var(--paper); box-shadow: 0 10px 40px rgb(20 20 18 / 18%);
+  font-size: 17px; font-weight: 600; letter-spacing: -.03em; animation: ob-in .4s .3s both;
+}
 .pz-back { display: flex; align-items: center; width: fit-content; gap: 5px; font-size: 14px; color: var(--muted); text-decoration: none }
 .pz-back:hover { color: var(--ink) }
 .pz-back svg { transform: rotate(180deg) }
-.ob-pz main { padding: clamp(22px, 3.6vh, 44px) clamp(24px, 3vw, 48px) 0 }
-.pz { display: flex; flex-direction: column; min-height: 100%; padding-bottom: 96px }
-/* Save and its snack under the list, not across the preview. */
-.ob-pz :is(.db-savebar, .db-snack) { right: calc(100% - var(--pz-col)) }
-.ob-pz .db-savebar.is-shown {
-  padding-block: 14px max(14px, env(safe-area-inset-bottom)); background: var(--paper);
-  box-shadow: 0 -1px 0 #1414120c; pointer-events: auto;
-}
-.ob-pz:has(.db-savebar.is-shown) .pz-tip { visibility: hidden }
-.pz-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px }
-.pz-head h1 { font-size: clamp(36px, 5.3vh, 44px) }
+.ob-pz main { margin-top: 6px }
+.pz { display: flex; flex-direction: column; min-height: 100%; padding-bottom: 24px }
+/* Save and its snack in the room beside the panel, not across it. */
+.ob-pz :is(.db-savebar, .db-snack) { left: var(--ob-left) }
+.pz-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding-inline: 12px }
+.pz-head h1 { font-size: 32px; line-height: 1.1 }
 .pz-info { position: relative; display: inline-flex }
 .pz-info button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--faint); cursor: help }
 .pz-info button:hover, .pz-info button:focus-visible { color: var(--ink) }
@@ -349,7 +381,7 @@ h1 + .ob-out { margin-top: 36px }
 }
 .pz-info:hover [role=tooltip], .pz-info:focus-within [role=tooltip] { opacity: 1; visibility: visible; transform: translate(-50%, 0) }
 .pz-sec {
-  min-width: 0; border-radius: 22px; padding: 3px 18px; background: #fff;
+  min-width: 0; border-radius: 22px; padding: 3px 18px; background: #fff; --ring-gap: #fff;
   box-shadow: 0 1px 3px #24190606, 0 0 0 1px #24190608;
 }
 .pz-part:not(:last-child) { border-bottom: 1px solid #eeede8 }
@@ -412,7 +444,8 @@ h1 + .ob-out { margin-top: 36px }
    from under a pointer when the previous row closes on a small screen. */
 .pz-part[open] .pz-body { animation: pz-controls .2s ease-out }
 @keyframes pz-controls { from { opacity: 0; transform: translateY(-5px) } }
-.pz-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 10px 0 22px }
+/* Room at the top for the first field's label, which sits on its border. */
+.pz-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 12px 0 22px }
 .pz-body h2 { font-size: 15px; font-weight: 550; margin: 0 0 -6px }
 .pz-fields { display: grid; gap: 16px 10px; grid-template-columns: repeat(2, minmax(0,1fr)); margin-top: 6px }
 .pz-body .ob-q input { height: 50px; padding-inline: 13px; font-size: 16px }
@@ -533,14 +566,6 @@ h1 + .ob-out { margin-top: 36px }
   font-family: "IBM Plex Mono"; font-weight: 600; font-display: swap;
   src: url(/fonts/ibmplexmono-600.woff2) format("woff2");
 }
-.pz-palette { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 5px }
-.pz-palette button {
-  aspect-ratio: 1; background: var(--ink-sample); background-clip: content-box; border: 2px solid transparent;
-  border-radius: 50%; padding: 3px; width: 100%; max-width: 46px; transition: border-color .2s;
-}
-.pz-palette [data-ink=""] { background: repeating-linear-gradient(-45deg,#f3f2ee 0 4px,#c3c0b9 4px 6px) content-box }
-.pz-palette button:hover { border-color: var(--line) }
-.pz-palette button[aria-pressed=true] { border-color: var(--ink) }
 .pz-fonts, .pz-corners { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px }
 .pz-fonts .pz-choice, .pz-corners .pz-choice {
   display: flex; gap: 8px; align-items: center; padding: 9px; border: 1px solid transparent;
@@ -603,29 +628,36 @@ h1 + .ob-out { margin-top: 36px }
 .pz-leave[open] { animation: pz-in .22s cubic-bezier(.2, .7, .2, 1) }
 @keyframes pz-in { from { opacity: 0; transform: translateY(8px) scale(.98) } }
 
+/* Phones and small tablets: the form, then the preview under it, as before the panel. */
 @media (max-width: 900px) {
-  :root { --edge: clamp(22px, 6vw, 44px) }
-  body { grid-template-columns: 1fr; grid-template-areas: "brand" "form" "preview"; grid-template-rows: auto auto auto }
-  header { padding-top: 23px }
+  :root { --edge: clamp(22px, 6vw, 44px); --ob-left: 0px }
+  body { display: grid; grid-template-columns: 1fr; grid-template-areas: "brand" "form" "preview"; grid-template-rows: auto auto auto }
+  .ob-panel { display: contents }
+  header { grid-area: brand; padding: 23px var(--edge) 0 }
   .pu-mark { font-size: 24px; gap: 7px }
   .pu-mark::before { flex-basis: 28px; height: 26px }
-  main { padding-top: 32px; padding-bottom: 32px }
+  main { grid-area: form; margin: 0; padding: 32px var(--edge) }
   .ob { width: min(100%, 560px) }
-  .ob-preview { position: relative; height: 660px; padding: 0 var(--edge) 32px }
+  .ob .ob-nav { position: static; margin-top: 28px; padding: 0; background: none }
+  .ob-done main { margin: 0 }
+  .ob-preview { grid-area: preview; position: relative; height: 660px; padding: 0 var(--edge) 32px }
   .ob-pz { grid-template-columns: minmax(0,1fr) }
   .js .pz-jump { display: flex }
   .pz-tip { display: none }
   .js .ob-pz .ob-preview { height: min(760px, 94svh); padding-bottom: 86px; display: flex; flex-direction: column }
   .ob-pz .ob-frame { min-height: 0 }
   .ob-pz main { padding-top: 14px }
-  .pz { padding-bottom: 24px }
   .pz-address { margin-bottom: 12px }
   .ob-pz header { position: sticky; top: 0; z-index: 4; background: var(--paper); padding-block: 4px }
   .ob-pz .ob-preview { scroll-margin-top: 52px }
+  .ob-pz .db-savebar.is-shown {
+    padding-block: 14px max(14px, env(safe-area-inset-bottom)); background: var(--paper);
+    box-shadow: 0 -1px 0 #1414120c; pointer-events: auto;
+  }
   .ob-pz:has(.db-savebar.is-shown) main { padding-bottom: 68px }
   .pz-part summary, .pz-body :is(input,textarea,button), .pz-address { scroll-margin-top: 62px }
-  .ob-pz :is(.db-savebar, .db-snack) { right: 0 }
   .ob-pz header, .ob-pz main { padding-inline: var(--edge) }
+  .pz-hide, .pz-show { display: none !important }
   .ob-frame { border-radius: 22px }
 }
 @media (max-width: 410px) {
@@ -633,7 +665,6 @@ h1 + .ob-out { margin-top: 36px }
   .pz-info [role=tooltip] { left: auto; right: -60px; transform: none; width: min(250px, 85vw) }
   .pz-fonts .pz-choice { font-size: 12px; padding: 7px; gap: 4px }
   .pz-fonts b { font-size: 17px; min-width: 32px }
-  .pz-palette { gap: 0 }
   .pz-styles { gap: 4px }
   .pz-sec { padding-inline: 12px }
   .pz-part summary { gap: 11px; grid-template-columns: 54px minmax(0,1fr) 16px }
@@ -643,20 +674,13 @@ h1 + .ob-out { margin-top: 36px }
 }
 @media (max-width: 370px) {
   .pz-fonts .pz-choice { flex-direction: column; text-align: center }
-  .pz-palette { grid-template-columns: repeat(5,1fr) }
   .pz-styles { grid-template-columns: repeat(3, minmax(0,1fr)) }
 }
 @media (max-width: 520px) {
-  h1, .pz-head h1 { font-size: 32px }
   .ob-nav .primary { flex: 1 }
   .ob-done .ob-nav { flex-direction: column; align-items: stretch; gap: 10px }
-  .ob-how { grid-template-columns: 84px 1fr; gap: 14px; padding: 10px 14px 10px 10px }
-  .ob-how b { font-size: 16px }
   .ob-link { padding-left: 16px }
-  .ob-link-url { font-size: 16px }
-  .ob-how i { height: 52px }
-  .ob-drop { gap: 14px; padding: 12px 16px 12px 12px }
-  .ob-avatar { font-size: 24px }
+  .ob-drop { padding: 12px 16px 12px 12px }
   .ob-views button { padding: 7px 11px }
 }
 @media (prefers-reduced-motion: reduce) {
