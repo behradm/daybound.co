@@ -364,7 +364,8 @@ import './swatches.js'
     if (event.target.name === 'preset') reveal(row('background'))
   })
   form.addEventListener('submit', (event) => {
-    if (uploading) return event.preventDefault()
+    // A picked avatar is stored first too, or the save would land on the photo before it.
+    if (uploading || form.querySelector('[data-avs].ob-busy')) return event.preventDefault()
     if (selection) selection.value = meetingId
     leaving = true
   })
