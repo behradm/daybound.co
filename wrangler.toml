@@ -276,7 +276,7 @@ name = "EMAIL"
 
 [env.staging.vars]
 BASE_URL = "https://staging.daybound.co"
-EMAIL_PROVIDER = "resend"
+EMAIL_PROVIDER = "cloudflare"
 FROM_EMAIL = "scheduling@daybound.co"
 SUPPORT_EMAIL = "support@daybound.co"
 BRAND_NAME = "Daybound (test)"
