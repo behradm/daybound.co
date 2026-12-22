@@ -46,6 +46,13 @@
  *                          host, the next host made primary
  *   slot_locks, slot_holds the user's deleted
  *   polls, poll_participants  the user's polls, and polls on deleted event types, deleted
+ *   sign_envelopes and its sign_documents, sign_recipients, sign_uploads and
+ *   sign_events            the user's contracts and templates, deleted (the caller
+ *                          cancels open ones first and removes the files after)
+ *   sign_trash             their files, listed for removal by triggers on the tables above
+ *   sign_rules             the user's, and those of deleted event types, deleted
+ *   sign_booking_sends,
+ *   sign_settings          the user's deleted
  *   idempotency_keys       booking replays on deleted event types deleted (no user column)
  *   team_invitations       sent by the user, addressed to their email, or of a
  *                          deleted team: deleted
@@ -123,6 +130,14 @@ export function createAccountRepository(session: D1DatabaseSession): AccountRepo
           userId,
         ),
         q(`DELETE FROM polls WHERE (host_user_id = ?1 OR event_type_id IN ${OWNED_EVENT_TYPES})`, userId),
+
+        ...['sign_documents', 'sign_recipients', 'sign_uploads', 'sign_events'].map((t) =>
+          q(`DELETE FROM ${t} WHERE envelope_id IN (SELECT id FROM sign_envelopes WHERE user_id = ?1)`, userId),
+        ),
+        q(`DELETE FROM sign_envelopes WHERE user_id = ?1`, userId),
+        q(`DELETE FROM sign_rules WHERE (user_id = ?1 OR event_type_id IN ${OWNED_EVENT_TYPES})`, userId),
+        q(`DELETE FROM sign_booking_sends WHERE user_id = ?1`, userId),
+        q(`DELETE FROM sign_settings WHERE user_id = ?1`, userId),
 
         // ---- bookings: alone → deleted; shared → kept without the user ----
         q(

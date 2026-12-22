@@ -22,6 +22,7 @@ import { buildEmbedRoutes } from './embed.js'
 import { buildDashboardRoutes } from './dashboard-routes.js'
 import { buildPollRoutes } from './poll-routes.js'
 import { buildOgRoutes } from './og/route.js'
+import { buildSigningRoutes } from './signing-routes.js'
 import { buildAvatarRoutes } from './avatars/route.js'
 import { dpaPage, imprintPage, legalOptionsFrom, privacyPage, termsPage } from './pages/legal.js'
 import { comingSoonPage } from './pages/coming-soon.js'
@@ -270,6 +271,8 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
   app.route('/', buildDashboardRoutes(ports, slots))
   // /p/:id, the page a poll's guests vote on. No host can claim the slug: they are two characters or more.
   app.route('/', buildPollRoutes(ports))
+  // /s/:token, where a contract is signed; same reasoning about the one-letter path.
+  app.route('/', buildSigningRoutes(ports))
 
   // Google's OAuth verification checks that both URLs resolve and describe the
   // handling of the scopes actually requested; a missing or generic page is a
@@ -361,6 +364,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
         'Disallow: /mcp/',
         'Disallow: /mcp$',
         'Disallow: /booking/',
+        'Disallow: /s/',
         'Disallow: /*/confirm$',
         'Disallow: /*/confirm?',
         'Allow: /',

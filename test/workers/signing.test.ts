@@ -1,0 +1,834 @@
+/**
+ * Contracts end to end, on real D1 and storage with the real queue consumer:
+ * upload, place, send, sign, seal; after a booking; files, codes, links.
+ */
+
+import { env } from 'cloudflare:test'
+import { PDF } from '@libpdf/core'
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
+
+import { buildRouter } from '../../src/http/router.js'
+import { createD1Repositories } from '../../src/adapters/d1/repositories.js'
+import { createWebCrypto } from '../../src/adapters/crypto/webcrypto.js'
+import { handleOne } from '../../src/adapters/queue/consumer.js'
+import { createR2BlobStorage } from '../../src/adapters/storage/r2-blob.js'
+import { closeAccountContracts, copyContract, runSigningTasks, signingUrl, storeFile } from '../../src/adapters/signing.js'
+import { createApiKey } from '../../src/core/domain/auth-flows.js'
+import { createSlotService } from '../../src/engine.js'
+import { SESSION_COOKIE_NAME } from '../../src/core/domain/auth-service.js'
+import type { FullContract } from '../../src/core/domain/signing.js'
+import { createFakeEmailSender, createFakeRateLimiter, fakeConfig } from '../../src/testing/fakes.js'
+import type { EnginePorts, EmailMessage, QueueMessage, RequestScope } from '../../src/ports.js'
+import { TEST_SEAL, png } from '../core/signing-kit.js'
+
+const db = env.DB
+const BASE = 'https://punctual.test'
+const DAY = 86_400_000
+const HOST = 'usr_sign_host'
+const OTHER = 'usr_sign_other'
+const ET = 'et_sign'
+const key = (n: number) => btoa(String.fromCharCode(...Array.from({ length: 32 }, (_, i) => (n * 31 + i * 7) & 0xff)))
+const crypto_ = createWebCrypto({ keys: { 1: key(1) }, currentVersion: 1, signingKey: key(9) })
+let shift = 0
+const now = () => Date.now() + shift
+const queued: QueueMessage[] = []
+const email = createFakeEmailSender()
+const storage = createR2BlobStorage(env.AVATARS)
+const ports = {
+  repositories: (scope: RequestScope) => createD1Repositories(db, scope),
+  calendars: { get: () => null, available: () => [] },
+  oauth: { forProvider: () => null, redirectUri: () => BASE },
+  email, crypto: crypto_, seal: TEST_SEAL,
+  cache: { async get() { return null }, async put() {}, async delete() {} },
+  blobCache: { async get() { return null }, async put() {} },
+  blobStorage: storage,
+  clock: { now },
+  queue: { async send(m: QueueMessage) { queued.push(m) }, async sendBatch(ms: QueueMessage[]) { queued.push(...ms) } },
+  rateLimiter: createFakeRateLimiter(),
+  config: fakeConfig({ baseUrl: BASE }),
+} as unknown as EnginePorts
+const app = buildRouter(ports, createSlotService(ports))
+const signing = () => createD1Repositories(db, { consistency: 'bookmark' }).signing
+
+const sessions: Record<string, { cookie: string; csrf: string }> = {}
+const get = (path: string, cookie = '') => app.fetch(new Request(path.startsWith('http') ? path : `${BASE}${path}`, { headers: { cookie }, redirect: 'manual' }))
+const post = (path: string, body: Record<string, string | File>, who = HOST) => {
+  const form = new FormData()
+  form.append('csrf', sessions[who]!.csrf)
+  for (const [k, v] of Object.entries(body)) form.append(k, v)
+  return app.fetch(new Request(`${BASE}${path}`, { method: 'POST', body: form, headers: { cookie: sessions[who]!.cookie }, redirect: 'manual' }))
+}
+async function drain(): Promise<EmailMessage[]> {
+  const mails: EmailMessage[] = []
+  while (queued.length) {
+    const m = queued.shift()!
+    if (m.kind === 'email') mails.push(m.message)
+    else await handleOne(m, ports)
+  }
+  return mails
+}
+const linkIn = (m: EmailMessage) => /https:\/\/punctual\.test\/s\/[a-z0-9]{24}\.[A-Za-z0-9_-]+/.exec(m.text)![0]
+
+let samplePdf: File
+const image = `data:image/png;base64,${btoa(String.fromCharCode(...png()))}`
+
+interface Setup {
+  people: Array<{ name: string; email: string; role?: string; auth?: string; accessCode?: string }>
+  ordered?: boolean
+  uploads?: Array<{ person: number; label: string }>
+  paymentUrl?: string
+  kind?: 'contract' | 'template'
+}
+/** A contract through the real pages: upload, then one save, as the editor does. */
+async function make(o: Setup): Promise<FullContract> {
+  const res = await post('/dashboard/contracts', { kind: o.kind ?? 'contract', file: samplePdf })
+  expect(res.status, await res.clone().text()).toBe(303)
+  const id = res.headers.get('location')!.split('/').pop()!
+  const full = (await signing().full(id))!
+  const people = o.people.map((p, i) => ({ role: 'signer', auth: 'none', ...p, id: `new${i}` }))
+  const at = (i: number) => ({ documentId: full.documents[0]!.id, page: 0, x: 0.1, y: 0.1 + i * 0.1, w: 0.3, h: 0.05, label: '', group: '', options: [], required: true })
+  const data = {
+    title: 'Mutual NDA', message: 'Hello', ordered: !!o.ordered, remindDays: '3', deadlineDays: '30', paymentUrl: o.paymentUrl ?? '', uploadKeepDays: '30', recipients: people,
+    fields: people.filter((p) => p.role === 'signer').flatMap((p, i) => [{ ...at(i), id: `s${i}`, kind: 'signature', recipientId: p.id }, { ...at(i), x: 0.5, id: `t${i}`, kind: 'text', recipientId: p.id }]),
+    uploads: (o.uploads ?? []).map((u, i) => ({ id: `u${i}`, recipientId: people[u.person]!.id, label: u.label, required: true })),
+  }
+  const saved = await (await post(`/dashboard/contracts/${id}/save`, { revision: String(full.contract.revision), data: JSON.stringify(data) })).json<Record<string, unknown>>()
+  expect(saved).toMatchObject({ ok: true })
+  return (await signing().full(id))!
+}
+const send = async (id: string, body: Record<string, string> = {}) => (await post(`/dashboard/contracts/${id}/send`, body)).json<Record<string, unknown>>()
+const finish = async (link: string, full: FullContract, address: string, cookie = '', more: Record<string, unknown> = {}) => {
+  const me = full.recipients.find((r) => r.email === address)!
+  const values = Object.fromEntries(full.contract.fields.filter((f) => f.recipientId === me.id && f.kind === 'text').map((f) => [f.id, `Text of ${me.name}`]))
+  const res = await app.fetch(new Request(`${link}/finish`, {
+    method: 'POST', headers: { 'content-type': 'application/json', cookie, 'cf-connecting-ip': '203.0.113.9' },
+    body: JSON.stringify({ consent: true, tz: 'Europe/Berlin', method: 'typed', signature: image, initials: null, values, ...more }),
+  }))
+  return { status: res.status, body: await res.json<Record<string, unknown>>() }
+}
+const status = async (id: string) => (await signing().full(id))!.contract.status
+const sha = async (b: Uint8Array) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', b as unknown as ArrayBuffer))].map((x) => x.toString(16).padStart(2, '0')).join('')
+
+beforeAll(async () => {
+  const doc = PDF.create()
+  doc.addPage({ size: 'a4' })
+  doc.addPage({ size: 'a4' })
+  samplePdf = new File([(await doc.save()) as unknown as ArrayBuffer], 'My NDA.pdf', { type: 'application/pdf' })
+  for (const id of [HOST, OTHER]) {
+    const token = crypto_.randomToken(32)
+    const idHash = await crypto_.hash(token)
+    sessions[id] = { cookie: `${SESSION_COOKIE_NAME}=${token}`, csrf: await crypto_.hash(`csrf|${idHash}`) }
+    const t = Date.now()
+    await db.batch([
+      db.prepare('INSERT INTO users (id,email,name,tz,slug,created_at) VALUES (?,?,?,?,?,?)').bind(id, `${id}@sign.test`, id === HOST ? 'Hanna Host' : 'Otto Other', 'Europe/Berlin', id.replace(/_/g, '-'), t),
+      db.prepare('INSERT INTO sessions (id_hash,user_id,expires_at,absolute_expires_at,bookmark,created_at) VALUES (?,?,?,?,?,?)').bind(idHash, id, t + 400 * DAY, t + 400 * DAY, null, t),
+    ])
+  }
+  await db.prepare("INSERT INTO event_types (id,owner_user_id,scheduling_type,slug,title,duration_minutes,location_type,active,created_at) VALUES (?,?,'personal','intro','Intro call',30,'google_meet',1,?)").bind(ET, HOST, Date.now()).run()
+})
+beforeEach(() => {
+  queued.length = 0
+  shift = 0
+})
+
+describe('from PDF to sealed copy', () => {
+  it('two people sign in order, and everyone gets the same sealed file', async () => {
+    const full = await make({ people: [{ name: 'Ada Byron', email: 'ada@example.test' }, { name: 'Jürgen Groß', email: 'juergen@example.test' }, { name: 'Lee', email: 'lee@example.test', role: 'copy' }], ordered: true, paymentUrl: 'https://buy.stripe.com/test' })
+    const id = full.contract.id
+    expect(await send(id)).toMatchObject({ ok: true })
+    const first = await drain()
+    expect(first.map((m) => m.to)).toEqual(['ada@example.test'])
+    const ada = linkIn(first[0]!)
+    const second = full.recipients[1]!
+    const early = await signingUrl(ports, second)
+    expect(await (await get(early)).text()).toContain('Not your turn yet')
+    expect((await get(`${early}/file/${full.documents[0]!.id}`)).status).toBe(404)
+    expect((await finish(early, full, second.email)).status).toBe(409)
+
+    const page = await get(ada)
+    expect(page.headers.get('cache-control')).toContain('no-store')
+    expect(page.headers.get('referrer-policy')).toBe('no-referrer')
+    expect(await page.text()).toContain('data-sign')
+    expect((await get(`${ada}/file/${full.documents[0]!.id}`)).status).toBe(200)
+
+    expect((await finish(ada, full, 'ada@example.test', '', { consent: false })).status).toBe(400)
+    expect((await finish(ada, full, 'ada@example.test', '', { signature: null })).body).toMatchObject({ ok: false, message: 'Add your signature first.' })
+    expect((await finish(ada, full, 'ada@example.test')).body).toEqual({ ok: true })
+    expect((await finish(ada, full, 'ada@example.test')).status).toBe(409)
+    expect(await (await get(ada)).text()).toContain('https://buy.stripe.com/test')
+
+    const next = await drain()
+    expect(next.map((m) => m.to)).toEqual(['juergen@example.test'])
+    expect((await finish(linkIn(next[0]!), full, 'juergen@example.test')).body).toEqual({ ok: true })
+    const last = await drain()
+    expect(await status(id)).toBe('completed')
+    expect(last.map((m) => m.to).sort()).toEqual(['ada@example.test', 'juergen@example.test', 'lee@example.test', `${HOST}@sign.test`].sort())
+
+    const done = (await signing().full(id))!
+    const mine = await get(`${ada}/file/${done.documents[0]!.id}`)
+    const bytes = new Uint8Array(await mine.arrayBuffer())
+    expect(mine.headers.get('content-disposition')).toContain('attachment')
+    const theirs = new Uint8Array(await (await get(`/dashboard/contracts/${id}/file/${done.documents[0]!.id}`, sessions[HOST]!.cookie)).arrayBuffer())
+    expect(await sha(theirs)).toBe(await sha(bytes))
+    expect(await sha(bytes)).toBe(done.documents[0]!.sealedSha)
+    expect(new TextDecoder('latin1').decode(bytes)).toContain('ETSI.CAdES.detached')
+    expect((await get(`${ada}/certificate`)).status).toBe(200)
+
+    const check = async (hash: string) => (await app.fetch(new Request(`${BASE}/s/check`, { method: 'POST', body: hash }))).json<Record<string, unknown>>()
+    const found = await check(await sha(bytes))
+    expect(found).toMatchObject({ found: true, title: 'Mutual NDA' })
+    expect(JSON.stringify(found)).not.toContain('@')
+    bytes[bytes.length - 5]! ^= 1
+    expect(await check(await sha(bytes))).toEqual({ ok: true, found: false })
+
+    const trail = (await signing().events(id)).map((e) => e.kind)
+    for (const k of ['created', 'sent', 'notified', 'viewed', 'signed', 'completed']) expect(trail).toContain(k)
+    expect(trail.filter((k) => k === 'signed')).toHaveLength(2)
+    const html = await (await get(`/dashboard/contracts/${id}`, sessions[HOST]!.cookie)).text()
+    expect(html).toContain('Sealed copy')
+  })
+
+  it('shows each signer what the others filled in, and whose fields are open', async () => {
+    const full = await make({ people: [{ name: 'Ada Byron', email: 'ada@example.test' }, { name: 'Ben', email: 'ben@example.test' }], ordered: true })
+    const [a, b] = full.recipients
+    await send(full.contract.id)
+    const first = linkIn((await drain())[0]!)
+    const island = async (link: string) => {
+      const html = await (await get(link)).text()
+      return { html, data: JSON.parse(/id="sg-data">(.*?)<\/script>/s.exec(html)![1]!) as { others: Array<Record<string, unknown>> } }
+    }
+    const before = await island(first)
+    expect(before.data.others.map((o) => [o['kind'], o['who'], o['value'], o['image']])).toEqual([['signature', 'Ben', undefined, undefined], ['text', 'Ben', undefined, undefined]])
+    expect(before.html).toContain('also after I sign')
+    expect((await get(`${first}/mark/${b!.id}/signature`)).status).toBe(404)
+    await finish(first, full, 'ada@example.test')
+    expect((await signing().full(full.contract.id))!.recipients[0]!.consent).toContain('also after I sign')
+
+    const second = linkIn((await drain())[0]!)
+    const { data } = await island(second)
+    expect(data.others.find((o) => o['kind'] === 'text')).toMatchObject({ who: 'Ada Byron', value: 'Text of Ada Byron' })
+    const mark = data.others.find((o) => o['kind'] === 'signature')!['image'] as string
+    const shown = await get(mark)
+    expect(shown.headers.get('content-type')).toBe('image/png')
+    expect(new Uint8Array(await shown.arrayBuffer())).toEqual(new Uint8Array(png()))
+    expect((await get(mark.replace(second.split('/s/')[1]!, first.split('/s/')[1]!))).status).toBe(404)
+    expect((await get(`${second}/mark/${a!.id}/initials`)).status).toBe(404)
+  })
+
+  it('finished-copy emails survive a queue that fails halfway', async () => {
+    const full = await make({ people: Array.from({ length: 6 }, (_, i) => ({ name: `P${i}`, email: `p${i}@example.test` })) })
+    const id = full.contract.id
+    await send(id)
+    for (const m of await drain()) await finish(linkIn(m), full, m.to)
+    const seal = { kind: 'sign.seal', envelopeId: id } as const
+    const everyone = [...full.recipients.map((r) => r.email), `${HOST}@sign.test`].sort()
+    let batches = 0
+    const broken = { ...ports, queue: { ...ports.queue, async sendBatch(ms: QueueMessage[]) { if (batches++) throw new Error('queue down'); queued.push(...ms) } } } as EnginePorts
+    queued.length = 0
+    await handleOne(seal, broken)
+    await expect(handleOne(seal, broken)).rejects.toThrow('queue down')
+    expect(await status(id)).toBe('completed')
+    queued.length = 0
+
+    // The queue tries the message again.
+    await handleOne(seal, ports)
+    expect((await drain()).map((m) => m.to).sort()).toEqual(everyone)
+    // Once done, neither the queue nor the scheduled job repeats it.
+    await handleOne(seal, ports)
+    shift = 3_600_000
+    await runSigningTasks(ports, now())
+    expect((await drain()).filter((m) => everyone.includes(m.to))).toEqual([])
+
+    // A run that died without a trace is found by the scheduled job.
+    await db.prepare('UPDATE sign_envelopes SET told_at = NULL, sealing_at = ? WHERE id = ?').bind(now(), id).run()
+    await runSigningTasks(ports, now())
+    expect(queued).toEqual([])
+    shift += 11 * 60_000
+    await Promise.all([runSigningTasks(ports, now()), runSigningTasks(ports, now())])
+    expect((await drain()).map((m) => m.to).sort()).toEqual(everyone)
+  })
+
+  it('two at the same moment both count, and it is sealed once', async () => {
+    const full = await make({ people: [{ name: 'A', email: 'a@example.test' }, { name: 'B', email: 'b@example.test' }] })
+    await send(full.contract.id)
+    const mails = await drain()
+    expect(mails).toHaveLength(2)
+    const results = await Promise.all(mails.map((m) => finish(linkIn(m), full, m.to)))
+    expect(results.map((r) => r.status)).toEqual([200, 200])
+    expect(queued.filter((m) => m.kind === 'sign.seal')).toHaveLength(1)
+    await drain()
+    expect(await status(full.contract.id)).toBe('completed')
+  })
+
+  it('an approver approves without signing', async () => {
+    const full = await make({ people: [{ name: 'Boss', email: 'boss@example.test', role: 'approver' }, { name: 'A', email: 'a@example.test' }], ordered: true })
+    await send(full.contract.id)
+    const [m] = await drain()
+    expect((await finish(linkIn(m!), full, 'boss@example.test', '', { signature: null })).body).toEqual({ ok: true })
+    const [n] = await drain()
+    expect(n!.to).toBe('a@example.test')
+  })
+})
+
+describe('the editor', () => {
+  it('refuses a file that is not a PDF, and saves from an old window', async () => {
+    const res = await post('/dashboard/contracts', { kind: 'contract', file: new File(['hello'], 'x.pdf') })
+    expect(res.status).toBe(400)
+    const full = await make({ people: [{ name: 'A', email: 'a@example.test' }] })
+    const old = await post(`/dashboard/contracts/${full.contract.id}/save`, { revision: '1', data: '{}' })
+    expect(old.status).toBe(409)
+    expect((await signing().full(full.contract.id))!.recipients).toHaveLength(1)
+  })
+  it('adds and removes a second PDF, with its fields', async () => {
+    const full = await make({ people: [{ name: 'A', email: 'a@example.test' }] })
+    const path = `/dashboard/contracts/${full.contract.id}`
+    expect(await (await post(`${path}/documents`, { file: samplePdf })).json()).toEqual({ ok: true })
+    const two = (await signing().full(full.contract.id))!
+    expect(two.documents).toHaveLength(2)
+    expect(await (await post(`${path}/documents/remove`, { document: two.documents[0]!.id })).json()).toEqual({ ok: true })
+    const one = (await signing().full(full.contract.id))!
+    expect(one.documents.map((d) => d.id)).toEqual([two.documents[1]!.id])
+    expect(one.contract.fields).toEqual([])
+    expect(await storage.get(two.documents[0]!.sourceKey)).toBeNull()
+    expect(await send(full.contract.id)).toMatchObject({ ok: false })
+  })
+  it('is closed to everyone else', async () => {
+    const full = await make({ people: [{ name: 'A', email: 'a@example.test' }] })
+    const path = `/dashboard/contracts/${full.contract.id}`
+    expect((await get(path, sessions[OTHER]!.cookie)).status).toBe(404)
+    expect((await get(`${path}/file/${full.documents[0]!.id}`, sessions[OTHER]!.cookie)).status).toBe(404)
+    for (const action of ['send', 'delete', 'copy', 'void', 'save']) expect((await post(`${path}/${action}`, {}, OTHER)).status, action).toBe(404)
+    expect((await get(path)).status).not.toBe(200)
+    expect((await get(`/avatars/${full.documents[0]!.sourceKey}`)).status).toBe(404)
+  })
+})
+
+describe('sending later, reminding, closing', () => {
+  it('goes out at its time, reminds, then expires', async () => {
+    const full = await make({ people: [{ name: 'A', email: 'later@example.test' }] })
+    const id = full.contract.id
+    expect(await send(id, { at: String(now() + 2 * DAY) })).toMatchObject({ ok: true })
+    await runSigningTasks(ports, now())
+    expect(await drain()).toEqual([])
+    shift = 2 * DAY + 60_000
+    await runSigningTasks(ports, now())
+    const [first] = await drain()
+    expect(first!.to).toBe('later@example.test')
+    shift += 3 * DAY + 60_000
+    await Promise.all([runSigningTasks(ports, now()), runSigningTasks(ports, now())])
+    expect((await drain()).filter((m) => m.to === 'later@example.test')).toHaveLength(1)
+    shift += 40 * DAY
+    await runSigningTasks(ports, now())
+    expect(await status(id)).toBe('expired')
+    expect((await drain()).map((m) => m.to)).toContain(`${HOST}@sign.test`)
+    expect(await (await get(linkIn(first!))).text()).toContain('deadline has passed')
+  })
+  it('a declined or cancelled contract cannot be signed', async () => {
+    const full = await make({ people: [{ name: 'A', email: 'a@example.test' }, { name: 'B', email: 'b@example.test' }] })
+    await send(full.contract.id)
+    const [a, b] = await drain()
+    const res = await app.fetch(new Request(`${linkIn(a!)}/decline`, { method: 'POST', body: new URLSearchParams({ reason: 'Clause <4>' }) }))
+    expect(res.status).toBe(303)
+    expect(await status(full.contract.id)).toBe('declined')
+    expect((await finish(linkIn(b!), full, 'b@example.test')).status).toBe(409)
+    expect((await drain()).map((m) => m.to)).toContain(`${HOST}@sign.test`)
+    expect(await (await get(`/dashboard/contracts/${full.contract.id}`, sessions[HOST]!.cookie)).text()).toContain('Clause &lt;4&gt;')
+
+    const other = await make({ people: [{ name: 'A', email: 'a@example.test' }] })
+    await send(other.contract.id)
+    const [m] = await drain()
+    await post(`/dashboard/contracts/${other.contract.id}/void`, { reason: 'Wrong file' })
+    expect(await status(other.contract.id)).toBe('voided')
+    expect((await finish(linkIn(m!), other, 'a@example.test')).status).toBe(409)
+  })
+  it('correcting an address kills the old link', async () => {
+    const full = await make({ people: [{ name: 'A', email: 'wrong@example.test' }] })
+    await send(full.contract.id)
+    const [m] = await drain()
+    await post(`/dashboard/contracts/${full.contract.id}/correct`, { person: full.recipients[0]!.id, name: 'A', email: 'right@example.test' })
+    const [n] = await drain()
+    expect(n!.to).toBe('right@example.test')
+    expect((await get(linkIn(m!))).status).toBe(404)
+    expect((await get(linkIn(n!))).status).toBe(200)
+  })
+})
+
+describe('extra checks', () => {
+  it('asks for the access code before anything of the contract shows', async () => {
+    const full = await make({ people: [{ name: 'A', email: 'a@example.test', auth: 'code', accessCode: 'blue-42' }] })
+    expect(full.recipients[0]!.accessHash).toBeTruthy()
+    expect(JSON.stringify(full)).not.toContain('blue-42')
+    await send(full.contract.id)
+    const [m] = await drain()
+    const link = linkIn(m!)
+    expect(await (await get(link)).text()).not.toContain('sg-data')
+    expect((await get(`${link}/file/${full.documents[0]!.id}`)).status).toBe(404)
+    expect((await finish(link, full, 'a@example.test')).status).toBe(403)
+    const enter = (code: string) => app.fetch(new Request(`${link}/code`, { method: 'POST', body: new URLSearchParams({ code }), redirect: 'manual' }))
+    expect((await enter('red')).status).toBe(400)
+    const ok = await enter('blue-42')
+    expect(ok.status).toBe(303)
+    const cookie = ok.headers.get('set-cookie')!.split(';')[0]!
+    expect(await (await get(link, cookie)).text()).toContain('sg-data')
+    expect((await finish(link, full, 'a@example.test', cookie)).body).toEqual({ ok: true })
+  })
+  it('emails a one-time code that works once, and stops guessing', async () => {
+    const full = await make({ people: [{ name: 'A', email: 'a@example.test', auth: 'email' }] })
+    await send(full.contract.id)
+    const [m] = await drain()
+    const link = linkIn(m!)
+    const form = (body: Record<string, string>) => app.fetch(new Request(`${link}/code`, { method: 'POST', body: new URLSearchParams(body), redirect: 'manual' }))
+    const ask = async () => {
+      await form({ send: '1' })
+      return /\b\d{6}\b/.exec(email.sent.at(-1)!.text)![0]
+    }
+    const code = await ask()
+    expect((await form({ code })).status).toBe(303)
+    expect((await form({ code })).status).toBe(400)
+    const fresh = await ask()
+    for (let i = 0; i < 5; i++) await form({ code: fresh === '000000' ? '111111' : '000000' })
+    expect((await form({ code: fresh })).status).toBe(400)
+  })
+})
+
+describe('files from the signer', () => {
+  it('are asked after signing, private to the host, and deleted in time', async () => {
+    const full = await make({ people: [{ name: 'A', email: 'files@example.test' }], uploads: [{ person: 0, label: 'Photo of your ID' }] })
+    const id = full.contract.id
+    await send(id)
+    const [m] = await drain()
+    const link = linkIn(m!)
+    const request = full.contract.uploads[0]!.id
+    const give = (file: File) => {
+      const form = new FormData()
+      form.append('request', request)
+      form.append('file', file)
+      return app.fetch(new Request(`${link}/upload`, { method: 'POST', body: form, redirect: 'manual' }))
+    }
+    await give(new File([png() as unknown as ArrayBuffer], 'id.png'))
+    expect(await signing().uploads(id)).toEqual([])
+    await finish(link, full, 'files@example.test')
+    await drain()
+    expect(await status(id)).toBe('completed')
+    expect(await (await get(link)).text()).toContain('Photo of your ID')
+    shift = 3 * DAY + 60_000
+    await runSigningTasks(ports, now())
+    expect((await drain()).map((x) => x.to)).toContain('files@example.test')
+
+    expect((await give(new File(['<html>'], 'id.png'))).status).toBe(400)
+    expect((await give(new File([png() as unknown as ArrayBuffer], 'id"x.png'))).status).toBe(303)
+    const [upload] = await signing().uploads(id)
+    expect((await get(`/dashboard/contracts/${id}/uploads/${upload!.id}`, sessions[OTHER]!.cookie)).status).toBe(404)
+    const file = await get(`/dashboard/contracts/${id}/uploads/${upload!.id}`, sessions[HOST]!.cookie)
+    expect(file.status).toBe(200)
+    expect(file.headers.get('content-disposition')).toMatch(/^attachment/)
+    expect((await signing().events(id)).map((e) => e.kind)).toContain('upload_opened')
+
+    shift += 31 * DAY
+    await runSigningTasks(ports, now())
+    expect(await storage.get(upload!.blobKey)).toBeNull()
+    expect((await get(`/dashboard/contracts/${id}/uploads/${upload!.id}`, sessions[HOST]!.cookie)).status).toBe(404)
+  })
+})
+
+describe('after a booking', () => {
+  const book = async (id: string, start: number, more: { rescheduleOf?: string; status?: string } = {}) => {
+    await db.prepare(
+      `INSERT INTO bookings (id,event_type_id,host_user_id,host_user_ids_json,guest_name,guest_email,guest_timezone,start_utc,end_utc,status,reschedule_of,created_at,manage_token_hash)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    ).bind(id, ET, HOST, JSON.stringify([HOST]), 'Grace Guest', 'grace@example.test', 'Europe/London', start, start + 1_800_000, more.status ?? 'confirmed', more.rescheduleOf ?? null, now(), `hash-${id}`).run()
+  }
+  let template: FullContract
+  beforeAll(async () => {
+    shift = 0
+    template = await make({ kind: 'template', people: [{ name: '', email: '' }], uploads: [{ person: 0, label: 'Photo of your ID' }] })
+    const res = await post(`/dashboard/event-types/${ET}/contract`, { template: template.contract.id, timing: 'after' })
+    expect(res.headers.get('location')).toContain('contract=saved')
+    const editor = await (await get(`/dashboard/event-types/${ET}?contract=saved`, sessions[HOST]!.cookie)).text()
+    expect(editor).toContain('Sends Mutual NDA after the meeting')
+  })
+  const of = async (booking: string) => (await signing().forBooking(booking))[0]
+
+  it('sends the template when the meeting has ended, once, with the guest filled in', async () => {
+    await book('bk_after', now() + 3_600_000)
+    await runSigningTasks(ports, now())
+    expect(await of('bk_after')).toBeUndefined()
+    expect(await (await get('/dashboard/bookings/bk_after', sessions[HOST]!.cookie)).text()).toContain('goes out when the meeting ends')
+    shift = 2 * 3_600_000
+    await Promise.all([runSigningTasks(ports, now()), runSigningTasks(ports, now())])
+    const mails = await drain()
+    expect(mails.map((m) => m.to)).toEqual(['grace@example.test'])
+    const made = (await signing().full((await of('bk_after'))!.id))!
+    expect(made.recipients[0]).toMatchObject({ name: 'Grace Guest', email: 'grace@example.test' })
+    expect((await finish(linkIn(mails[0]!), made, 'grace@example.test')).body).toEqual({ ok: true })
+    expect(await (await get(linkIn(mails[0]!))).text()).toContain('Photo of your ID')
+    await runSigningTasks(ports, now())
+    expect(await signing().forBooking('bk_after')).toHaveLength(1)
+  })
+  it('sends nothing for a cancelled meeting, or one the host stopped', async () => {
+    await book('bk_gone', now() + 3_600_000, { status: 'cancelled' })
+    await book('bk_noshow', now() + 3_600_000)
+    expect((await post('/dashboard/bookings/bk_noshow/contract', { do: 'stop' }, OTHER)).status).toBe(404)
+    await post('/dashboard/bookings/bk_noshow/contract', { do: 'stop' })
+    shift = 2 * 3_600_000
+    await runSigningTasks(ports, now())
+    expect(await drain()).toEqual([])
+    await post('/dashboard/bookings/bk_noshow/contract', { do: 'resume' })
+    expect((await drain()).map((m) => m.to)).toEqual(['grace@example.test'])
+  })
+  it('a moved meeting keeps the contract it already got', async () => {
+    await db.prepare("UPDATE bookings SET status='rescheduled' WHERE id='bk_after'").run()
+    await book('bk_moved', now() + 3_600_000, { rescheduleOf: 'bk_after' })
+    shift = 2 * 3_600_000
+    await runSigningTasks(ports, now())
+    expect(await drain()).toEqual([])
+    expect(await signing().forBooking('bk_moved')).toHaveLength(1)
+  })
+  it('protects a template a meeting type sends, and refuses one with no open place', async () => {
+    await post(`/dashboard/contracts/${template.contract.id}/delete`, {})
+    expect(await signing().full(template.contract.id)).not.toBeNull()
+    const fixed = await make({ kind: 'template', people: [{ name: 'A', email: 'a@example.test' }] })
+    const res = await post(`/dashboard/event-types/${ET}/contract`, { template: fixed.contract.id, timing: 'after' })
+    expect(res.headers.get('location')).toContain('contract=unready')
+    expect((await signing().rule(ET))!.templateId).toBe(template.contract.id)
+  })
+})
+
+describe('a template shared with a team', () => {
+  const TEAM = 'team_sign'
+  const member = (user: string) => db.prepare("INSERT INTO team_members (team_id,user_id,role) VALUES (?,?,'admin')").bind(TEAM, user).run()
+  const leave = (user: string) => db.prepare('DELETE FROM team_members WHERE team_id = ? AND user_id = ?').bind(TEAM, user).run()
+  const page = async (path: string, who: string) => get(path, sessions[who]!.cookie)
+
+  it('can be used by teammates, changed only by its owner, and only while both are in the team', async () => {
+    const full = await make({ kind: 'template', people: [{ name: '', email: '' }] })
+    const id = full.contract.id
+    const share = (team: string) => post(`/dashboard/contracts/${id}/share`, { team })
+    await db.prepare('INSERT INTO teams (id,slug,name,created_at) VALUES (?,?,?,?)').bind(TEAM, 'sign-team', 'Design team', now()).run()
+    expect((await share(TEAM)).status).toBe(400)
+    await member(HOST)
+    await member(OTHER)
+    expect((await page(`/dashboard/contracts/${id}`, OTHER)).status).toBe(404)
+    expect(await (await page(`/dashboard/contracts/${id}`, HOST)).text()).toContain('Everyone in Design team')
+    expect((await share(TEAM)).status).toBe(200)
+
+    const list = await (await page('/dashboard/contracts?tab=templates', OTHER)).text()
+    expect(list).toContain('From Hanna Host, Design team')
+    const shown = await (await page(`/dashboard/contracts/${id}`, OTHER)).text()
+    expect(shown).toContain('Hanna Host shares this template with you')
+    expect(shown).not.toContain('ce-data')
+    expect((await page(`/dashboard/contracts/${id}/file/${full.documents[0]!.id}`, OTHER)).status).toBe(200)
+    for (const what of ['save', 'delete', 'share', 'send', 'documents/remove']) expect((await post(`/dashboard/contracts/${id}/${what}`, { revision: '2', data: '{}', team: '' }, OTHER)).status, what).toBe(404)
+
+    const made = (await post(`/dashboard/contracts/${id}/copy`, { kind: 'contract' }, OTHER)).headers.get('location')!.split('/').pop()!
+    expect((await signing().full(made))!.contract).toMatchObject({ userId: OTHER, teamId: null, templateId: id })
+    // What a teammate makes from it is theirs alone.
+    expect((await page(`/dashboard/contracts/${made}`, HOST)).status).toBe(404)
+
+    for (const [gone, back] of [[OTHER, OTHER], [HOST, HOST]] as const) {
+      await leave(gone)
+      expect((await page(`/dashboard/contracts/${id}`, OTHER)).status).toBe(404)
+      expect(await signing().sharedTemplates(OTHER, 10)).toEqual([])
+      expect((await post(`/dashboard/contracts/${id}/copy`, { kind: 'contract' }, OTHER)).status).toBe(404)
+      await member(back)
+      expect((await page(`/dashboard/contracts/${id}`, OTHER)).status).toBe(200)
+    }
+  })
+
+  it('sent by a teammate\u2019s meeting type stops with a reason once it is not shared any more', async () => {
+    const full = await make({ kind: 'template', people: [{ name: '', email: '' }] })
+    const id = full.contract.id
+    await post(`/dashboard/contracts/${id}/share`, { team: TEAM })
+    await db.prepare("INSERT INTO event_types (id,owner_user_id,scheduling_type,slug,title,duration_minutes,location_type,active,created_at) VALUES ('et_other',?,'personal','call','Call',30,'google_meet',1,?)").bind(OTHER, now()).run()
+    const set = await post('/dashboard/event-types/et_other/contract', { template: id, timing: 'booked' }, OTHER)
+    expect(set.headers.get('location')).toContain('contract=saved')
+    await post(`/dashboard/contracts/${id}/delete`, {})
+    expect(await signing().full(id)).not.toBeNull()
+
+    const book = (booking: string) => db.prepare(
+      `INSERT INTO bookings (id,event_type_id,host_user_id,host_user_ids_json,guest_name,guest_email,guest_timezone,start_utc,end_utc,status,created_at,manage_token_hash)
+       VALUES (?,'et_other',?,?,'Gus Guest','gus@example.test','Europe/London',?,?,'confirmed',?,?)`,
+    ).bind(booking, OTHER, JSON.stringify([OTHER]), now() + DAY, now() + DAY + 1_800_000, now() + 1000, `hash-${booking}`).run()
+    await book('bk_shared1')
+    await runSigningTasks(ports, now())
+    expect((await drain()).map((m) => m.to)).toContain('gus@example.test')
+
+    await post(`/dashboard/contracts/${id}/share`, { team: '' })
+    expect(await (await page('/dashboard/event-types/et_other', OTHER)).text()).toContain('no longer shared with you')
+    await book('bk_shared2')
+    await runSigningTasks(ports, now())
+    expect((await drain()).map((m) => m.to)).toEqual([`${OTHER}@sign.test`])
+    expect(await signing().bookingSend('bk_shared2')).toMatchObject({ status: 'failed' })
+    await db.prepare("DELETE FROM bookings WHERE event_type_id = 'et_other'").run()
+    // Nobody can send it any more, so its owner may delete it.
+    await post(`/dashboard/contracts/${id}/delete`, {})
+    expect(await signing().full(id)).toBeNull()
+  })
+})
+
+describe('deleting finished contracts by themselves', () => {
+  const rule = (days: string) => post('/dashboard/contracts/deletion', { days })
+
+  it('takes only closed contracts, after the time set and never in the first 7 days', async () => {
+    const closed = await make({ people: [{ name: 'A', email: 'a@example.test' }] })
+    const open = await make({ people: [{ name: 'B', email: 'b@example.test' }] })
+    const template = await make({ kind: 'template', people: [{ name: '', email: '' }] })
+    for (const f of [closed, open]) await send(f.contract.id)
+    const link = linkIn((await drain()).find((m) => m.to === 'a@example.test')!)
+    await finish(link, closed, 'a@example.test')
+    await drain()
+    const id = closed.contract.id
+    expect(await status(id)).toBe('completed')
+    const start = Date.now()
+    await db.prepare('UPDATE sign_envelopes SET finished_at = ? WHERE id = ?').bind(start - 100 * DAY, id).run()
+    await db.prepare('UPDATE sign_envelopes SET expires_at = NULL, remind_days = NULL WHERE id = ?').bind(open.contract.id).run()
+
+    expect((await rule('5')).status).toBe(400)
+    await runSigningTasks(ports, now())
+    expect(await status(id)).toBe('completed')
+    expect((await rule('90')).status).toBe(303)
+    expect(await (await get('/dashboard/contracts', sessions[HOST]!.cookie)).text()).toContain('will be deleted on')
+    expect(await (await get(link)).text()).toContain('It is deleted here on')
+    shift = 6 * DAY
+    await rule('90') // The same choice again does not start the 7 days anew.
+    await runSigningTasks(ports, now())
+    expect(await status(id)).toBe('completed')
+
+    // Turned off between finding a contract and deleting it: it stays.
+    shift = 8 * DAY
+    expect(await signing().outdatedIds(now(), 50)).toContain(id)
+    await rule('never')
+    expect(await signing().removeOutdated(id, now())).toBe(false)
+    expect((await signing().full(id))!.recipients).toHaveLength(1)
+
+    await rule('90')
+    await runSigningTasks(ports, now())
+    expect(await status(id)).toBe('completed')
+    shift = 16 * DAY
+    await runSigningTasks(ports, now())
+    expect(await signing().full(id)).toBeNull()
+    expect((await env.AVATARS.list({ prefix: `sign/${id}/` })).objects).toEqual([])
+    expect((await get(link)).status).toBe(404)
+    shift = 400 * DAY
+    await runSigningTasks(ports, now())
+    expect(await status(open.contract.id)).toBe('sent')
+    expect(await signing().full(template.contract.id)).not.toBeNull()
+    await drain()
+    shift = 0
+    await rule('never')
+  })
+
+  it('tells signers in the email', async () => {
+    await rule('365')
+    const full = await make({ people: [{ name: 'A', email: 'a@example.test' }] })
+    await send(full.contract.id)
+    await finish(linkIn((await drain())[0]!), full, 'a@example.test')
+    expect((await drain()).find((m) => m.to === 'a@example.test')!.text).toContain('deleted here after 1 year')
+    await rule('never')
+  })
+})
+
+describe('the REST API', () => {
+  it('sends from a template once, follows it, and hands out the signed PDF', async () => {
+    const repos = createD1Repositories(db, { consistency: 'bookmark' })
+    const keyFor = async (id: string, scopes: string[]) => (await createApiKey({ repos, crypto: crypto_ }, { userId: id, name: 'test', scopes, now: now() })).raw
+    const [mine, theirs, reader] = [await keyFor(HOST, ['*']), await keyFor(OTHER, ['*']), await keyFor(HOST, ['read'])]
+    const api = (method: string, path: string, raw = mine, body?: unknown, headers: Record<string, string> = {}) =>
+      app.fetch(new Request(`${BASE}/api/v1${path}`, { method, headers: { authorization: `Bearer ${raw}`, 'content-type': 'application/json', ...headers }, ...(body ? { body: JSON.stringify(body) } : {}) }))
+    const data = async (r: Response) => (await r.json<{ data: Record<string, unknown> }>()).data
+
+    const template = await make({ kind: 'template', people: [{ name: 'Client', email: '' }] })
+    const body = { templateId: template.contract.id, people: [{ name: 'Ada', email: 'Ada@example.test' }], title: 'Order 1042' }
+    expect((await api('GET', '/contract-templates')).status).toBe(200)
+    expect(JSON.stringify(await data(await api('GET', '/contract-templates')))).toContain('"placeholder":"Client"')
+
+    expect((await api('POST', '/contracts', reader, body)).status).toBe(403)
+    expect((await api('POST', '/contracts', theirs, body)).status).toBe(404)
+    expect((await api('POST', '/contracts', mine, { ...body, people: [] })).status).toBe(400)
+    expect((await api('POST', '/contracts', mine, { ...body, people: [{ name: 'A', email: 'nope' }] })).status).toBe(400)
+    expect((await api('POST', '/contracts', mine, { ...body, sendAt: '2030-01-01T09:00' })).status).toBe(400)
+    expect((await api('POST', '/contracts', mine, { ...body, sendAt: '2020-01-01T09:00:00Z' })).status).toBe(409)
+    expect(await drain()).toEqual([])
+
+    const once = { 'idempotency-key': 'order-1042' }
+    const answers = await Promise.all([1, 2, 3].map(() => api('POST', '/contracts', mine, body, once)))
+    expect(answers.map((r) => r.status)).toEqual([201, 201, 201])
+    const ids = new Set(await Promise.all(answers.map(async (r) => (await data(r))['id'] as string)))
+    expect(ids.size).toBe(1)
+    const [id] = [...ids] as [string]
+    const mails = await drain()
+    expect(mails.map((m) => m.to)).toEqual(['ada@example.test'])
+    expect((await data(await api('POST', '/contracts', mine, body, once)))['id']).toBe(id)
+    expect(await drain()).toEqual([])
+
+    const full = (await signing().full(id))!
+    const file = `/contracts/${id}/documents/${full.documents[0]!.id}`
+    const before = await api('GET', `/contracts/${id}`)
+    const text = await before.text()
+    expect(text).toContain('"status":"sent"')
+    expect(text).not.toContain('/s/')
+    expect((await api('GET', file)).status).toBe(409)
+    for (const [method, path] of [['GET', `/contracts/${id}`], ['GET', file], ['POST', `/contracts/${id}/remind`], ['POST', `/contracts/${id}/void`]] as const) {
+      expect((await api(method, path, theirs, method === 'POST' ? {} : undefined)).status, path).toBe(404)
+    }
+    expect(await data(await api('POST', `/contracts/${id}/remind`, mine, {}))).toEqual({ reminded: 1 })
+    await finish(linkIn(mails[0]!), full, 'ada@example.test')
+    await drain()
+    const pdf = await api('GET', file)
+    expect(pdf.headers.get('content-type')).toBe('application/pdf')
+    expect(await sha(new Uint8Array(await pdf.arrayBuffer()))).toBe((await signing().full(id))!.documents[0]!.sealedSha)
+    expect((await api('GET', `/contracts/${id}/certificate`)).status).toBe(200)
+    expect((await api('POST', `/contracts/${id}/void`, mine, {})).status).toBe(409)
+    expect((await api('GET', '/contracts?status=nope')).status).toBe(400)
+    expect(JSON.stringify(await data(await api('GET', '/contracts?status=completed')))).toContain(id)
+
+    // A first request that died before sending is finished by the second.
+    const late = { 'idempotency-key': 'order-2' }
+    const draft = await data(await api('POST', '/contracts', mine, { ...body, draftOnly: true }, late))
+    expect(draft['status']).toBe('draft')
+    expect(await data(await api('POST', '/contracts', mine, body, late))).toMatchObject({ id: draft['id'], status: 'sent' })
+    expect(await data(await api('POST', `/contracts/${draft['id'] as string}/void`, mine, { reason: 'Wrong' }))).toMatchObject({ status: 'voided', reason: 'Wrong' })
+    await drain()
+  })
+})
+
+describe('a step that breaks off', () => {
+  /** Files under this contract that are still in storage. */
+  const filesOf = async (id: string) => (await env.AVATARS.list({ prefix: `sign/${id}/` })).objects.map((o) => o.key)
+  /** Storage that takes files but cannot delete them, like a run that dies after the database change. */
+  const noDelete = { ...ports, blobStorage: { ...storage, delete: async () => { throw new Error('storage down') } } } as unknown as EnginePorts
+  const broken = buildRouter(noDelete, createSlotService(noDelete))
+  const signed = async () => {
+    const full = await make({ people: [{ name: 'A', email: 'a@example.test' }], uploads: [{ person: 0, label: 'Photo of your ID' }] })
+    await send(full.contract.id)
+    const link = linkIn((await drain())[0]!)
+    await finish(link, full, 'a@example.test')
+    await drain()
+    const upload = (to: typeof app) => {
+      const form = new FormData()
+      form.append('request', full.contract.uploads[0]!.id)
+      form.append('file', new File([png() as unknown as ArrayBuffer], 'id.png', { type: 'image/png' }))
+      return to.fetch(new Request(`${link}/upload`, { method: 'POST', body: form, redirect: 'manual' }))
+    }
+    return { full, id: full.contract.id, upload }
+  }
+
+  it('a replaced upload is removed later when it could not be at once', async () => {
+    const { id, upload } = await signed()
+    expect((await upload(app)).status).toBe(303)
+    expect((await upload(broken)).status).toBe(303)
+    const uploads = async () => (await filesOf(id)).filter((k) => k.includes('/upload-'))
+    expect(await uploads()).toHaveLength(2)
+    // Storage still down: the file stays listed.
+    await runSigningTasks(noDelete, now())
+    expect(await uploads()).toHaveLength(2)
+    shift = 2 * 3_600_000
+    await runSigningTasks(ports, now())
+    expect(await uploads()).toEqual([(await signing().uploads(id))[0]!.blobKey])
+    // A day later the listing made before storing comes due: files in use stay.
+    const before = await filesOf(id)
+    shift = 2 * DAY
+    await runSigningTasks(ports, now())
+    expect(await filesOf(id)).toEqual(before)
+  })
+
+  it('a deleted contract loses every file, also when storage failed at first', async () => {
+    const { full, id, upload } = await signed()
+    await upload(app)
+    expect((await filesOf(id)).length).toBe(5) // source, sealed, certificate, signature, upload
+    const form = new FormData()
+    form.append('csrf', sessions[HOST]!.csrf)
+    await broken.fetch(new Request(`${BASE}/dashboard/contracts/${full.contract.id}/delete`, { method: 'POST', body: form, headers: { cookie: sessions[HOST]!.cookie }, redirect: 'manual' }))
+    expect(await signing().full(id)).toBeNull()
+    expect((await filesOf(id)).length).toBe(5)
+    await runSigningTasks(ports, now())
+    expect(await filesOf(id)).toEqual([])
+  })
+
+  it('a closed account loses every file, also when nothing ran after the rows went', async () => {
+    const full = await make({ people: [{ name: 'A', email: 'a@example.test' }] })
+    await db.prepare('UPDATE sign_envelopes SET user_id = ? WHERE id = ?').bind(OTHER, full.contract.id).run()
+    expect(await createD1Repositories(db, { consistency: 'bookmark' }).account.deleteUser(OTHER, now())).toBe('deleted')
+    expect(await filesOf(full.contract.id)).toHaveLength(1)
+    await runSigningTasks(ports, now())
+    expect(await filesOf(full.contract.id)).toEqual([])
+  })
+
+  it('a file stored for a contract that never came is removed after a day', async () => {
+    const orphan = `sign/${'z'.repeat(24)}/source-x`
+    await storeFile(ports, orphan, png(), 'application/pdf')
+    await runSigningTasks(ports, now())
+    expect(await storage.get(orphan)).not.toBeNull()
+    shift = DAY + 60_000
+    await runSigningTasks(ports, now())
+    expect(await storage.get(orphan)).toBeNull()
+  })
+
+  it('a first email whose run died goes out later, without reminders', async () => {
+    const full = await make({ people: [{ name: 'A', email: 'a@example.test' }] })
+    const id = full.contract.id
+    await db.prepare('UPDATE sign_envelopes SET remind_days = NULL WHERE id = ?').bind(id).run()
+    await send(id)
+    expect(await drain()).toHaveLength(1)
+    // As the dead run leaves it: taken on, never queued.
+    await db.prepare('UPDATE sign_recipients SET mailed_at = NULL WHERE envelope_id = ?').bind(id).run()
+    shift = 5 * 60_000
+    await runSigningTasks(ports, now())
+    expect(await drain()).toEqual([])
+    shift = 11 * 60_000
+    await Promise.all([runSigningTasks(ports, now()), runSigningTasks(ports, now())])
+    expect((await drain()).map((m) => m.to)).toEqual(['a@example.test'])
+    shift = 60 * 60_000
+    await runSigningTasks(ports, now())
+    expect(await drain()).toEqual([])
+  })
+
+  it('two runs that pick up the same meeting leave one whole contract', async () => {
+    const template = (await signing().full((await signing().rule(ET))!.templateId))!
+    const user = (await createD1Repositories(db, { consistency: 'bookmark' }).users.byId(HOST))!
+    const booked = 'bk_twice'
+    await db.prepare(
+      `INSERT INTO bookings (id,event_type_id,host_user_id,host_user_ids_json,guest_name,guest_email,guest_timezone,start_utc,end_utc,status,created_at,manage_token_hash)
+       VALUES (?,?,?,?,'Grace Guest','grace@example.test','Europe/London',?,?,'confirmed',?,'hash-twice')`,
+    ).bind(booked, ET, HOST, JSON.stringify([HOST]), now() - 7_200_000, now() - 3_600_000, now()).run()
+    const id = 'twice0000000000000000000'
+    await db.prepare("INSERT INTO sign_booking_sends (booking_id,user_id,envelope_id,status,reason,updated_at) VALUES (?,?,?,'sending','',?)").bind(booked, HOST, id, now() - 11 * 60_000).run()
+    await Promise.all([1, 2, 3].map(() => runSigningTasks(ports, now())))
+    expect((await drain()).map((m) => m.to)).toEqual(['grace@example.test'])
+
+    // Even past the claim, a second copy under the same id adds nothing.
+    await Promise.all([1, 2].map(() => copyContract(ports, template, user, { id, kind: 'contract', people: [{ name: 'X', email: 'x@example.test' }] })))
+    const made = (await signing().full(id))!
+    expect(made.recipients.map((r) => r.email)).toEqual(['grace@example.test'])
+    expect(made.documents).toHaveLength(1)
+    expect(await filesOf(id)).toEqual([made.documents[0]!.sourceKey])
+    expect((await signing().bookingSend(booked))!.status).toBe('sent')
+  })
+})
+
+describe('leaving', () => {
+  it('a copy has its own files and people', async () => {
+    const full = await make({ people: [{ name: 'A', email: 'a@example.test' }] })
+    const user = (await createD1Repositories(db, { consistency: 'bookmark' }).users.byId(HOST))!
+    const copy = (await signing().full(await copyContract(ports, full, user, { kind: 'template' })))!
+    expect(copy.recipients[0]!.id).not.toBe(full.recipients[0]!.id)
+    await post(`/dashboard/contracts/${full.contract.id}/delete`, {})
+    expect(await signing().full(full.contract.id)).toBeNull()
+    expect(await storage.get(full.documents[0]!.sourceKey)).toBeNull()
+    expect(await storage.get(copy.documents[0]!.sourceKey)).not.toBeNull()
+  })
+  it('closing the account cancels what is open and leaves no rows', async () => {
+    const full = await make({ people: [{ name: 'A', email: 'a@example.test' }] })
+    await send(full.contract.id)
+    await drain()
+    const repos = createD1Repositories(db, { consistency: 'bookmark' })
+    const files = await closeAccountContracts(ports, (await repos.users.byId(HOST))!)
+    expect(files).toContain(full.documents[0]!.sourceKey)
+    expect((await drain()).map((m) => m.to)).toContain('a@example.test')
+    await db.prepare("DELETE FROM bookings WHERE host_user_id = ?").bind(HOST).run()
+    expect(await repos.account.deleteUser(HOST, now())).toBe('deleted')
+    for (const t of ['sign_envelopes', 'sign_documents', 'sign_recipients', 'sign_uploads', 'sign_events', 'sign_rules', 'sign_booking_sends', 'sign_settings']) {
+      expect((await db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).first<{ n: number }>())!.n, t).toBe(0)
+    }
+  })
+})

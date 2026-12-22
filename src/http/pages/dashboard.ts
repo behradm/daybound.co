@@ -25,6 +25,7 @@
  * two silently diverge.
  */
 
+import { bookingContractSection, eventContractRow, type BookingContractData, type EventContractData } from './signing.js'
 import { isManagingRole } from '../../core/domain/teams.js'
 import type { CompanyLogo,
   ApiKey,
@@ -79,7 +80,7 @@ import { insightsSection, type InsightsSectionData } from './insights.js'
 /** Form field carrying the double-submit token. Routes read the same name. */
 export const CSRF_FIELD = 'csrf'
 
-export type NavKey = 'events' | 'polls' | 'availability' | 'teams' | 'connections' | 'keys' | 'settings' | 'admin'
+export type NavKey = 'events' | 'polls' | 'contracts' | 'availability' | 'teams' | 'connections' | 'keys' | 'settings' | 'admin'
 
 type NavLink = { key: NavKey; href: string; label: string }
 
@@ -88,6 +89,7 @@ const NAV: ReadonlyArray<NavLink> = [
   { key: 'events', href: '/dashboard', label: 'Overview' },
   { key: 'availability', href: '/dashboard/availability', label: 'Availability' },
   { key: 'polls', href: '/dashboard/polls', label: 'Polls' },
+  { key: 'contracts', href: '/dashboard/contracts', label: 'Contracts' },
 ]
 
 /** Under the profile menu, each with its icon: the account and how it is wired up. */
@@ -845,6 +847,8 @@ function locationLabel(et: EventType): string {
 export interface EventTypeFormData extends DashboardChrome {
   /** Absent for a create. On a failed create the route passes the draft back. */
   eventType?: EventType
+  /** The contract its guests get, for an event type that exists. */
+  contract?: EventContractData
   /**
    * Teams the host belongs to — the owner choices beside "Me (personal)".
    * When empty the owner/scheduling selects are not rendered at all, and the
@@ -1166,6 +1170,7 @@ export function eventTypeForm(d: EventTypeFormData): string {
     </aside>
   </form>
   ${editing ? `<div class="ev-management">
+    ${d.contract ? eventContractRow(d.contract, action, d.csrf) : ''}
     <details class="ev-row"${openOnError('logo')}>
       <summary>${appIcon('brush', 20)}<span>Event logo<small>Customise this event&rsquo;s booking page</small></span>${appIcon('next', 17)}</summary>
       ${logoPanel({ csrf: d.csrf, action: action + '/logo', key: et!.logoKey ?? null, shape: et!.logoShape ?? null, name: et!.title, errorKey: 'logo', errors, hint: 'Save other changes before updating your logo. Square works best.' })}
@@ -3582,6 +3587,8 @@ export interface BookingParticipant {
 }
 
 export interface HostBookingPageData extends DashboardChrome {
+  /** Contracts for this meeting: planned, stopped or out. */
+  contract?: BookingContractData
   booking: Booking
   /** Null when the event type has since been deleted; the booking still stands. */
   eventType: EventType | null
@@ -3727,6 +3734,8 @@ ${d.error ? `<p class="pu-err" role="alert">${escapeHtml(d.error)}</p>` : ''}
   </section>
 
   ${participantsSection(d, path)}
+
+  ${d.contract ? bookingContractSection(d.contract, path, d.csrf) : ''}
 
   ${actionsSection(d, path, confirmed, past)}
 </div>` +

@@ -1,0 +1,514 @@
+/**
+ * Contract pages: the signer's, the public check, and the host's three (list,
+ * editor, contract). The PDF itself is drawn in the browser by pdf.js
+ * (assets/daybound/contract-pdf.js), from the exact bytes that get sealed.
+ */
+
+import { appIcon } from './dashboard-icons.js'
+import type { DashboardChrome } from './dashboard.js'
+import { csrfField, dashboardShell as frame } from './dashboard.js'
+import { avatarHtml, errorPage, escapeHtml, shellFoot, shellHead } from './booking.js'
+import type { Team, User } from '../../core/domain/types.js'
+import { formatInZone } from '../../core/time/zone.js'
+import {
+  DELETE_AFTER_CHOICES, FIELD_KINDS, MAX_DOCUMENTS, MAX_FIELDS, MAX_RECIPIENTS, UPLOAD_KEEP_CHOICES, acts, consentText, currentTurn, deleteAfterText, maxChars,
+  type Contract, type ContractDocument, type ContractEvent, type ContractRule, type ContractStatus, type DeletionRule, type FullContract, type Recipient, type SignerUpload,
+} from '../../core/domain/signing.js'
+
+/** Data for a page's script. `<` escaped, so no text can close the tag. */
+const island = (id: string, value: unknown) => `<script type="application/json" id="${id}">${JSON.stringify(value).replace(/</g, '\\u003c')}</script>`
+const CSS = '<link rel="stylesheet" href="/daybound/contracts.css">'
+const when = (t: number, tz: string) => formatInZone(t, tz, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+const bytesText = (n: number) => (n < 1_000_000 ? `${Math.max(1, Math.round(n / 1000))} KB` : `${(n / 1_000_000).toFixed(1)} MB`)
+const pageCount = (d: ContractDocument) => `${d.pages.length} ${d.pages.length === 1 ? 'page' : 'pages'}`
+
+// ---------------------------------------------------------------------------
+// Signer
+// ---------------------------------------------------------------------------
+
+export interface SignPageData {
+  brandName: string
+  full: FullContract
+  me: Recipient
+  sender: User
+  token: string
+  uploads: SignerUpload[]
+  /** When a finished contract deletes itself. */
+  deletesAt?: number | null
+  notice?: string
+  error?: string
+}
+
+const guestHead = (title: string, brandName: string) => shellHead({ title, brandName }) + CSS
+
+export function signMessagePage(d: { brandName: string; title: string; text: string }): string {
+  return guestHead(d.title, d.brandName) + errorPage(d.title, d.text) + shellFoot()
+}
+
+const from = (d: SignPageData) => {
+  const name = d.sender.name.trim() || d.sender.email
+  return `<div class="sg-from">${avatarHtml({ key: d.sender.avatarKey, name, size: 40, alt: '' })}<p><strong>${escapeHtml(name)}</strong><span>${escapeHtml(d.sender.company || d.sender.email)}</span></p></div>`
+}
+
+export function signCodePage(d: SignPageData & { sent: boolean }): string {
+  const path = `/s/${d.token}/code`
+  const byEmail = d.me.auth === 'email'
+  const input = byEmail
+    ? '<input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required autofocus>'
+    : '<input id="code" name="code" type="password" autocomplete="off" maxlength="40" required autofocus>'
+  const error = d.error ? `<p class="pu-err" role="alert">${escapeHtml(d.error)}</p>` : ''
+  return (
+    guestHead(d.full.contract.title, d.brandName) +
+    `<section class="pu-card sg-small">${from(d)}
+  <h1>${escapeHtml(d.full.contract.title)}</h1>
+  ${byEmail && !d.sent
+    ? `<p>To open this, get a one-time code at the address the email was sent to.</p>${error}
+  <form method="post" action="${path}"><input type="hidden" name="send" value="1"><button class="pu-btn" type="submit">Email me a code</button></form>`
+    : `<form method="post" action="${path}">
+    <label for="code">${byEmail ? 'Code from the email' : 'Access code'}</label>
+    ${input}
+    ${byEmail ? '' : '<p class="pu-help">The sender gave you this code, by phone or message.</p>'}
+    ${error}
+    <button class="pu-btn" type="submit">Open</button>
+  </form>${byEmail ? `<form method="post" action="${path}"><input type="hidden" name="send" value="1"><button class="sg-link" type="submit">Send a new code</button></form>` : ''}`}
+</section>` +
+    shellFoot()
+  )
+}
+
+export function signPage(d: SignPageData): string {
+  const { contract, documents } = d.full
+  const approver = d.me.role === 'approver'
+  const pages = new Map(documents.map((x) => [x.id, x.pages]))
+  const mine = contract.fields
+    .filter((f) => f.recipientId === d.me.id)
+    .map((f) => ({ ...f, ...(f.kind === 'text' || f.kind === 'number' ? { max: maxChars(f, pages.get(f.documentId)![f.page]!) } : {}) }))
+  // Everything else that ends up in the sealed copy: filled in already, or marked with who will do it.
+  const others = contract.fields.filter((f) => f.recipientId !== d.me.id).map((f) => {
+    const who = d.full.recipients.find((r) => r.id === f.recipientId)!
+    const mark = f.kind === 'signature' || f.kind === 'initials'
+    return {
+      documentId: f.documentId, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, kind: f.kind, label: f.label, who: who.name,
+      ...(who.status !== 'done' ? {} : mark ? { image: `/s/${d.token}/mark/${who.id}/${f.kind}` } : { value: who.values[f.id] ?? '' }),
+    }
+  })
+  const files = contract.uploads.filter((u) => u.recipientId === d.me.id).map((u) => u.label)
+  return (
+    guestHead(contract.title, d.brandName) +
+    `<div class="sg" data-sign>
+<header class="sg-bar">${from(d)}
+  <p class="sg-progress" role="status" data-progress></p>
+  <button class="pu-btn" type="button" data-next>${mine.length ? 'Start' : 'Go to the end'}</button>
+</header>
+<div class="sg-intro">
+  <h1>${escapeHtml(contract.title)}</h1>
+  ${contract.message ? `<p class="sg-message">${escapeHtml(contract.message)}</p>` : ''}
+  ${contract.expiresAt ? `<p class="pu-muted">${approver ? 'Approve' : 'Sign'} by ${escapeHtml(formatInZone(contract.expiresAt, d.sender.tz, { day: 'numeric', month: 'long', year: 'numeric' }))}</p>` : ''}
+</div>
+<div class="sg-docs" data-docs></div>
+<noscript><p class="pu-err">Turn on JavaScript to read and sign this document.</p></noscript>
+<section class="pu-card sg-end" data-end>
+  <h2>${approver ? 'Approve' : 'Finish'}</h2>
+  ${files.length ? `<p>Next, you will be asked for: ${escapeHtml(files.join(', '))}.</p>` : ''}
+  <label class="pu-check"><input type="checkbox" data-consent> ${escapeHtml(consentText(d.full, d.me))}</label>
+  <p class="pu-err" role="alert" data-error hidden></p>
+  <button class="pu-btn" type="button" data-finish>${approver ? 'Approve' : 'Sign'}</button>
+  <details class="sg-decline"><summary>I do not want to ${approver ? 'approve' : 'sign'}</summary>
+    <form method="post" action="/s/${d.token}/decline">
+      <label for="reason">Reason (optional). ${escapeHtml(d.sender.name.trim() || 'The sender')} will see it.</label>
+      <textarea id="reason" name="reason" rows="3" maxlength="500"></textarea>
+      <button class="pu-btn pu-btn-danger" type="submit">Decline</button>
+    </form>
+  </details>
+</section>
+<dialog class="sg-pad" data-pad aria-labelledby="sg-pad-title">
+  <form method="dialog">
+    <h2 id="sg-pad-title">Your signature</h2>
+    <div class="sg-tabs" role="group" aria-label="How to sign">
+      <button type="button" data-mode="typed" aria-pressed="true">Type</button>
+      <button type="button" data-mode="drawn" aria-pressed="false">Draw</button>
+      <button type="button" data-mode="uploaded" aria-pressed="false">Upload</button>
+    </div>
+    <div data-panel="typed"><label for="sg-typed" data-typed-label>Your name</label><input id="sg-typed" maxlength="60" autocomplete="off"></div>
+    <div data-panel="uploaded" hidden><label for="sg-image">A photo or scan of your signature</label><input id="sg-image" type="file" accept="image/png,image/jpeg,image/webp"></div>
+    <canvas width="900" height="300" data-canvas aria-label="Preview"></canvas>
+    <p class="pu-help" data-pad-help></p>
+    <label class="pu-check"><input type="checkbox" data-remember> Remember on this device</label>
+    <div class="sg-actions"><button class="pu-btn pu-btn-ghost" type="button" data-clear>Clear</button><button class="pu-btn pu-btn-ghost" value="cancel">Cancel</button><button class="pu-btn" type="button" data-use>Use</button></div>
+  </form>
+</dialog>
+${island('sg-data', {
+  token: d.token, name: d.me.name, email: d.me.email, approver, fields: mine, others,
+  documents: documents.map((x) => ({ id: x.id, name: x.name, pages: x.pages, url: `/s/${d.token}/file/${x.id}` })),
+})}
+<script type="module" src="/daybound/contract-sign.js"></script>
+</div>` +
+    shellFoot()
+  )
+}
+
+export function signDonePage(d: SignPageData): string {
+  const { contract, documents, recipients } = d.full
+  const complete = contract.status === 'completed'
+  const asked = contract.uploads.filter((u) => u.recipientId === d.me.id)
+  const sender = d.sender.name.trim() || 'The sender'
+  const left = recipients.filter((r) => acts(r) && r.status !== 'done')
+  const heading = complete ? 'Signed by everyone' : d.me.role === 'approver' ? 'Approved, thank you' : 'Signed, thank you'
+  const status = complete
+    ? `Download your copy and keep it.${d.deletesAt ? ` It is deleted here on ${formatInZone(d.deletesAt, d.sender.tz, { day: 'numeric', month: 'long', year: 'numeric' })}.` : ''}`
+    : left.length
+      ? `You will get the finished copy by email when ${left.length === 1 ? '1 more person has' : `${left.length} more people have`} acted.`
+      : 'The finished copy is being made. You will get it by email in a few minutes.'
+  return (
+    guestHead(contract.title, d.brandName) +
+    `<div class="sg-done">
+<section class="pu-card">${from(d)}
+  <h1>${heading}</h1>
+  <p>${escapeHtml(contract.title)}. ${status}</p>
+  ${complete
+    ? `<ul class="sg-files">${documents.map((x) => `<li><a href="/s/${d.token}/file/${x.id}">${appIcon('contracts', 20)}<span>${escapeHtml(x.name)}</span><small>PDF</small></a></li>`).join('')}
+    <li><a href="/s/${d.token}/certificate">${appIcon('admin', 20)}<span>Signing certificate</span><small>PDF</small></a></li></ul>`
+    : ''}
+</section>
+${asked.length
+  ? `<section class="pu-card"><h2>${sender === 'The sender' ? 'The sender' : escapeHtml(sender)} also needs</h2>
+  ${d.notice ? `<p class="pu-notice" role="status">${escapeHtml(d.notice)}</p>` : ''}${d.error ? `<p class="pu-err" role="alert">${escapeHtml(d.error)}</p>` : ''}
+  ${asked.map((u) => {
+    const got = d.uploads.find((s) => s.requestId === u.id && s.recipientId === d.me.id)
+    const gone = got?.deletedAt != null
+    return `<form class="sg-ask" method="post" enctype="multipart/form-data" action="/s/${d.token}/upload">
+    <input type="hidden" name="request" value="${escapeHtml(u.id)}">
+    <label for="f-${escapeHtml(u.id)}">${got ? appIcon('tick', 18) : ''}${escapeHtml(u.label)}${u.required ? '' : ' (optional)'}</label>
+    ${got ? `<p class="pu-help">${gone ? 'Received, and deleted since as planned.' : 'Received. Choose another file to replace it.'}</p>` : ''}
+    <input id="f-${escapeHtml(u.id)}" type="file" name="file" accept="application/pdf,image/jpeg,image/png" required>
+    <button class="pu-btn${got ? ' pu-btn-ghost' : ''}" type="submit">${got ? 'Replace' : 'Upload'}</button>
+  </form>`
+  }).join('')}
+  <p class="pu-help">PDF, JPG or PNG, up to 10 MB. Only ${escapeHtml(sender)} can open it. It is deleted automatically after ${contract.uploadKeepDays} days.</p></section>`
+  : ''}
+${contract.paymentUrl && d.me.role === 'signer'
+  ? `<section class="pu-card"><h2>Payment</h2><p>${escapeHtml(sender)} asks you to pay through ${/paypal/i.test(new URL(contract.paymentUrl).hostname) ? 'PayPal' : 'Stripe'}.</p>
+  <a class="pu-btn" href="${escapeHtml(contract.paymentUrl)}" target="_blank" rel="noopener noreferrer">Pay now</a></section>`
+  : ''}
+</div>` +
+    shellFoot()
+  )
+}
+
+export function checkPage(d: { brandName: string }): string {
+  return (
+    guestHead('Check a signed PDF', d.brandName) +
+    `<section class="pu-card sg-small" data-check>
+  <h1>Check a signed PDF</h1>
+  <p>Choose a PDF signed with ${escapeHtml(d.brandName)} to see if it is the original, unchanged copy. The file stays on your device.</p>
+  <label for="check">Signed PDF or certificate</label>
+  <input id="check" type="file" accept="application/pdf">
+  <div role="status" data-result></div>
+  <noscript><p class="pu-err">Turn on JavaScript to check a file.</p></noscript>
+</section>
+<script type="module" src="/daybound/contract-check.js"></script>` +
+    shellFoot()
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Host
+// ---------------------------------------------------------------------------
+
+const dashboardShell = (d: DashboardChrome, title: string, body: string, layout: { overview?: boolean; detail?: boolean } = {}) =>
+  frame.top(d, title, 'contracts', layout) + body + frame.bottom(d.brandName)
+
+const STATUS_WORDS: Record<ContractStatus, string> = {
+  draft: 'Draft', scheduled: 'Scheduled', sent: 'Waiting', sealing: 'Finishing', completed: 'Signed', declined: 'Declined', voided: 'Cancelled', expired: 'Deadline passed',
+}
+export const contractStatus = (c: Pick<Contract, 'status'>) => `<span class="ct-state" data-state="${c.status}">${STATUS_WORDS[c.status]}</span>`
+
+export interface ContractListData extends DashboardChrome {
+  tab: 'contract' | 'template'
+  items: Array<{ contract: Contract; people: Array<Pick<Recipient, 'name' | 'email' | 'role' | 'status'>> }>
+  ready: boolean
+  /** Templates of teammates, and this user's teams. Only on the templates tab. */
+  shared?: Array<ContractListData['items'][number] & { owner: string; team: string }>
+  teams?: Array<Pick<Team, 'id' | 'name'>>
+  rule?: DeletionRule | null
+  /** Contracts the rule deletes on the first day it works. */
+  soon?: { at: number; count: number } | null
+  error?: string
+  notice?: string
+}
+
+export function contractsPage(d: ContractListData): string {
+  const template = d.tab === 'template'
+  const upload = (primary: boolean) => `<form class="ct-upload" method="post" enctype="multipart/form-data" action="/dashboard/contracts">
+  ${csrfField(d.csrf)}<input type="hidden" name="kind" value="${d.tab}">
+  <label class="pu-btn${primary ? '' : ' pu-btn-ghost'}">${appIcon('plus', 18)}${template ? 'New template' : 'New contract'}<input class="pu-sr" type="file" name="file" accept="application/pdf" required data-submit></label>
+  <noscript><button class="pu-btn" type="submit">Upload</button></noscript>
+</form>`
+  const row = ({ contract: c, people }: ContractListData['items'][number], shared = d.teams?.find((t) => t.id === c.teamId)?.name ?? '') => {
+    const acting = people.filter((p) => p.role !== 'copy')
+    const done = acting.filter((p) => p.status === 'done').length
+    const names = people.map((p) => p.name || p.email).filter(Boolean)
+    const sub = [shared && (d.items.some((i) => i.contract.id === c.id) ? `Shared with ${shared}` : shared), names.length ? names.join(', ') : 'Nobody added yet', !template && c.status === 'sent' ? `${done} of ${acting.length} done` : '', c.status === 'scheduled' && c.sendAt ? `goes out ${when(c.sendAt, d.user.tz)}` : ''].filter(Boolean)
+    return `<li><a href="/dashboard/contracts/${c.id}"><span class="ct-row-icon">${appIcon('contracts', 20)}</span><span><strong>${escapeHtml(c.title)}</strong><small>${escapeHtml(sub.join(' · '))}</small></span>${template ? '' : contractStatus(c)}</a></li>`
+  }
+  const shared = d.shared ?? []
+  const any = d.items.length + shared.length > 0
+  return dashboardShell(
+    d, template ? 'Contract templates' : 'Contracts',
+    `${CSS}<section class="ct-home">
+<header><h1>Contracts</h1>${any ? upload(true) : ''}</header>
+<nav class="ct-tabs" aria-label="Contracts"><a href="/dashboard/contracts"${template ? '' : ' aria-current="page"'}>Contracts</a><a href="/dashboard/contracts?tab=templates"${template ? ' aria-current="page"' : ''}>Templates</a></nav>
+${d.ready ? '' : '<p class="pu-callout">Signing is not set up on this server yet: the seal certificate is missing. You can prepare contracts, but not send them.</p>'}
+${d.error ? `<p class="pu-err" role="alert">${escapeHtml(d.error)}</p>` : ''}${d.notice ? `<p class="pu-notice" role="status">${escapeHtml(d.notice)}</p>` : ''}
+${any
+  ? `<ul class="ct-list">${d.items.map((i) => row(i)).join('')}${shared.map((i) => row(i, `From ${i.owner}, ${i.team}`)).join('')}</ul>`
+  : `<div class="ct-empty"><span class="ct-row-icon">${appIcon('contracts', 26)}</span><h2>${template ? 'Reuse the same contract' : 'Get a contract signed'}</h2>
+  <p>${template ? 'Set up an NDA or agreement once. Send it again in a minute, or let a meeting type send it for you.' : 'Upload a PDF, place the fields and send it. Everyone gets a sealed copy.'}</p>${upload(true)}<p class="pu-help">PDF, up to 10 MB</p></div>`}
+${!template && (d.items.length || d.rule?.days) ? deletionForm(d) : ''}
+</section><script type="module" src="/daybound/contracts.js"></script>`,
+    { overview: true },
+  )
+}
+
+function deletionForm(d: ContractListData): string {
+  const rule = d.rule ?? null
+  const count = d.soon?.count ?? 0
+  return `<details class="ct-rule" id="deletion"${d.notice === 'Saved.' ? ' open' : ''}><summary>${appIcon('trash', 18)}<span>Delete finished contracts<small>${rule?.days ? `After ${deleteAfterText(rule.days)}` : 'Never'}</small></span></summary>
+  <form method="post" action="/dashboard/contracts/deletion">${csrfField(d.csrf)}
+  <label for="ct-days">Delete them after</label>
+  <select id="ct-days" name="days"><option value="never">Never</option>${DELETE_AFTER_CHOICES.map((n) => `<option value="${n}"${rule?.days === n ? ' selected' : ''}>${deleteAfterText(n)}</option>`).join('')}</select>
+  <p class="pu-help">Counted from the day a contract was signed by everyone, declined, cancelled or ran out. The signed PDFs go too, for you and the signers, cannot be brought back, and are no longer recognised by the check page. After a change nothing is deleted for 7 days.</p>
+  ${count ? `<p class="ct-note">${count === 1 ? '1 contract' : `${count} contracts`} will be deleted on ${escapeHtml(formatInZone(d.soon!.at, d.user.tz, { day: 'numeric', month: 'long', year: 'numeric' }))}.</p>` : ''}
+  <button class="pu-btn" type="submit">Save</button></form></details>`
+}
+
+export interface ContractEditorData extends DashboardChrome {
+  full: FullContract
+  ready: boolean
+  usedBy: number
+  /** The teams a template can be shared with. */
+  teams: Array<Pick<Team, 'id' | 'name'>>
+}
+
+export function contractEditorPage(d: ContractEditorData): string {
+  const { contract: c, documents, recipients } = d.full
+  const template = c.kind === 'template'
+  const path = `/dashboard/contracts/${c.id}`
+  const choice = (value: string | number, label: string, on: boolean) => `<option value="${value}"${on ? ' selected' : ''}>${label}</option>`
+  return dashboardShell(
+    d, c.title,
+    `${CSS}<div class="ce" data-editor>
+<header class="ce-bar">
+  <a class="ce-back" href="/dashboard/contracts${template ? '?tab=templates' : ''}" aria-label="Back to contracts">${appIcon('back', 20)}</a>
+  <input class="ce-title" aria-label="Title" maxlength="150" value="${escapeHtml(c.title)}" data-k="title">
+  <span class="ce-saved" role="status" data-saved>Saved</span>
+  ${template
+    ? `<form method="post" action="${path}/copy">${csrfField(d.csrf)}<input type="hidden" name="kind" value="contract"><button class="pu-btn" data-flush>Use template</button></form>`
+    : `<button class="pu-btn pu-btn-ghost" type="button" data-later>Send later</button><button class="pu-btn" type="button" data-send>Send</button>`}
+</header>
+${c.reason ? `<p class="ct-note">${escapeHtml(c.reason)}</p>` : ''}
+${d.ready ? '' : '<p class="pu-callout">Signing is not set up on this server yet: the seal certificate is missing. You can prepare contracts, but not send them.</p>'}
+<div class="pu-callout" role="alert" data-problems hidden></div>
+<div class="ce-grid">
+  <aside class="ce-side" aria-label="Contract settings">
+    <section><h2>People</h2>
+      <div data-people></div>
+      <button class="ct-add" type="button" data-add-person>${appIcon('plus', 16)}Add a person</button>
+      ${template ? '<p class="pu-help">Leave name and email empty for whoever changes each time, like the client. A booking fills them in.</p>' : ''}
+      <label class="pu-check"><input type="checkbox" data-k="ordered"${c.ordered ? ' checked' : ''}> One after the other, in this order</label>
+    </section>
+    ${template && d.teams.length
+      ? `<section><h2>Who can use it</h2>
+      <select aria-label="Who can use this template" data-share>${choice('', 'Only me', !d.teams.some((t) => t.id === c.teamId))}${d.teams.map((t) => choice(escapeHtml(t.id), `Everyone in ${escapeHtml(t.name)}`, t.id === c.teamId)).join('')}</select>
+      <p class="pu-help">Teammates can open it, send it and let their meeting types send it. Only you can change it.</p>
+    </section>`
+      : ''}
+    <section><h2>Fields</h2>
+      <label for="ce-for">For</label><select id="ce-for" data-for></select>
+      <div class="ce-kinds" data-kinds></div>
+      <p class="pu-help">Drag a field onto the page, or press it and then click the page.</p>
+      <div data-field hidden></div>
+    </section>
+    <section><h2>Files</h2>
+      <ul class="ce-docs" data-doc-list></ul>
+      <label class="ct-add" data-add-doc>${appIcon('plus', 16)}Add a PDF<input class="pu-sr" type="file" accept="application/pdf"></label>
+    </section>
+    <details class="ce-more"><summary>Ask for files after signing${appIcon('next', 16)}</summary>
+      <div data-uploads></div>
+      <button class="ct-add" type="button" data-add-upload>${appIcon('plus', 16)}Ask for a file</button>
+      <label for="ce-keep">Delete uploaded files after</label>
+      <select id="ce-keep" data-k="uploadKeepDays">${UPLOAD_KEEP_CHOICES.map((n) => choice(n, `${n} days`, c.uploadKeepDays === n)).join('')}</select>
+    </details>
+    <details class="ce-more"><summary>Message, deadline, payment${appIcon('next', 16)}</summary>
+      <label for="ce-message">Message in the email</label><textarea id="ce-message" rows="4" maxlength="1000" data-k="message">${escapeHtml(c.message)}</textarea>
+      <label for="ce-deadline">Deadline</label>
+      <select id="ce-deadline" data-k="deadlineDays">${choice('', 'None', !c.deadlineDays)}${[3, 7, 14, 30, 60, 90].map((n) => choice(n, `${n} days after sending`, c.deadlineDays === n)).join('')}</select>
+      <label for="ce-remind">Remind</label>
+      <select id="ce-remind" data-k="remindDays">${choice('', 'Never', !c.remindDays)}${[1, 2, 3, 5, 7].map((n) => choice(n, n === 1 ? 'Every day' : `Every ${n} days`, c.remindDays === n)).join('')}</select>
+      <label for="ce-pay">Payment link</label><input id="ce-pay" type="url" maxlength="1000" placeholder="https://buy.stripe.com/…" value="${escapeHtml(c.paymentUrl)}" data-k="paymentUrl">
+      <p class="pu-help">Paste a Stripe or PayPal link. Signers get a Pay now button after signing. Daybound cannot see if they paid.</p>
+    </details>
+    <details class="ce-more"><summary>Delete this ${template ? 'template' : 'draft'}${appIcon('next', 16)}</summary>
+      <form method="post" action="${path}/delete">${csrfField(d.csrf)}${d.usedBy ? `<p class="pu-help">${d.usedBy === 1 ? 'A meeting type sends' : `${d.usedBy} meeting types send`} this template. Turn that off first.</p>` : ''}<button class="pu-btn pu-btn-danger" type="submit">Delete</button></form>
+    </details>
+    <p class="pu-help">People sign with a simple electronic signature. Some contracts need a stronger one or paper, such as a fixed-term employment contract in Germany.</p>
+  </aside>
+  <div class="ce-pages" data-docs></div>
+</div>
+<dialog class="ce-dialog" data-later-dialog><form method="dialog"><h2>Send later</h2><label for="ce-at">Date and time</label><input id="ce-at" type="datetime-local" required>
+  <div class="sg-actions"><button class="pu-btn pu-btn-ghost" value="cancel" formnovalidate>Cancel</button><button class="pu-btn" type="button" data-later-ok>Schedule</button></div></form></dialog>
+${island('ce-data', {
+  path, csrf: d.csrf, template, revision: c.revision, kinds: FIELD_KINDS, limits: { people: MAX_RECIPIENTS, fields: MAX_FIELDS, documents: MAX_DOCUMENTS },
+  me: { name: d.user.name.trim(), email: d.user.email },
+  recipients: recipients.map((r) => ({ id: r.id, role: r.role, name: r.name, email: r.email, auth: r.auth, hasCode: r.accessHash !== null })),
+  fields: c.fields, uploads: c.uploads,
+  documents: documents.map((x) => ({ id: x.id, name: x.name, pages: x.pages, url: `${path}/file/${x.id}` })),
+})}
+<script type="module" src="/daybound/contract-editor.js"></script>
+</div>`,
+    { detail: true },
+  )
+}
+
+export interface ContractPageData extends DashboardChrome {
+  full: FullContract
+  events: ContractEvent[]
+  uploads: SignerUpload[]
+  deletesAt: number | null
+  notice?: string
+  error?: string
+}
+
+const DID: Record<ContractEvent['kind'], string> = {
+  created: 'Created', scheduled: 'Scheduled for', sent: 'Sent', notified: 'Link emailed to', viewed: 'Opened by', code_sent: 'Code emailed to', code_ok: 'Code entered by', signed: 'Signed by',
+  approved: 'Approved by', declined: 'Declined by', corrected: 'Details corrected', reminded: 'Reminder emailed', uploaded: 'File uploaded by', upload_opened: 'Uploaded file opened by',
+  upload_deleted: 'Uploaded file deleted', completed: 'Completed', voided: 'Cancelled by', expired: 'Deadline passed',
+}
+
+export function contractPage(d: ContractPageData): string {
+  const { contract: c, documents, recipients } = d.full
+  const path = `/dashboard/contracts/${c.id}`
+  const tz = d.user.tz
+  const turn = new Set(currentTurn(c, recipients).map((r) => r.id))
+  const post = (action: string, body: string) => `<form method="post" action="${path}/${action}">${csrfField(d.csrf)}${body}</form>`
+  const state = (r: Recipient) =>
+    r.role === 'copy' ? 'Gets a copy' : r.status === 'done' ? `${r.role === 'approver' ? 'Approved' : 'Signed'} ${when(r.doneAt!, tz)}` : r.status === 'declined' ? 'Declined'
+      : c.status !== 'sent' ? 'Did not act' : !turn.has(r.id) ? 'Waits for the others' : r.viewedAt ? `Opened ${when(r.viewedAt, tz)}` : r.notifiedAt ? `Emailed ${when(r.notifiedAt, tz)}` : 'Email on its way'
+  const asked = c.uploads.map((u) => ({ u, who: recipients.find((r) => r.id === u.recipientId), got: d.uploads.find((s) => s.requestId === u.id && s.recipientId === u.recipientId) }))
+  const mine = [...turn].map((id) => recipients.find((r) => r.id === id)!).find((r) => r.email === d.user.email.toLowerCase())
+  const waiting = c.status === 'sent' || (c.status === 'completed' && asked.some((a) => a.u.required && !a.got))
+  return dashboardShell(
+    d, c.title,
+    `${CSS}<section class="ct-one">
+<p class="pu-muted"><a href="/dashboard/contracts">&larr; Contracts</a></p>
+<header><h1>${escapeHtml(c.title)}</h1>${contractStatus(c)}</header>
+${d.notice ? `<p class="pu-notice" role="status">${escapeHtml(d.notice)}</p>` : ''}${d.error ? `<p class="pu-err" role="alert">${escapeHtml(d.error)}</p>` : ''}
+${c.reason ? `<p class="ct-note">${escapeHtml(c.reason)}</p>` : ''}
+${c.status === 'scheduled' ? `<div class="ct-note ct-line"><span>Goes out ${escapeHtml(when(c.sendAt!, tz))}</span>${post('unschedule', '<button class="pu-btn pu-btn-ghost">Back to draft</button>')}</div>` : ''}
+${mine ? `<div class="ct-note ct-line"><span>It is your turn to ${mine.role === 'approver' ? 'approve' : 'sign'}.</span><a class="pu-btn" href="${path}/mine">Open</a></div>` : ''}
+<div class="ct-cols"><div>
+  <section class="pu-card"><h2>People</h2><ul class="ct-people">${recipients.map((r) => `<li><div><strong>${escapeHtml(r.name)}</strong><small>${escapeHtml(r.email)}</small></div><span>${escapeHtml(state(r))}</span>
+    ${c.status === 'sent' && r.status !== 'done'
+      ? `<details><summary>Correct</summary>${post('correct', `<input type="hidden" name="person" value="${r.id}"><label>Name<input name="name" maxlength="100" required value="${escapeHtml(r.name)}"></label><label>Email<input name="email" type="email" maxlength="254" required value="${escapeHtml(r.email)}"></label><p class="pu-help">The old link stops working and a new one is emailed.</p><button class="pu-btn">Save and send again</button>`)}</details>`
+      : ''}</li>`).join('')}</ul>
+    ${waiting ? post('remind', '<button class="pu-btn pu-btn-ghost">Send a reminder now</button>') : ''}
+  </section>
+  ${asked.length
+    ? `<section class="pu-card"><h2>Files from signers</h2><ul class="sg-files">${asked.map(({ u, who, got }) => {
+        const label = `<span>${escapeHtml(u.label)}<small>${escapeHtml(who?.name ?? '')}</small></span>`
+        if (!got) return `<li><div>${appIcon('availability', 20)}${label}<small>Not yet</small></div></li>`
+        if (got.deletedAt) return `<li><div>${appIcon('trash', 20)}${label}<small>Deleted ${escapeHtml(when(got.deletedAt, tz))}</small></div></li>`
+        return `<li><a href="${path}/uploads/${got.id}">${appIcon('tick', 20)}${label}<small>${bytesText(got.size)}, deleted ${escapeHtml(when(got.deleteAt, tz))}</small></a></li>`
+      }).join('')}</ul></section>`
+    : ''}
+  <section class="pu-card"><h2>What happened</h2><ol class="ct-trail">${d.events.map((e) => `<li><time>${escapeHtml(when(e.at, tz))}</time><span>${DID[e.kind] ?? e.kind} ${escapeHtml(['created', 'sent', 'scheduled', 'completed', 'expired', 'upload_deleted'].includes(e.kind) ? '' : e.actor)}${e.detail ? `<small>${escapeHtml(e.detail)}</small>` : ''}</span></li>`).join('')}</ol></section>
+</div><div>
+  <section class="pu-card"><h2>Files</h2><ul class="sg-files">${documents.map((x) => `<li><a href="${path}/file/${x.id}?download=1">${appIcon('contracts', 20)}<span>${escapeHtml(x.name)}<small>${c.status === 'completed' ? 'Sealed copy' : c.status === 'sealing' ? 'The sealed copy is being made' : 'As sent, not signed yet'}, ${pageCount(x)}</small></span></a></li>`).join('')}
+    ${c.certificateKey ? `<li><a href="${path}/certificate">${appIcon('admin', 20)}<span>Signing certificate<small>Who signed, when and how</small></span></a></li>` : ''}</ul>
+    ${c.status === 'completed' ? '<p class="pu-help">Anyone can check a sealed file at <a href="/s/check">the check page</a>.</p>' : ''}
+  </section>
+  <section class="pu-card ct-actions"><h2>More</h2>
+    ${post('copy', '<input type="hidden" name="kind" value="contract"><button class="pu-btn pu-btn-ghost">Copy to a new draft</button>')}
+    ${post('copy', '<input type="hidden" name="kind" value="template"><button class="pu-btn pu-btn-ghost">Save as a template</button>')}
+    ${d.deletesAt ? `<p class="pu-help">Deletes itself on ${escapeHtml(formatInZone(d.deletesAt, tz, { day: 'numeric', month: 'long', year: 'numeric' }))}. <a href="/dashboard/contracts#deletion">Change</a></p>` : ''}
+    ${c.bookingId ? `<p><a href="/dashboard/bookings/${encodeURIComponent(c.bookingId)}">Open the meeting</a></p>` : ''}
+    ${c.status === 'sent' || c.status === 'scheduled' ? `<details><summary>Cancel this contract</summary>${post('void', '<label>Reason, for the people you sent it to<textarea name="reason" rows="2" maxlength="500"></textarea></label><button class="pu-btn pu-btn-danger">Cancel contract</button>')}</details>` : ''}
+    ${!['sent', 'sealing'].includes(c.status) ? `<details><summary>Delete</summary>${post('delete', `<p class="pu-help">This deletes the files too${c.status === 'completed' ? ', for everyone. Download the sealed copy and certificate first' : ''}. It cannot be undone.</p><button class="pu-btn pu-btn-danger">Delete</button>`)}</details>` : ''}
+  </section>
+</div></div></section>`,
+  )
+}
+
+/** A teammate's template: to look at and to use. */
+export function sharedTemplatePage(d: DashboardChrome & { full: FullContract; owner: string }): string {
+  const { contract: c, documents, recipients } = d.full
+  const path = `/dashboard/contracts/${c.id}`
+  const copy = (kind: string, label: string, quiet = '') => `<form method="post" action="${path}/copy">${csrfField(d.csrf)}<input type="hidden" name="kind" value="${kind}"><button class="pu-btn${quiet}">${label}</button></form>`
+  const role = { signer: 'Signs', approver: 'Approves', copy: 'Gets a copy' }
+  return dashboardShell(
+    d, c.title,
+    `${CSS}<section class="ct-one">
+<p class="pu-muted"><a href="/dashboard/contracts?tab=templates">&larr; Templates</a></p>
+<header><h1>${escapeHtml(c.title)}</h1></header>
+<p>${escapeHtml(d.owner)} shares this template with you.</p>
+<div class="ct-cols"><div>
+  <section class="pu-card"><h2>People</h2><ul class="ct-people">${recipients.map((r) => `<li><div><strong>${escapeHtml(r.name || 'Filled in when used')}</strong><small>${escapeHtml(r.email)}</small></div><span>${role[r.role]}</span></li>`).join('')}</ul></section>
+  <section class="pu-card"><h2>Files</h2><ul class="sg-files">${documents.map((x) => `<li><a href="${path}/file/${x.id}?download=1">${appIcon('contracts', 20)}<span>${escapeHtml(x.name)}<small>${pageCount(x)}</small></span></a></li>`).join('')}</ul></section>
+</div><div>
+  <section class="pu-card ct-actions"><h2>Use it</h2>${copy('contract', 'Use template')}${copy('template', 'Save my own copy', ' pu-btn-ghost')}<p class="pu-help">Your own copy stays yours, and you can change it.</p></section>
+</div></div></section>`,
+  )
+}
+
+// ---------------------------------------------------------------------------
+// In other pages: a meeting type's rule, a booking's contract
+// ---------------------------------------------------------------------------
+
+export interface EventContractData {
+  templates: Array<{ id: string; title: string }>
+  rule: ContractRule | null
+  /** The rule belongs to a teammate: shown, not theirs to see into. */
+  others: boolean
+  error?: string
+  saved?: boolean
+}
+
+export function eventContractRow(d: EventContractData, action: string, csrf: string): string {
+  const { rule } = d
+  const chosen = d.templates.find((t) => t.id === rule?.templateId)
+  const summary = rule ? `${d.others ? 'On, set up by a teammate' : `Sends ${escapeHtml(chosen?.title ?? 'a contract')} ${rule.timing === 'after' ? 'after the meeting' : 'right after booking'}`}` : 'Send a contract to whoever books'
+  return `<details class="ev-row"${d.error || d.saved ? ' open' : ''} id="contract">
+  <summary>${appIcon('contracts', 20)}<span>Contract<small>${summary}</small></span>${appIcon('next', 17)}</summary>
+  ${d.templates.length === 0 && !rule
+    ? '<p>First make a template under <a href="/dashboard/contracts?tab=templates">Contracts</a>, for example an NDA.</p>'
+    : `<form method="post" action="${action}/contract">${csrfField(csrf)}
+    <label for="ct-template">Contract</label>
+    <select id="ct-template" name="template"><option value="">None</option>${d.others ? '<option value="keep" selected>Your teammate&rsquo;s template</option>' : ''}${d.templates.map((t) => `<option value="${t.id}"${!d.others && t.id === rule?.templateId ? ' selected' : ''}>${escapeHtml(t.title)}</option>`).join('')}</select>
+    <label for="ct-timing" style="margin-top:14px">Send it</label>
+    <select id="ct-timing" name="timing"><option value="after"${rule?.timing !== 'booked' ? ' selected' : ''}>When the meeting ends</option><option value="booked"${rule?.timing === 'booked' ? ' selected' : ''}>Right after booking</option></select>
+    <p class="pu-help">The guest&rsquo;s name and email are filled in. You can stop it for one meeting on that meeting&rsquo;s page, for example after a no-show.</p>
+    ${d.error ? `<p class="pu-err" role="alert">${escapeHtml(d.error)}</p>` : ''}${d.saved ? '<p class="pu-notice" role="status">Saved.</p>' : ''}
+    <button class="pu-btn" type="submit" style="margin-top:14px">Save</button></form>`}
+</details>`
+}
+
+export interface BookingContractData {
+  /** What is planned for this meeting, when a rule covers it and nothing has happened yet. */
+  planned: { timing: 'booked' | 'after' } | null
+  send: { status: 'sending' | 'sent' | 'stopped' | 'failed'; reason: string } | null
+  contracts: Contract[]
+}
+
+export function bookingContractSection(d: BookingContractData, path: string, csrf: string): string {
+  if (!d.planned && !d.send && !d.contracts.length) return ''
+  const button = (what: string, label: string) => `<form method="post" action="${path}/contract">${csrfField(csrf)}<input type="hidden" name="do" value="${what}"><button class="pu-btn pu-btn-ghost" type="submit">${label}</button></form>`
+  const note =
+    d.send?.status === 'stopped' ? `<p>No contract goes out for this meeting. ${escapeHtml(d.send.reason)}</p>${button('resume', 'Send it after all')}`
+      : d.send?.status === 'failed' ? `<p class="pu-err">The contract was not sent. ${escapeHtml(d.send.reason)}</p>${button('resume', 'Try again')}`
+        : d.send?.status === 'sending' ? '<p>The contract is on its way.</p>'
+          : d.planned ? `<p>The contract goes out ${d.planned.timing === 'after' ? 'when the meeting ends' : 'in a few minutes'}.</p>${button('stop', 'Do not send it')}` : ''
+  return `<section class="pu-card" id="contract"><h2>Contract</h2>${CSS}
+  ${d.send?.status === 'sent' && !d.contracts.length ? '<p>A contract was sent for this meeting.</p>' : ''}${d.contracts.length ? `<ul class="sg-files">${d.contracts.map((c) => `<li><a href="/dashboard/contracts/${c.id}">${appIcon('contracts', 20)}<span>${escapeHtml(c.title)}</span>${contractStatus(c)}</a></li>`).join('')}</ul>` : ''}${note}
+</section>`
+}
+

@@ -9,6 +9,7 @@
  */
 
 import type { Poll, PollParticipant } from './polls.js'
+import type { ContractEvent, FullContract, SignerUpload } from './signing.js'
 import type { NotificationChannel } from './chat-notify.js'
 import { PROFILE_DEFAULTS } from './profile-card.js'
 import type {
@@ -45,6 +46,9 @@ export interface AccountExportInput {
   webhooks: Webhook[]
   channels: NotificationChannel[]
   polls: Array<{ poll: Poll; participants: PollParticipant[] }>
+  contracts: Array<FullContract & { uploads: SignerUpload[]; events: ContractEvent[] }>
+  /** Their rule for deleting finished contracts; null = never. */
+  contractsDeletedAfterDays: number | null
   /** Unexpired team invitations addressed to the user, and ones they sent. */
   invitations: { received: TeamInvite[]; sent: TeamInvite[] }
   /** Team names for the invitations' team ids. */
@@ -229,6 +233,34 @@ export function buildAccountExport(d: AccountExportInput): Record<string, unknow
         note: p.note,
         answeredAt: iso(p.answeredAt),
       })),
+    })),
+    finishedContractsDeletedAfterDays: d.contractsDeletedAfterDays,
+    // The PDFs themselves are downloaded from each contract's page.
+    contracts: d.contracts.map(({ contract: c, documents, recipients, uploads, events }) => ({
+      id: c.id,
+      kind: c.kind,
+      status: c.status,
+      title: c.title,
+      message: c.message,
+      paymentLink: c.paymentUrl,
+      bookingId: c.bookingId,
+      createdAt: iso(c.createdAt),
+      sentAt: iso(c.sentAt),
+      signBy: iso(c.expiresAt),
+      finishedAt: iso(c.finishedAt),
+      reason: c.reason,
+      documents: documents.map((x) => ({ name: x.name, pages: x.pages.length, sha256: x.sealedSha ?? x.sourceSha })),
+      people: recipients.map((r) => ({
+        name: r.name,
+        email: r.email,
+        role: r.role,
+        status: r.status,
+        openedAt: iso(r.viewedAt),
+        doneAt: iso(r.doneAt),
+        answers: c.fields.filter((f) => r.values[f.id]).map((f) => ({ field: f.label || f.kind, value: r.values[f.id] })),
+      })),
+      uploads: uploads.map((x) => ({ fileName: x.fileName, uploadedAt: iso(x.uploadedAt), deletedAt: iso(x.deletedAt), deleteAt: iso(x.deleteAt) })),
+      history: events.map((e) => ({ at: iso(e.at), what: e.kind, by: e.actor, detail: e.detail, ip: e.ip })),
     })),
   }
 }

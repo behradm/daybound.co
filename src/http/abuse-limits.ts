@@ -37,6 +37,8 @@ export const BOOKING_EVENT_TYPE_LIMIT: AbuseLimit = { limit: 30, windowSeconds: 
  * limit. A key's user can mint several keys; this counts them together.
  */
 export const API_BOOKING_USER_LIMIT: AbuseLimit = { limit: 60, windowSeconds: 3600 }
+/** Contracts made through the REST API, per user across all keys: each one copies its PDFs. */
+export const API_CONTRACT_USER_LIMIT: AbuseLimit = { limit: 120, windowSeconds: 3600 }
 
 /**
  * Failed API authentications per client network. Counted only on failure,
@@ -78,6 +80,9 @@ export const MAX_UPLOAD_REQUEST_BYTES = 6 * 1024 * 1024
  * is read through a counter that stops here.
  */
 export const MAX_VIDEO_REQUEST_BYTES = 21 * 1024 * 1024
+
+/** A contract's PDF: the 10 MB file plus the form around it. */
+export const MAX_CONTRACT_REQUEST_BYTES = 10 * 1024 * 1024 + 100_000
 
 /** The operator's override for `scope`, else the default. */
 export function limitFor(config: Pick<EngineConfig, 'rateLimits'>, scope: string, fallback: AbuseLimit): AbuseLimit {

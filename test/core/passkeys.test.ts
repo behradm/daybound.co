@@ -144,7 +144,7 @@ describe('account export', () => {
       user: { id: 'usr_1', email: 'a@example.test', name: 'A', tz: 'UTC', slug: 'a' } as User,
       schedules: [], eventTypes: [], bookings: [], eventTypeTitles: {}, teams: [], connections: [], apiKeys: [],
       passkeys: [passkey({ lastUsedAt: Date.UTC(2026, 11, 2) })],
-      webhooks: [], channels: [], polls: [], invitations: { received: [], sent: [] }, teamNames: {}, now: Date.UTC(2026, 11, 3),
+      webhooks: [], channels: [], polls: [], contracts: [], contractsDeletedAfterDays: null, invitations: { received: [], sent: [] }, teamNames: {}, now: Date.UTC(2026, 11, 3),
     })
     expect(body['passkeys']).toEqual([
       { id: 'pkey_1', name: 'MacBook', syncedToCloud: true, createdAt: '2026-12-01T00:00:00.000Z', lastUsedAt: '2026-12-02T00:00:00.000Z' },

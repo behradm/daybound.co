@@ -32,7 +32,6 @@ import type {
   Slot,
   User,
   Webhook,
-  WebhookEvent,
   WeeklySchedule,
 } from '../../core/domain/types.js'
 import { canManageTeam } from '../../core/domain/teams.js'
@@ -47,6 +46,7 @@ import { notifyBookingCancelled } from '../../adapters/notify.js'
 import { hasPlan, hostGate, noPlanMessage } from '../../adapters/billing-service.js'
 import { dispatchConfirmation } from '../../adapters/queue/consumer.js'
 import { formatInZone, isValidTimeZone, localDateString, parseLocalDate } from '../../core/time/zone.js'
+import { mountContractApi } from './contracts.js'
 import { API_AUTH_FAILURE_IP_LIMIT, API_BOOKING_USER_LIMIT, MAX_WEBHOOKS_PER_USER, limitFor as sharedLimitFor, rateLimitIp } from '../abuse-limits.js'
 
 // ---------------------------------------------------------------------------
@@ -470,7 +470,7 @@ const webhookCreateBody = z.object({
       }
     }, 'must be an absolute https URL'),
   events: z
-    .array(z.enum(['booking.created', 'booking.rescheduled', 'booking.cancelled', 'booking.hosts_changed']))
+    .array(z.enum(['booking.created', 'booking.rescheduled', 'booking.cancelled', 'booking.hosts_changed', 'contract.sent', 'contract.completed', 'contract.declined']))
     .min(1)
     .max(4),
 })
@@ -479,7 +479,7 @@ const webhookCreateBody = z.object({
 // The routes
 // ---------------------------------------------------------------------------
 
-type ApiEnv = {
+export type ApiEnv = {
   Bindings: Record<string, unknown>
   Variables: { auth: ApiAuth }
 }
@@ -1277,7 +1277,7 @@ export function buildApiRoutes(ports: EnginePorts, slots: SlotService): Hono<Api
       userId: user.id,
       secret: ports.crypto.randomToken(24),
       url: parsed.data.url,
-      events: parsed.data.events as WebhookEvent[],
+      events: parsed.data.events,
       active: true,
       createdAt: ports.clock.now(),
     }
@@ -1295,6 +1295,8 @@ export function buildApiRoutes(ports: EnginePorts, slots: SlotService): Hono<Api
     await repos.webhooks.delete(webhook.id)
     return c.body(null, 204)
   })
+
+  mountContractApi(app, ports)
 
   app.notFound(() => problem(404, 'Not found', 'No such API endpoint.'))
 
@@ -1409,7 +1411,7 @@ async function readJson(request: Request): Promise<{ ok: true; value: unknown } 
 }
 
 /** Read + validate in one step, since every write endpoint does exactly this. */
-async function readBody<T extends z.ZodTypeAny>(
+export async function readBody<T extends z.ZodTypeAny>(
   request: Request,
   schema: T,
 ): Promise<{ ok: true; data: z.infer<T> } | { ok: false; response: Response }> {
@@ -1439,7 +1441,7 @@ function emptyAvailability(user: User): Availability {
  * Redundant on purpose: the ISO string is what a human reads in a log, the
  * number is what survives a round trip through a client that reformats dates.
  */
-function instantJson(ts: number): { iso: string; epochMs: number } {
+export function instantJson(ts: number): { iso: string; epochMs: number } {
   return { iso: new Date(ts).toISOString(), epochMs: ts }
 }
 

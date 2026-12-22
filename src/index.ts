@@ -69,6 +69,9 @@ export interface Env {
   ENCRYPTION_KEY_V1?: string
   ENCRYPTION_KEY_V2?: string
   SIGNING_KEY?: string
+  /** The certificate that seals signed contracts, and its password (scripts/make-seal-cert.sh). */
+  SIGNING_SEAL_P12?: string
+  SIGNING_SEAL_PASSWORD?: string
   /** Cloudflare Email Service. Bound by `[[send_email]]` in wrangler.toml — no key, no secret. */
   EMAIL?: SendEmail
   /** Name the sender instead of inferring it: cloudflare | resend | brevo | console (adapters/email/select.ts). */
@@ -219,6 +222,7 @@ export function buildPorts(env: Env): EnginePorts {
     cache,
     blobCache,
     blobStorage,
+    ...(env.SIGNING_SEAL_P12 && env.SIGNING_SEAL_PASSWORD ? { seal: { p12: env.SIGNING_SEAL_P12, password: env.SIGNING_SEAL_PASSWORD } } : {}),
     clock,
     queue,
     rateLimiter,

@@ -457,6 +457,14 @@ const API_ENDPOINTS: Array<[string, string, string, string]> = [
   ['GET', '/api/v1/webhooks', 'read', 'List registered webhooks'],
   ['POST', '/api/v1/webhooks', 'write', "Register a webhook; the response includes its signing secret once"],
   ['DELETE', '/api/v1/webhooks/:id', 'write', 'Remove a webhook'],
+  ['GET', '/api/v1/contract-templates', 'read', 'List your contract templates and those teammates share with you, with the people each one needs'],
+  ['GET', '/api/v1/contracts', 'read', 'List your newest contracts (up to 200), optionally by status'],
+  ['GET', '/api/v1/contracts/:id', 'read', 'Get one contract: each person, files still missing, and everything that happened'],
+  ['POST', '/api/v1/contracts', 'write', 'Send a contract from a template, now or later'],
+  ['POST', '/api/v1/contracts/:id/remind', 'write', 'Email a reminder to whoever still has to sign or upload a file'],
+  ['POST', '/api/v1/contracts/:id/void', 'write', 'Cancel a contract that is not signed by everyone yet; the body may hold a reason'],
+  ['GET', '/api/v1/contracts/:id/documents/:documentId', 'read', 'Download a signed PDF, once everyone has signed'],
+  ['GET', '/api/v1/contracts/:id/certificate', 'read', 'Download the signing certificate as a PDF'],
 ]
 
 function apiContent(opts: DocsPageOptions): string {
@@ -474,7 +482,8 @@ function apiContent(opts: DocsPageOptions): string {
   needs an API key with the right scope; every response body &mdash; success
   or error &mdash; is JSON, except a successful
   <span class="pu-time">DELETE</span>, which returns
-  <span class="pu-time">204 No Content</span> with no body at all.</p>
+  <span class="pu-time">204 No Content</span> with no body at all, and
+  signed contracts, which are PDF files.</p>
 
 <h2>Authentication</h2>
 <p>Send your key as a bearer token:</p>
@@ -507,6 +516,18 @@ ${pre(`curl ${base}/api/v1/bookings \\\n  -X POST \\\n  -H "Authorization: Beare
 <p class="pu-muted"><span class="pu-time">start</span> must be ISO-8601 with
   an explicit offset (or epoch milliseconds) &mdash; an offsetless string is
   rejected rather than silently read as UTC.</p>
+
+<h2>Example: send a contract</h2>
+${pre(`curl ${base}/api/v1/contracts \\\n  -X POST \\\n  -H "Authorization: Bearer pk_..." \\\n  -H "Content-Type: application/json" \\\n  -H "Idempotency-Key: order-1042" \\\n  -d '{\n    "templateId": "...",\n    "people": [{ "name": "Ada Lovelace", "email": "ada@example.com" }]\n  }'`)}
+<p class="pu-muted">Make the template in the dashboard first: that is where
+  fields are placed on the PDF. <span class="pu-time">people</span> fills the
+  template's open places in order; with <span class="pu-time">bookingId</span>
+  and no people, the guest of that booking is filled in. Optional:
+  <span class="pu-time">title</span>, <span class="pu-time">sendAt</span> and
+  <span class="pu-time">draftOnly</span>. Repeat a request with the same
+  <span class="pu-time">Idempotency-Key</span> and no second contract is sent.
+  The <span class="pu-time">contract.completed</span> webhook tells you when to
+  fetch the signed PDF.</p>
 
 <h2>Ranges</h2>
 <p class="pu-muted">Any endpoint that takes
@@ -566,6 +587,17 @@ export const MCP_TOOL_GROUPS: Array<[string, Array<[string, string, string, stri
       ['update_booking_look', 'write', 'Choose a theme, library photo or video, colours, font and welcome text.', 'look, media, accent, background, font, headline, note (null removes), teamId'],
       ['get_profile', 'read', 'Name, email, timezone, job title, company, booking link, teams and your role in each.', 'none'],
       ['update_profile', 'write', 'Edit your profile, card layout, photo shape and timezone.', 'name, jobTitle, company, companyUrl, profileDescription, profileCard, avatarShape, timezone'],
+    ],
+  ],
+  [
+    'Contracts',
+    [
+      ['list_contracts', 'read', 'Your newest contracts, with who has signed.', 'status (draft, scheduled, sent, sealing, completed, declined, voided, expired)'],
+      ['get_contract', 'read', 'One contract in full: each person, files still missing, and everything that happened.', 'contractId'],
+      ['list_contract_templates', 'read', 'Your templates and those teammates share with you, and how many people each one needs.', 'none'],
+      ['send_contract', 'write', 'Send a contract from a template, now or later. The people are emailed a link to sign.', 'templateId; people [{name, email}], bookingId, title, sendAt, draftOnly'],
+      ['remind_contract', 'write', 'Email a reminder to whoever still has to sign or upload a file.', 'contractId'],
+      ['void_contract', 'write', 'Cancel a contract that is not signed by everyone yet. Cannot be undone.', 'contractId; reason'],
     ],
   ],
 ]

@@ -43,6 +43,7 @@ import { isVideoKey } from '../core/domain/media.js'
 import { changeBookingHosts } from '../core/domain/booking-hosts.js'
 import { serializeSessionCookie, sessionCookieOptions } from '../core/domain/auth-service.js'
 import { handleOne } from '../adapters/queue/consumer.js'
+import { closeAccountContracts } from '../adapters/signing.js'
 import { notifyWebhooks } from '../adapters/notify.js'
 import { errorPage, shellFoot, shellHead } from './pages/booking.js'
 import { CONFIRM_EMAIL_FIELD, accountDeletedPage } from './pages/account.js'
@@ -131,6 +132,14 @@ export function mountAccountRoutes(app: App, deps: AccountRouteDeps): void {
     const pollsWithPeople = []
     for (const poll of polls) pollsWithPeople.push({ poll, participants: await repos.polls.participants(poll.id) })
 
+    const contracts = []
+    for (const kind of ['contract', 'template'] as const) {
+      for (const { contract } of await repos.signing.listForUser(user.id, kind, 100_000)) {
+        const full = await repos.signing.full(contract.id)
+        if (full) contracts.push({ ...full, uploads: await repos.signing.uploads(contract.id), events: await repos.signing.events(contract.id) })
+      }
+    }
+
     const now = ports.clock.now()
     const received = await repos.teamInvites.listForEmail(user.email, now)
     // Sent ones are found through the teams the user is in; an invitation
@@ -151,7 +160,7 @@ export function mountAccountRoutes(app: App, deps: AccountRouteDeps): void {
 
     const body = buildAccountExport({
       user, schedules, eventTypes, bookings, eventTypeTitles, teams, connections, apiKeys, passkeys, webhooks, channels,
-      polls: pollsWithPeople, invitations: { received, sent }, teamNames, now,
+      polls: pollsWithPeople, contracts, contractsDeletedAfterDays: (await repos.signing.deletionRule(user.id))?.days ?? null, invitations: { received, sent }, teamNames, now,
     })
     return new Response(JSON.stringify(body, null, 2), {
       headers: {
@@ -365,6 +374,7 @@ export function mountAccountRoutes(app: App, deps: AccountRouteDeps): void {
     }
     const images = await imageKeys(repos, user, before.standings)
     const videos = videoKeys(user, before.standings)
+    const contractFiles = await closeAccountContracts(ports, user)
 
     // ---- 3. everything else, in one batch that re-checks every blocker ----
     const outcome = await repos.account.deleteUser(user.id, ports.clock.now())
@@ -396,6 +406,10 @@ export function mountAccountRoutes(app: App, deps: AccountRouteDeps): void {
       } catch (err) {
         console.error(`[punctual] account delete: removing video ${key} failed`, err)
       }
+    }
+
+    for (const key of contractFiles) {
+      await ports.blobStorage.delete(key).catch((err) => console.error(`[daybound] account delete: removing contract file ${key} failed`, err))
     }
 
     c.header('set-cookie', serializeSessionCookie('', sessionCookieOptions(deps.secureCookies), 0))

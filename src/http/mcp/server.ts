@@ -57,6 +57,7 @@ import { authenticateAccessToken, looksLikeAccessToken, mcpResource, oauthIssuer
 import { defineTool, text, toolError, trimSlash, type Tool, type ToolDefinition, type ToolDeps, type ToolResult } from './common.js'
 import { BOOKING_TOOLS } from './tools-bookings.js'
 import { SETTINGS_TOOLS } from './tools-settings.js'
+import { SIGNING_TOOLS } from './tools-signing.js'
 
 // ---------------------------------------------------------------------------
 // Protocol constants
@@ -90,6 +91,8 @@ const INSTRUCTIONS = [
   'Settings: meeting types (get_event_type, create_event_type, update_event_type), working hours and days off',
   '(list_schedules, update_schedule, set_date_override, remove_date_override), the booking page look',
   '(get_booking_look, update_booking_look) and the profile (get_profile, update_profile).',
+  'Contracts to sign: list_contracts, get_contract, list_contract_templates, send_contract (from a template), remind_contract and void_contract.',
+  'send_contract emails real people: confirm who gets it first.',
   'Every change is live on the public booking page at once, so confirm with the owner before changing anything.',
   'All times are UTC instants; a timezone parameter only affects how they are rendered.',
 ].join(' ')
@@ -283,7 +286,7 @@ function core(name: string): ToolDefinition {
 
 /**
  * Every tool, in the order `tools/list` shows them: the original scheduling
- * five, then booking visibility, then settings.
+ * five, then booking visibility, then settings, then contracts.
  */
 const TOOLS: Tool[] = [
   defineTool({ def: core('list_event_types'), schema: listEventTypesArgs, run: listEventTypes }),
@@ -293,6 +296,7 @@ const TOOLS: Tool[] = [
   defineTool({ def: core('cancel_booking'), schema: cancelArgs, run: cancelBooking }),
   ...BOOKING_TOOLS,
   ...SETTINGS_TOOLS,
+  ...SIGNING_TOOLS,
 ]
 
 const TOOLS_BY_NAME = new Map(TOOLS.map((t) => [t.def.name, t]))

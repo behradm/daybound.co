@@ -518,6 +518,7 @@ export function createFakeRepositories(): FakeRepositories {
       },
     },
     polls: unimplemented('polls'),
+    signing: unimplemented('signing'),
     account: unimplemented('account'),
     idempotency: unimplemented('idempotency'),
     settings: createFakeSettings(),

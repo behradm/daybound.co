@@ -6,6 +6,7 @@
  * going out.
  */
 
+import { runSigningTasks } from './signing.js'
 import { guestsOf, meetingFor, seenBy } from '../core/domain/group-meeting.js'
 import type { EnginePorts } from '../ports.js'
 import { reconcileBilling } from './billing-service.js'
@@ -25,6 +26,8 @@ export async function runScheduledTasks(ports: EnginePorts, now: number): Promis
     ['digests', sendDigests(ports, now)],
     // pt14: the holiday country of hosts who connected a calendar before it.
     ['holiday-countries', backfillHolidayCountries(ports)],
+    // pt17: contracts to send, remind about, close or tidy up.
+    ['signing', runSigningTasks(ports, now)],
   ]
   if (ports.config.telemetryEnabled) tasks.push(['telemetry', sendTelemetry(ports, now)])
   // pt9: seat counts follow the teams; a deleted account's subscription is cancelled.

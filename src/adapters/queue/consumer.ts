@@ -14,6 +14,7 @@ import { calendarDescription, calendarTitle, participantsFor, type Participant }
 import { hostSettings } from '../../core/domain/hosts.js'
 import { channelAad, chatMessage, type ChannelConfig } from '../../core/domain/chat-notify.js'
 import { postChatMessage } from '../chat.js'
+import { sealNext } from '../signing.js'
 import { needsReconnect } from '../oauth.js'
 import { notifyBookingCreated, notifyBookingRescheduled } from '../notify.js'
 
@@ -35,6 +36,10 @@ export async function handleOne(msg: QueueMessage, ports: EnginePorts): Promise<
   switch (msg.kind) {
     case 'email':
       await ports.email.send(msg.message)
+      return
+
+    case 'sign.seal':
+      await sealNext(ports, msg.envelopeId)
       return
 
     case 'webhook':

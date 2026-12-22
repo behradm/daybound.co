@@ -20,6 +20,7 @@ import type { HomeOwner } from '../../core/domain/home.js'
 import { AVATAR_SHAPES, PROFILE_CARDS, PROFILE_DEFAULTS } from '../../core/domain/profile-card.js'
 import type { NotificationChannel } from '../../core/domain/chat-notify.js'
 import { createPollRepository } from './polls.js'
+import { createSigningRepository } from './signing.js'
 import { createTeamInviteRepository } from './team-invites.js'
 import { createAccountRepository } from './account.js'
 import { createOAuthRepository } from './oauth.js'
@@ -1745,6 +1746,7 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
     users, eventTypes, availability, bookings, slotLocks, teams, eventTypeHosts, connections,
     sessions, apiKeys, webhooks, channels, idempotency, settings,
     polls: createPollRepository(session),
+    signing: createSigningRepository(session),
     teamInvites: createTeamInviteRepository(session),
     account: createAccountRepository(session),
     oauth: createOAuthRepository(session),

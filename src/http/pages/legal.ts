@@ -116,6 +116,16 @@ booking data; we process it on the host's behalf under our
 <a href="/dpa">data processing agreement</a>. Send requests about your booking to
 the host. If you write to us, we forward them.</p>
 
+<h3>If you are asked to sign a contract</h3>
+<ul>
+  <li><strong>Your name and email address</strong>, given to us by the sender, to send you the document and your copy.</li>
+  <li><strong>What you fill in and your signature</strong>, printed on the document everyone in the contract receives.</li>
+  <li><strong>Proof of signing</strong>: when you opened and signed it, your IP address, your browser, and how you confirmed it was you. It is part of the signing certificate.</li>
+  <li><strong>Files the sender asks for</strong>, such as an ID. Only the sender can open them, and they are deleted automatically.</li>
+</ul>
+<p>The sender decides what is asked and is responsible for it; we process it on the
+sender's behalf. "Remember on this device" keeps your signature in your own browser only.</p>
+
 <h3>When you visit any page</h3>
 <ul>
   <li><strong>Technical data</strong> — your IP address and browser details are processed by our hosting provider to deliver pages and to block abuse and attacks.</li>
@@ -123,7 +133,8 @@ the host. If you write to us, we forward them.</p>
 </ul>
 
 <p>We do not use cookies for advertising or analytics. The booking page sets no
-cookies at all. A session cookie is set only when a host signs in.</p>
+cookies at all. A session cookie is set only when a host signs in,
+and one that remembers your code when a contract you open is protected by one.</p>
 
 <h2>Google Calendar and Microsoft 365 data</h2>
 
@@ -183,11 +194,14 @@ covered by the safeguards described in Stripe's privacy policy.</p>
 
 <ul>
   <li>Bookings are kept while your account exists, so you have a record of your meetings.</li>
+  <li>Contracts, their signed copies and the record of who signed are kept until the sender deletes them or
+    their account, or until the time the sender set for deleting finished contracts automatically. Files a signer uploads, such as an ID, are deleted automatically after the number of
+    days the sender chose, shown at upload (30 unless changed).</li>
   <li>Sign-in links expire after 15 minutes. A sign-in session ends after 30 days without use, and after 90 days at most.</li>
   <li>Calendar tokens are deleted immediately when you disconnect a calendar.</li>
   <li>Deleting your account cancels your upcoming bookings (each guest is emailed) and deletes
     your profile, availability, event types, calendar connections, API keys, webhooks,
-    notification channels, polls, team invitations you sent or received, and the bookings you
+    notification channels, polls, contracts and their files, team invitations you sent or received, and the bookings you
     hosted alone. A booking you shared
     with other hosts stays with them, without you on it. A team where you are the only member
     is deleted; you are removed from your other teams.</li>

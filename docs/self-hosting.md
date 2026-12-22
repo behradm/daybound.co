@@ -302,6 +302,24 @@ and `CLOUDFLARE_ACCOUNT_ID` in `[vars]` (the id on your dashboard's
 Workers page). Until both are set, Insights shows the bookings half and says
 so. Days are counted in UTC.
 
+## Contracts
+
+The dashboard's **Contracts** page sends PDFs to be signed. Every finished PDF
+is sealed with a certificate, so a later change to the file can be seen. Make
+one and set its two values as secrets:
+
+```bash
+sh scripts/make-seal-cert.sh "Your brand"
+npx wrangler secret put SIGNING_SEAL_P12
+npx wrangler secret put SIGNING_SEAL_PASSWORD
+```
+
+Until both are set, contracts can be prepared but not sent. PDF readers show a
+certificate you made yourself as "unknown". Certificates that Adobe trusts are
+normally kept on secure hardware or in the provider's online service, not in a
+P12 file, and Daybound does not connect to those yet. The files are kept in the same storage bucket as photos, under `sign/`, and are never
+served without a check.
+
 ## Upgrading
 
 ```bash

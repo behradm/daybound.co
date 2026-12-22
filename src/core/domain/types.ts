@@ -450,12 +450,15 @@ export interface ApiKey {
  */
 export type WebhookEvent = 'booking.created' | 'booking.rescheduled' | 'booking.cancelled' | 'booking.hosts_changed'
 
+/** A contract's life, for webhooks (not chat channels, which post bookings). */
+export type ContractWebhookEvent = 'contract.sent' | 'contract.completed' | 'contract.declined'
+
 export interface Webhook {
   id: string
   userId: string
   url: string
   secret: string
-  events: WebhookEvent[]
+  events: Array<WebhookEvent | ContractWebhookEvent>
   active: boolean
   createdAt: number
 }

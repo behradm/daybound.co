@@ -26,6 +26,7 @@ export function accountDataSection(d: { csrf: string; email: string; errors: Rec
         <li>cancels every upcoming booking you host alone, and emails each guest the cancellation;</li>
         <li>takes you off upcoming team bookings you share with other hosts &mdash; those still happen;</li>
         <li>deletes your profile, schedules, event types, past and cancelled bookings you hosted alone, polls, API keys, passkeys, webhooks, notification channels and calendar connections;</li>
+        <li>cancels contracts that are still waiting for signatures, and deletes every contract, signed copy and uploaded file. Download the signed ones you need first;</li>
         <li>deletes any team where you are the only member, with its event types, and removes you from your other teams;</li>
         <li>deletes the team invitations you sent and any addressed to you.</li>
       </ul>

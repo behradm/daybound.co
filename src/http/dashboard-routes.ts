@@ -98,6 +98,7 @@ import { hostUsers, hostsForReschedule, resolveHosts as resolveEventTypeHosts, t
 import { hostGate } from '../adapters/billing-service.js'
 import { changeBookingHosts } from '../core/domain/booking-hosts.js'
 import { saveCalendarConnection } from './calendar-connect.js'
+import { PDF_TOO_LARGE, bookingContractData, eventContractData, isContractUpload, mountContractDashboard } from './contracts-dashboard.js'
 import { mountPollDashboard } from './poll-routes.js'
 import { holidaySectionFor, mountHolidayDashboard } from './holiday-routes.js'
 import { detectHolidayCountry } from '../adapters/holiday-detection.js'
@@ -124,7 +125,7 @@ import { MAX_DECODED_PIXELS,
   BACKGROUND_CONTENT_TYPE, backgroundKeyFor } from '../core/domain/media.js'
 import { resizeToBackground, resizeToFitThumbnail, resizeToSquareThumbnail } from '../adapters/image/resize.js'
 import { bookingLookFor, lookColorsFromForm, lookForRequest, type LookFields } from '../core/domain/booking-look.js'
-import { MAX_UPLOAD_REQUEST_BYTES, MAX_VIDEO_REQUEST_BYTES, rateLimitIp } from './abuse-limits.js'
+import { MAX_UPLOAD_REQUEST_BYTES, MAX_CONTRACT_REQUEST_BYTES, MAX_VIDEO_REQUEST_BYTES, rateLimitIp } from './abuse-limits.js'
 import { IMAGE_TOO_LARGE_PAGE, VIDEO_TOO_LARGE_PAGE, capUndeclaredImageBody, mountLookRoutes } from './look-routes.js'
 import { mountOnboardingRoutes } from './onboarding-routes.js'
 import { errorPage, shellFoot, shellHead } from './pages/booking.js'
@@ -379,6 +380,10 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
               shellFoot(),
             413,
           )
+        }
+      } else if (isContractUpload(c.req.path)) {
+        if (Number.isFinite(length) && length > MAX_CONTRACT_REQUEST_BYTES) {
+          return c.html(shellHead({ title: 'Upload too large', brandName }) + errorPage('Upload too large', PDF_TOO_LARGE) + shellFoot(), 413)
         }
       } else if (Number.isFinite(length) && length > MAX_UPLOAD_REQUEST_BYTES) {
         return c.html(
@@ -857,6 +862,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
           ? { notice: 'Event type created. Every team member hosts it for now — adjust the hosts below if you want a subset.' }
           : {}),
         saved: c.req.query('saved') === '1',
+        contract: await eventContractData(c, eventType.id, c.get('user')),
       }),
     )
   })
@@ -3525,6 +3531,11 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
    * Bookings come from D1; views from the insights port when it can read.
    */
   mountPollDashboard(app, { ports, slots, requireSession, csrfOk, csrfRejected, advanceBookmark, notFound })
+  mountContractDashboard(app, {
+    ports, requireSession, csrfOk, csrfRejected, advanceBookmark, notFound,
+    editableEventType: ownedEventType,
+    visibleBooking: async (c) => (await hostBookingAccess(c))?.booking ?? null,
+  })
   mountHolidayDashboard(app, { ports, requireSession, csrfOk, csrfRejected, advanceBookmark })
 
   /**
@@ -3704,6 +3715,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       canChangeHosts,
       addable,
       now: ports.clock.now(),
+      contract: await bookingContractData(c, booking, user),
       ...extra,
     }
   }

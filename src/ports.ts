@@ -14,6 +14,9 @@
  */
 
 import type { Poll, PollParticipant, PollResponse, PollTier } from './core/domain/polls.js'
+import type {
+  BookingSend, Contract, ContractDocument, ContractEvent, ContractEventKind, ContractRule, DeletionRule, DraftContent, FullContract, Recipient, SignerUpload,
+} from './core/domain/signing.js'
 import type { GroupMeeting } from './core/domain/types.js'
 import type { HomeOwner } from './core/domain/home.js'
 import type { HolidaySettings } from './core/holidays/holidays.js'
@@ -66,6 +69,7 @@ export interface Repositories {
   webhooks: WebhookRepository
   channels: NotificationChannelRepository
   polls: PollRepository
+  signing: SigningRepository
   idempotency: IdempotencyRepository
   settings: SettingsRepository
   account: AccountRepository
@@ -885,6 +889,123 @@ export interface PollRepository {
   close(pollId: string): Promise<boolean>
 }
 
+/** A line for a contract's audit trail. */
+export interface NewEvent {
+  at: number
+  kind: ContractEventKind
+  actor?: string
+  detail?: string
+  ip?: string
+}
+
+/**
+ * Contracts (core/domain/signing.ts). Methods that return a boolean change
+ * state on a condition: false means someone else got there first, and nothing
+ * was changed. Each writes its audit line in the same transaction.
+ */
+export interface SigningRepository {
+  full(id: string): Promise<FullContract | null>
+  byRecipient(recipientId: string): Promise<FullContract | null>
+  listForUser(userId: string, kind: Contract['kind'], limit: number): Promise<Array<{ contract: Contract; people: Array<Pick<Recipient, 'name' | 'email' | 'role' | 'status'>> }>>
+  /** Templates teammates share with this user. */
+  sharedTemplates(userId: string, limit: number): Promise<Array<{ contract: Contract; people: Array<Pick<Recipient, 'name' | 'email' | 'role' | 'status'>>; owner: string; team: string }>>
+  /** Their own template, or one a teammate shares with them right now. */
+  mayUseTemplate(templateId: string, userId: string): Promise<boolean>
+  /** Null = only the owner. False when the owner is not in that team. */
+  shareTemplate(templateId: string, teamId: string | null, now: number): Promise<boolean>
+  forBooking(bookingId: string): Promise<Contract[]>
+  events(id: string): Promise<ContractEvent[]>
+  addEvent(id: string, e: NewEvent): Promise<void>
+
+  /** False when a contract with this id exists already; nothing is written then. */
+  create(full: FullContract, actor: string): Promise<boolean>
+  /** False when the draft is no longer at `revision`, or no longer a draft. */
+  saveDraft(id: string, revision: number, draft: DraftContent, now: number): Promise<boolean>
+  addDocument(id: string, document: ContractDocument, max: number, now: number): Promise<boolean>
+  removeDocument(id: string, documentId: string, now: number): Promise<boolean>
+
+  schedule(id: string, revision: number, sendAt: number, e: NewEvent): Promise<boolean>
+  unschedule(id: string, now: number, reason: string): Promise<boolean>
+  markSent(id: string, from: 'draft' | 'scheduled', revision: number, expiresAt: number | null, e: NewEvent): Promise<boolean>
+  /** Only one caller at a time may email a person their link; one that never finished is replaced after ten minutes. */
+  claimNotify(r: Recipient, e: NewEvent): Promise<boolean>
+  notifyDone(r: Recipient, now: number): Promise<void>
+  unclaimNotify(recipientId: string): Promise<void>
+  markViewed(r: Recipient, e: NewEvent): Promise<boolean>
+  /** Everything a person signed, in one statement: all of it or none. */
+  finish(
+    r: Recipient,
+    done: { values: Record<string, string>; signatureKey: string | null; initialsKey: string | null; method: Recipient['method']; consent: string; ip: string; userAgent: string; verifiedBy: 'link' | 'code' | 'email' },
+    e: NewEvent,
+  ): Promise<boolean>
+  decline(r: Recipient, reason: string, e: NewEvent): Promise<boolean>
+  close(id: string, status: 'voided' | 'expired', reason: string, e: NewEvent): Promise<boolean>
+  /** New name and address for someone who has not acted; the old link dies. */
+  correct(r: Recipient, name: string, email: string, e: NewEvent): Promise<boolean>
+  claimReminder(r: Recipient, lastBefore: number, e: NewEvent): Promise<boolean>
+  setCode(recipientId: string, hash: string, expiresAt: number): Promise<void>
+  /** Single use, and counts the attempt whatever the outcome. */
+  redeemCode(recipientId: string, hash: string, now: number, maxAttempts: number): Promise<boolean>
+
+  /** True for the one caller that finds everyone done. */
+  startSealing(id: string, now: number): Promise<boolean>
+  retrySealing(id: string, now: number): Promise<boolean>
+  setSealed(documentId: string, key: string, sha: string): Promise<boolean>
+  complete(id: string, certificateKey: string, certificateSha: string, e: NewEvent): Promise<boolean>
+  /** One run at a time tells everyone a contract is finished; ten minutes later another may take over. */
+  claimTelling(id: string, now: number): Promise<boolean>
+  /** `toldAt` null gives the claim back, to be tried again. */
+  endTelling(id: string, toldAt: number | null): Promise<void>
+  bySealedSha(sha: string): Promise<FullContract | null>
+
+  uploads(envelopeId: string): Promise<SignerUpload[]>
+  /** @returns blob keys of the file this one replaces, for the caller to delete; null when the contract is gone. */
+  putUpload(u: SignerUpload, e: NewEvent): Promise<string[] | null>
+  uploadsToDelete(now: number, limit: number): Promise<SignerUpload[]>
+  uploadDeleted(u: SignerUpload, e: NewEvent): Promise<boolean>
+
+  /** Contracts the scheduled job must look at. */
+  dueIds(what: 'scheduled' | 'expired' | 'stuck' | 'stalled' | 'untold', now: number): Promise<string[]>
+  reminderIds(now: number, maxReminders: number): Promise<string[]>
+
+  rule(eventTypeId: string): Promise<ContractRule | null>
+  /** Rules that send this template, of people who may still use it. */
+  rulesForTemplate(templateId: string): Promise<ContractRule[]>
+  setRule(rule: ContractRule): Promise<void>
+  deleteRule(eventTypeId: string): Promise<void>
+  /** Confirmed bookings a rule covers and nothing has been done about. */
+  dueBookings(now: number, limit: number): Promise<Array<{ bookingId: string; rule: ContractRule }>>
+  bookingSend(bookingId: string): Promise<BookingSend | null>
+  /** False when this booking has been dealt with already. */
+  claimBooking(send: BookingSend): Promise<boolean>
+  settleBooking(bookingId: string, from: BookingSend['status'], to: BookingSend['status'], reason: string, now: number): Promise<boolean>
+  clearBooking(bookingId: string): Promise<void>
+  stuckBookings(now: number): Promise<BookingSend[]>
+  /** True for the one caller that may pick up a stuck booking. */
+  claimStuck(bookingId: string, now: number): Promise<boolean>
+  moveToBooking(envelopeId: string, bookingId: string): Promise<void>
+
+  /** List a file for removal before storing it; it stays once a contract uses it. */
+  trackFile(key: string, dueAt: number): Promise<void>
+  /** Files due for removal. `used`: a contract holds it, so only the listing goes. */
+  trash(now: number, limit: number): Promise<Array<{ id: number; key: string; used: boolean }>>
+  untrash(id: number): Promise<void>
+  postponeTrash(id: number, dueAt: number): Promise<void>
+
+  /** Delete a contract and its rows; false while it is out for signing. */
+  remove(id: string): Promise<boolean>
+
+  deletionRule(userId: string): Promise<DeletionRule | null>
+  /** Saving the same choice again keeps its date. */
+  setDeletionRule(userId: string, days: number | null, now: number): Promise<void>
+  /** How many of their contracts had closed by then. */
+  closedBefore(userId: string, at: number): Promise<number>
+  /** Finished contracts their owner's rule deletes now. */
+  outdatedIds(now: number, limit: number): Promise<string[]>
+  /** Like `remove`, and only while the owner's rule still says so. */
+  removeOutdated(id: string, now: number): Promise<boolean>
+}
+
 export interface IdempotencyRepository {
   get(key: string, scope: string): Promise<StoredIdempotentResponse | null>
   put(record: StoredIdempotentResponse): Promise<void>
@@ -1141,6 +1262,8 @@ export interface QueuePort {
 
 export type QueueMessage =
   | { kind: 'email'; message: EmailMessage }
+  /** Seal a contract everyone has signed; one document per message. */
+  | { kind: 'sign.seal'; envelopeId: string }
   | { kind: 'webhook'; webhookId: string; event: string; payload: unknown; attempt: number }
   /** A booking notification to a Slack or Telegram channel; the message is built at delivery time from the booking's current state. */
   | { kind: 'chat'; channelId: string; event: WebhookEvent; bookingId: string; extra?: { hostsAdded?: string[]; hostsRemoved?: string[] } }
@@ -1365,6 +1488,8 @@ export interface EnginePorts {
   zoneAnalytics?: { configured: boolean; traffic(): Promise<import('./adapters/insights/zone-analytics.js').ZoneTraffic | null> }
   /** Stripe payments (pt9, adapters/billing-service.ts); absent when no Stripe key is configured. `billing.settings.enabled` is the BILLING_ENABLED switch. */
   billing?: import('./adapters/billing-service.js').BillingPort
+  /** The certificate that seals signed contracts; absent when not configured, and contracts cannot be sent then. */
+  seal?: { p12: string; password: string }
   config: EngineConfig
 }
 

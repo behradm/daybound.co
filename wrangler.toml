@@ -1,6 +1,9 @@
 #:schema node_modules/wrangler/config-schema.json
 name = "punctual"
 main = "src/index.ts"
+# Keeps the Worker under the free plan's 3 MB; stack traces stay readable.
+minify = true
+upload_source_maps = true
 compatibility_date = "2025-08-23"
 compatibility_flags = ["nodejs_compat"]
 

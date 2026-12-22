@@ -164,7 +164,7 @@ interface Cta {
   primary?: boolean
 }
 
-interface ShellInput {
+export interface ShellInput {
   brandName: string
   /** The line inbox lists show after the subject. */
   preheader: string
@@ -313,7 +313,7 @@ function plain(input: ShellInput): string {
   return out.join('\n')
 }
 
-function render(input: ShellInput, subject: string): EmailContent {
+export function render(input: ShellInput, subject: string): EmailContent {
   return { subject: sanitizeHeader(subject), html: shell(input), text: plain(input) }
 }
 
