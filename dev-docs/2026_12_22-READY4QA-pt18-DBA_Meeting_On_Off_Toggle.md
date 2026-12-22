@@ -42,6 +42,11 @@ Same setting as "Visible on the booking page" in the editor. Merged together wit
 
 ## Progress
 
+### 2026-12-22 — Claude (row order)
+
+- **Changed:** on the overview, the bookings and Insights row now sits above the event types, on Behrad's request.
+- **Proof:** 1,974 tests; seen in Chrome on a local copy.
+
 ### 2026-12-22 — Claude
 
 - **State:** implemented, tested

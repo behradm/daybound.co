@@ -494,11 +494,11 @@ export function dashboardHome(d: DashboardHomeData): string {
   </div>
   ${share}
   ${setupChecklist(d, thumb)}
-  ${events}
   <div class="db-split">
     ${agenda(d, href, published, thumb)}
     ${showInsights ? insightsSection({ ...d.insights, isAdmin: d.user.role === 'admin', href: (change) => href(change, 'insights') }) : ''}
-  </div>` +
+  </div>
+  ${events}` +
     shellBottom(d.brandName)
   )
 }
