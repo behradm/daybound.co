@@ -3,15 +3,15 @@
 // Fields outside the form that belong to it (form="…") count too. `part` folds
 // fields that make one change together, such as a day's times. Edits made
 // without an input event, such as a drag, call the returned check themselves;
-// it returns the number of changes. After a save that keeps the page, `check.reset()`
-// takes the form as it is as the saved state.
+// it returns the number of changes. After a save that keeps the page, `check.reset(sent)`
+// takes the FormData that was sent as the saved state: edits made meanwhile still count.
 export function watchChanges(form, part = name => name) {
   const bar = document.querySelector(`[data-save-bar="${form.id}"]`)
   if (!bar) return () => 0
   const count = bar.querySelector('[data-save-count]')
-  const state = () => {
+  const state = (data = new FormData(form)) => {
     const parts = new Map()
-    for (const [name, value] of new FormData(form)) {
+    for (const [name, value] of data) {
       const key = part(name)
       parts.set(key, `${parts.get(key) ?? ''}&${name}=${typeof value === 'string' ? value : value.name}`)
     }
@@ -29,8 +29,8 @@ export function watchChanges(form, part = name => name) {
   }
   const ours = event => event.target.form === form || form.contains(event.target)
   for (const type of ['input', 'change']) document.addEventListener(type, event => { if (ours(event)) check() })
-  check.reset = () => {
-    loaded = state()
+  check.reset = sent => {
+    loaded = state(sent)
     unsaved = false
     check()
   }

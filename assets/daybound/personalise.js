@@ -375,21 +375,33 @@ import './swatches.js'
     if (event.defaultPrevented || (event.submitter && event.submitter.name === 'then')) return
     if (slug.value.trim() !== read('original_slug')) return
     event.preventDefault()
+    // The page stays, so leaving it mid-save still asks.
+    leaving = false
     if (saving) return
     saving = true
+    // Only what is sent becomes the saved state. Typing goes on during a save.
+    const sent = new FormData(form)
+    const typed = meetingInputs.map(input => input.value)
     bar.setAttribute('aria-busy', 'true')
-    const res = await fetch(form.action, { method: 'POST', body: new FormData(form), credentials: 'same-origin' }).catch(() => null)
+    const res = await fetch(form.action, { method: 'POST', body: sent, credentials: 'same-origin' }).catch(() => null)
     const html = res && res.redirected && new URL(res.url).pathname === location.pathname ? await res.text().catch(() => null) : null
     saving = false
     bar.removeAttribute('aria-busy')
-    if (html === null) return form.submit()
-    leaving = false
-    for (const input of meetingInputs) {
-      input.defaultValue = input.value
+    if (html === null) {
+      leaving = true
+      return form.submit()
+    }
+    for (const [i, input] of meetingInputs.entries()) {
+      // A changed default can carry an untouched field's value with it; a typed one stays.
+      const now = input.value
+      input.defaultValue = typed[i]
+      input.value = now
+      // Now the saved text, so the form leaves it out again (formdata, above).
+      sent.delete(input.name)
       input.removeAttribute('data-retry')
     }
-    counted.reset()
-    savedPhoto()
+    counted.reset(sent)
+    if (field('avatar_key').value === sent.get('avatar_key')) savedPhoto()
     summarise()
     const done = new DOMParser().parseFromString(html, 'text/html').querySelector('.db-snack')
     document.querySelector('.db-snack')?.remove()
