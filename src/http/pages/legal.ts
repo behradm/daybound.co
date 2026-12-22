@@ -40,6 +40,7 @@ export interface LegalPageOptions {
 }
 
 const LAST_UPDATED = '2026-12-17'
+const PRIVACY_UPDATED = '2026-12-22'
 
 /** The legal page options from the deployment's config: /terms, /privacy and the order confirmation email use the same. */
 export function legalOptionsFrom(
@@ -76,7 +77,7 @@ function operatorBlock(o: LegalPageOptions): string {
 }
 
 export function privacyPage(o: LegalPageOptions): string {
-  const updated = o.lastUpdated ?? LAST_UPDATED
+  const updated = o.lastUpdated ?? PRIVACY_UPDATED
   const operator = o.operator ?? o.brandName
   const b = escapeHtml(o.brandName)
   return shell(
@@ -133,7 +134,7 @@ product work:</p>
 <ul>
   <li><strong>Free/busy times</strong> — we read <em>when</em> you are busy. We do not read the titles, descriptions, attendees or locations of your existing events.</li>
   <li><strong>Events</strong> — we create, update and delete only the events that ${b} itself books. We do not modify events created elsewhere.</li>
-  <li><strong>Calendar list</strong> — read-only, so you can choose which calendars to check and which one to write to.</li>
+  <li><strong>Calendar list</strong> — read-only, so you can choose which calendars to check and which one to write to. If you follow a Google public-holiday calendar, we use its identifier to find your country, so public holidays can close your booking page. We store that country and the holiday calendar's name with your account. You can pick another country or switch this off on the Calendars page.</li>
 </ul>
 
 <p><strong>Free/busy data is not stored.</strong> It is fetched when a booking

@@ -1,0 +1,100 @@
+---
+date_created: 2026-12-22
+date_edited: 2026-12-22T14:00
+last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
+status: PROGRESS
+series: daybound-booking-app
+part: 19
+lineage: ["DBA"]
+progress:
+  start_line: 87
+  start_heading: "## Progress"
+  updated_by: Claude
+  summary: >
+    Privacy page corrected. Next: Behrad proves the domain in Search Console,
+    then Google branding, video and submission. Microsoft follows.
+executive_summary: >
+  Get Google and Microsoft to verify Daybound, so people connecting a calendar
+  see no "unverified app" warning and the 100-user Google cap goes away.
+problem: >
+  Both calendar apps work but are unverified.
+evidence: >
+  pt6 (both apps registered and tested 17.12.2026); Google and Microsoft documentation read 22.12.2026.
+solutions: >
+  Google: domain proof, branding check, video, scope texts, submission.
+  Microsoft: partner account for Bonanza Design GmbH, publisher domain, verified publisher.
+related_files:
+  - dev-docs/2026_12_16-PROGRESS-pt6-DBA_Prelaunch_QA.md
+claude_plans: []
+tags: [dev-docs, daybound, calendars]
+---
+# pt19: Calendar App Verification
+
+> Get Google and Microsoft to verify Daybound, so people connecting a calendar see no "unverified app" warning.
+
+## Scope
+
+### Google, in order
+
+1. Search Console: verify `daybound.co` with a Google account that is an owner or editor of the `Daybound` Cloud project.
+2. Google Cloud, project `Daybound`, Audience: publish the app (Testing → In production).
+3. Branding: run "Verify branding", then "Publish branding". Data access can only be submitted once branding is published.
+4. Record the video, upload to YouTube as Unlisted.
+5. Data access / Verification Center: paste the texts below and the video link, submit.
+
+### Text for each permission
+
+**calendar.freebusy**
+
+> Daybound is a booking page. When a guest opens a host's booking page, we query free/busy for the calendars the host chose, so that times when the host is busy are not offered. We receive only busy intervals, not event details. Results are cached for at most 60 seconds and are not stored in our database. This is the narrowest scope that returns busy times.
+
+**calendar.events**
+
+> When a guest books, Daybound creates the meeting in the calendar the host chose, with the guest as attendee and, if the host picked it, a Google Meet link. When the booking is rescheduled or cancelled, Daybound updates or deletes that same event. We touch only events Daybound created. calendar.freebusy and the read-only scopes cannot create events. calendar.events.owned is not sufficient, because hosts can choose a shared calendar they can write to but do not own.
+
+**calendar.calendarlist.readonly**
+
+> After connecting, the host sees a list of their calendars and chooses which ones to check for conflicts and which one receives new bookings. We also use the identifier of a followed Google public-holiday calendar to find the host's country, so public holidays can be closed on the booking page. We read the list only and never change it. calendar.freebusy does not return the list of calendars.
+
+### Video shots (English, one take, about 3 minutes)
+
+1. Open `https://daybound.co` with the address bar visible, then sign in and open Calendars.
+2. Click "Connect Google Calendar". On Google's consent screen, show the app name "Daybound" and the full address bar, so the `client_id` can be read. Show all 3 permissions, then allow.
+3. Calendar list: back on Calendars, show the calendars to check, the calendar for new bookings, and the public holidays country.
+4. Free/busy: in Google Calendar, show an event marked Busy. Open the booking page and show that time is not offered.
+5. Events: book a time as a guest. Show the event in Google Calendar. Reschedule it, show it moved. Cancel it, show it is gone.
+6. Disconnect the calendar on the Calendars page.
+
+Record in a Google account without private events.
+
+### Microsoft, after Google
+
+Requirements from Microsoft's documentation: a verified Microsoft AI Cloud Partner Program account (partner global account) for Bonanza Design GmbH; the directory holding the app linked to that account; a publisher domain that is not `*.onmicrosoft.com`; the email domain used in partner verification matching the publisher domain or a domain verified in the directory; a work account with multifactor sign-in, not a personal Microsoft account.
+
+## Context
+
+### Evidence
+
+- https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification
+- https://developers.google.com/identity/protocols/oauth2/production-readiness/brand-verification
+- https://github.com/microsoftdocs/entra-docs/blob/main/docs/identity-platform/publisher-verification-overview.md
+- No Search Console record in the DNS of daybound.co on 22.12.2026.
+
+### Decisions
+
+- 22.12.2026, Behrad: do both, Google first.
+
+## Progress
+
+### 2026-12-22 — Claude
+
+- **State:** deployed (privacy page)
+- **Changed:** the privacy page now says the calendar list is also used to find the host's country from a followed Google public-holiday calendar, and what is stored.
+- **Proof:** src/adapters/holiday-detection.ts, table `holiday_settings`; 1,974 tests.
+- **Owner:** Behrad
+- **Blocker:** none
+- **Next:** verify `daybound.co` in Search Console.
+
+## Lessons
+
+None new.
