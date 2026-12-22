@@ -380,11 +380,10 @@ h1 + .ob-out { margin-top: 36px }
   opacity: 0; visibility: hidden; transform: translate(-50%, -4px); transition: opacity .16s, transform .16s, visibility .16s;
 }
 .pz-info:hover [role=tooltip], .pz-info:focus-within [role=tooltip] { opacity: 1; visibility: visible; transform: translate(-50%, 0) }
-.pz-sec {
-  min-width: 0; border-radius: 22px; padding: 3px 18px; background: #fff; --ring-gap: #fff;
-  box-shadow: 0 1px 3px #24190606, 0 0 0 1px #24190608;
-}
-.pz-part:not(:last-child) { border-bottom: 1px solid #eeede8 }
+.pz-sec { min-width: 0 }
+.pz-part { padding: 0 20px; border-radius: 18px; background: var(--wash); transition: background .2s; --field-bg: var(--wash); --ring-gap: var(--wash) }
+.pz-part + .pz-part { margin-top: 6px }
+.pz-part:not([open]):hover { background: #ebeae4 }
 .pz-part summary {
   display: grid; grid-template-columns: 64px minmax(0, 1fr) 18px; align-items: center; gap: 16px;
   min-height: clamp(72px, 9.4vh, 86px); list-style: none; cursor: pointer; text-decoration: none;
@@ -437,7 +436,6 @@ h1 + .ob-out { margin-top: 36px }
 }
 .pz-duration small { font-size: 10px; font-weight: 480; letter-spacing: -.01em }
 @media (hover: hover) {
-  .pz-part:not([open]) summary:hover { background: var(--paper) }
   .pz-part summary:hover .pz-sample { transform: scale(1.05) }
 }
 /* Only animate the controls. Animating row heights moves a later row out
@@ -666,7 +664,7 @@ h1 + .ob-out { margin-top: 36px }
   .pz-fonts .pz-choice { font-size: 12px; padding: 7px; gap: 4px }
   .pz-fonts b { font-size: 17px; min-width: 32px }
   .pz-styles { gap: 4px }
-  .pz-sec { padding-inline: 12px }
+  .pz-part { padding-inline: 12px }
   .pz-part summary { gap: 11px; grid-template-columns: 54px minmax(0,1fr) 16px }
   .pz-sample { height: 41px }
   .pz-file { gap: 6px }
