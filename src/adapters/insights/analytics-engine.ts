@@ -90,7 +90,7 @@ export function createAnalyticsEngineInsights(opts: AnalyticsEngineInsightsOptio
       )
       if (daily === null) return null
       const sources = await sql<{ source: string; n: string | number }>(
-        `SELECT if(blob6 != '', concat('utm:', blob6), blob5) AS source, SUM(_sample_interval) AS n
+        `SELECT if(blob6 != '', format('utm:{}', blob6), blob5) AS source, SUM(_sample_interval) AS n
          FROM ${table}
          WHERE timestamp >= ${since} AND timestamp < ${until} AND index1 IN (${ids}) AND blob1 = 'page_view' AND (blob5 != '' OR blob6 != '')
          GROUP BY source ORDER BY n DESC LIMIT 12`,

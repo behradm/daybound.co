@@ -158,6 +158,15 @@ Not gaps: Calendly also has no email alert when a calendar disconnects, no iClou
 
 ## Progress
 
+### 2026-12-22 — Claude (Insights visit numbers)
+
+- **State:** deployed (staging + production secrets; no code change)
+- **Changed:** `INSIGHTS_API_TOKEN` (Account Analytics: Read) and `CLOUDFLARE_ACCOUNT_ID` set in both environments, so Insights can read page views, "picked a time" and conversion. Source: `/Users/abm/.daybound-secrets.env`. No cookies involved; the privacy policy already describes the counting.
+- **Proof:** the token reads both datasets (production, last 30 days: 22 page views, 3 confirm views); the app's own reader was run locally against production data. The signed-in Insights page was not opened.
+- **Owner:** Behrad
+- **Blocker:** none
+- **Next:** Behrad checks the Insights page.
+
 ### 2026-12-22 — Claude (Resend key, final)
 
 - **State:** deployed (staging + production)
