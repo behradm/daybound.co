@@ -60,7 +60,7 @@
     playback()
   }).observe(poster)
 
-  const swatches = poster.querySelectorAll('.swatch')
+  const swatches = document.querySelectorAll('.swatch')
   const paper = find('.paper')
   for (const swatch of swatches) {
     swatch.addEventListener('click', () => {
@@ -70,7 +70,8 @@
       find('.example').dataset.look = scene
       find('.welcome-art').style.backgroundImage = 'url("' + swatch.querySelector('img').src + '")'
       for (const layer of paper.children) layer.classList.toggle('active', layer.dataset.scene === scene)
-      for (const item of swatches) item.setAttribute('aria-pressed', String(item === swatch))
+      find('.identity').style.backgroundImage = find('.welcome-art').style.backgroundImage
+      for (const item of swatches) item.setAttribute('aria-pressed', String(item.dataset.print === scene))
       playback()
     })
   }
@@ -91,7 +92,7 @@
       showcase.prepend(poster)
       showcase.style.height = ''
       expand.setAttribute('aria-label', 'Full screen preview')
-      expand.focus({ preventScroll: true })
+      poster.querySelector('.exit:not([hidden]), .expand:not([hidden])').focus({ preventScroll: true })
       playback()
     })
   }
@@ -109,6 +110,7 @@
     const get = selector => card.querySelector(selector)
     const days = get('.days')
     const slots = get('.slots')
+    const reserve = get('[data-demo="reserve"]')
     const [previous, next] = get('.pagers').children
     const start = new Date()
     // Start on a nearby weekday. Local noon avoids shifting a date across DST.
@@ -133,13 +135,19 @@
       return date
     }
 
-    function review(time, button) {
+    function chooseTime(time, button) {
       const day = format(dateAt(selected), {weekday:'short', day:'numeric', month:'short'})
+      if (reserve) {
+        for (const slot of slots.children) slot.setAttribute('aria-pressed', String(slot === button))
+        reserve.querySelector('span').textContent = time
+        reserve.dataset.booking = day + ' · ' + time
+        return
+      }
       get('.review strong').textContent = day + ' · ' + time
       get('.schedule').hidden = true
       get('.review').hidden = false
       const back = get('.back')
-      back.focus({preventScroll: true})
+      get('.follow-call').focus({preventScroll: true})
       back.onclick = () => {
         get('.review').hidden = true
         get('.schedule').hidden = false
@@ -158,9 +166,10 @@
         const button = document.createElement('button')
         button.type = 'button'
         button.textContent = time
-        button.addEventListener('click', () => review(time, button))
+        button.addEventListener('click', () => chooseTime(time, button))
         return button
       }))
+      if (reserve) chooseTime(slots.firstChild.textContent, slots.firstChild)
     }
 
     function renderWeek() {
@@ -192,6 +201,14 @@
     const zoneName = zone.split('/').pop().replaceAll('_', ' ')
     const zoneFormat = new Intl.DateTimeFormat('en-GB', {timeZoneName:'shortOffset'})
     renderWeek()
+    if (reserve) {
+      // Keep the decorative card in step with the local calendar.
+      find('.agenda .navline b').textContent = get('.month strong').textContent
+      find('.agenda .demo-days').querySelectorAll('span').forEach((item, index) => {
+        item.firstChild.textContent = format(dateAt(index), {weekday:'short'})
+        item.querySelector('b').textContent = dateAt(index).getDate()
+      })
+    }
   }
 
   // The host site is a self-contained sample, so the pop-up only covers
@@ -222,7 +239,7 @@
       trigger.inert = expanded && format !== 'launcher'
       if (!focus) return
       const target = !expanded ? trigger : state === 'welcome' ? teaser :
-        calendar.querySelector('.review:not([hidden]) .back, .days [aria-pressed="true"]')
+        calendar.querySelector('.review:not([hidden]) .follow-call, .schedule:not([hidden]) .days [aria-pressed="true"]')
       target.focus({preventScroll: true})
     }
 

@@ -62,6 +62,13 @@ gtag('config', '${safeId}');
 </script>`
 }
 
+/** Keep the interactive styles off the directory and documentation pages. */
+function marketingStyles(path?: string) {
+  const sheets = path === '/' ? ['home', 'showcase', 'embeds', 'pricing', 'features', 'story']
+    : path === '/calendly-alternative' ? ['home', 'pricing'] : ['home', 'features']
+  return sheets.map(name => `<link rel="stylesheet" href="/daybound/${name}.css">`).join('\n')
+}
+
 /** Exported for pages/docs.ts: the docs pages want the exact same page frame. */
 export function shell(
   opts: { title: string; description: string; baseUrl: string; path?: string; homepage?: boolean; analyticsId?: string; brandName: string },
@@ -96,11 +103,7 @@ ${analyticsTag(opts.analyticsId)}
 <meta name="twitter:image" content="${escapeHtml(image)}">
 <link rel="preload" href="/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
 ${opts.homepage
-  ? `<link rel="stylesheet" href="/daybound/home.css">
-<link rel="stylesheet" href="/daybound/story.css">
-<link rel="stylesheet" href="/daybound/showcase.css">
-<link rel="stylesheet" href="/daybound/embeds.css">
-<link rel="stylesheet" href="/daybound/pricing.css">${opts.path === '/calendly-alternative' ? '' : '\n<link rel="stylesheet" href="/daybound/features.css">'}`
+  ? marketingStyles(opts.path)
   : `<link rel="preload" href="/fonts/schibstedgrotesk-600.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/ibmplexmono-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/ibmplexmono-600.woff2" as="font" type="font/woff2" crossorigin>
@@ -132,8 +135,8 @@ export function footer(githubUrl: string, operator: string | undefined, brandNam
 
 export function landingPage(opts: LandingPageOptions): string {
   return shell({
-    title: `${opts.brandName} — Scheduling, as personal as you are.`,
-    description: 'Personalise your booking page with photos, video and 20 designs. Try five website embeds, connect Google Calendar or Outlook and see one simple price per person.',
+    title: `${opts.brandName} — Scheduling and electronic signatures`,
+    description: 'Design your own booking page. Connect Google Calendar or Outlook and send contracts for signature with a booking or on their own. Both apps from €3 per person per month.',
     baseUrl: opts.baseUrl,
     path: '/',
     homepage: true,
@@ -145,7 +148,7 @@ export function landingPage(opts: LandingPageOptions): string {
 export function featuresPage(opts: LandingPageOptions): string {
   return shell({
     title: `All features — ${opts.brandName}`,
-    description: 'Explore booking pages, calendar sync, team scheduling, polls, reminders, website embeds and AI assistants connected through MCP.',
+    description: 'Explore scheduling and contracts, from booking pages and calendar sync to PDF templates, signing, file requests, certificates, the REST API and MCP.',
     baseUrl: opts.baseUrl,
     path: opts.featuresPath ?? '/features',
     homepage: true,
@@ -186,7 +189,7 @@ export function calendlyAlternativePage(opts: CalendlyAlternativePageOptions): s
         <tbody>${rows.map(([label, ours, theirs]) => `<tr><th scope="row">${label}</th><td>${ours}</td><td>${theirs}</td></tr>`).join('')}</tbody>
       </table>
       <p>Features vary by plan. <a href="https://calendly.com/help/embed-options-overview">Calendly embeds</a> ·
-        <a href="https://calendly.com/pricing">Calendly pricing</a> · <a href="/#compare">Compare annual prices with TimeTuna</a></p>
+        <a href="https://calendly.com/pricing">Calendly pricing</a> · <a href="/#compare">Compare annual scheduling and signing costs</a></p>
     </main>
     <footer><a class="pu-mark" href="/">${brandMark(opts.brandName)}</a>
       ${opts.operator ? `<p>${escapeHtml(opts.operator)}</p>` : ''}

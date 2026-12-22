@@ -1,12 +1,23 @@
-import { google, icon, outlook } from './art.js'
+import { google, icon, ink, outlook, studio } from './art.js'
 import { featurePrint } from './feature-art.js'
 import { featureCount } from './features.js'
 
 // These are local, fictional examples. The controls only change their own preview.
 const tick = `<span class="ft-done">${icon('check', 15)}</span>`
 
+function signing() {
+  return `<div class="ft-sheet trail">
+    <div class="ft-line">${studio}Bloom Studio</div>
+    <div class="trail-row">${icon('calendar')}<span>Discovery call<small>Nina Park · 30 min</small></span></div>
+    <div class="trail-row">${icon('clock')}<span>When the meeting ends<small>Send Mutual NDA</small></span></div>
+    <div class="trail-row">${icon('check')}<span>Signed copy received<small>Signing certificate available</small></span>${ink}</div>
+    <button class="ft-action" type="button" data-demo="sign" hidden>Try signing ${icon('right', 17)}</button>
+  </div>`
+}
+
 function assistant() {
   const requests = [
+    ['Has Nina signed the NDA?', 'Agreement signed', 'Mutual NDA with Nina', '', '3:00 pm'],
     ['Move my call with Maya to 3 pm.', 'Meeting moved', 'Discovery call with Maya', '11:00 am', '3:00 pm'],
     ['When’s my next call with Leo?', 'Next meeting', 'Project review with Leo', '', '4:30 pm'],
     ['Book a call with Nina for 5 pm.', 'Meeting booked', 'Intro call with Nina', '', '5:00 pm'],
@@ -72,9 +83,15 @@ function reminders() {
 
 const highlightsList = [
   {
+    key: 'signing', print: 'contracts', label: 'Contracts', short: 'Sign',
+    title: 'From a booked call to a signed agreement.',
+    copy: 'Pick a contract for any meeting type. Send it when the client books or when the call is scheduled to end. Track signatures and file requests together.',
+    link: 'Explore contracts', scene: signing,
+  },
+  {
     key: 'mcp', print: 'ai', label: 'AI assistant (MCP)', short: 'AI + MCP',
     title: 'Just ask your AI assistant.',
-    copy: 'Connect Claude or ChatGPT through MCP. Ask what’s free, book a call or move a meeting without leaving the conversation.',
+    copy: 'Connect Claude or ChatGPT through MCP. Ask what’s free, move a meeting or find out who still needs to sign.',
     link: 'Connect your assistant', href: '/docs/mcp', scene: assistant,
   },
   {
@@ -105,8 +122,8 @@ const highlightsList = [
 
 /** The normal links still reach the directory without JavaScript. */
 export function highlights(path: string) {
-  return `<section class="db-story ft-tour" id="features" aria-labelledby="features-title">
-    <h2 id="features-title">Behind every booking</h2>
+  return `<section class="section-space ft-tour" id="features" aria-labelledby="features-title">
+    <h2 id="features-title">Behind every booking<br>and signature.</h2>
     <a class="button ft-index-link" href="${path}" aria-label="See all ${featureCount} features"><span>See all </span>${featureCount} features${icon('arrow', 18)}</a>
     <div class="ft-tabs" aria-label="Feature previews">
       ${highlightsList.map(({ key, print, label, short }) =>
@@ -117,7 +134,7 @@ export function highlights(path: string) {
         <div class="ft-intro">
           <h3>${item.title}</h3>
           <p>${item.copy}</p>
-          <a href="${'href' in item ? item.href : `${path}#feature-${item.key}`}">${item.link}${icon('arrow', 16)}</a>
+          <a href="${item.key === 'signing' ? `${path}#contracts` : 'href' in item ? item.href : `${path}#feature-${item.key}`}">${item.link}${icon('arrow', 16)}</a>
         </div>
         <div class="ft-scene" role="group" aria-label="${item.label} example">
           <div class="ft-sky" aria-hidden="true"></div>

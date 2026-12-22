@@ -1,214 +1,296 @@
-.db-story {
-  --story-rule: 1px solid #deddd9;
-  --story-gap: clamp(36px, 4vw, 72px);
-  --step-indent: clamp(36px, 4vw, 60px);
-  color: #141412;
-  padding-block: clamp(72px, 8.5vw, 144px);
-  scroll-margin-top: 40px;
+/* Landing page only. */
+.landing, .cinema { --ink: #161613; --muted: #65655f; --story-rule: 1px solid var(--border); font-weight: 440; line-height: 1.45 }
+:where(.landing, .cinema) :is(b, strong, h3) { font-weight: 560 }
+.landing svg { flex-shrink: 0 }
+.landing summary { list-style: none; cursor: pointer }
+.landing button:disabled:not(.float-card) { opacity: .5; cursor: default }
+.text-btn { justify-content: center; gap: 10px; white-space: nowrap; min-height: 42px; font-weight: 540 }
+.calls, .works, .works span, .details-row, .switch, .tabs { display: flex; align-items: center }
+.details-row { justify-content: space-between }
+.landing main .button:hover svg { transform: translateX(3px) }
+.hero { display: grid; grid-template-columns: 48% 52%; align-items: center; margin-top: clamp(23px,2.2vw,40px) }
+.intro { padding-bottom: 3px; position: relative; container-type: inline-size; min-width: 0 }
+.intro p {
+  font-size: clamp(18px,1.56vw,24px); font-weight: 420; letter-spacing: -.034em; color: #52524e;
+  line-height: 1.44; text-wrap: pretty; max-width: min(86%,23em); margin-top: clamp(20px,1.9vw,31px);
 }
-.db-story h2, .db-story h3 {
-  font-family: inherit;
-  font-weight: 530;
-  line-height: 1.04;
-  letter-spacing: -.07em;
-  margin: 0;
-  text-wrap: balance;
+.calls { gap: 30px; margin-top: clamp(19px,2.1vw,36px) }
+.works { font-size: 14px; letter-spacing: -.026em; color: #6b6b65; gap: 17px; margin-top: clamp(20px,2.1vw,32px) }
+.works span { color: #41413d; font-weight: 510; gap: 7px }
+.works svg { width: 22px; height: 22px }
+.intro h1 { font-size: 13cqi; letter-spacing: -.073em; line-height: 1.025; font-weight: 535 }
+.sun { vertical-align: -.025em; width: .8em; height: .8em; margin-left: .14em; transition: transform .8s var(--ease) }
+.intro h1:hover .sun { transform: rotate(90deg) }
+.price-link {
+  display: inline-flex; align-items: center; gap: 7px; font-size: 15px; font-weight: 530;
+  letter-spacing: -.025em; margin-top: 18px;
 }
-.db-story h2 { font-size: clamp(40px, 4.7vw, 76px) }
-.db-story p {
-  margin: 0;
-  color: #5d5c57;
-  font-size: clamp(15px, 1.15vw, 18px);
-  line-height: 1.52;
-  letter-spacing: -.023em;
-  text-wrap: pretty;
+.price-link svg { width: 16px; transition: transform .23s }
+.price-link:hover svg { transform: translateY(3px) }
+.section-space { padding-block: clamp(70px,7vw,120px); border-top: var(--story-rule) }
+.section-space h2, #faq h2, .embed-head h2 {
+  font-size: clamp(44px,4.7vw,76px); letter-spacing: -.069em; font-weight: 535; line-height: 1.035;
 }
-.db-how, .db-faq {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  column-gap: clamp(44px, 7vw, 114px);
+.embeds { padding-bottom: clamp(70px,7vw,120px); scroll-margin-top: 0 }
+.embeds svg.studio { display: block; background: transparent }
+.embeds .host .studio { --petal: #eee7ff }
+.embeds .site-brand svg { color: #572015; background: #fffaf0 }
+.embeds .welcome-art svg { --petal: #eadfff; background: #eadfff }
+.embeds .welcome, .embeds .sample { line-height: 1.24 }
+.welcome button, .site-cta, .formats button, .embeds .floating { line-height: 1.2 }
+.embeds .dismiss svg { width: 18px }
+.embeds .launcher svg { width: 24px; height: 24px }
+.review .tick svg { width: 26px; height: 26px }
+.embeds .review { height: auto; min-height: 14.15em; padding-top: 1.3em }
+.embeds .follow-call { height: 2.55em; font-size: .95em }
+.embeds .site-copy { line-height: 1.2 }
+.steps, .offer { display: grid; grid-template-columns: 48% 52%; align-items: center }
+.explain, .price-lead { padding-right: clamp(44px,6.4vw,108px) }
+#booking-automation { scroll-margin-block-start: min(30vh, 310px) }
+.stops { margin-top: clamp(34px,3vw,54px) }
+.stops summary {
+  display: flex; align-items: center; gap: .9em; line-height: 1.2; font-size: clamp(18px,1.62vw,28px);
+  font-weight: 550; letter-spacing: -.041em; width: 100%; padding: 1.1em 0; border-top: var(--story-rule);
 }
-.db-how {
-  grid-template-rows: 1fr auto auto 1fr;
-  align-items: center;
+.stops summary span { font-size: .72em; letter-spacing: -.035em; color: #65655f; font-variant-numeric: tabular-nums }
+.stops summary svg { margin-left: auto; font-size: .92em; transition: transform .24s }
+.stops details[open] svg { transform: rotate(45deg) }
+.stops p {
+  padding: 0 10px 24px 2.45em; margin-top: -6px; color: var(--muted); font-size: clamp(16px,1.25vw,19px);
+  line-height: 1.56; text-wrap: pretty; animation: land .28s var(--ease);
 }
-.db-how h2 { grid-area: 2 / 2; padding-bottom: var(--story-gap) }
-.db-steps { grid-area: 3 / 2 }
-.db-story details { border-bottom: var(--story-rule) }
-.db-story details:first-child { border-top: var(--story-rule) }
-.db-story summary {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  column-gap: 12px;
-  cursor: pointer;
-  list-style: none;
-  padding: clamp(20px, 1.85vw, 30px) 0;
-  font-size: clamp(18px, 1.45vw, 23px);
-  font-weight: 500;
-  letter-spacing: -.04em;
-  line-height: 1.28;
+.stepstage {
+  background: var(--tide) center/cover; display: grid; place-items: center;
+  min-height: clamp(475px,39vw,600px); padding: 36px 22px; border-radius: 26px;
 }
-.db-story summary::-webkit-details-marker { display: none }
-.db-story summary:focus-visible { outline: 2px solid currentColor; outline-offset: 3px }
-.db-story summary::after {
-  content: "";
-  width: .85em;
-  aspect-ratio: 1;
-  background:
-    linear-gradient(currentColor 0 0) center / 100% 1.5px no-repeat,
-    linear-gradient(currentColor 0 0) center / 1.5px 100% no-repeat;
-  transition: transform .24s, background-size .24s;
+.stepstage[data-index="1"] { background-image: var(--art) }
+.stepstage[data-index="2"] { background-image: var(--solar) }
+.stepstage[data-index="3"] { background-image: var(--prism) }
+.way { display: grid; justify-items: center; gap: 16px; width: 100%; animation: land .45s var(--ease) }
+.scene-card, .automation {
+  border-radius: 24px; width: min(94%,365px); background: white; box-shadow: 0 16px 46px #160e4126;
+  padding: 28px;
 }
-.db-story details[open] summary::after {
-  transform: rotate(180deg);
-  background-size: 100% 1.5px, 1.5px 0;
+.scene-card h3 { font-size: clamp(22px,1.92vw,30px); letter-spacing: -.055em; font-weight: 550; line-height: 1.12 }
+.calendar-line, .hours-line, .preview-url {
+  display: flex; align-items: center; gap: 13px; font-size: 16px; font-weight: 510; letter-spacing: -.028em;
+  padding: 19px 0; border-bottom: 1px solid var(--border);
 }
-.db-story details p {
-  max-width: 48ch;
-  margin-top: -.5em;
-  margin-right: 1.5em;
-  padding-bottom: 1.5em;
-  overflow-wrap: anywhere;
+.calendar-line:first-of-type { margin-top: 14px }
+.calendar-line span {
+  margin-left: auto; color: #187855; display: grid; place-items: center; border-radius: 50%;
+  background: #e2f6ec; width: 24px; height: 24px; font-size: 12px;
 }
-.db-steps summary {
-  grid-template-columns: var(--step-indent) 1fr auto;
-  column-gap: 0;
-  font-size: clamp(20px, 1.85vw, 29px);
+.calendar-line svg { width: 1.5em; height: 1.5em }
+.calendar-line span svg { width: 15px; height: 15px }
+.hours-line { padding: 21px 0 0; border: none; font-size: 14px; color: #53534f }
+.hours-line b { margin-left: auto; color: var(--ink) }
+.scene-card p { color: var(--muted); font-size: 15px; margin-top: 8px }
+.studio-card { padding: 12px 12px 21px }
+.identity {
+  height: 106px; background: var(--art) center/cover; border-radius: 15px; padding-left: 16px; display: flex;
+  align-items: flex-end; margin-bottom: 37px;
 }
-.db-steps summary span {
-  color: #73726e;
-  font-size: .64em;
-  font-weight: 450;
-  letter-spacing: -.025em;
-  font-variant-numeric: tabular-nums;
+.identity svg { transform: translateY(35%); background: #eee7ff; border: 4px solid white; --petal: #eee7ff; border-radius: 90px }
+.identity svg { width: 62px; height: 62px }
+.studio-card p, .studio-card h3 { padding-left: 17px }
+.picker { margin: 24px 0 0; justify-content: center; gap: clamp(8px,1vw,14px) }
+.preview-url {
+  border: none; background: var(--wash); padding: 16px; font-size: 15px; border-radius: 14px;
+  margin: 26px 0 14px; gap: 8px;
 }
-.db-steps summary::after { margin-left: 12px }
-.db-steps details p { margin-left: var(--step-indent) }
-.db-steps details[open] summary span { color: inherit }
+.scene-card .button { width: 100% }
+.stepstage .automation { width: min(97%,410px); padding: 22px }
+.way .rulebox { padding: 0 }
+.way .ruleinfo { margin: 19px 0 0; border-top: var(--story-rule); padding-top: 15px }
+.faq { display: grid; grid-template-columns: 48% 52%; align-items: center; padding: clamp(70px,8vw,134px) 0 }
+.rulebox { padding: 25px; border-radius: 22px; background: white }
+.rulebox .model-top { font-size: 14px; border-bottom: 1px solid var(--border); padding-bottom: 20px; margin-bottom: 4px }
+.rulebox .model-top .studio { width: 42px; height: 42px }
+.rulebox .details-row { padding: 14px 0; font-size: 15px }
+.rulebox .details-row+.details-row { border-top: 1px solid #eee }
+.rulebox select {
+  min-height: 42px; background: #f5f4f1; color: var(--ink); padding: 0 11px; border: 0; border-radius: 10px;
+  font-size: 14px; font-weight: 510; max-width: 100%;
+}
+.rulebox select { max-width: 61%; text-overflow: ellipsis }
+.rulebox .details-row:last-child { padding-bottom: 0 }
+.switch { border-radius: 40px; background: #d7d6d3; width: 42px; height: 26px; padding: 3px; transition: background .24s; flex: none }
+.switch:after {
+  content: ""; width: 20px; height: 20px; border-radius: 100px; background: white;
+  box-shadow: 0 1px 3px #03012020; transition: transform .24s var(--ease);
+}
+.switch[aria-checked=true] { background: var(--ink) }
+.switch[aria-checked=true]:after { transform: translateX(16px) }
+.ruleinfo { font-size: 14px; color: #53534e; margin: 20px 6px 0; line-height: 1.54 }
+.faq { align-items: start; border-top: 1px solid var(--border) }
+.faq details { border-bottom: 1px solid var(--border) }
+.faq summary {
+  font-size: clamp(18px,1.53vw,26px); font-weight: 520; letter-spacing: -.04em; padding: 19px 0;
+  list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 24px;
+}
+.faq details:first-child summary { padding-top: 0 }
+summary::-webkit-details-marker { display: none }
+.faq summary:after { content: "+"; font-size: 25px; font-weight: 400 }
+.faq details[open] summary:after { content: "−" }
+.faq p { color: var(--muted); padding: 0 26px 26px 0; line-height: 1.65 }
+.lastword {
+  background: var(--hero) center 44%/cover; color: #fff; padding: clamp(66px,8vw,138px) 25px; display: grid;
+  place-items: center; gap: 26px; border-radius: 26px; margin-bottom: 54px;
+}
+.lastword h2 {
+  font-size: clamp(46px,7vw,114px); font-weight: 535; letter-spacing: -.074em; line-height: 1;
+  text-align: center; text-shadow: 0 2px 18px #3c093444;
+}
+.lastword .button { background: white; color: var(--ink) }
+.lastword .button:hover { background: #eee }
+.way .model-top { --petal: #eee7ff  }
+.rulebox select { font-family: inherit; letter-spacing: inherit }
+.picker { display: flex; flex-wrap: wrap }
+.scene-card .button, .way .button { height: 44px; font-size: 14px }
+.picker .swatch { width: clamp(24px, 2.2vw, 32px); height: auto; aspect-ratio: 1 }
 
-/* The first picture is the fallback when all disclosures are closed. */
-.db-scenes {
-  grid-area: 1 / 1 / -1;
-  position: relative;
-  container-type: inline-size;
-  aspect-ratio: 1.08;
-  width: 100%;
-  border-radius: clamp(16px, 1.8vw, 30px);
-  overflow: hidden;
-  isolation: isolate;
+@media (max-width: 1050px) {
+  .hero { grid-template-columns: 47% 53% }
+  .works { font-size: 13px; gap: 12px }
+  .works svg { width: 19px; height: 19px }
+  .calls { gap: 21px }
+  .intro p { max-width: 90% }
+  .faq { grid-template-columns: 45% 55% }
 }
-.db-scene {
-  display: grid;
-  position: absolute;
-  inset: 0;
-  place-items: center;
-  background: center / cover no-repeat;
-  font-size: clamp(11px, 3.05cqw, 20px);
-  letter-spacing: -.035em;
-  line-height: 1.25;
-  opacity: 0;
-  transition: opacity .38s;
-}
-.db-connect { background-image: url(tide.svg); opacity: 1 }
-.db-paint { background-image: url(solar.svg) }
-.db-share { background-image: url(grove.svg) }
-.db-how:has(.db-style-step[open]) .db-paint,
-.db-how:has(.db-share-step[open]) .db-share { opacity: 1 }
-.db-sample {
-  width: 70%;
-  padding: 1.6em;
-  position: relative;
-  border-radius: 1.3em;
-  background: #fff;
-  box-shadow: 0 1.5em 3em #140d4829, 0 .25em .6em #140d4814;
-  font-weight: 500;
-  transition: transform .45s cubic-bezier(.22,.8,.24,1);
-}
-.db-sample strong {
-  display: block;
-  font-weight: 570;
-  font-size: 1.32em;
-  letter-spacing: -.055em;
-}
-.db-sample svg { width: 1.15em; height: 1.15em; flex: none }
-.db-provider {
-  display: flex;
-  align-items: center;
-  gap: .75em;
-  padding-block: 1.12em;
-  border-top: 1px solid #e9e9e6;
-}
-.db-provider:first-of-type { margin-top: 1.2em }
-.db-provider:last-child { padding-bottom: 0 }
-.db-provider > svg { width: 1.55em; height: 1.55em }
-.db-provider span {
-  display: grid;
-  place-items: center;
-  margin-left: auto;
-  color: #146342;
-  background: #d6f7e7;
-  border-radius: 50%;
-  width: 1.45em;
-  aspect-ratio: 1;
-}
-.db-provider span svg { width: 1em; stroke-width: 2.4 }
-.db-palette, .db-slots { display: flex; justify-content: space-between }
-.db-palette { margin-block: 1.5em; color: white }
-.db-palette span {
-  aspect-ratio: 1;
-  width: 12.5%;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: #171718;
-}
-.db-palette span:nth-child(2) { background: #ffb528 }
-.db-palette span:nth-child(3) { background: #c63260; outline: 1px solid #c63260; outline-offset: .15em }
-.db-palette span:nth-child(4) { background: #9056ed }
-.db-palette span:nth-child(5) { background: #3478ed }
-.db-palette span:nth-child(6) { background: #20b483 }
-.db-slots span {
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-  font-size: .89em;
-  width: 31%;
-  padding: .72em 0;
-  border: 1px solid #e3e3df;
-  border-radius: .65em;
-}
-.db-slots span:nth-child(2) { color: white; border-color: #c63260; background: #c63260 }
-.db-link, .db-copied, .db-duration { display: flex; align-items: center; gap: .55em }
-.db-duration { margin-top: .5em; color: #676965; font-size: .9em }
-.db-link { background: #f5f5f2; padding: 1em; margin-top: 1.45em; border-radius: .65em; font-size: .9em }
-.db-copied {
-  position: absolute;
-  bottom: -1.45em;
-  left: 50%;
-  transform: translateX(-50%);
-  white-space: nowrap;
-  color: white;
-  padding: .7em 1.2em;
-  background: #161615;
-  font-size: .9em;
-  border-radius: 2em;
-  box-shadow: 0 .4em 1em #09352a35;
-}
-.db-copied svg { color: #80ffb4 }
 
-.db-faq { border-top: var(--story-rule) }
-@media (max-width: 760px) {
-  .db-how, .db-faq { display: flex; flex-direction: column; align-items: stretch }
-  .db-how h2 { order: -1; padding-bottom: 28px }
-  .db-scenes { aspect-ratio: 1.34; margin-bottom: 28px }
-  .db-faq h2 { margin-bottom: var(--story-gap) }
-  .db-sample { max-width: 400px }
+@media (max-width: 860px) {
+  .landing { width: min(90%,660px) }
+  .hero, .faq { grid-template-columns: 1fr; gap: 36px }
+  .hero { margin-top: 38px }
+  .faq { padding-block: 66px }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .db-paint .db-sample, .db-share .db-sample { transform: translateY(8%) scale(.96) }
-  .db-how:has(.db-style-step[open]) .db-paint .db-sample,
-  .db-how:has(.db-share-step[open]) .db-share .db-sample { transform: none }
+
+@media (max-width: 560px) {
+  .calls .text-btn { font-size: 14px; gap: 6px }
+  .landing .works { flex-wrap: wrap }
+  .works span { gap: 4px }
+  .faq p { font-size: 15px }
+  .faq summary { font-size: 17px }
 }
+
+@media (min-width: 861px) and (max-height: 800px) {
+  .intro p { margin-top: 20px; font-size: clamp(17px,1.5vw,21px) }
+  .intro .works { margin-top: 19px }
+  .price-link { margin-top: 14px }
+  .intro .calls { margin-top: 20px }
+}
+
+@media (max-width: 1110px) {
+  .stepstage { padding: 24px 12px }
+  .explain, .price-lead { padding-right: 36px }
+  .way .rulebox .details-row { font-size: 14px }
+  .way .rulebox select { font-size: 13px }
+  .price-grid article { padding: 29px 24px }
+  .price-link { font-size: 14px }
+  .intro p { font-size: 17px }
+}
+
+@media (max-width: 960px) {
+  .intro .works { gap: 10px; font-size: 12px }
+  .intro .calls { gap: 18px }
+  .intro .button { font-size: 15px; height: 48px; padding-inline: 20px }
+  .stepstage .automation { padding: 16px }
+  .price-grid h3 { font-size: 23px }
+}
+
+@media (max-width: 860px) {
+  .intro h1 { font-size: min(13.8cqi,87px) }
+  .intro p { margin-top: 20px; font-size: 20px; max-width: 96% }
+  .intro .works { margin-top: 21px; font-size: 14px }
+  .intro .calls { margin-top: 23px; gap: 24px }
+  .price-link { margin-top: 16px }
+  .steps, .offer { grid-template-columns: 1fr; gap: 34px }
+  .explain, .price-lead { padding: 0 }
+  .stepstage { min-height: 450px; align-items: center }
+  .compare-head { flex-direction: column; align-items: flex-start; gap: 18px }
+  .compare-copy { margin-top: 18px }
+  .price-grid { gap: 12px; margin-top: 23px }
+  .price-grid article { padding: 26px 18px }
+  .price-grid h3 { font-size: 21px }
+  .price-grid .pay-line { font-size: 15px }
+  .sum-line { padding-top: 18px; gap: 9px }
+  .basis { font-size: 13px }
+  .tabs { max-width: 100% }
+  .compare .tabs { width: fit-content }
+}
+
+@media (max-width: 640px) {
+  .hero { margin-top: 20px; gap: 26px }
+  .intro p { font-size: 17px; max-width: 100%; margin-top: 17px }
+  .intro .works { gap: 10px; font-size: 12px; margin-top: 18px }
+  .intro .button { font-size: 14px; height: 44px; padding-inline: 17px }
+  .intro .calls { margin-top: 19px; gap: 21px }
+  .price-link { margin-top: 13px; font-size: 13.5px }
+  .embeds, .section-space, .faq { padding-block: 58px }
+  .section-space h2, #faq h2, .embed-head h2 { font-size: clamp(36px,9.5vw,51px) }
+  .embeds .formats { margin-top: 19px }
+  .example[data-format="launcher"] .embedded { max-height: calc(100% - 90px); overflow: auto }
+  #booking-automation { scroll-margin-block-start: 22px }
+  .stops { margin-top: 24px }
+  .stops summary { padding: 17px 0 }
+  .stops p { font-size: 15px; padding-left: 34px }
+  .steps { gap: 12px }
+  .stepstage { min-height: 350px; border-radius: 20px; padding: 24px 10px }
+  .stepstage[data-index="3"] { min-height: 435px }
+  .scene-card { padding: 20px }
+  .studio-card { padding: 10px 10px 21px }
+  .way .rulebox .details-row { font-size: 13px; gap: 10px }
+  .way .ruleinfo { font-size: 13px }
+  .way .rulebox select { padding: 0 5px; font-size: 12px; max-width: 68% }
+  .ratecard { border-radius: 22px; padding: 12px }
+  .rates { border-radius: 14px }
+  .inclusions { gap: 10px }
+  .inclusions span { gap: 6px }
+  .price-grid { grid-template-columns: 1fr; gap: 15px }
+  .price-grid article { padding: 26px 22px 22px }
+  .price-grid h3 { font-size: 24px; margin-bottom: 20px }
+  .pay-line { padding: 12px 0 }
+  .compare-head .tabs { font-size: 14px }
+  .compare-head .tabs button { padding: 8px 18px }
+  .sum-line>div { gap: 8px }
+  .sum-line span { font-size: 13px }
+  .sources { font-size: 13px }
+  .lastword { margin-bottom: 32px; gap: 19px; border-radius: 18px; padding: 56px 10px }
+}
+
+@media (max-width: 370px) {
+  .intro .works { gap: 8px; font-size: 11px }
+  .intro .calls { gap: 12px }
+  .intro .button { gap: 7px; padding-inline: 13px }
+  .works svg { width: 16px; height: 16px }
+  .inclusions { font-size: 14px; gap: 8px }
+  .price-grid article { padding-inline: 15px }
+  .pay-line { font-size: 14px }
+}
+
+@media (max-width: 640px) and (max-height: 700px) {
+  .hero { margin-top: 11px; gap: 21px }
+  .intro h1 { font-size: min(13.8cqi,62px) }
+  .intro p { margin-top: 14px }
+  .intro .calls { margin-top: 16px }
+  .intro .works { margin-top: 14px }
+  .price-link { margin-top: 13px }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .db-scene, .db-sample, .db-story summary::after { transition: none }
+  .intro h1:hover .sun { transform: none }
+}
+/* Keep cards inside their columns even with a long select label. */
+.stepstage, .way, .ratecard, .intro, .explain, .price-grid > article { min-width: 0 }
+.stepstage { grid-template-columns: minmax(0, 1fr) }
+.preview-url { overflow-wrap: anywhere }
+
+@media (max-width: 380px) {
+  .preview-url { font-size: 13px; padding: 12px }
+  .intro .calls { gap: 12px; flex-wrap: wrap }
+  .intro .button { padding-inline: 12px; gap: 8px }
+  .hours-line, .calendar-line { font-size: 13px; gap: 7px }
+  .price-link { font-size: 13px }
+  .price-grid h3 { font-size: 21px }
 }

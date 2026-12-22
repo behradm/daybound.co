@@ -107,7 +107,8 @@ function mountDirectory(directory) {
     option: jump.querySelector('[value="' + section.id + '"]'),
     rows: [...section.querySelectorAll('article')].map(row => ({
       row,
-      terms: (section.querySelector('h2').textContent + ' ' + row.textContent + ' ' + row.dataset.feature)
+      terms: (section.querySelector('h2').textContent + ' ' + row.textContent + ' ' + row.dataset.feature
+        + (section.id === 'contracts' ? ' documents e-signatures esignatures signing' : ''))
         .toLowerCase().replaceAll('-', ' '),
     })),
   }))

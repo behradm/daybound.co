@@ -9,6 +9,14 @@
   --bg: #faf9f6;
   --ink: #141412;
   --line: #deddd9;
+  --border: #e6e5df;
+  --ease: cubic-bezier(.2,.8,.2,1);
+  --wash: #f4f3ef;
+  --hero: url(ribbon.svg);
+  --art: var(--hero);
+  --tide: url(tide.svg);
+  --solar: url(solar.svg);
+  --prism: url(prism.svg);
   --muted: #565654;
   color: var(--ink);
   background: var(--bg);
@@ -33,7 +41,7 @@ button {
 :focus-visible { outline: 3px solid #401cd9; outline-offset: 4px }
 ::selection { color: #141412; background: #fed453 }
 .page { width: min(89%, 1440px); margin-inline: auto }
-header, footer, nav, .actions, .button, .wordmark, .calls, .learn, .sync, .sync span, .signature {
+header, footer, nav, .actions, .button, .wordmark, .signature {
   display: flex;
   align-items: center;
 }
@@ -52,24 +60,17 @@ nav a::after, .actions a:not(.button)::after {
 }
 nav a:hover::after, .actions a:hover::after { transform: scaleX(1) }
 .button {
-  display: inline-flex; gap: 16px; height: 56px; padding: 0 25px 0 27px; flex-shrink: 0;
+  display: inline-flex; justify-content: center; gap: 16px; height: 56px; padding: 0 25px 0 27px; flex-shrink: 0;
   border-radius: 100px; color: white; background: var(--ink);
   font-size: 16px; font-weight: 540; letter-spacing: -.028em;
   transition: background .2s, transform .2s;
 }
 .actions .button { font-size: 14px; height: 44px; padding-inline: 21px 18px; gap: 13px }
 .actions .button svg { width: 16px }
-.button svg, .learn svg { transition: transform .26s }
+.button svg { transition: transform .26s }
 .button:hover { background: #383836 }
 .button:active { transform: scale(.97) }
 .button:hover svg { transform: translate(2px, -2px) }
-.hero {
-  display: grid;
-  grid-template-columns: 48% 52%;
-  align-items: center;
-  margin-block: clamp(22px, 2.2vw, 40px) clamp(34px, 3.2vw, 58px);
-}
-.intro { padding-bottom: 4px }
 h1 {
   font-weight: 535;
   font-size: min(6.98vw, 113px);
@@ -77,29 +78,10 @@ h1 {
   line-height: 1.015;
   margin-left: -.055em;
 }
-.sun { width: .785em; height: .785em; margin-left: .14em; vertical-align: -.025em; transition: transform .8s cubic-bezier(.2,.7,.25,1) }
-h1:hover .sun { transform: rotate(90deg) }
-.intro p {
-  margin-top: clamp(23px, 2.15vw, 36px);
-  max-width: min(83%, 23em);
-  font-size: clamp(18px, 1.55vw, 24px);
-  font-weight: 420; letter-spacing: -.034em;
-  color: #535351; line-height: 1.43;
-  text-wrap: pretty;
-}
-.calls { margin-top: clamp(28px, 2.6vw, 44px); gap: 30px }
-.learn { gap: 8px; font-size: 16px; font-weight: 520; padding-block: 12px }
-.learn:hover svg { transform: translateY(3px) }
-.sync {
-  margin-top: clamp(32px, 3.1vw, 52px); gap: 17px;
-  color: #6a6a67; font-size: 14px; letter-spacing: -.026em;
-}
-.sync span { gap: 7px; color: #41413d; font-weight: 520 }
-
 /* The artwork stays independent of the picker. Changing prints never resets
    the chosen day, and the calendar never moves with the background. */
 .poster {
-  position: relative; isolation: isolate; overflow: clip;
+  position: relative; isolation: isolate; overflow: clip; container-type: inline-size;
   aspect-ratio: 1.028;
   width: 100%;
   display: grid; place-items: center;
@@ -180,13 +162,6 @@ h1:hover .sun { transform: rotate(90deg) }
 .swatch:hover { transform: translateY(-2px) }
 .swatch:focus-visible { outline-offset: 5px }
 
-.end {
-  min-height: clamp(310px, 30vw, 500px); border-radius: 22px; background: #e19ef2 url(prism.svg) center 40% / cover;
-  display: grid; place-items: center; align-content: center; gap: 30px;
-}
-.end h2, .demo h2 { font-size: clamp(40px, 7.5vw, 128px); line-height: 1; letter-spacing: -.08em; font-weight: 520 }
-.end h2 { color: #fff; text-shadow: 0 2px 20px #48118026 }
-.end .button { background: white; color: var(--ink) }
 .demo { text-align: center; border-top: 1px solid var(--line); padding-block: 70px }
 .demo h2 { font-size: clamp(36px, 4vw, 72px) }
 .demo > a { display: inline-block; margin: 22px 0; text-decoration: underline }
@@ -197,18 +172,13 @@ footer { min-height: 142px; gap: 16px; flex-wrap: wrap; font-size: 14px; padding
 footer p { color: var(--muted) }
 @media (min-width: 861px) and (max-width: 1100px) {
   .page { width: 92% }
-  .hero { grid-template-columns: 47% 53% }
   .sample { font-size: 13.6px }
-  .intro p { max-width: 90% }
-  .sync { gap: 11px; font-size: 12.5px }
-  .sync span { gap: 4px }
-  .calls { gap: 20px }
-  .learn, .button { font-size: 15px }
-  .button { height: 50px; padding: 0 19px; gap: 10px }
+  .button { font-size: 15px; height: 50px; padding: 0 19px; gap: 10px }
 }
-@media (max-width: 860px) {
+@media (max-width: 960px) {
   header { min-height: 80px }
   .actions { gap: 16px }
+  header.open #sections { gap: 4px }
   .menu { display: grid; width: 35px; height: 40px; place-items: center; margin-right: -6px }
   .menu[aria-expanded=false] svg:last-child, .menu[aria-expanded=true] svg:first-child { display: none }
   #sections {
@@ -217,13 +187,7 @@ footer p { color: var(--muted) }
     flex-direction: column; align-items: flex-start; gap: 6px;
   }
   header.open #sections { display: flex }
-  .hero { grid-template-columns: 100%; gap: 42px; margin-block: 48px 0 }
-  .intro { text-align: center }
   h1 { font-size: min(12.7vw, 90px); line-height: 1.015 }
-  .intro p { margin: 22px auto 0; max-width: min(26em, 100%) }
-  .calls, .sync { justify-content: center }
-  .sync { margin-top: 28px }
-  .poster { aspect-ratio: 1.3 }
   .sample { font-size: clamp(14px, 1.85vw, 15px) }
   footer { min-height: 112px }
 }
@@ -236,38 +200,21 @@ footer p { color: var(--muted) }
   .phone-login { display: block }
   .actions .button { height: 37px; font-size: 13px; padding-inline: 14px; gap: 8px }
   .actions .button svg { width: 14px }
-  .hero { gap: 31px; margin-block-start: 39px }
   h1 { font-size: 14.2vw }
-  .intro p { font-size: 17px; max-width: 21em; line-height: 1.42; margin-top: 18px }
-  .calls { gap: 20px; margin-top: 23px }
-  .learn, .button { font-size: 14px }
-  .button { padding-inline: 19px; height: 48px; gap: 9px }
-  .learn { gap: 4px }
-  .sync { font-size: 12px; margin-top: 23px; gap: 12px }
-  .sync span { gap: 4px }
-  .sync svg { width: 18px; height: 18px }
-  .poster { aspect-ratio: auto; border-radius: 17px }
+  .button { font-size: 14px; padding-inline: 19px; height: 48px; gap: 9px }
   .paper { inset: -3% -10% }
   .sample { font-size: clamp(12px, 3.35vw, 14px); margin: 0; --pad: 1.45em }
   .slots button { min-height: 39px }
-  .end { min-height: 250px }
-  .end h2 { font-size: 11vw }
   footer { gap: 21px; padding-block: 37px; flex-direction: column; align-items: flex-start }
   footer nav { gap: 18px; font-size: 13px }
-  .db-story.db-how { padding-top: 55px }
 }
 @media (max-width: 370px) {
   .wordmark { font-size: 21px }
   .actions .button svg { display: none }
-  .learn, .button { font-size: 13px }
-  .calls { gap: 14px }
-  .calls .button { padding-inline: 14px }
-  .intro p { font-size: 16px }
-  .sync { font-size: 11px; gap: 8px }
   .sample { --pad: 1.25em; width: 88% }
 }
 @media (prefers-reduced-motion: reduce) {
   :root { scroll-behavior: auto }
   *, *::before, *::after { transition: none !important; animation: none !important }
-  h1:hover .sun, .wordmark:hover img { transform: none }
+  .wordmark:hover img { transform: none }
 }

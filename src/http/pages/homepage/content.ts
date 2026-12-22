@@ -2,7 +2,7 @@ import { brandMark, escapeHtml } from '../booking.js'
 import type { LandingPageOptions } from '../landing.js'
 import { google, icon, outlook, sun } from './art.js'
 import { embedding, preview } from './demos.js'
-import { prices, TRIAL_PATH } from './pricing.js'
+import { prices, trialCta } from './pricing.js'
 import { story } from './story.js'
 
 function liveDemo(path?: string): string {
@@ -17,13 +17,8 @@ function liveDemo(path?: string): string {
   </section>`
 }
 
-/** "Start 14-day trial" — goes to the coming-soon page until payments are live (pt9: `trialPath`). */
-function trialCta(opts: LandingPageOptions) {
-  return `<a class="button" href="${escapeHtml(opts.trialPath ?? TRIAL_PATH)}">Start 14-day trial${icon('arrow', 19)}</a>`
-}
-
 function cta(opts: LandingPageOptions, text: string) {
-  return `<a class="button" href="/login">${opts.signupsOpen === false ? 'Sign in' : text}${icon('arrow', 19)}</a>`
+  return `<a class="button" href="${opts.signupsOpen === false ? '/login' : escapeHtml(opts.trialPath ?? '/login')}">${opts.signupsOpen === false ? 'Sign in' : text}${icon('arrow', 19)}</a>`
 }
 
 export function marketingHeader(opts: LandingPageOptions, directory = false) {
@@ -52,31 +47,33 @@ export function marketingFooter(opts: LandingPageOptions, directory = false) {
       <div class="signature"><a class="pu-mark" href="/">${brandMark(opts.brandName)}</a>
         ${directory ? '' : '<span id="pu-hero-clock" aria-hidden="true"></span>'}</div>
       ${opts.operator ? `<p>${escapeHtml(opts.operator)}</p>` : ''}
-      <nav aria-label="Footer">${directory ? '<a href="/">Home</a>' : `<a href="${escapeHtml(opts.featuresPath ?? '/features')}">All features</a>`}<a href="/docs">Docs</a><a href="/calendly-alternative">vs. Calendly</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/imprint">Imprint</a></nav>
+      <nav aria-label="Footer">${directory ? '<a href="/">Home</a>' : `<a href="${escapeHtml(opts.featuresPath ?? '/features')}">All features</a>`}<a href="/dashboard">Dashboard</a><a href="/docs">Docs</a><a href="/calendly-alternative">vs. Calendly</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/imprint">Imprint</a></nav>
     </footer>`
 }
 
 export function homepageContent(opts: LandingPageOptions) {
   const brand = escapeHtml(opts.brandName)
-  return `<div class="page" id="top">
+  const trialPath = opts.trialPath ? escapeHtml(opts.trialPath) : undefined
+  return `<div class="page landing" id="top">
     ${marketingHeader(opts)}
     <main>
       <section class="hero" aria-labelledby="headline">
         <div class="intro">
-          <h1 id="headline">Scheduling,<br>as personal<br>as you are.${sun}</h1>
-          <p>Design your booking page with photos, video and your own branding. Share a link or let clients book on your site.</p>
-          <div class="calls">
-            ${trialCta(opts)}
-            <a class="learn" href="#pricing">From €${prices.yearlyPerMonth}/month ${icon('down', 17)}</a>
+          <h1 id="headline">Booked.<br>Signed.${sun}<br>Beautifully yours.</h1>
+          <p>Design your booking page with photos, video and colour. Send contracts for signature with a booking or on their own.</p>
+          <div class="calls" hidden>
+            <button type="button" class="button" data-demo="book">Try a booking ${icon('next')}</button>
+            <button type="button" class="text-btn" data-demo="sign">${icon('pen')} Try signing</button>
           </div>
-          <div class="sync">Works with <span>${google}Google Calendar</span><span>${outlook}Outlook</span></div>
+          <a class="price-link" href="#pricing">Both apps from €${prices.yearlyPerMonth} per person per month ${icon('down', 17)}</a>
+          <div class="works">Works with <span>${google}Google Calendar</span><span>${outlook}Outlook</span></div>
         </div>
         ${preview()}
       </section>
       ${embedding()}
       ${liveDemo(opts.demoPath)}
-      ${story(brand, opts.signupsOpen !== false, escapeHtml(opts.featuresPath ?? '/features'), opts.trialPath)}
-      <section class="end"><h2>Make it yours.</h2>${trialCta(opts)}</section>
+      ${story(brand, escapeHtml(opts.featuresPath ?? '/features'), trialPath)}
+      <section class="lastword"><h2>Make it yours.</h2>${trialCta(trialPath)}</section>
     </main>
     ${marketingFooter(opts)}
   </div>
@@ -92,5 +89,6 @@ export function homepageContent(opts: LandingPageOptions) {
     })();
   </script>
   <script src="/daybound/preview.js" defer></script>
+  <script src="/daybound/journey.js" defer></script>
   <script src="/daybound/features.js" defer></script>`
 }

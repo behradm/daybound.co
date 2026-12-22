@@ -16,7 +16,7 @@ describe('Daybound marketing page', () => {
     expect(html).toContain('href="/login">Sign in')
     expect(html).not.toMatch(/Try Daybound|Create your page/)
     const trials = html.match(/<a class="button" href="[^"]*">Start 14-day trial/g) ?? []
-    expect(trials.length).toBeGreaterThanOrEqual(4)
+    expect(trials).toHaveLength(2)
     for (const a of trials) expect(a).toContain('href="/coming-soon"')
   })
 
@@ -32,19 +32,35 @@ describe('Daybound marketing page', () => {
     expect(docsIndexPage(opts)).not.toContain('/daybound/')
   })
 
-  it('states the per-person prices, VAT and the trial consistently (pt9)', () => {
-    const html = landingPage(opts)
+  it('includes both products at the checkout price and compares annual totals for the same number of seats', () => {
+    const html = landingPage({ ...opts, trialPath: '/signup' })
     expect(html).toContain('Start 14-day trial')
-    expect(html).toContain('<strong>€4</strong> / month')
-    expect(html).toContain('<strong>€3</strong> / month')
-    expect(html).toContain('€36 billed yearly, VAT included')
-    expect(html).toContain('€36<small>Yearly</small>')
-    expect(html).toContain('€216<small>Yearly</small>')
-    expect(html).not.toMatch(/For up to 6 people|€72/)
-    expect(html).toContain('Trial only')
+    expect(html).toContain('Two apps.<br>One subscription.')
+    expect(html).toContain('€3 per person per month when billed yearly (€36 a year), or €4 when billed monthly')
+    expect(html).toContain('Both prices include VAT.')
+    expect(html).toContain('href="/signup?plan=yearly"')
+    expect(html).toContain('href="/signup?plan=monthly"')
+    const solo = html.slice(html.indexOf('id="prices-1"'), html.indexOf('id="prices-6"'))
+    const team = html.slice(html.indexOf('id="prices-6"'), html.indexOf('class="sources"'))
+    for (const value of ['€36', '$120', '$240', 'five envelopes a month']) expect(solo).toContain(value)
+    for (const value of ['€216', '$1,152', '$1,800', '$2,952', 'Fewer senders would cost less']) expect(team).toContain(value)
+    for (const scenario of [solo, team]) expect(scenario).toContain('US list prices for Calendly and Docusign exclude applicable tax. Features and limits differ.')
     expect(html).toContain('https://calendly.com/pricing')
-    expect(html).toContain('https://timetuna.com/')
-    expect(html + calendlyAlternativePage(opts)).not.toMatch(/Get started free|Free, forever|self-host for \$0/)
+    expect(html).toContain('https://www.docusign.com/blog/docusign-plans-and-pricing')
+    expect(html + calendlyAlternativePage(opts)).not.toMatch(/TimeTuna|free year|first year free|free, forever|self-host for \$0/i)
+  })
+
+  it('previews signing alone, after a booking and after an embed without collecting a real file or signature', () => {
+    const html = landingPage(opts)
+    expect(html).toContain('Booked.<br>Signed.')
+    expect(html).toContain('<br>Beautifully yours.</h1>')
+    for (const stage of ['both', 'book', 'sent', 'sign', 'upload', 'done']) expect(html).toContain(`data-stage="${stage}"`)
+    for (const action of ['sign', 'book', 'reserve', 'advance', 'from-web', 'finish', 'upload', 'skip']) expect(html).toContain(`data-demo="${action}"`)
+    expect(html).toContain('Sample only · No real signature or email')
+    expect(html).toContain('data-demo="finish" disabled')
+    expect(html).toContain('Right after booking')
+    expect(html).toContain('When the meeting ends')
+    expect(html).not.toMatch(/type="file"|action="|<form|href="#overview"/)
   })
 
   it('keeps the two sample calendars separate from real bookings', () => {
@@ -262,28 +278,28 @@ describe('feature highlights and directory', async () => {
     return found!.split('</article>')[0]!.replace(/\s+/g, ' ')
   }
 
-  it('previews five features after the pricing comparison, before the FAQ', () => {
+  it('previews six features after the pricing comparison, before the FAQ', () => {
     const start = html.indexOf('id="features"')
     expect(start).toBeGreaterThan(html.indexOf('id="pricing"'))
     expect(start).toBeGreaterThan(html.indexOf('id="compare"'))
     expect(start).toBeLessThan(html.indexOf('id="faq"'))
     const tour = html.slice(start, html.indexOf('</section>', start))
-    expect(tour.match(/class="ft-panel"/g)).toHaveLength(5)
+    expect(tour.match(/class="ft-panel"/g)).toHaveLength(6)
     expect(tour).toContain('AI assistant (MCP)')
     expect(tour).toContain('href="/docs/mcp"')
     expect(tour).toContain(`href="/features" aria-label="See all ${entries.length} features"`)
     expect(html).not.toContain('data-feature=')
-    for (const id of ['mcp', 'booking-rules', 'round-robin', 'polls', 'reminders']) {
+    for (const id of ['signing', 'mcp', 'booking-rules', 'round-robin', 'polls', 'reminders']) {
       expect(tour).toContain(`href="/features#feature-${id}"`)
       expect(tour).toContain(`id="preview-${id}"`)
       entry(id)
     }
   })
 
-  it('makes all seven groups and 36 descriptions available without scripts', () => {
+  it('makes all eight groups and 59 descriptions available without scripts', () => {
     const all = featureGroups.flatMap(g => g.features)
-    expect(featureGroups).toHaveLength(7)
-    expect(all).toHaveLength(36)
+    expect(featureGroups).toHaveLength(8)
+    expect(all).toHaveLength(59)
     expect(entries).toHaveLength(all.length)
     expect(section).toContain('rel="canonical" href="https://example.test/features"')
     for (const group of featureGroups) {
@@ -312,8 +328,25 @@ describe('feature highlights and directory', async () => {
     expect(section).not.toContain('googletagmanager.com')
   })
 
-  it('never claims Zoom, Microsoft Teams, payments or iCal feeds', () => {
-    expect(section).not.toMatch(/zoom|stripe|payment|paid booking|\bical\b|microsoft teams|teams (?:link|meeting|call)/i)
+  it('links the complete contract directory and honours the legacy profile path for every deep link', () => {
+    expect(html).toContain('href="/features#contracts"')
+    const legacy = landingPage({ ...opts, featuresPath: '/features?catalog=1' })
+    expect(legacy).toContain('href="/features?catalog=1#contracts"')
+    expect(legacy).not.toContain('href="/features#')
+    expect(entry('contract-automation')).toContain('scheduled end')
+    expect(entry('contract-automation')).toContain('href="/#booking-automation"')
+    expect(html).toContain('id="booking-automation"')
+    expect(entry('file-requests')).toContain('PDF, JPG or PNG')
+    expect(entry('verification')).toContain('href="/s/check"')
+    expect(entry('signing-certificate')).toContain('sealed PDFs')
+    expect(entry('contract-api')).toContain('href="/docs/api"')
+    expect(entry('contract-mcp')).toContain('href="/docs/mcp"')
+    expect(entry('payment-links')).toContain('doesn’t track payment status')
+    expect(source('src/http/pages/signing.ts')).toContain('Stripe or PayPal link')
+  })
+
+  it('never claims Zoom, Microsoft Teams, paid bookings or iCal feeds', () => {
+    expect(section).not.toMatch(/zoom|paid booking|\bical\b|microsoft teams|teams (?:link|meeting|call)/i)
     expect(code.types).toContain("LocationType = 'google_meet' | 'custom_link' | 'phone' | 'in_person'\n")
     expect(code.types).toContain("provider: 'google' | 'microsoft'")
   })

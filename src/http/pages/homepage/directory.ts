@@ -6,6 +6,12 @@ import { featurePrint } from './feature-art.js'
 import { featureCount, featureGroups } from './features.js'
 
 const guides: Record<string, [string, string]> = {
+  signing: ['/dashboard/contracts', 'Open Contracts'],
+  templates: ['/dashboard/contracts?tab=templates', 'Open templates'],
+  'contract-automation': ['/#booking-automation', 'Try the setup'],
+  verification: ['/s/check', 'Check a signed PDF'],
+  'contract-mcp': ['/docs/mcp', 'Set up MCP'],
+  'contract-api': ['/docs/api', 'Read the API docs'],
   mcp: ['/docs/mcp', 'Set up MCP'],
   api: ['/docs/api', 'Read the API docs'],
   'inline-embed': ['/#embeds', 'Try the embeds'],
@@ -49,7 +55,7 @@ export function directory(opts: LandingPageOptions) {
       <div class="ft-mast">
         <div>
           <h1>All features</h1>
-          <p>Every plan includes all ${featureCount} features.</p>
+          <p>Scheduling and Contracts. All ${featureCount} features in one subscription.</p>
         </div>
         <div class="ft-collection">
           ${featureGroups.map(g => `<a href="#${g.id}" aria-label="${g.title}" data-caption="${g.title}">${featurePrint(g.id, 'mast')}</a>`).join('')}

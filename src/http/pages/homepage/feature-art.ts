@@ -9,7 +9,7 @@ const prints = {
     const r = i % 2 ? 22 : 50
     return `${i ? 'L' : 'M'}${(50 + Math.sin(i * Math.PI / 16) * r).toFixed(2)} ${(50 + Math.cos(i * Math.PI / 16) * r).toFixed(2)}`
   }).join('') + 'Z'],
-  contracts: ['#adf347', '#00d89a', '#008999', 'M10 2H56V42H92V56H10ZM63 2 92 35H63ZM10 63H92V73H10ZM10 80H58V98H10Z'],
+  contracts: ['#633aff', '#c448ff', '#ff737f', 'M12 17Q12 4 25 4H67L88 26V83Q88 96 75 96H12V17ZM60 6V32H87ZM23 65Q16 80 27 81Q35 83 46 69Q45 80 56 77L75 70L73 63Q60 69 55 69L58 53L51 51Q32 78 30 72Q24 69 46 49L41 43Q29 53 23 65Z'],
   account: ['#00dee8', '#376bff', '#ab22fb', 'M2 96V51a48 48 0 0 1 96 0v45H73V51a23 23 0 0 0-46 0v45ZM34 96V51a16 16 0 0 1 32 0v45Z'],
 } as const
 
@@ -22,5 +22,5 @@ export function featurePrint(id: Print, scope: string) {
     <defs><linearGradient id="${fill}" x1="0" x2=".92" y1=".9" y2=".1">
       <stop stop-color="${a}"/><stop offset=".48" stop-color="${b}"/><stop offset="1" stop-color="${c}"/>
     </linearGradient></defs>
-    <path d="${path}" fill="url(#${fill})"/></svg>`
+    <path d="${path}"${id === 'contracts' ? ' fill-rule="evenodd"' : ''} fill="url(#${fill})"/></svg>`
 }
