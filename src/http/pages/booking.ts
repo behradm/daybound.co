@@ -253,6 +253,11 @@ export interface BookingPageData {
   /** Day → whether it has any bookable slot. */
   daysWithSlots: Map<string, boolean>
   selectedDate?: string
+  /**
+   * The day shown is the earliest bookable one, found only after this header
+   * has streamed. The timezone form then asks for that again, not for a date.
+   */
+  firstDay?: boolean
   slots?: Slot[]
   guestTimezone: string
   baseUrl: string
@@ -576,7 +581,9 @@ function timezonePicker(d: BookingPageData): string {
   const hiddenFields =
     d.confirmStart !== undefined
       ? `<input type="hidden" name="start" value="${d.confirmStart}">`
-      : `${d.selectedDate ? `<input type="hidden" name="date" value="${escapeHtml(d.selectedDate)}">` : ''}
+      : d.firstDay
+        ? '<input type="hidden" name="first" value="1">'
+        : `${d.selectedDate ? `<input type="hidden" name="date" value="${escapeHtml(d.selectedDate)}">` : ''}
     <input type="hidden" name="month" value="${escapeHtml(d.month)}">`
   // Only numbers interpolated into the style attribute — the zone string
   // itself never is (it's validated upstream, but belt and braces).
