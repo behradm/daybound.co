@@ -505,7 +505,7 @@ export function dashboardHome(d: DashboardHomeData): string {
   <link rel="stylesheet" href="/daybound/contracts.css">
   ${share}
   ${contracts.attention}
-  ${setupChecklist(d, thumb)}
+  ${setupChecklist(d, thumb, profile)}
   <div class="db-split">
     ${agenda(d, href, published, thumb)}
     ${contracts.panel}
@@ -548,25 +548,28 @@ function signingOverview(d: DashboardHomeData, thumb: EventThumb) {
  * Count each applicable step independently. UTC is the default when no
  * timezone was supplied, so invite those hosts to check it once.
  */
-function setupChecklist(d: DashboardHomeData, thumb: EventThumb): string {
+function setupChecklist(d: DashboardHomeData, thumb: EventThumb, profile: string): string {
   const schedule = d.defaultSchedule
   const hasEvent = d.eventTypes.length > 0
   const steps = [
     {
       href: '/dashboard/personalise#profile',
+      heading: 'Introduce yourself.',
       label: 'Add your name',
       detail: 'Let guests know who they’ll meet.',
       done: d.user.name.trim().length > 0,
     },
     {
       href: '/dashboard/connections',
+      heading: 'Avoid double bookings.',
       label: 'Connect a calendar',
-      detail: 'Keep busy times off your booking page.',
+      detail: 'Keep existing appointments off your booking page.',
       done: d.hasCalendarConnection,
       skip: d.canConnectCalendar === false && !d.hasCalendarConnection,
     },
     {
       href: schedule ? `/dashboard/availability/${encodeURIComponent(schedule.id)}` : '/dashboard/availability',
+      heading: 'When can guests book?',
       label: 'Check your hours',
       detail: schedule ? `Currently ${hoursSummary(schedule)}.` : 'Set the hours guests may book.',
       done: schedule !== null && schedule.timezone !== 'UTC',
@@ -574,40 +577,54 @@ function setupChecklist(d: DashboardHomeData, thumb: EventThumb): string {
     },
     {
       href: hasEvent ? '#events-h' : '/dashboard/event-types/new',
+      heading: 'Let’s get your first booking.',
       label: hasEvent ? 'Event type created' : 'Create an event type',
-      detail: 'Choose a length and location for your first meeting.',
+      detail: 'Choose how long you’ll meet and where.',
       done: hasEvent,
     },
   ].filter(step => !step.skip)
   const done = steps.filter(step => step.done).length
-  if (done === steps.length) return ''
-  // The next task is the action. Completed steps stay available for corrections.
-  const items = steps.sort((a, b) => Number(a.done) - Number(b.done)).map((s) => `
+  // Give the next action priority. The other steps are still available for corrections.
+  const [next, ...others] = steps.sort((a, b) => Number(a.done) - Number(b.done))
+  if (!next || next.done) return ''
+  const items = others.map((s) => `
     <li class="pu-setup-step${s.done ? ' pu-setup-done' : ''}">
       <span class="pu-setup-mark" aria-hidden="true">${s.done ? appIcon('tick', 13) : ''}</span>
       <div>
         <a href="${escapeHtml(s.href)}">${escapeHtml(s.label)}</a><span class="pu-sr"> — ${s.done ? 'done' : 'to do'}</span>
-        ${!s.done || s.keepDetail ? `<span class="${s.done ? 'pu-sr' : 'pu-muted'}">${escapeHtml(s.detail)}</span>` : ''}
+        ${!s.done || s.keepDetail ? `<span class="pu-muted">${escapeHtml(s.detail)}</span>` : ''}
       </div>
-      ${s.done ? '' : appIcon('next', 15)}
+      ${appIcon('next', 15)}
     </li>`).join('')
   return `<section class="db-box db-setup" aria-labelledby="setup-title">
-    <div class="db-setup-heading">
-      <h2 id="setup-title">Get set up</h2>
-      <span class="db-progress">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-width="3" aria-hidden="true">
-          <circle cx="12" cy="12" r="9" stroke="var(--pu-line)"/>
-          <circle cx="12" cy="12" r="9" stroke="currentColor" pathLength="${steps.length}" stroke-dasharray="${done} ${steps.length}" transform="rotate(-90 12 12)"/>
-        </svg>${done} of ${steps.length} complete
-      </span>
+    <div class="db-setup-focus">
+      <h2 id="setup-title"><span class="pu-sr">Get set up. </span>${escapeHtml(next.heading)}</h2>
+      <p>${escapeHtml(next.detail)}</p>
+      <a class="pu-btn" href="${escapeHtml(next.href)}">${escapeHtml(next.label)}</a><span class="pu-sr"> — to do</span>
+      <details class="db-checklist">
+        <summary>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke-width="3" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" stroke="var(--pu-line)"/>
+            <circle cx="12" cy="12" r="9" stroke="currentColor" pathLength="${steps.length}" stroke-dasharray="${done} ${steps.length}" transform="rotate(-90 12 12)"/>
+          </svg>
+          <span class="pu-sr">Setup checklist. </span>${done} of ${steps.length} complete ${appIcon('next', 14)}
+        </summary>
+        <ol class="pu-setup-steps">${items}</ol>
+        ${hasEvent ? `<button type="button" class="db-hide-setup" hidden data-host="${escapeHtml(d.user.id)}">Hide setup on this device</button>` : ''}
+      </details>
     </div>
-    <ol class="pu-setup-steps">${items}</ol>
     <a class="db-resume" href="/dashboard/personalise#look">
-      <div class="db-sample" aria-hidden="true">${thumbBackdrop(thumb.backdrop)}</div>
-      <span>Continue personalising<span class="pu-sr"> (optional)</span></span>
-      ${appIcon('next', 15)}
+      ${thumbBackdrop(thumb.backdrop)}
+      <div class="db-postcard" style="background:${thumb.card};color:${thumb.ink}">
+        <div class="db-identity" aria-hidden="true">
+          ${avatarHtml({ key: d.user.avatarKey, name: d.user.name, size: 40, alt: '' })}
+          <div><strong>${escapeHtml(d.user.name.trim() || 'Your name')}</strong>
+            <span style="color:${thumb.soft}">${escapeHtml(profile.replace(/^https?:\/\//i, ''))}</span>
+          </div>
+        </div>
+        <span>Continue personalising<span class="pu-sr"> (optional)</span>${appIcon('next', 15)}</span>
+      </div>
     </a>
-    ${hasEvent ? `<button type="button" class="db-hide-setup" hidden data-host="${escapeHtml(d.user.id)}">Hide setup on this device</button>` : ''}
   </section>`
 }
 

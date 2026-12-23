@@ -457,9 +457,12 @@ export function contractEditorPage(d: ContractEditorData): string {
       ${heading('place', 'Place fields')}
       <button class="pu-btn" type="button" data-go="review">${review} ${appIcon('next', 16)}</button>
     </div>
+    <nav class="ce-jump" aria-label="Documents" hidden data-jump>
+      <h2>Documents</h2>
+      <div data-doc-links></div>
+    </nav>
     <div class="ce-assign">
       <label for="ce-for">Assign to</label><select id="ce-for" data-for></select>
-      <select data-page aria-label="Go to page"></select>
     </div>
     <div class="ce-kinds" data-kinds></div>
     <p class="pu-help" role="status" data-hint>Choose a field, then tap the PDF to place it.</p>

@@ -53,10 +53,13 @@ function home(overrides: Partial<DashboardHomeData> = {}): string {
   })
 }
 
-/** The `<li>` for one step, so assertions can look at its own done marker. */
+/** Search the highlighted action or an individual entry in the checklist. */
 function step(html: string, label: string): string {
   const at = html.indexOf(`>${label}</a>`)
   expect(at, `step "${label}" is rendered`).toBeGreaterThan(-1)
+  const focus = html.indexOf('<div class="db-setup-focus">')
+  const more = html.indexOf('<details class="db-checklist">', focus)
+  if (at > focus && at < more) return html.slice(focus, more)
   const start = html.lastIndexOf('<li', at)
   return html.slice(start, html.indexOf('</li>', at))
 }
@@ -81,6 +84,18 @@ describe('first-run checklist', () => {
     expect(html).toContain('href="/dashboard/personalise#look"')
     expect(html).not.toContain('db-hide-setup')
     expect(html.indexOf('Upcoming')).toBeGreaterThan(html.indexOf('Get set up'))
+  })
+
+  it('gives the last step one action and keeps the other links under progress', () => {
+    const html = home({ canConnectCalendar: false, defaultSchedule: schedule({ timezone: 'Europe/London' }) })
+    const focus = step(html, 'Create an event type')
+    expect(focus).toContain('Let’s get your first booking.')
+    expect(focus).not.toContain('Add your name')
+    const more = html.slice(html.indexOf('<details class="db-checklist">'), html.indexOf('class="db-resume"'))
+    expect(more).toContain('2 of 3 complete')
+    expect(more).toContain('Check your hours')
+    expect(more).toContain('Add your name')
+    expect(more).not.toContain('Create an event type')
   })
 
   it('offers the saved look once inside setup, after the counted steps', () => {

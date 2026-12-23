@@ -62,16 +62,25 @@ class ElementStub {
   append(...children: ElementStub[]) { this.children.push(...children) }
   prepend(...children: ElementStub[]) { this.children.unshift(...children) }
   replaceChildren(...children: ElementStub[]) { this.children = children }
-  setAttribute() {}
+  attributes: Record<string, string> = {}
+  setAttribute(name: string, value: string) { this.attributes[name] = value }
+  getBoundingClientRect() { return { top: 0, bottom: 0, left: 0, right: 0 } }
   focus() {}
-  scrollIntoView() {}
+  scrollIntoView = vi.fn()
   showModal() {}
 }
 
-async function setup(template = false, extra: Partial<ContractEditorData> = {}) {
+async function setup(template = false, extra: Partial<ContractEditorData> = {}, volumes?: number[]) {
   const html = render(template, extra)
   const island = html.match(/id="ce-data">([^<]+)<\/script>/)![1]
+  const data = JSON.parse(island!)
   const root = new ElementStub()
+  if (volumes) {
+    data.documents = volumes.map((length, i) => ({
+      ...data.documents[0], id: 'pdf' + i, name: 'Studio agreement ' + (i + 1), pages: Array(length).fill([600, 800]),
+    }))
+    root.querySelector('[data-docs]').append(...volumes.map(() => new ElementStub()))
+  }
   root.dataset.step = 'prepare'
   root.querySelector('[data-k="title"]').value = 'NDA'
   const layer = Object.assign(new ElementStub(), { parentElement: { dataset: { doc: 'pdf', page: '0' } } })
@@ -79,7 +88,8 @@ async function setup(template = false, extra: Partial<ContractEditorData> = {}) 
   const make = (_tag: string, className = '', textContent = '') => Object.assign(new ElementStub(), { className, textContent })
   const context = {
     FormData, URLSearchParams, crypto, structuredClone, fetch, location: { search: '', assign: vi.fn() },
-    document: { getElementById: () => ({ textContent: island }), querySelector: () => root, createElementNS: make },
+    document: { getElementById: () => ({ textContent: JSON.stringify(data) }), querySelector: () => root, createElementNS: make },
+    getComputedStyle: () => ({ top: '86px', scrollPaddingTop: '24px' }), matchMedia: () => ({ matches: false }),
     make, showDocuments: () => new Map([['pdf/0', layer]]), place() {}, Option: class {}, IntersectionObserver: class { observe() {} },
     addEventListener() {}, setTimeout() {}, clearTimeout() {},
   }
@@ -92,6 +102,19 @@ async function setup(template = false, extra: Partial<ContractEditorData> = {}) 
 const saved = (revision: number, ids = {}) => Response.json({ ok: true, revision, ids: { person: 'person', ...ids }, problems: [] })
 
 describe('contract editor', () => {
+  it('jumps by document, with no page picker or redundant single-PDF control', async () => {
+    expect(render(true)).not.toContain('Go to page')
+    expect((await setup()).get('doc-links').children).toHaveLength(0)
+    const { get, fetch } = await setup(true, {}, [3, 6])
+    const links = get('doc-links').children
+    expect(links.map(link => link.attributes['aria-label'])).toEqual(['1 Studio agreement 1', '2 Studio agreement 2'])
+    expect(links[0]!.attributes['aria-current']).toBe('true')
+    links[1]!.onclick()
+    expect(get('docs').children[1]!.scrollIntoView).toHaveBeenCalledWith({ block: 'start' })
+    expect(links.map(link => link.attributes['aria-current'])).toEqual(['false', 'true'])
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
   it('flushes the last draft edit before leaving review to choose an event', async () => {
     const { api, layer, get, fetch, assign } = await setup(true)
     api.add('signature', layer, 0, 0)

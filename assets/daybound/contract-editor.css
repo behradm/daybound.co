@@ -12,7 +12,7 @@
 .ce :is(button, input, select, textarea) { min-width: 0 }
 .ce :is(input, select, textarea):not([type=checkbox], [type=radio], [type=file]) { border-radius: 12px; font-size: .9375rem; padding: 10px 12px; font-weight: 400; line-height: 1.4; min-height: 43px }
 .ce :is(input, select, textarea):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px }
-.ce select { cursor: pointer; text-overflow: ellipsis }
+.ce select:not([multiple]) { cursor: pointer; text-overflow: ellipsis; padding-right: 42px }
 .ce label { font-weight: 525; margin: 12px 0 5px }
 .ce label :is(input, select):not([type=checkbox], [type=radio], [type=file]) { margin-top: 5px }
 .ce .pu-check { font-weight: 440; margin: 0; font-size: .875rem }
@@ -40,14 +40,37 @@
 .ce-layout .ce-sub { color: var(--muted); margin: -12px 0 24px; font-size: 1.0625rem }
 .ce-section-title { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; margin: 24px 0 8px }
 .ce-docs li, .ce-recipients li, .ce-review-docs li, .ce-pick { display: flex; gap: 12px; align-items: center; font-size: .9375rem }
-.ce-docs li { padding: 12px 15px; border: 1px solid var(--pu-line); border-radius: 15px; margin-bottom: 6px }
-.ce-docs li span { font-weight: 525 }
+.ce-docs li {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 12px;
+  padding: 12px 15px; border: 1px solid var(--pu-line); border-radius: 15px; margin-bottom: 6px;
+}
+.ce-docs li span { font-weight: 525; line-height: 1.4 }
+.ce-docs li small { grid-column: 2; font-size: .8125rem }
+.ce-docs .ce-pdf { grid-row: 1 / 3 }
+.ce-docs .sg-link { grid-area: 1 / 3 / 3; min-height: 44px }
 .ce-pdf { background: var(--side); color: var(--muted); font-size: .6875rem; letter-spacing: .01em; padding: 8px 6px; border-radius: 7px }
 .ce-recipient { min-width: 0; margin: 0 0 8px; padding: 14px 18px 9px; border: 1px solid var(--pu-line); border-left: 4px solid var(--ink); border-radius: 18px; box-shadow: var(--pu-shadow-sm) }
 .ce-recipient-row, .ce-actions, .ce [data-undo] { display: flex; align-items: center; gap: 10px }
-.ce-recipient-row strong { margin-right: auto; line-height: 1.25; font-weight: 565; letter-spacing: -.025em }
+.ce-recipient-row strong { min-width: 0; overflow-wrap: anywhere; margin-right: auto; line-height: 1.25; font-weight: 565; letter-spacing: -.025em }
 .ce-badge { display: grid; place-items: center; background: color-mix(in srgb, var(--ink) 11%, white); color: var(--ink); border-radius: 50%; font-size: .8125rem; font-weight: 650; width: 30px; height: 30px; flex: none }
-.ce .ce-recipient-row select { width: auto; min-height: 35px; border-color: var(--pu-line); border-radius: 24px; padding: 6px 10px; font-size: .875rem; background-color: var(--side) }
+.ce-role { position: relative; flex: none }
+.ce .ce-recipient-row .ce-role > select {
+  appearance: none; width: auto; field-sizing: content; height: auto; min-height: 40px; padding: 7px 35px 7px 13px;
+  background: var(--side); border: 1px solid var(--pu-line); border-radius: 11px; font-size: .875rem; font-weight: 520;
+}
+.ce-role::after {
+  content: ''; position: absolute; right: 15px; top: calc(50% - 5px); pointer-events: none;
+  width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.6px 1.6px 0; transform: rotate(45deg);
+}
+.ce .ce-recipient-row .ce-role:hover > select { border-color: var(--pu-field-border) }
+@media (pointer: coarse) {
+  .ce .ce-recipient-row .ce-role > select { min-height: 44px }
+}
+@container (max-width: 310px) {
+  .ce-recipient-row { flex-wrap: wrap }
+  .ce-recipient-row strong { flex: 1 0 55% }
+  .ce-role { margin-left: 40px }
+}
 .ce [data-people] { container-type: inline-size }
 .ce-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 14px 0 8px }
 .ce .ce-mode { display: grid; grid-template-columns: auto 1fr; gap: 6px; align-content: start; margin: 0; padding: 12px 10px; line-height: 1.35; border: 1px solid var(--pu-line); border-radius: 12px; cursor: pointer }
@@ -107,9 +130,34 @@
 .ce-tools h1 { font-size: 1.375rem; margin: 0 }
 .ce-tools h2 { font-size: 1rem; margin-top: 20px }
 .ce-tools .pu-btn { font-size: .8125rem; padding: 8px 13px; min-height: 40px }
-.ce-assign { display: grid; gap: 8px }
-.ce-assign label { margin: 0 }
-.ce-assign [data-for] { border-left: 5px solid var(--ink); background-color: var(--tint) }
+.ce-jump { margin: 0 0 16px; min-width: 0 }
+.ce-tools .ce-jump h2 { margin: 0 0 6px; font-size: .9375rem; font-weight: 535 }
+.ce-jump [data-doc-links] { display: grid; gap: 4px; max-height: min(25dvh, 190px); overflow: auto; scrollbar-width: thin }
+.ce-doc-link {
+  display: flex; align-items: center; gap: 10px; min-height: 44px; text-align: left; padding: 9px 10px;
+  font: inherit; line-height: 1.35; font-size: .875rem; color: var(--muted); cursor: pointer;
+  background: transparent; border: 0; border-radius: 11px;
+}
+.ce-doc-link span { display: grid; place-items: center; flex: none; width: 22px; height: 26px; border: 1px solid var(--pu-line); border-radius: 5px; background: var(--pu-paper); font-size: .75rem; font-weight: 550 }
+.ce-doc-link strong { font-weight: 510; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
+.ce-doc-link:hover { color: var(--pu-text-primary); background: var(--side) }
+.ce-doc-link[aria-current=true] { color: var(--violet-ink); background: color-mix(in srgb, currentColor 8%, var(--pu-paper)) }
+.ce-doc-link[aria-current=true] span { color: white; background: #6943ed; border-color: transparent }
+.ce-doc-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px }
+.ce-paper [data-docs] { counter-reset: document }
+.ce-paper .cp-doc { counter-increment: document }
+.ce-paper .cp-doc + .cp-doc { margin-top: 32px }
+.ce-paper .cp-doc h2 {
+  display: flex; align-items: center; gap: 10px; margin: 0 0 15px; overflow-wrap: anywhere;
+  font-size: 1rem; font-weight: 550; line-height: 1.35; letter-spacing: -.025em;
+}
+.ce-paper .cp-doc h2::before {
+  content: counter(document); display: grid; place-items: center; flex: none;
+  width: 22px; height: 26px; border-radius: 5px; background: #6943ed; color: white; font-size: .75rem;
+}
+.ce-assign { display: grid; grid-template-columns: minmax(0, 1fr) }
+.ce-assign label { margin: 7px 0 0 }
+.ce-assign [data-for] { height: 46px; border-left: 5px solid var(--ink); background-color: var(--tint) }
 .ce-kinds button { display: flex; gap: 7px; align-items: center; min-height: 43px; padding: 8px; font-size: .8125rem; touch-action: auto }
 .ce-kinds button svg { width: 18px; height: 18px; fill: none; color: color-mix(in srgb, var(--ink) 80%, var(--pu-text-primary)); stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round }
 .ce-kinds button[aria-pressed=true] { background: var(--tint) }
@@ -141,15 +189,24 @@
   .ce-tools { top: var(--bar); max-height: none; overflow: visible; padding: 8px 0; border-bottom: 1px solid var(--pu-line) }
   .ce-tools .ce-section-title { margin-bottom: 6px }
   .ce-tools h1 { font-size: 1.15rem }
-  .ce-assign { grid-template-columns: minmax(0, 1fr) minmax(100px, 34%) }
-  .ce-assign label, .ce-by-person { display: none }
+  .ce-tools { min-width: 0 }
+  .ce-jump { margin: 0 0 6px }
+  .ce-jump [data-doc-links] { display: flex; overflow-x: auto; max-height: none }
+  .ce-doc-link { flex: 0 0 auto; max-width: 66%; min-height: 40px; padding: 6px 9px; font-size: .8125rem; gap: 7px }
+  .ce-doc-link strong { display: flex; white-space: nowrap; min-width: 0 }
+  .ce-doc-link bdi { overflow: hidden; text-overflow: ellipsis }
+  .ce-doc-link bdi + bdi { flex: none; max-width: 55% }
+  .ce-jump h2, .ce-by-person { display: none }
+  .ce-assign label { display: none }
+  .ce-paper .cp-doc h2 { margin: 5px 0 12px; font-size: .875rem }
+  .ce-jump [data-doc-links]:has(> :last-child:nth-child(2)) .ce-doc-link { flex: 1 1 0 }
   .ce-kinds { display: flex; gap: 8px; overflow-x: auto; margin: 4px -4px 0; padding: 4px; scrollbar-width: thin }
   .ce-kinds button { flex: none; min-height: 40px; touch-action: pan-x; cursor: pointer }
   .ce [data-hint] { margin: 0; min-height: 1.45rem; line-height: 1.3 }
   .ce [data-field] { position: fixed; z-index: 6; left: 50%; transform: translateX(-50%); bottom: max(8px, env(safe-area-inset-bottom)); width: min(450px, calc(100vw - 24px)); max-height: 32dvh; overflow: auto; padding: 10px 16px; border: 1px solid var(--pu-line); background: var(--pu-paper); box-shadow: 0 4px 22px #17171424 }
   .ce [data-field] label { margin: 3px 0 }
   .ce-paper { padding: 9px; margin: 0 -8px; border-radius: 10px }
-  .ce-paper .cp-layer { scroll-margin-top: calc(var(--bar) + 196px) }
+  .ce-paper .cp-layer { scroll-margin-top: calc(var(--bar) + 242px) }
   .ce-canvas { padding-bottom: 32dvh }
 }
 @media (max-width: 700px) {
@@ -163,7 +220,7 @@
   .ce-recipient { padding: 12px 12px 8px }
   .ce-recipients li { gap: 8px; align-items: start; flex-wrap: wrap }
   .ce-recipients li div { flex: 1 1 48% }
-  .ce-docs li { gap: 8px; padding: 10px }
+  .ce-docs li { gap: 2px 8px; padding: 10px }
   .ce-request { grid-template-columns: minmax(0,1fr); gap: 2px }
   .ce-request button { justify-self: start; grid-row: 4 }
 }

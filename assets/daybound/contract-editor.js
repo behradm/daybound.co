@@ -246,6 +246,7 @@ function changeRole(r, role) {
     }
     if (role === 'copy') Object.assign(r, { auth: 'none', accessCode: '', hasCode: false })
     changePeople()
+    if (role) $('people').children[state.recipients.indexOf(r)].querySelector('.ce-role select').focus({ preventScroll: true })
     const undo = $('undo')
     undo.hidden = false
     undo.replaceChildren(make('span', '', affected.length ? `${count(affected.length, 'item')} ${to ? 'reassigned' : 'removed'}.` : role ? 'Role updated.' : 'Recipient removed.'), button('Undo', () => {
@@ -263,7 +264,7 @@ function changeRole(r, role) {
 for (const r of state.recipients) r.mode = data.template && !r.email ? r.name ? 'placeholder' : 'guest' : 'fixed'
 
 const recipientModes = [
-  ['guest', 'Booking guest', 'Use the name and email of whoever books.'],
+  ['guest', 'Booking guest', 'Use the guest’s booking details or enter them for a one-time send.'],
   ['fixed', 'Fixed recipient', 'Save one person’s details for every send.'],
   ['placeholder', 'Fill in each time', 'Name a role now. Choose the person when you send.'],
 ]
@@ -305,20 +306,21 @@ function people() {
     card.dataset.recipient = r.id
     card.append(make('legend', 'pu-sr', `Recipient ${i + 1}`))
     const row = make('div', 'ce-recipient-row')
-    const who = make('strong', '', titleOf(r))
+    const recipientName = () => data.template && r.mode === 'guest' ? 'Who receives this?' : titleOf(r)
+    const who = make('strong', '', recipientName())
     const role = select(roles, r.role, (value) => { role.value = r.role; changeRole(r, value) }, false)
     role.setAttribute('aria-label', `Role for recipient ${i + 1}`)
-    row.append(badge(r), who, role)
+    const action = make('div', 'ce-role')
+    action.append(role)
+    row.append(badge(r), who, action)
     card.append(row)
     if (data.template) card.append(recipientPicker(r, i))
     const pair = make('div', 'ce-pair')
-    const names = () => { who.textContent = titleOf(r); choices(); uploads() }
-    if (r.mode !== 'fixed') {
-      const note = dynamic().length > 1
-        ? 'To connect an event, keep one guest and set all other recipients to fixed.'
-        : r.mode === 'guest' ? 'For a one-time send, enter the guest’s details in the draft.'
-          : 'If you connect an event, the booking guest fills this role.'
-      card.append(make('p', 'pu-help', note))
+    const names = () => { who.textContent = recipientName(); choices(); uploads() }
+    if (r.mode !== 'fixed' && dynamic().length > 1) {
+      card.append(make('p', 'pu-help', 'To connect an event, keep one guest and set all other recipients to fixed.'))
+    } else if (r.mode === 'placeholder') {
+      card.append(make('p', 'pu-help', 'If you connect an event, the booking guest fills this role.'))
     }
     if (r.mode !== 'guest') {
       pair.append(field(r.mode === 'fixed' ? 'Name' : 'Role label', input(r.name, (v) => { r.name = v; names() }, { maxLength: 100, autocomplete: 'off', placeholder: r.mode === 'fixed' ? 'Full name' : 'Client' })))
@@ -510,25 +512,63 @@ function under(x, y) {
   }
   return null
 }
-const pagePicker = $('page')
-for (const doc of data.documents) {
-  doc.pages.forEach((_, i) => {
-    const label = `${data.documents.length > 1 ? doc.name + ' · ' : ''}Page ${i + 1} of ${doc.pages.length}`
-    pagePicker.append(new Option(label, `${doc.id}/${i}`))
-  })
+// Keep the document titles in the PDF visible below the sticky toolbar.
+function paperTop() {
+  const tools = root.querySelector('.ce-tools')
+  const top = parseFloat(getComputedStyle(tools).top) || 0
+  return top + (matchMedia('(max-width: 860px)').matches ? tools.offsetHeight : 0) + 8
 }
-pagePicker.addEventListener('change', () => {
-  pick(null)
-  layers.get(pagePicker.value)?.scrollIntoView({ block: 'start' })
-})
-const visiblePage = new IntersectionObserver((entries) => {
-  for (const entry of entries) {
-    if (!entry.isIntersecting) continue
-    const sheet = entry.target
-    pagePicker.value = `${sheet.dataset.doc}/${sheet.dataset.page}`
+function paperMiddle() {
+  return (innerHeight + paperTop()) / 2
+}
+if (data.documents.length > 1) {
+  const strip = $('doc-links')
+  const sections = [...$('docs').children]
+  let current = -1
+  function highlight(index) {
+    if (index === current) return
+    if (current >= 0) strip.children[current].setAttribute('aria-current', 'false')
+    current = index
+    const active = strip.children[index]
+    active.setAttribute('aria-current', 'true')
+    // Scroll just the list. Moving the page here would interrupt PDF scrolling.
+    const item = active.getBoundingClientRect()
+    const view = strip.getBoundingClientRect()
+    if (item.left < view.left || item.right > view.right) strip.scrollLeft += item.left - view.left
+    if (item.top < view.top || item.bottom > view.bottom) strip.scrollTop += item.top - view.top
   }
-}, { rootMargin: '-40% 0px -35% 0px' })
-for (const layer of layers.values()) visiblePage.observe(layer.parentElement)
+  data.documents.forEach((doc, index) => {
+    const link = button('', () => {
+      arm(null)
+      pick(null)
+      const section = sections[index]
+      // The dashboard already reserves scroll padding above all targets.
+      section.style.scrollMarginTop = Math.max(0, paperTop() - (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0)) + 'px'
+      section.scrollIntoView({ block: 'start' })
+      highlight(index)
+    }, 'ce-doc-link')
+    link.title = doc.name
+    link.setAttribute('aria-label', `${index + 1} ${doc.name}`)
+    // On a narrow screen, keep a filename's distinguishing suffix visible.
+    const title = make('strong')
+    const chars = Array.from(doc.name)
+    if (chars.length > 16) {
+      title.append(make('bdi', '', chars.slice(0, -7).join('')), make('bdi', '', chars.slice(-7).join('')))
+    } else title.append(make('bdi', '', doc.name))
+    link.append(make('span', '', String(index + 1)), title)
+    strip.append(link)
+  })
+  $('jump').hidden = false
+  const trackDocument = () => {
+    if (root.dataset.step !== 'place') return
+    const middle = paperMiddle()
+    const index = sections.findLastIndex(section => section.getBoundingClientRect().top <= middle)
+    highlight(Math.max(0, index))
+  }
+  addEventListener('scroll', trackDocument, { passive: true })
+  addEventListener('resize', trackDocument)
+  highlight(0)
+}
 
 function arm(kind) {
   if (kind) pick(null)
@@ -593,7 +633,7 @@ for (const kind of data.kinds) {
     // From the keyboard there is no pointer to click with: it goes on the page in view.
     if (e.detail === 0 && layers.size) {
       arm(null)
-      const middle = innerHeight / 2
+      const middle = paperMiddle()
       const near = [...layers.values()].sort((p, q) => {
         const gap = (l) => { const r = l.getBoundingClientRect(); return Math.max(r.top - middle, middle - r.bottom, 0) }
         return gap(p) - gap(q)

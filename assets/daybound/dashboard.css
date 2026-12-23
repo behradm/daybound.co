@@ -305,41 +305,73 @@ body:has(.db-dock) .db-snack { bottom: 118px }
 .db-more > div a:hover { background: var(--hover) }
 .db-more input { margin-top: 5px; font-size: .75rem; font-family: var(--pu-font-ui); padding: 10px; background: var(--pu-paper-dim); border-color: transparent; cursor: text; min-width: 0; width: 100% }
 
-/* Setup is present only while there are actions left. */
-.db-setup[hidden], .db-hide-setup[hidden] { display: none }
-.db-setup-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; min-height: 40px }
-.db-progress { display: inline-flex; align-items: center; gap: 7px; color: var(--pu-text-secondary); font-size: .8125rem; font-weight: 520 }
-.db-progress svg { color: var(--pu-status-success) }
-.pu-setup-steps { margin: 16px 0 0; gap: 3px }
-.pu-setup-step {
-  position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) 32px; align-items: center;
-  padding: 11px 14px; gap: 14px; border-radius: 15px; transition: background .18s;
+/* One next step, with the host's own booking page alongside it. */
+.db-box.db-setup {
+  display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(290px, 1fr); align-items: start;
+  margin-top: 32px; gap: 18px 24px; padding: 12px; border: 1px solid var(--pu-line); background: var(--pu-paper);
 }
-.pu-setup-step > svg { justify-self: center }
-.pu-setup-step > div { min-width: 0; overflow-wrap: anywhere }
-.pu-setup-done > div { grid-column: 2 / -1 }
-.pu-setup-step a { font-size: .9375rem; font-weight: 550; letter-spacing: -.025em }
-.pu-setup-step a::after { content: ''; position: absolute; inset: 0; border-radius: 15px }
-.pu-setup-step .pu-muted { display: block; font-size: .8125rem; line-height: 1.4; margin-top: 3px; text-wrap: pretty }
-.pu-setup-step:first-child { padding-block: 15px; background: var(--selected); box-shadow: var(--pu-shadow-sm) }
-.pu-setup-step:hover { background: var(--selected) }
-.pu-setup-mark { display: grid; place-items: center; width: 20px; height: 20px; margin: 0; border: 1.3px solid var(--pu-ink-500) }
-.pu-setup-step:first-child > svg { width: 32px; height: 32px; padding: 8px; border-radius: 50%; background: var(--pu-ink-950); color: var(--pu-paper) }
+.db-box.db-setup[hidden], .db-hide-setup[hidden] { display: none }
+.db-setup-focus { padding: 24px clamp(10px, 2vw, 24px); min-width: 0; display: flow-root }
+.db-setup #setup-title { font-size: clamp(1.5rem, 2.3vw, 1.8rem); line-height: 1.16; text-wrap: balance }
+.db-setup-focus > p { color: var(--pu-text-secondary); margin: 7px 0 18px; font-size: .9375rem; line-height: 1.5; text-wrap: pretty; overflow-wrap: anywhere }
+.db-setup-focus > .pu-btn { display: flex; float: left; margin-right: 18px; align-items: center; min-height: 44px; padding: 10px 18px; gap: 12px }
+.db-setup-focus > .pu-btn::after { content: ''; height: 6px; width: 6px; border: solid currentColor; border-width: 1.5px 1.5px 0 0; transform: rotate(45deg) }
+.db-checklist summary {
+  width: fit-content; display: flex; align-items: center; gap: 7px; min-height: 44px; cursor: pointer; white-space: nowrap;
+  color: var(--pu-text-secondary); font-size: .8125rem; font-weight: 510; list-style: none;
+}
+.db-checklist summary::-webkit-details-marker { display: none }
+.db-checklist summary:hover { color: var(--pu-text-primary) }
+.db-checklist summary svg:first-child { color: var(--pu-status-success) }
+.db-checklist summary svg:last-child { transform: rotate(90deg) }
+.db-checklist[open] summary svg:last-child { transform: rotate(-90deg) }
+.db-checklist .pu-setup-steps { display: grid; clear: both; margin: 0; padding: 14px 0 0; list-style: none; gap: 3px }
+.db-checklist .pu-setup-step {
+  position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) 15px; align-items: center;
+  padding: 10px; gap: 12px; border-radius: 12px; background: var(--side);
+}
+.pu-setup-step > div { overflow-wrap: anywhere }
+.pu-setup-step a { font-size: .875rem; font-weight: 535; letter-spacing: -.02em; text-decoration: none; color: var(--pu-text-primary) }
+.pu-setup-step a::after { content: ''; position: absolute; inset: 0; border-radius: 12px }
+.pu-setup-step .pu-muted { display: block; font-size: .8125rem; line-height: 1.4; margin-top: 2px }
+.db-checklist .pu-setup-step:hover { background: var(--hover) }
+.pu-setup-step .pu-setup-mark { display: grid; place-items: center; width: 20px; height: 20px; margin: 0; border-radius: 50%; border: 1.3px solid var(--pu-ink-500) }
 .pu-setup-step:focus-within { outline: 2px solid var(--pu-border-focus) }
 .pu-setup-step a:focus-visible { outline: 0 }
 .pu-setup-done .pu-setup-mark { color: var(--pu-status-success); background: var(--pu-status-success-bg); border-color: transparent }
-.pu-setup-done a { font-size: .875rem; font-weight: 480 }
 .db-resume {
-  display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 12px; margin-top: 15px; align-items: center; font-weight: 535; letter-spacing: -.023em; font-size: .9375rem;
-  color: inherit; text-decoration: none; background: var(--pu-paper); border: 1px solid var(--pu-line); box-shadow: var(--pu-shadow-sm);
-  padding: 6px 15px 6px 6px; border-radius: 16px; transition: background .2s, box-shadow .2s;
+  position: relative; isolation: isolate; overflow: hidden; border-radius: 18px; display: grid; place-items: center;
+  min-width: 0; min-height: 172px; align-self: stretch; padding: 20px; text-decoration: none;
 }
-.db-resume .db-sample { width: 52px; height: 36px }
-.db-resume:hover { box-shadow: 0 4px 15px rgb(22 18 12 / 8%); background: var(--side) }
-.db-resume:hover .db-thumb-bg { transform: scale(1.12) }
-[data-billing-started] ~ .db-setup .db-resume { background: var(--pu-ink-950); border-color: transparent; color: var(--pu-paper) }
+.db-postcard {
+  width: min(100%, 258px); min-width: 0; border-radius: 16px; padding: 16px 18px 0;
+  box-shadow: 0 2px 5px #17171412, 0 12px 26px #17171424; transform: rotate(-3deg); transition: transform .28s ease;
+}
+.db-identity { display: flex; align-items: center; gap: 12px; margin-bottom: 13px }
+.db-identity > :first-child { flex: none }
+.db-identity > div:last-child { min-width: 0 }
+.db-identity strong, .db-identity span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.db-identity strong { font-size: 1rem; font-weight: 600; letter-spacing: -.035em }
+.db-identity span { font-size: .8125rem }
+.db-postcard > span { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 44px; border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent); font-size: .875rem; font-weight: 540; letter-spacing: -.02em }
+.db-resume:is(:hover,:focus-visible) .db-postcard { transform: rotate(0) translateY(-2px) }
+.db-resume:hover .db-thumb-bg { transform: scale(1.06) }
 .db-hide-setup { cursor: pointer; margin: 7px 0 -7px; padding: 7px 0; font: inherit; font-size: .8125rem; background: none; color: var(--pu-text-secondary); border: 0 }
 .db-hide-setup:hover { text-decoration: underline; text-underline-offset: .2em }
+@media (max-width: 765px) {
+  .db-box.db-setup { grid-template-columns: minmax(0, 1fr); gap: 12px }
+  .db-setup-focus { padding: 12px 10px 0 }
+  .db-resume { min-height: 138px; padding: 16px }
+  .db-postcard { padding: 10px 14px 0; transform: rotate(-2deg) }
+  .db-identity { margin-bottom: 9px }
+}
+@media (max-width: 445px) {
+  .db-checklist { clear: both; padding-top: 4px }
+  .db-setup-focus > p { margin-bottom: 12px }
+}
+@media (prefers-reduced-motion: reduce) {
+  .db-resume .db-postcard, .db-resume .db-thumb-bg { transition: none }
+}
 
 /* A region fetching its next state dims, only if that takes a moment. */
 [data-swap][aria-busy=true] { opacity: .55; transition: opacity .2s .15s }
@@ -469,16 +501,7 @@ body:has(.db-dock) .db-snack { bottom: 118px }
 .db-hello > .db-create { float:right; margin-top:5px }
 .db-hello:has(> .db-create) h1 { margin-right:115px; overflow-wrap:anywhere }
 .db-contracts { min-width:0; container:agenda / inline-size }
-.db-box.db-setup { margin-top:32px }
 .db-split { margin-top:42px }
-@media(min-width:861px) {
-  .db-box.db-setup { display:grid; grid-template-columns:minmax(230px,1fr) minmax(0,1.6fr); gap:8px 40px; padding:24px 28px }
-  .db-setup-heading { align-self:end }
-  .db-setup .db-resume { align-self:start; margin:4px 0 0 }
-  .db-setup .pu-setup-steps { grid-area:1 / 2 / span 3; margin:0; display:flex; flex-wrap:wrap; align-content:center; gap:4px }
-  .db-setup .pu-setup-step { flex-basis:100% }
-  .db-setup .pu-setup-done { flex-basis:auto; gap:6px; grid-template-columns:20px auto; padding:8px 10px }
-}
 .db-split .db-views { gap:3px; background:var(--side); border-radius:24px; padding:4px; margin-left:auto }
 .db-split .db-views a { padding:7px 12px; border-radius:20px; font-size:.875rem; line-height:1.3; font-weight:520; letter-spacing:-.02em; color:var(--pu-text-secondary); opacity:1 }
 .db-split .db-views a:hover { color:var(--pu-text-primary); background:var(--hover) }
