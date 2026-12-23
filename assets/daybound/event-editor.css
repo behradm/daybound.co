@@ -222,3 +222,7 @@
   .ev-editor .ev-contract #contract-config { padding-left: 0 }
   .ev-contract-actions a { min-height: 44px }
 }
+
+.ev-template-context { display: flex; gap: 12px; align-items: flex-start; background: var(--side); border-radius: 16px; padding: 16px 18px; font-size: .9375rem; overflow-wrap: anywhere }
+.ev-template-context svg { flex: none; color: var(--violet-ink) }
+.ev-template-context p { font-size: .875rem; color: var(--pu-text-secondary); margin: 4px 0 0 }

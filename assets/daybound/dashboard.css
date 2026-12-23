@@ -260,6 +260,10 @@ body:has(.db-dock) .db-snack { bottom: 118px }
 .db-et-meta p:first-child span { overflow: hidden; text-overflow: ellipsis }
 .db-et-meta svg { width: 17px; height: 17px; color: var(--pu-text-primary) }
 .db-et-team { padding-left: 25px }
+.db-et-template { position: relative; z-index: 1; grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; min-width: 0; padding-block: 5px; text-decoration: none; color: var(--pu-text-primary) }
+.db-et-template > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.db-et-template:hover > span { text-decoration: underline; text-underline-offset: 3px }
+.db-et-template small { flex: none; color: var(--pu-text-secondary); font-size: .8125rem }
 .db-et-meta:has(.db-visible) { grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px }
 .db-et-meta > p { grid-column: 1 }
 /* Above the title's link, which covers the whole card. */

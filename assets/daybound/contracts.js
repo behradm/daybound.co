@@ -18,9 +18,16 @@ if (tools) {
     const active = filter.value.split(' ')
     let matches = 0
     for (const row of rows) {
-      row.hidden = (filter.value && !active.includes(row.dataset.filter)) ||
-        !row.querySelector('a').textContent.toLowerCase().includes(term)
-      if (!row.hidden) matches++
+      const links = row.querySelector('.ct-linked')
+      const more = links?.querySelector('details')
+      const matchesText = node => node.textContent.toLowerCase().includes(term)
+      const matchesEvent = links && [...links.querySelectorAll('a')].some(matchesText)
+      row.hidden = (filter.value && !row.dataset.filter.split(' ').some(group => active.includes(group))) ||
+        !(matchesText(row.querySelector('a')) || matchesEvent)
+      if (!row.hidden) {
+        matches++
+        if (more && term && [...more.querySelectorAll('a')].some(matchesText)) more.open = true
+      }
     }
     none.hidden = matches > 0
   }

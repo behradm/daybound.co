@@ -6,6 +6,7 @@
 
 import { appIcon } from './dashboard-icons.js'
 import type { DashboardChrome } from './dashboard.js'
+import type { TemplateLink } from '../../ports.js'
 import { csrfField, dashboardShell as frame } from './dashboard.js'
 import { avatarHtml, logoHtml, errorPage, escapeHtml, shellFoot, shellHead } from './booking.js'
 import type { Team, User } from '../../core/domain/types.js'
@@ -261,6 +262,7 @@ export interface ContractListData extends DashboardChrome {
   uploadOnly?: boolean
   ready: boolean
   /** Templates of teammates, and this user's teams. Only on the templates tab. */
+  links?: TemplateLink[]
   shared?: Array<ContractListData['items'][number] & { owner: string; team: string }>
   teams?: Array<Pick<Team, 'id' | 'name'>>
   rule?: DeletionRule | null
@@ -268,6 +270,15 @@ export interface ContractListData extends DashboardChrome {
   soon?: { at: number; count: number } | null
   error?: string
   notice?: string
+}
+
+function linkedEvents(links: TemplateLink[]): string {
+  if (!links.length) return ''
+  const event = (link: TemplateLink) => `<a href="/dashboard/event-types/${encodeURIComponent(link.eventId)}#contract">
+    ${appIcon('bookings', 16)}<span>${escapeHtml(link.title)}</span><small>${link.timing === 'booked' ? 'On booking' : 'After meeting'}</small>
+  </a>`
+  return `<div class="ct-linked" role="group" aria-label="Connected event types">${links.slice(0, 2).map(event).join('')}
+    ${links.length > 2 ? `<details><summary>${links.length - 2} more<span class="pu-sr"> connected event types</span></summary>${links.slice(2).map(event).join('')}</details>` : ''}</div>`
 }
 
 export function contractsPage(d: ContractListData): string {
@@ -289,22 +300,35 @@ export function contractsPage(d: ContractListData): string {
     ${upload(true)}<p class="pu-help">PDF up to 10 MB · You can add more files later.</p>
     ${!template ? '<a href="/dashboard/contracts?tab=templates">Start from a template</a>' : d.eventDraft ? '<p class="pu-help">Return to your event after review. Nothing is sent now.</p>' : ''}
     </div></section>${scripts}`, { overview: true })
+  const byTemplate = new Map<string, TemplateLink[]>()
+  for (const link of d.links ?? []) {
+    const events = byTemplate.get(link.templateId) ?? []
+    events.push(link)
+    byTemplate.set(link.templateId, events)
+  }
   const row = (item: ContractSummary, from = '') => {
     const { contract: c, uses } = item
     const { state, names, detail, pill } = contractProgress(item, d.user)
     const team = d.teams?.find(t => t.id === c.teamId)?.name
-    const usage = uses ? `${uses} event type${uses === 1 ? '' : 's'}` : ''
-    const sub = [from || (team && `Shared with ${team}`), names || (template ? 'Open recipient' : 'No recipients yet'),
+    const links = byTemplate.get(c.id) ?? []
+    // Usage includes private meetings on teammates' calendars. Never show their names.
+    const count = Math.max(uses ?? 0, links.length)
+    const usage = count ? `Connected to ${count} event type${count === 1 ? '' : 's'}` : 'Not connected'
+    const recipients = template ? item.people.map(p => p.name || p.email || 'Booking guest').join(', ') : names
+    const sub = [from || (team && `Shared with ${team}`), recipients || 'No recipients yet',
       template ? usage : detail, !template && c.bookingId ? 'From booking' : ''].filter(Boolean).join(' · ')
-    const group = template ? from ? 'team' : uses ? 'live' : 'own' : state
-    return `<li data-filter="${group}"><a href="/dashboard/contracts/${c.id}"><span class="ct-row-icon">${appIcon('contracts', 20)}</span><span><strong>${escapeHtml(c.title)}</strong><small>${escapeHtml(sub)}</small></span>${template ? '' : pill}</a>
-    ${template ? `<div class="ct-use"><form action="/dashboard/contracts/${c.id}/copy" method="post">${csrfField(d.csrf)}<input type="hidden" name="revision" value="${c.revision}"><input type="hidden" name="kind" value="contract"><button class="pu-btn pu-btn-ghost">Use template</button></form>
-    <a class="pu-btn pu-btn-ghost" href="/dashboard/event-types?template=${c.id}">${appIcon('bookings', 16)}Connect to event</a></div>` : ''}</li>`
+    const group = template ? `${count ? 'live' : 'own'}${from ? ' team' : ''}` : state
+    const title = `<a href="/dashboard/contracts/${c.id}"><span class="ct-row-icon">${appIcon('contracts', 20)}</span><span><strong>${escapeHtml(c.title)}</strong><small>${escapeHtml(sub)}</small></span>${template ? '' : pill}</a>`
+    if (!template) return `<li data-filter="${group}">${title}</li>`
+    return `<li data-filter="${group}"><div class="ct-template">${title}${linkedEvents(links)}</div>
+    <div class="ct-use"><form action="/dashboard/contracts/${c.id}/copy" method="post">${csrfField(d.csrf)}<input type="hidden" name="revision" value="${c.revision}"><input type="hidden" name="kind" value="contract"><button class="pu-btn pu-btn-ghost">Use template</button></form>
+    <a class="pu-btn pu-btn-ghost" href="/dashboard/event-types?template=${c.id}">${appIcon('bookings', 16)}${links.length ? 'Connect another' : 'Connect to event'}</a></div></li>`
   }
   const filters = template ? [['live','Connected'],['own','Unconnected'],['team','From teammates']] :
     [['mine failed','Needs you'],['sent','Waiting'],['scheduled','Scheduled'],['completed files','Signed'],['draft','Drafts'],['declined expired voided','Closed']]
+  const search = template ? 'Search templates, recipients or events' : 'Search by title or recipient'
   const tools = `<div class="ct-tools" hidden data-filters>
-    <label>${appIcon('search', 18)}<input type="search" aria-label="Search by title or recipient" placeholder="Search title or recipient"></label>
+    <div class="ct-search">${appIcon('search', 18)}<input type="search" aria-label="${search}" placeholder="${search}"></div>
     <select aria-label="Filter ${template ? 'templates' : 'contracts'}"><option value="">All ${template ? 'templates' : 'contracts'}</option>${filters.map(([v, name]) => `<option value="${v}">${name}</option>`).join('')}</select>
     </div><p data-no-results hidden role="status">No matches. <button class="sg-link" type="button">Clear filters</button></p>`
   const shared = d.shared ?? []
@@ -343,6 +367,16 @@ export interface ContractEditorData extends DashboardChrome {
   ready: boolean
   usedBy: number
   bookingLabel?: string
+  review?: boolean
+  reviewIssues?: string[]
+  connection?: {
+    eventId: string
+    title: string
+    timing: 'booked' | 'after'
+    revision: string
+    replacing: boolean
+    created: boolean
+  }
   /** The teams a template can be shared with. */
   teams: Array<Pick<Team, 'id' | 'name'>>
 }
@@ -355,6 +389,7 @@ export function contractEditorPage(d: ContractEditorData): string {
   const days = (options: number[], value: number | null, label: (n: number) => string) =>
     [...new Set(value ? [...options, value] : options)].sort((a, b) => a - b).map((n) => choice(n, label(n), n === value)).join('')
   const review = template ? 'Review template' : 'Review &amp; send'
+  const event = d.connection
   const step = (key: string, title: string, index: number) =>
     `<button type="button" data-go="${key}"${index === 1 ? ' aria-current="step"' : ''}><span>${index}</span>${title}</button>`
   const heading = (key: string, title: string) => `<h1 tabindex="-1" data-heading="${key}">${title}</h1>`
@@ -388,11 +423,17 @@ export function contractEditorPage(d: ContractEditorData): string {
     <div data-people></div>
     <div data-undo role="status" hidden></div>
     <button class="ct-add" type="button" data-add-person>${appIcon('plus', 16)}Add recipient</button>
-    <details class="ce-more" data-request-settings><summary>Request files after signing${appIcon('next', 16)}</summary>
+    <details class="ce-more" data-request-settings>
+      <summary><span>Request files after signing<small data-request-summary></small></span>${appIcon('next', 16)}</summary>
+      <p class="pu-help">After each person signs or approves, they’ll see a prompt to upload the files you assign to them. Only the sender can open the uploads.</p>
       <div data-uploads></div>
       <button class="ct-add" type="button" data-add-upload>${appIcon('plus', 16)}Request a file</button>
-      <label for="ce-keep">Delete uploaded files after</label>
-      <select id="ce-keep" data-k="uploadKeepDays">${UPLOAD_KEEP_CHOICES.map((n) => choice(n, `${n} days`, c.uploadKeepDays === n)).join('')}</select>
+      <div data-retention hidden>
+        <p class="pu-help">PDF, JPG or PNG, up to 10 MB each. You can track missing required files separately. Signatures are saved even if a file is missing.</p>
+        <label for="ce-keep">Delete uploaded files after</label>
+        <select id="ce-keep" data-k="uploadKeepDays">${UPLOAD_KEEP_CHOICES.map((n) => choice(n, `${n} days`, c.uploadKeepDays === n)).join('')}</select>
+        <p class="pu-help">Daybound deletes each file automatically, counting from the day it’s uploaded. The signed PDF stays separate.</p>
+      </div>
     </details>
     ${template && d.teams.length
       ? `<details class="ce-more"${c.teamId ? ' open' : ''}><summary>Share template with a team${appIcon('next', 16)}</summary>
@@ -406,7 +447,7 @@ export function contractEditorPage(d: ContractEditorData): string {
   <aside class="ce-summary">
     <h2>${template ? 'Template setup' : 'Contract setup'}</h2>
     <ul data-checks></ul>
-    <p class="pu-help">${template ? 'A booking guest gets their name and email from the booking. Fixed recipients stay the same each time.' : 'Each signer needs a signature field. Approvers can review without signing. Copy recipients get the finished PDF.'}</p>
+    <p class="pu-help">Each signer needs a signature field. Approvers can review without signing. Copy recipients get the finished PDF.</p>
     <button class="pu-btn" type="button" data-go="place">Place fields ${appIcon('next', 16)}</button>
   </aside>
 </section>
@@ -433,6 +474,20 @@ export function contractEditorPage(d: ContractEditorData): string {
   <div>
     ${heading('review', review)}
     <p class="ce-sub" data-summary></p>
+    ${event ? `<section class="ce-event" aria-labelledby="ce-event-title">
+      <div class="ce-event-row">
+        <span aria-hidden="true">${appIcon('bookings', 20)}</span>
+        <div><small>${event.created ? 'Event type created' : 'Selected event type'}</small><h2 id="ce-event-title">${escapeHtml(event.title)}</h2></div>
+        <button type="button" class="sg-link" data-change-event>Change</button>
+      </div>
+      <label for="ce-timing">Send the contract</label>
+      <select id="ce-timing" aria-describedby="ce-when">
+        ${choice('booked', 'Right after booking', event.timing === 'booked')}
+        ${choice('after', 'When the meeting ends', event.timing === 'after')}
+      </select>
+      <p class="pu-help" id="ce-when" aria-live="polite" data-when></p>
+      ${event.replacing ? '<p class="pu-callout">Connecting will replace the contract currently linked to this event type.</p>' : ''}
+    </section>` : ''}
     <div class="ce-section-title"><h2>Recipients</h2><button class="sg-link" type="button" data-go="prepare">Edit recipients</button></div>
     <p class="pu-help" data-sequence></p>
     <ul class="ce-recipients" data-reviewed></ul>
@@ -456,9 +511,9 @@ export function contractEditorPage(d: ContractEditorData): string {
     <button class="sg-link" type="button" data-go="place">Review fields</button>
     ${d.ready ? '' : '<p class="pu-callout">Sending is unavailable until your server has a seal certificate. You can still prepare drafts.</p>'}
     ${template ? `<p class="pu-help" data-connect-info></p>
-    <button type="button" class="pu-btn" data-connect disabled>Connect to event type</button>
-    <form method="post" action="${path}/copy" data-copy>${csrfField(d.csrf)}${revision}<input type="hidden" name="kind" value="contract"><button class="pu-btn pu-btn-ghost" data-flush disabled>Use template</button></form>
-    <p class="pu-help">Use template creates a draft for a one-time send. No email goes out yet.</p>`
+    <button type="button" class="pu-btn" data-connect disabled>${event ? event.replacing ? 'Replace &amp; finish' : 'Connect &amp; finish' : 'Connect to event type'}</button>
+    ${event ? '<button type="button" class="pu-btn pu-btn-ghost" data-skip-event>Finish without connecting</button>' : `<form method="post" action="${path}/copy" data-copy>${csrfField(d.csrf)}${revision}<input type="hidden" name="kind" value="contract"><button class="pu-btn pu-btn-ghost" data-flush disabled>Use template</button></form>
+    <p class="pu-help">Use template creates a draft for a one-time send. No email goes out yet.</p>`}`
       : `<button class="pu-btn" type="button" data-send disabled>Send now</button>
     <button class="pu-btn pu-btn-ghost" type="button" data-later disabled>Send later</button>`}
   </aside>
@@ -474,6 +529,8 @@ export function contractEditorPage(d: ContractEditorData): string {
 </dialog>
 ${island('ce-data', {
   id: c.id, path, csrf: d.csrf, template, ready: d.ready, revision: c.revision, kinds: FIELD_KINDS, limits: { people: MAX_RECIPIENTS, fields: MAX_FIELDS, documents: MAX_DOCUMENTS },
+  review: d.review, reviewIssues: d.reviewIssues,
+  connection: event && { eventId: event.eventId, revision: event.revision },
   me: { name: d.user.name.trim(), email: d.user.email },
   recipients: recipients.map((r) => ({ id: r.id, role: r.role, name: r.name, email: r.email, auth: r.auth, hasCode: r.accessHash !== null })),
   fields: c.fields, uploads: c.uploads,
@@ -557,7 +614,7 @@ ${mine ? `<div class="ct-note ct-line"><span>It is your turn to ${mine.role === 
 }
 
 /** Editing a connected template creates a new draft. Live events keep their reviewed version. */
-type LiveTemplate = { count: number; links: Array<{ id: string; title: string; timing: string }>; teams: Team[] }
+type LiveTemplate = { count: number; links: TemplateLink[]; teams: Team[] }
 export function sharedTemplatePage(d: DashboardChrome & { full: FullContract } & ({ owner: string; live?: never } | { live: LiveTemplate; owner?: never })): string {
   const { contract: c, documents, recipients } = d.full
   const path = `/dashboard/contracts/${c.id}`
@@ -576,7 +633,7 @@ export function sharedTemplatePage(d: DashboardChrome & { full: FullContract } &
 <header><h1>${escapeHtml(c.title)}</h1></header>
 ${live ? `<div class="ct-note"><strong>Live on ${live.count} event type${live.count === 1 ? '' : 's'}</strong>
 <p>Edit a copy, then connect it to replace this version. Until then, bookings keep using this template.</p>
-${live.links.map(t => `<p><a href="/dashboard/event-types/${encodeURIComponent(t.id)}#contract">${escapeHtml(t.title)}</a> · ${t.timing === 'booked' ? 'On booking' : 'After meeting'}</p>`).join('')}</div>` :
+${live.links.map(t => `<p><a href="/dashboard/event-types/${encodeURIComponent(t.eventId)}#contract">${escapeHtml(t.title)}</a> · ${t.timing === 'booked' ? 'On booking' : 'After meeting'}</p>`).join('')}</div>` :
 `<p>${escapeHtml(d.owner)} shares this template with you.</p>`}
 <div class="ct-cols"><div>
   <section class="pu-card"><h2>People</h2><ul class="ct-people">${recipients.map((r) => `<li><div><strong>${escapeHtml(r.name || 'Filled in when used')}</strong><small>${escapeHtml(r.email)}</small></div><span>${role[r.role]}</span></li>`).join('')}</ul></section>

@@ -45,7 +45,7 @@ import type { CompanyLogo,
   User,
   WeeklySchedule,
 } from '../../core/domain/types.js'
-import type { BookingListView, CalendarProviderName, EmailDelivery, OAuthGrantListing } from '../../ports.js'
+import type { BookingListView, CalendarProviderName, EmailDelivery, OAuthGrantListing, TemplateLink } from '../../ports.js'
 import type { HostChangeFailure } from '../../core/domain/booking-hosts.js'
 import { HOME_INTRO_MAX, HOME_TITLE_MAX, type HomeSettings } from '../../core/domain/home.js'
 import { CHANNEL_EVENTS, type NotificationChannel } from '../../core/domain/chat-notify.js'
@@ -427,6 +427,7 @@ export interface OverviewBookings {
  */
 export interface EventTypeListItem {
   eventType: EventType
+  template?: TemplateLink
   /** First path segment of the public link: the user's slug, or the owning team's. */
   ownerSlug: string
   /** Set for team-owned rows, so the card can say whose event this is. */
@@ -740,6 +741,10 @@ function eventTypeCard(d: DashboardHomeData, item: EventTypeListItem, index: num
     <p>${locationIcon(et)}<span>${escapeHtml(location)} · ${et.durationMinutes} min</span></p>
     ${team ? `<p class="db-et-team">${escapeHtml(team)}</p>` : ''}
     ${visible}
+    ${item.template ? `<a class="db-et-template" href="/dashboard/contracts/${encodeURIComponent(item.template.templateId)}">
+      ${appIcon('contracts', 17)}<span><span class="pu-sr">Template </span>${escapeHtml(item.template.templateTitle)}</span>
+      <small>${item.template.timing === 'after' ? 'After meeting' : 'On booking'}</small>
+    </a>` : ''}
   </div>
   </div>
 </article>`
@@ -917,15 +922,20 @@ function locationLabel(et: EventType): string {
 export function attachTemplatePage(d: DashboardChrome & {
   template: { id: string; title: string; problem: string | null }
   events: { event: EventType; team?: string }[]
+  fromReview?: boolean
 }): string {
   const { id, title, problem } = d.template
-  const target = (event: string) => `/dashboard/event-types/${encodeURIComponent(event)}?template=${encodeURIComponent(id)}#contract`
+  const back = `/dashboard/contracts/${encodeURIComponent(id)}?step=review`
+  const target = (event: string) => {
+    if (!d.fromReview) return `/dashboard/event-types/${encodeURIComponent(event)}?template=${encodeURIComponent(id)}#contract`
+    return event === 'new' ? `/dashboard/event-types/new?forTemplate=${encodeURIComponent(id)}` : `${back}&amp;event=${encodeURIComponent(event)}`
+  }
   return shellTop(d, 'Choose an event type', 'contracts', { detail: true }) +
     `<link rel="stylesheet" href="/daybound/event-editor.css">
 <section class="ev-editor ev-attach">
-  <a class="ev-back" href="/dashboard/contracts?tab=templates">${appIcon('next', 15)} Templates</a>
+  <a class="ev-back" href="${d.fromReview ? back : '/dashboard/contracts?tab=templates'}">${appIcon('next', 15)} ${d.fromReview ? 'Review template' : 'Templates'}</a>
   <h1>Choose an event type</h1>
-  <p class="pu-muted">Send <strong>${escapeHtml(title)}</strong> to guests. Review when it goes out before you save the event type.</p>
+  <p class="pu-muted">Send <strong>${escapeHtml(title)}</strong> to guests. ${d.fromReview ? 'You’ll return to your template to choose when to send it.' : 'Review when it goes out before you save the event type.'}</p>
   ${problem ? `<p class="pu-callout">${escapeHtml(problem)} <a href="/dashboard/contracts/${encodeURIComponent(id)}">Open template</a></p>` :
     `<a class="ev-row" href="${target('new')}">${appIcon('plus', 20)} New event type ${appIcon('next', 17)}</a>
     ${d.events.map(({ event, team }) => `<a class="ev-row" href="${target(event.id)}">${appIcon('bookings', 20)}
@@ -938,6 +948,7 @@ export interface EventTypeFormData extends DashboardChrome {
   eventType?: EventType
   /** The saved rule or the contract chosen for an unsaved draft. */
   contract?: EventContractData
+  review?: { id: string; title: string }
   /**
    * Teams the host belongs to — the owner choices beside "Me (personal)".
    * When empty the owner/scheduling selects are not rendered at all, and the
@@ -1092,6 +1103,7 @@ export function eventTypeForm(d: EventTypeFormData): string {
   const editing = Boolean(et?.id)
   const action = editing ? `/dashboard/event-types/${encodeURIComponent(et!.id)}` : '/dashboard/event-types'
   const heading = editing ? 'Edit event type' : 'New event type'
+  const back = d.review ? `/dashboard/contracts/${encodeURIComponent(d.review.id)}?step=review` : '/dashboard'
   const ownerTeam = teams.find((t) => t.id === et?.ownerTeamId)
   const prefix = ownerTeam?.slug ?? d.user.slug
   const slugPreview = et?.slug && /^[a-z0-9-]+$/.test(et.slug) ? escapeHtml(et.slug) : '&lt;slug&gt;'
@@ -1126,7 +1138,7 @@ export function eventTypeForm(d: EventTypeFormData): string {
 <link rel="stylesheet" href="/daybound/save-bar.css">
 <script type="module" src="/daybound/event-editor.js"></script>
 <section class="ev-editor" aria-label="${heading}">
-  <a class="ev-back" href="/dashboard">${appIcon('next', 15)} Event types</a>
+  <a class="ev-back" href="${back}">${appIcon('next', 15)} ${d.review ? 'Review template' : 'Event types'}</a>
   <div class="ev-header">
     <h1>${heading}</h1>
     <div>
@@ -1144,7 +1156,12 @@ export function eventTypeForm(d: EventTypeFormData): string {
 
   <form method="post" action="${escapeHtml(action)}" class="pu-et-form" id="event-editor" data-user="${escapeHtml(d.user.id)}">
     ${csrfField(d.csrf)}
+    ${d.review ? `<input type="hidden" name="forTemplate" value="${escapeHtml(d.review.id)}">` : ''}
     <div class="ev-fields">
+      ${d.review ? `<div class="ev-template-context">${appIcon('contracts', 21)}<div>
+        <strong>${escapeHtml(d.review.title)}</strong>
+        <p>Create the event, then return to your template to confirm when it sends.</p>
+      </div></div>` : ''}
       <fieldset class="ev-basics">
         <legend>Basics</legend>
         <label for="title">Event name</label>
@@ -1277,8 +1294,8 @@ export function eventTypeForm(d: EventTypeFormData): string {
 </section>
 ${saveBar({
   form: 'event-editor',
-  cancel: editing ? action : '/dashboard',
-  save: editing ? 'Save changes' : 'Create event type',
+  cancel: editing ? action : back,
+  save: editing ? 'Save changes' : d.review ? 'Create &amp; return' : 'Create event type',
   // Nothing is saved yet: a new event type, or a draft sent back to fix or to finish the hosts.
   shown: !editing || errorCount > 0 || hostsDraft || !!d.contract?.dirty,
 })}` +

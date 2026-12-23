@@ -44,7 +44,7 @@ let dirty = false
 let running = null
 let stopped = false
 let busy = false
-let open = []
+let open = data.reviewIssues ?? []
 let saveError = false
 const note = $('saved')
 const serverIds = new Map()
@@ -262,6 +262,39 @@ function changeRole(r, role) {
 }
 for (const r of state.recipients) r.mode = data.template && !r.email ? r.name ? 'placeholder' : 'guest' : 'fixed'
 
+const recipientModes = [
+  ['guest', 'Booking guest', 'Use the name and email of whoever books.'],
+  ['fixed', 'Fixed recipient', 'Save one person’s details for every send.'],
+  ['placeholder', 'Fill in each time', 'Name a role now. Choose the person when you send.'],
+]
+function recipientPicker(r, index) {
+  const group = make('div', 'ce-modes')
+  group.setAttribute('role', 'radiogroup')
+  group.setAttribute('aria-label', `Recipient type for recipient ${index + 1}`)
+  for (const [value, title, description] of recipientModes) {
+    const card = make('label', 'ce-mode')
+    const radio = Object.assign(make('input'), { type: 'radio', name: `recipient-type-${r.id}`, value, checked: r.mode === value })
+    radio.addEventListener('change', () => {
+      const update = () => {
+        Object.assign(r, { mode: value, name: '', email: '' })
+        changePeople()
+        $('people').children[index].querySelector('input[type=radio]:checked').focus()
+      }
+      if (!r.name && !r.email) return update()
+      // The browser has already checked the new choice. Restore the saved
+      // choice until the user explicitly agrees to clear these details.
+      const previous = group.querySelector(`input[value="${r.mode}"]`)
+      previous.checked = true
+      previous.focus()
+      const clear = r.mode === 'fixed' ? 'the saved name and email' : 'the role label'
+      confirmChange('Change recipient type?', `This clears ${clear}. Assigned fields and file requests stay in place.`, 'Change type', [], update)
+    })
+    card.append(radio, make('strong', '', title), make('small', '', description))
+    group.append(card)
+  }
+  return group
+}
+
 function people() {
   const host = $('people')
   $('order').hidden = acting().length < 2 && !setting('ordered')
@@ -277,27 +310,17 @@ function people() {
     role.setAttribute('aria-label', `Role for recipient ${i + 1}`)
     row.append(badge(r), who, role)
     card.append(row)
-    if (data.template) {
-      const modes = [['guest', 'Booking guest'], ['fixed', 'Fixed recipient'], ['placeholder', 'Fill in each time']]
-      const picker = select(modes, r.mode, (v) => {
-        const update = () => {
-          Object.assign(r, { mode: v, name: '', email: '' })
-          changePeople()
-        }
-        picker.value = r.mode
-        if (r.name || r.email) confirmChange('Change recipient type?', 'This clears the saved name and email. Assigned fields stay in place.', 'Change type', [], update)
-        else update()
-      }, false)
-      picker.setAttribute('aria-label', `Recipient type for recipient ${i + 1}`)
-      picker.className = 'ce-mode'
-      card.append(picker)
-    }
+    if (data.template) card.append(recipientPicker(r, i))
     const pair = make('div', 'ce-pair')
     const names = () => { who.textContent = titleOf(r); choices(); uploads() }
-    if (r.mode === 'guest') card.append(make('p', 'pu-help', dynamic().length === 1
-      ? 'Daybound uses the name and email of the person who books. For a one-time send, enter them in the draft.'
-      : 'Enter this person when you use the template. An event can fill in one guest only.'))
-    else {
+    if (r.mode !== 'fixed') {
+      const note = dynamic().length > 1
+        ? 'To connect an event, keep one guest and set all other recipients to fixed.'
+        : r.mode === 'guest' ? 'For a one-time send, enter the guest’s details in the draft.'
+          : 'If you connect an event, the booking guest fills this role.'
+      card.append(make('p', 'pu-help', note))
+    }
+    if (r.mode !== 'guest') {
       pair.append(field(r.mode === 'fixed' ? 'Name' : 'Role label', input(r.name, (v) => { r.name = v; names() }, { maxLength: 100, autocomplete: 'off', placeholder: r.mode === 'fixed' ? 'Full name' : 'Client' })))
       if (r.mode === 'fixed') pair.append(field('Email', input(r.email, (v) => { r.email = v; names() }, { type: 'email', maxLength: 254, autocomplete: 'off', placeholder: 'name@example.com' })))
       card.append(pair)
@@ -330,7 +353,7 @@ $('add-person').onclick = () => {
   if (state.recipients.length >= data.limits.people) return
   state.recipients.push({ id: id(), role: 'signer', mode: 'fixed', name: '', email: '', auth: 'none', hasCode: false })
   changePeople()
-  $('people').lastElementChild.querySelector('input').focus()
+  $('people').lastElementChild.querySelector('.ce-pair input').focus()
 }
 function choices() {
   const list = acting()
@@ -623,14 +646,23 @@ addDoc.querySelector('input').addEventListener('change', async (e) => {
 })
 
 function uploads() {
+  $('request-summary').textContent = state.uploads.length
+    ? count(state.uploads.length, 'file') + ' requested'
+    : 'Collect supporting documents from signers or approvers.'
+  $('retention').hidden = !state.uploads.length
   $('add-upload').disabled = !acting().length || state.uploads.length >= 10
   $('uploads').replaceChildren(...state.uploads.map((u, i) => {
     const row = make('div', 'ce-request')
     row.style.setProperty('--ink', inkOf(u.recipientId))
+    const required = make('label', 'pu-check')
+    const box = Object.assign(make('input'), { type: 'checkbox', checked: u.required })
+    box.addEventListener('change', () => { u.required = box.checked; touch() })
+    required.append(box, ' Required')
     row.append(
       field('File requested', input(u.label, (v) => { u.label = v }, { maxLength: 80, placeholder: 'Proof of address' })),
       field('From', select(acting().map((r) => [r.id, assignment(r)]), u.recipientId, (v) => { u.recipientId = v; row.style.setProperty('--ink', inkOf(v)) })),
       button('Remove', () => { state.uploads.splice(i, 1); uploads(); touch() }),
+      required,
     )
     return row
   }))
@@ -645,7 +677,7 @@ $('add-upload').onclick = () => {
 
 // ---- steps and review -------------------------------------------------------
 
-function go(stage) {
+function go(stage, initial = false) {
   if (busy || stopped) return
   root.dataset.step = stage
   for (const n of root.querySelectorAll('[data-stage]')) n.hidden = n.dataset.stage !== stage
@@ -656,8 +688,8 @@ function go(stage) {
   arm(null)
   pick(null)
   if (stage === 'place') draw()
-  if (stage === 'review') {
-    // Ask the server for the final checklist, including when reopening a draft.
+  if (stage === 'review' && !initial) {
+    // Returning from the event chooser already includes a fresh checklist.
     dirty = true
     note.textContent = 'Saving…'
     save()
@@ -740,7 +772,7 @@ function refresh() {
       const details = [r.mode === 'guest' && canConnect() ? 'Details from the booking' : r.mode !== 'fixed' ? 'Entered when used' : r.email, r.auth === 'code' ? 'Access code' : r.auth === 'email' ? 'Email verification' : '']
       name.append(make('strong', '', titleOf(r)), make('small', '', details.filter(Boolean).join(' · ')))
       const requests = state.uploads.filter((u) => u.recipientId === r.id)
-      if (requests.length) name.append(make('small', '', `Requested files · ${requests.map((u) => u.label).join(', ')}`))
+      if (requests.length) name.append(make('small', '', `Requested files · ${requests.map((u) => u.required ? u.label : u.label + ' (optional)').join(', ')}`))
       row.append(badge(r), name, make('span', '', roleOf(r) + (r.role === 'copy' ? '' : ` · ${fieldCount(r)}`)))
       return row
     }))
@@ -751,12 +783,12 @@ function refresh() {
       return li
     }))
     if (data.template) {
-      $('flush').disabled = saveError || !!list.length
+      if ($('flush')) $('flush').disabled = saveError || !!list.length
       $('connect').disabled = saveError || !!list.length || !canConnect()
       const guest = dynamic()[0]
       const guestInfo = guest?.mode === 'placeholder' ? `The booking guest fills the “${titleOf(guest)}” role.` : 'The guest’s details come from the booking.'
       $('connect-info').textContent = canConnect()
-        ? `${guestInfo} ${returnToEvent ? 'Return to your event to confirm when to send.' : 'Choose an event type and when to send.'}`
+        ? `${guestInfo} ${data.connection ? 'Once connected, edit a copy to change this template.' : returnToEvent ? 'Return to your event to confirm when to send.' : 'Choose an event type and when to send.'}`
         : 'To connect an event, choose one booking guest and set all other recipients to fixed.'
     } else $('send').disabled = $('later').disabled = saveError || !!list.length || !data.ready
   }
@@ -789,9 +821,30 @@ later.querySelector('form').addEventListener('submit', (e) => {
   later.close()
   send({ at })
 })
-$('connect')?.addEventListener('click', () => commit(() => {
+const chooser = `/dashboard/event-types?template=${encodeURIComponent(data.id)}&from=review`
+if (data.connection) {
+  const timing = root.querySelector('#ce-timing')
+  const explain = () => {
+    $('when').textContent = timing.value === 'after'
+      ? 'Includes existing bookings that haven’t ended yet. You can stop a send on the individual booking.'
+      : 'Only new bookings will receive this contract.'
+  }
+  timing.addEventListener('change', explain)
+  explain()
+  $('change-event').onclick = () => commit(() => location.assign(chooser))
+  $('skip-event').onclick = () => commit(() => location.assign($('exit').href))
+}
+$('connect')?.addEventListener('click', () => commit(async () => {
   if (issues().length || !canConnect()) return
-  const to = returnToEvent ? returnToEvent(data.id) : `/dashboard/event-types?template=${encodeURIComponent(data.id)}`
+  if (data.connection) {
+    const res = await post('connect', {
+      event: data.connection.eventId, eventRevision: data.connection.revision, timing: root.querySelector('#ce-timing').value,
+    })
+    if (res.ok) location.assign(res.to)
+    else fail(res)
+    return
+  }
+  const to = returnToEvent ? returnToEvent(data.id) : chooser
   if (to) location.assign(to)
   else problems(['Your event draft is no longer available. Open the event and choose this saved template.'], true)
 }))
@@ -810,4 +863,5 @@ people()
 choices()
 uploads()
 draw()
-refresh()
+if (data.review) go('review', true)
+else refresh()

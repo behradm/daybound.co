@@ -205,13 +205,28 @@
 .ct-home .ct-empty .pu-err { color:var(--pu-status-error, #b9432b) }
 .ct-tools:not([hidden]), .ct-use { display:flex; align-items:center; gap:10px }
 .ct-tools { padding-block:16px }
-.ct-tools label { display:flex; align-items:center; gap:10px; flex:1; margin:0; border-radius:14px; padding-inline:14px; background:var(--soft); min-width:0 }
-.ct-tools label input { margin:0; border:0; padding:0; background:transparent; min-width:0; box-shadow:none; height:44px }
-.ct-tools label:focus-within { outline:2px solid currentColor; outline-offset:2px }
-.ct-tools label input:focus { outline:none }
+.ct-tools .ct-search { display:flex; align-items:center; gap:10px; flex:1; margin:0; border-radius:14px; padding-inline:14px; background:var(--soft); min-width:0 }
+.ct-tools .ct-search input { margin:0; border:0; padding:0; background:transparent; min-width:0; box-shadow:none; height:44px }
+.ct-tools .ct-search:focus-within { outline:2px solid currentColor; outline-offset:2px }
+.ct-tools .ct-search input:focus { outline:none }
 .ct-tools select { width:auto; min-width:150px; height:44px; margin:0; padding-block:0; border-radius:14px }
 .ct-library li:not([hidden]) { display:flex; align-items:center; gap:12px }
 .ct-library li > a { flex:1; min-width:0; overflow-wrap:anywhere; border-radius:14px }
+.ct-template { min-width:0; flex:1; overflow-wrap:anywhere }
+.ct-template > a { border-radius:14px }
+.ct-linked { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin:-8px 0 18px 68px }
+.ct-linked a, .ct-linked summary { min-height:34px; display:flex; align-items:center; gap:7px; flex-wrap:wrap; padding:6px 10px; background:var(--soft); border-radius:10px; font-size:.875rem; font-weight:520 }
+.ct-linked a:hover, .ct-linked summary:hover { background:var(--pu-green-tint) }
+.ct-linked a > svg { flex:none; color:var(--pu-status-success) }
+.ct-linked a > span:nth-child(2) { flex:1 1 auto; max-width:calc(100% - 23px) }
+.ct-linked a > small { font-size:.8125rem; font-weight:400 }
+.ct-linked summary { cursor:pointer; list-style:none; background:transparent }
+.ct-linked summary::-webkit-details-marker { display:none }
+.ct-linked summary::before { content:'+' }
+.ct-linked details[open] { flex-basis:100%; min-width:0 }
+.ct-linked details[open] summary { width:fit-content }
+.ct-linked details[open] summary::before { content:'−' }
+.ct-linked details[open] a { width:fit-content; max-width:100%; margin-top:6px }
 .ct-library .ct-use { gap:8px }
 .ct-library .ct-use .pu-btn { padding:9px 14px; gap:6px; font-size:.875rem; border:1px solid var(--pu-line); line-height:1.35; min-height:40px }
 .ct-library .ct-row-icon { background:var(--soft); color:var(--pu-text-primary) }
@@ -225,10 +240,15 @@
 @media(max-width:720px) {
   .ct-library li:not([hidden]) { display:block }
   .ct-library .ct-use { padding-bottom:16px; flex-wrap:wrap }
-  .ct-library li > a { gap:8px }
+  .ct-library li > a, .ct-template > a { gap:8px }
+  .ct-linked { margin-left:60px; margin-bottom:12px }
   .ct-home > header { flex-wrap:wrap; gap:12px }
   .ct-tools { flex-wrap:wrap }
-  .ct-tools label { flex-basis:170px }
+  .ct-tools .ct-search { flex-basis:170px }
   .ct-tools select { flex:1; min-width:125px }
   .ct-state { font-size:.78rem }
+}
+@media(max-width:560px) {
+  .ct-linked { margin-left:0 }
+  .ct-tools .ct-search { flex-basis:100% }
 }

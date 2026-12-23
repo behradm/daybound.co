@@ -798,7 +798,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const page = pageNumber(c.req.query('page'))
 
     // Onboarding may already have created a meeting while other setup steps remain.
-    const [list, connections, defaultSchedule, insights] = await Promise.all([
+    const [list, connections, defaultSchedule, insights, templateLinks] = await Promise.all([
       repos.bookings.listForHostByStatus(user.id, { view, now, ...pageWindow(page, BOOKINGS_PER_PAGE) }).then(async (found) => ({
         rows: await bookingListRows(c, found.slice(0, BOOKINGS_PER_PAGE), eventTypes),
         more: found.length > BOOKINGS_PER_PAGE,
@@ -806,7 +806,10 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       repos.connections.listForUser(user.id),
       repos.availability.forUser(user.id),
       overviewInsights(c, now, eventTypes),
+      repos.signing.templateLinks(user.id),
     ])
+    const byEvent = new Map(templateLinks.map(link => [link.eventId, link]))
+    for (const item of eventTypes) item.template = byEvent.get(item.eventType.id)
     const hasCalendarConnection = connections.length > 0
     const signing = await repos.signing.overview(user.id, user.email, list.rows.map(r => r.booking.id), now)
     const labels = new Map(signing.bookings.map(b => [b.id, b.label]))
@@ -843,15 +846,23 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const managed = await Promise.all(teams.map(async team =>
       (await eventTypes.listForTeam(team.id)).map(event => ({ event, team: team.name })),
     ))
+    const events = [...mine.map(event => ({ event })), ...managed.flat()]
+    const fromReview = c.req.query('from') === 'review' && !template.shared
+    if (fromReview && !events.length && !template.problem) {
+      return c.redirect(`/dashboard/event-types/new?forTemplate=${encodeURIComponent(template.id)}`, 302)
+    }
     return c.html(attachTemplatePage({
       brandName, user, csrf: c.get('csrf'), emailDelivery, emailProblem, template,
-      events: [...mine.map(event => ({ event })), ...managed.flat()],
+      events, fromReview,
     }))
   })
 
   // Registered before `/:id`, or Hono would read "new" as an id.
-  app.get('/dashboard/event-types/new', requireSession, async (c) =>
-    c.html(
+  app.get('/dashboard/event-types/new', requireSession, async (c) => {
+    const id = c.req.query('forTemplate')
+    const review = id ? await eventTemplate(c, id) : null
+    if (id && (!review || review.shared)) return notFound(c)
+    return c.html(
       eventTypeForm({
         brandName,
         user: c.get('user'),
@@ -860,10 +871,10 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         ...(emailProblem ? { emailProblem } : {}),
         teams: await managedTeams(c),
         schedules: await c.get('repos').availability.listForUser(c.get('user').id),
-        contract: await eventContractData(c, null, !!ports.seal),
+        ...(review ? { review } : { contract: await eventContractData(c, null, !!ports.seal) }),
       }),
-    ),
-  )
+    )
+  })
 
   app.get('/dashboard/event-types/:id', requireSession, async (c) => {
     const eventType = await ownedEventType(c)
@@ -1163,8 +1174,13 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     const repos = c.get('repos')
     const { draft, questionsText } = readEventTypeForm(form, user.id)
     const errors = await validateEventType(repos, user, draft, questionsText, null)
-    const contract = await eventContractData(c, null, !!ports.seal, form)
-    if (contract.error) errors.contract = contract.error
+    // A new event started in template review is only a selection. The host
+    // finishes the draft and confirms delivery back in the template editor.
+    const id = String(form.get('forTemplate') ?? '')
+    const review = id ? await eventTemplate(c, id) : null
+    if (id && (!review || review.shared)) return notFound(c)
+    const contract = review ? null : await eventContractData(c, null, !!ports.seal, form)
+    if (contract?.error) errors.contract = contract.error
     if (Object.keys(errors).length > 0) {
       return c.html(
         eventTypeForm({
@@ -1175,7 +1191,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         ...(emailProblem ? { emailProblem } : {}),
           eventType: draft,
           questionsText,
-          contract,
+          ...(review ? { review } : contract ? { contract } : {}),
           errors,
           teams: await managedTeams(c),
           schedules: await repos.availability.listForUser(user.id),
@@ -1185,7 +1201,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     }
 
     const created = await repos.eventTypes.create({ ...draft, id: `evt_${ports.crypto.randomToken(12)}` })
-    const connected = await saveEventContract(c, created.id, contract, ports.clock.now())
+    const connected = !contract || await saveEventContract(c, created.id, contract, ports.clock.now())
     await advanceBookmark(c)
     if (created.ownerTeamId) {
       // Every member hosts a new team event type until the admin narrows
@@ -1197,8 +1213,9 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         new Set(),
         members.map((m) => ({ userId: m.userId, required: true, scheduleId: null })),
       )
-      return c.redirect(`/dashboard/event-types/${encodeURIComponent(created.id)}?created=1${connected ? '' : '&contract=changed#contract'}`, 302)
+      if (!review) return c.redirect(`/dashboard/event-types/${encodeURIComponent(created.id)}?created=1${connected ? '' : '&contract=changed#contract'}`, 302)
     }
+    if (review) return c.redirect(`/dashboard/contracts/${encodeURIComponent(review.id)}?step=review&event=${encodeURIComponent(created.id)}&created=1`, 303)
     if (!connected) return c.redirect(`/dashboard/event-types/${encodeURIComponent(created.id)}?contract=changed#contract`, 302)
     return c.redirect('/dashboard', 302)
   })
@@ -1453,8 +1470,8 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
    * but the same person who picks the hosts arranges the event type
    * (core/domain/teams.ts). Non-admins get the same 404 as a wrong id.
    */
-  async function ownedEventType(c: Ctx): Promise<EventType | null> {
-    const found = await c.get('repos').eventTypes.byId(c.req.param('id') ?? '')
+  async function ownedEventType(c: Ctx, id = c.req.param('id') ?? ''): Promise<EventType | null> {
+    const found = await c.get('repos').eventTypes.byId(id)
     if (!found) return null
     const user = c.get('user')
     if (found.ownerUserId === user.id) return found

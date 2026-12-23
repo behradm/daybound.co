@@ -9,7 +9,7 @@ import { contractEditorPage, type ContractEditorData } from '../../src/http/page
 const script = readFileSync(new URL('../../assets/daybound/contract-editor.js', import.meta.url), 'utf8')
   .replace(/^import .* from '\.\/contract-pdf\.js'$/m, '')
 
-function render(template: boolean) {
+function render(template: boolean, extra: Partial<ContractEditorData> = {}) {
   const d: ContractEditorData = {
     brandName: 'Daybound', csrf: 'token', emailDelivery: 'resend', ready: true, usedBy: 0, teams: [], bookingLabel: 'A & B',
     user: { id: 'me', name: 'Sam', email: 'sam@example.test', tz: 'UTC', slug: 'sam', avatarKey: null, company: null, jobTitle: null, companyUrl: null, role: 'member', createdAt: 0 },
@@ -27,7 +27,7 @@ function render(template: boolean) {
       documents: [{ id: 'pdf', envelopeId: 'draft', name: 'NDA', pages: [[600, 800]], size: 100, sourceKey: 'key', sourceSha: 'hash', position: 0, sealedKey: null, sealedSha: null }],
     },
   }
-  return contractEditorPage(d)
+  return contractEditorPage({ ...d, ...extra })
 }
 
 class ElementStub {
@@ -38,6 +38,10 @@ class ElementStub {
   listeners: Record<string, (e: unknown) => void> = {}
   selectors = new Map<string, ElementStub>()
   value = ''
+  checked = false
+  className = ''
+  textContent = ''
+  onclick = vi.fn()
   disabled = false
   inert = false
   hidden = false
@@ -64,17 +68,17 @@ class ElementStub {
   showModal() {}
 }
 
-async function setup(template = false) {
-  const html = render(template)
+async function setup(template = false, extra: Partial<ContractEditorData> = {}) {
+  const html = render(template, extra)
   const island = html.match(/id="ce-data">([^<]+)<\/script>/)![1]
   const root = new ElementStub()
   root.dataset.step = 'prepare'
   root.querySelector('[data-k="title"]').value = 'NDA'
   const layer = Object.assign(new ElementStub(), { parentElement: { dataset: { doc: 'pdf', page: '0' } } })
   const fetch = vi.fn()
-  const make = () => new ElementStub()
+  const make = (_tag: string, className = '', textContent = '') => Object.assign(new ElementStub(), { className, textContent })
   const context = {
-    FormData, URLSearchParams, crypto, structuredClone, fetch, location: { search: '' },
+    FormData, URLSearchParams, crypto, structuredClone, fetch, location: { search: '', assign: vi.fn() },
     document: { getElementById: () => ({ textContent: island }), querySelector: () => root, createElementNS: make },
     make, showDocuments: () => new Map([['pdf/0', layer]]), place() {}, Option: class {}, IntersectionObserver: class { observe() {} },
     addEventListener() {}, setTimeout() {}, clearTimeout() {},
@@ -83,11 +87,43 @@ async function setup(template = false) {
     ${script}
     return { state, save, flush, touch, snapshot, add, issues, canConnect, changeRole, choices, go }
   })()`, context)
-  return { api, root, layer, fetch, get: (name: string) => root.querySelector(`[data-${name}]`) }
+  return { api, root, layer, fetch, assign: context.location.assign, get: (name: string) => root.querySelector(`[data-${name}]`) }
 }
 const saved = (revision: number, ids = {}) => Response.json({ ok: true, revision, ids: { person: 'person', ...ids }, problems: [] })
 
 describe('contract editor', () => {
+  it('flushes the last draft edit before leaving review to choose an event', async () => {
+    const { api, layer, get, fetch, assign } = await setup(true)
+    api.add('signature', layer, 0, 0)
+    fetch.mockResolvedValueOnce(saved(5))
+    await get('connect').listeners.click!({})
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(fetch.mock.calls[0]![0]).toBe('/dashboard/contracts/draft/save')
+    expect(assign).toHaveBeenCalledWith('/dashboard/event-types?template=draft&from=review')
+  })
+
+  it('reopens review without an extra save and confirms timing against the latest revision', async () => {
+    const { api, layer, root, get, fetch, assign } = await setup(true, {
+      review: true, reviewIssues: [], connection: {
+        eventId: 'intro', title: 'Intro', timing: 'booked', revision: 'rule-version', replacing: false, created: true,
+      },
+    })
+    expect(root.dataset.step).toBe('review')
+    expect(fetch).not.toHaveBeenCalled()
+    api.add('signature', layer, 0, 0)
+    const timing = root.querySelector('#ce-timing')
+    timing.value = 'after'
+    timing.listeners.change!({})
+    expect(get('when').textContent).toContain('existing bookings')
+    fetch.mockResolvedValueOnce(saved(5)).mockResolvedValueOnce(Response.json({ ok: true, to: '/dashboard/contracts?tab=templates&connected=intro' }))
+    await get('connect').listeners.click!({})
+    expect(fetch.mock.calls[1]![0]).toBe('/dashboard/contracts/draft/connect')
+    expect(Object.fromEntries(fetch.mock.calls[1]![1].body)).toMatchObject({
+      event: 'intro', timing: 'after', eventRevision: 'rule-version', revision: '5',
+    })
+    expect(assign).toHaveBeenCalledWith('/dashboard/contracts?tab=templates&connected=intro')
+  })
+
   it('keeps sending and copying separate, escapes booking labels and preserves nonstandard reminder settings', () => {
     const html = render(false)
     expect(html).toContain('For A &amp; B')
@@ -99,6 +135,51 @@ describe('contract editor', () => {
     expect(template).toContain('data-connect disabled')
     expect(template).toContain('data-flush disabled')
     expect(template).not.toContain('data-send disabled')
+  })
+
+  it('shows three template-only recipient cards and confirms before clearing saved details', async () => {
+    const { api, get, layer } = await setup(true)
+    const cards = () => get('people').children[0]!.children.find(n => n.className === 'ce-modes')!.children
+    expect(cards().map(n => n.children[1]!.textContent)).toEqual(['Booking guest', 'Fixed recipient', 'Fill in each time'])
+    expect(cards().every(n => n.children[2]!.textContent)).toBe(true)
+    expect(cards().map(n => n.children[0]!.checked)).toEqual([true, false, false])
+    api.add('signature', layer, 0.5, 0.5)
+    const choose = (value: string) => cards().find(n => n.children[0]!.value === value)!.children[0]!.listeners.change!({})
+    choose('fixed')
+    expect(api.canConnect()).toBe(false)
+    expect(cards().map(n => n.children[0]!.checked)).toEqual([false, true, false])
+    const person = api.state.recipients[0]
+    Object.assign(person, { name: 'Sam', email: 'sam@example.test' })
+    choose('placeholder')
+    Object.assign(get('confirm'), { returnValue: 'cancel' }).onclose()
+    expect(person).toMatchObject({ mode: 'fixed', name: 'Sam', email: 'sam@example.test' })
+    choose('placeholder')
+    Object.assign(get('confirm'), { returnValue: 'change' }).onclose()
+    expect(person).toMatchObject({ mode: 'placeholder', name: '', email: '' })
+    expect(api.snapshot().fields[0].recipientId).toBe(person.id)
+    expect(api.issues()[0].text).toContain('role label')
+    choose('guest')
+    expect(api.canConnect()).toBe(true)
+    const draft = await setup()
+    expect(draft.get('people').children[0]!.children.some(n => n.className === 'ce-modes')).toBe(false)
+  })
+
+  it('explains uploads, shows retention when needed and preserves optional file requests', async () => {
+    const { api, get } = await setup(true)
+    expect(render(true)).toContain('Only the sender can open the uploads.')
+    expect(get('retention').hidden).toBe(true)
+    get('add-upload').onclick()
+    expect(get('request-summary').textContent).toBe('1 file requested')
+    expect(get('retention').hidden).toBe(false)
+    const row = get('uploads').children[0]!
+    const required = row.children.find(n => n.className === 'pu-check')!.children[0]!
+    expect(required.checked).toBe(true)
+    required.checked = false
+    required.listeners.change!({})
+    expect(api.snapshot().uploads[0]).toMatchObject({ recipientId: 'person', required: false })
+    row.children.find(n => n.textContent === 'Remove')!.onclick()
+    expect(get('retention').hidden).toBe(true)
+    expect(api.snapshot().uploads).toHaveLength(0)
   })
 
   it('places a required signature inside the page for a booking guest and undoes role changes', async () => {

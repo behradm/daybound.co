@@ -126,6 +126,12 @@ const sharedWith = (person: string) =>
   `(e.kind = 'template' AND EXISTS (SELECT 1 FROM team_members a JOIN team_members b ON b.team_id = a.team_id
      WHERE a.team_id = e.team_id AND a.user_id = ${person} AND b.user_id = e.user_id))`
 
+/** Mirrors the dashboard event editor's ownership and team checks for event type t. */
+const managesEvent = (person: string) =>
+  `(t.owner_user_id = ${person} OR (t.owner_team_id IS NOT NULL AND (
+    EXISTS (SELECT 1 FROM team_members m WHERE m.team_id = t.owner_team_id AND m.user_id = ${person} AND m.role IN ('owner', 'admin'))
+    OR EXISTS (SELECT 1 FROM users u WHERE u.id = ${person} AND u.role = 'admin'))))`
+
 // Recheck at write time. An event can start using a template while another tab edits it.
 const LIVE = `EXISTS (SELECT 1 FROM sign_rules r JOIN event_types t ON t.id=r.event_type_id
   JOIN sign_envelopes e ON e.id=r.template_id WHERE r.template_id=sign_envelopes.id
@@ -225,6 +231,21 @@ export function createSigningRepository(session: D1DatabaseSession): SigningRepo
         bookings: links!.results.filter(r => r['label']).map(r => ({ id: str(r['id']), label: str(r['label']) })),
         failures: failures!.results.map(r => ({ id: str(r['id']), guest: str(r['guest_name']) })),
       }
+    },
+    async templateLinks(userId) {
+      // A shared template's owner may see a usage count, never a teammate's private event titles.
+      const found = await rows(
+        `SELECT t.id, t.title, e.id AS template_id, e.title AS template_title, r.timing
+         FROM sign_rules r JOIN event_types t ON t.id = r.event_type_id JOIN sign_envelopes e ON e.id = r.template_id
+         WHERE r.user_id = ?1 AND e.kind = 'template' AND (e.user_id = ?1 OR ${sharedWith('?1')})
+           AND ${managesEvent('?1')}
+         ORDER BY t.title COLLATE NOCASE, t.id`,
+        userId,
+      )
+      return found.map((r) => ({
+        eventId: str(r.id), title: str(r.title), templateId: str(r.template_id), templateTitle: str(r.template_title),
+        timing: str(r.timing) as ContractRule['timing'],
+      }))
     },
     async templateOptions(userId) {
       // Keep all three reads in the same snapshot. No per-template lookups.
@@ -540,15 +561,23 @@ export function createSigningRepository(session: D1DatabaseSession): SigningRepo
         templateId,
       )).map(mapRule)
     },
-    async setRule(rule, expectedRevision) {
+    async setRule(rule, expectedRevision, expectedRule) {
+      // Recheck a pending connection within the write. Never overwrite an event's
+      // rule if a teammate connected, replaced or removed it during review.
+      const match = expectedRule === undefined ? '' : `
+         AND EXISTS (SELECT 1 FROM event_types t WHERE t.id=?1 AND ${managesEvent('?2')})
+         AND ${expectedRule === null
+           ? 'NOT EXISTS (SELECT 1 FROM sign_rules WHERE event_type_id=?1)'
+           : 'EXISTS (SELECT 1 FROM sign_rules WHERE event_type_id=?1 AND user_id=?7 AND template_id=?8 AND timing=?9 AND enabled_at=?10)'}`
       // Turning it on, or changing when, starts from now; a new template alone keeps the start.
       return changed(
         `INSERT INTO sign_rules (event_type_id,user_id,template_id,timing,enabled_at)
          SELECT ?1,?2,?3,?4,?5 WHERE EXISTS (SELECT 1 FROM sign_envelopes e WHERE e.id=?3 AND e.kind='template'
-           AND (?6 IS NULL OR e.revision=?6) AND (e.user_id=?2 OR ${sharedWith('?2')}))
+           AND (?6 IS NULL OR e.revision=?6) AND (e.user_id=?2 OR ${sharedWith('?2')}))${match}
          ON CONFLICT (event_type_id) DO UPDATE SET user_id=excluded.user_id, template_id=excluded.template_id,
            enabled_at=CASE WHEN timing=excluded.timing THEN enabled_at ELSE excluded.enabled_at END, timing=excluded.timing`,
         rule.eventTypeId, rule.userId, rule.templateId, rule.timing, rule.enabledAt, expectedRevision ?? null,
+        ...(expectedRule ? [expectedRule.userId, expectedRule.templateId, expectedRule.timing, expectedRule.enabledAt] : []),
       )
     },
     async deleteRule(eventTypeId) {

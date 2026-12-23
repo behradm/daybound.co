@@ -900,6 +900,15 @@ export interface NewEvent {
   ip?: string
 }
 
+/** A contract rule the signed-in person can follow in both directions. */
+export interface TemplateLink {
+  eventId: string
+  title: string
+  templateId: string
+  templateTitle: string
+  timing: ContractRule['timing']
+}
+
 /**
  * Contracts (core/domain/signing.ts). Methods that return a boolean change
  * state on a condition: false means someone else got there first, and nothing
@@ -917,6 +926,8 @@ export interface SigningRepository {
   }>
   /** Read the visible templates and their fields together for the booking picker. */
   templateOptions(userId: string): Promise<FullContract[]>
+  /** Only this sender's rules for events they can still edit and templates they can still use. */
+  templateLinks(userId: string): Promise<TemplateLink[]>
   /** Templates teammates share with this user. */
   sharedTemplates(userId: string, limit: number): Promise<Array<{ contract: Contract; people: Array<Pick<Recipient, 'name' | 'email' | 'role' | 'status'>>; owner: string; team: string }>>
   /** Their own template, or one a teammate shares with them right now. */
@@ -981,7 +992,8 @@ export interface SigningRepository {
   rule(eventTypeId: string): Promise<ContractRule | null>
   /** Rules that send this template, of people who may still use it. */
   rulesForTemplate(templateId: string): Promise<ContractRule[]>
-  setRule(rule: ContractRule, expectedRevision?: number): Promise<boolean>
+  /** A template review supplies the rule it showed, or null if the event had none. */
+  setRule(rule: ContractRule, expectedRevision?: number, expectedRule?: ContractRule | null): Promise<boolean>
   deleteRule(eventTypeId: string): Promise<void>
   /** Confirmed bookings a rule covers and nothing has been done about. */
   dueBookings(now: number, limit: number): Promise<Array<{ bookingId: string; rule: ContractRule }>>

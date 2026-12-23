@@ -31,7 +31,7 @@ export interface ContractDashboardDeps {
   advanceBookmark(c: Ctx): Promise<void>
   notFound(c: Ctx): Response | Promise<Response>
   /** An event type this user may edit, or null. */
-  editableEventType(c: Ctx): Promise<EventType | null>
+  editableEventType(c: Ctx, id?: string): Promise<EventType | null>
   /** A booking this user may see, or null. */
   visibleBooking(c: Ctx): Promise<Booking | null>
 }
@@ -99,8 +99,12 @@ export function mountContractDashboard(app: App, deps: ContractDashboardDeps): v
       return c.html(contractsPage({ ...chrome(c), tab, items: [], ready: ready(), ...extra, eventDraft, uploadOnly: true }), status)
     }
     if (tab === 'template') {
-      const [items, shared, teams] = await Promise.all([signing.listForUser(me, tab, 200), signing.sharedTemplates(me, 200), teamsOf(c)])
-      return c.html(contractsPage({ ...chrome(c), tab, items, shared, teams, ready: ready(), ...extra }), status)
+      const [items, shared, teams, links] = await Promise.all([
+        signing.listForUser(me, tab, 200), signing.sharedTemplates(me, 200), teamsOf(c), signing.templateLinks(me),
+      ])
+      const connected = links.find(l => l.eventId === c.req.query('connected'))
+      const notice = connected ? `${connected.templateTitle} connected to ${connected.title}. It will be sent ${connected.timing === 'booked' ? 'when guests book' : 'after the meeting'}.` : ''
+      return c.html(contractsPage({ ...chrome(c), tab, items, shared, teams, links, ready: ready(), notice, ...extra }), status)
     }
     const [items, rule] = await Promise.all([signing.listForUser(me, tab, 200), signing.deletionRule(me)])
     // Older than the rule allows already: these go on the first day it works.
@@ -178,6 +182,16 @@ export function mountContractDashboard(app: App, deps: ContractDashboardDeps): v
     corrected: 'Saved, and a new link was emailed.', voided: 'Cancelled. The people who had the link were told.',
   }
 
+  // A template stays editable until the last click in Review. The opaque
+  // revision covers an existing rule without exposing another sender's data.
+  async function connectionFor(c: Ctx, id: string) {
+    const event = id && await deps.editableEventType(c, id)
+    if (!event) return null
+    const rule = await c.get('repos').signing.rule(event.id)
+    const revision = await sha256Hex(new TextEncoder().encode(JSON.stringify([event.id, event.title, event.ownerTeamId, rule])))
+    return { event, rule, revision }
+  }
+
   async function show(c: Ctx, full: FullContract, extra: { error?: string } = {}, status: 200 | 400 = 200): Promise<Response> {
     const repos = c.get('repos')
     c.header('cache-control', 'private, no-store')
@@ -185,18 +199,24 @@ export function mountContractDashboard(app: App, deps: ContractDashboardDeps): v
       const rules = full.contract.kind === 'template' ? await repos.signing.rulesForTemplate(full.contract.id) : []
       const teams = full.contract.kind === 'template' ? await teamsOf(c) : []
       if (rules.length) {
-        const mine = rules.filter((r) => r.userId === c.get('user').id)
-        const events = await repos.eventTypes.listForUser(c.get('user').id)
-        const links = mine.flatMap((rule) => {
-          const event = events.find((e) => e.id === rule.eventTypeId)
-          return event ? [{ id: event.id, title: event.title, timing: rule.timing }] : []
-        })
+        const links = (await repos.signing.templateLinks(c.get('user').id)).filter(l => l.templateId === full.contract.id)
         return c.html(sharedTemplatePage({ ...chrome(c), full, live: { count: rules.length, links, teams } }), status)
       }
       const booking = full.contract.bookingId ? await repos.bookings.byId(full.contract.bookingId) : null
       const event = booking ? await repos.eventTypes.byId(booking.eventTypeId) : null
       const bookingLabel = booking ? [booking.guestName, event?.title].filter(Boolean).join(' · ') : ''
-      return c.html(contractEditorPage({ ...chrome(c), full, ready: ready(), usedBy: 0, teams, bookingLabel }), status)
+      const review = full.contract.kind === 'template' && !c.req.query('eventDraft') && c.req.query('step') === 'review'
+      const eventId = review && c.req.query('event')
+      const target = eventId ? await connectionFor(c, eventId) : null
+      if (eventId && !target) return notFound(c)
+      return c.html(contractEditorPage({
+        ...chrome(c), full, ready: ready(), usedBy: 0, teams, bookingLabel,
+        review, reviewIssues: review ? problems(full, { template: true }) : undefined,
+        connection: target ? {
+          eventId: target.event.id, title: target.event.title, timing: target.rule?.timing ?? 'booked', revision: target.revision,
+          replacing: !!target.rule, created: c.req.query('created') === '1',
+        } : undefined,
+      }), status)
     }
     const note = NOTES[c.req.query('note') ?? '']
     return c.html(
@@ -311,6 +331,25 @@ export function mountContractDashboard(app: App, deps: ContractDashboardDeps): v
     const saved = await repos.signing.full(full.contract.id)
     if (!saved || saved.contract.revision !== full.contract.revision + 1) return json(c, { ok: false, message: CHANGED }, 409)
     return json(c, { ok: true, revision: saved.contract.revision, ids: read.ids, problems: problems(saved, { template: saved.contract.kind === 'template' }), inUse: false })
+  })
+
+  post('connect', async (c, full, form) => {
+    const { contract } = full
+    if (contract.kind !== 'template' || contract.status !== 'draft') return notFound(c)
+    if (Number(form.get('revision')) !== contract.revision) return json(c, { ok: false, message: CHANGED }, 409)
+    const target = await connectionFor(c, String(form.get('event') ?? ''))
+    if (!target) return notFound(c)
+    const stale = () => json(c, { ok: false, message: 'The event type or template changed. Reload the page and review the connection again.' }, 409)
+    if (form.get('eventRevision') !== target.revision) return stale()
+    const timing = form.get('timing')
+    if (timing !== 'booked' && timing !== 'after') return json(c, { ok: false, message: 'Choose when to send the contract.' }, 400)
+    const problem = ruleProblem(full)
+    if (problem) return json(c, { ok: false, message: problem }, 400)
+    const connected = await c.get('repos').signing.setRule({
+      eventTypeId: target.event.id, userId: c.get('user').id, templateId: contract.id, timing, enabledAt: ports.clock.now(),
+    }, contract.revision, target.rule)
+    if (!connected) return stale()
+    return json(c, { ok: true, to: `/dashboard/contracts?tab=templates&connected=${encodeURIComponent(target.event.id)}` })
   })
 
   post('send', async (c, full, form) => {

@@ -10,11 +10,11 @@
 .ce h3 { font-size: 1rem }
 .ce ul { list-style: none; padding: 0 }
 .ce :is(button, input, select, textarea) { min-width: 0 }
-.ce :is(input, select, textarea):not([type=checkbox], [type=file]) { border-radius: 12px; font-size: .9375rem; padding: 10px 12px; font-weight: 400; line-height: 1.4; min-height: 43px }
+.ce :is(input, select, textarea):not([type=checkbox], [type=radio], [type=file]) { border-radius: 12px; font-size: .9375rem; padding: 10px 12px; font-weight: 400; line-height: 1.4; min-height: 43px }
 .ce :is(input, select, textarea):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px }
 .ce select { cursor: pointer; text-overflow: ellipsis }
 .ce label { font-weight: 525; margin: 12px 0 5px }
-.ce label :is(input, select):not([type=checkbox], [type=file]) { margin-top: 5px }
+.ce label :is(input, select):not([type=checkbox], [type=radio], [type=file]) { margin-top: 5px }
 .ce .pu-check { font-weight: 440; margin: 0; font-size: .875rem }
 .ce .pu-btn { display: inline-flex; gap: 5px; justify-content: center; align-items: center; min-height: 44px }
 .ce .sg-link { font-weight: 500; text-decoration: none; white-space: nowrap }
@@ -48,7 +48,25 @@
 .ce-recipient-row strong { margin-right: auto; line-height: 1.25; font-weight: 565; letter-spacing: -.025em }
 .ce-badge { display: grid; place-items: center; background: color-mix(in srgb, var(--ink) 11%, white); color: var(--ink); border-radius: 50%; font-size: .8125rem; font-weight: 650; width: 30px; height: 30px; flex: none }
 .ce .ce-recipient-row select { width: auto; min-height: 35px; border-color: var(--pu-line); border-radius: 24px; padding: 6px 10px; font-size: .875rem; background-color: var(--side) }
-.ce .ce-mode { margin: 12px 0 3px }
+.ce [data-people] { container-type: inline-size }
+.ce-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 14px 0 8px }
+.ce .ce-mode { display: grid; grid-template-columns: auto 1fr; gap: 6px; align-content: start; margin: 0; padding: 12px 10px; line-height: 1.35; border: 1px solid var(--pu-line); border-radius: 12px; cursor: pointer }
+.ce-mode input[type=radio] { accent-color: var(--ink); width: 15px; height: 15px; margin: 2px 0 0; padding: 0; cursor: pointer }
+.ce-mode strong { font-size: .875rem; font-weight: 560; letter-spacing: -.02em }
+.ce-mode small, .ce-more [data-request-summary] { font-size: .8125rem; line-height: 1.45; font-weight: 400; color: var(--muted) }
+.ce-mode small { grid-column: 1 / -1 }
+.ce .ce-mode:hover { border-color: var(--pu-field-border) }
+.ce .ce-mode:has(:checked) { border-color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, var(--pu-paper)); box-shadow: inset 0 0 0 .5px var(--ink) }
+.ce .ce-mode:has(:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px }
+.ce .ce-mode input:focus-visible { outline: 0 }
+.ce-more [data-request-summary] { display: block; margin-top: 4px }
+.ce [data-request-settings] .pu-help { margin: 6px 0; line-height: 1.5 }
+@container (max-width: 520px) {
+  .ce-modes { grid-template-columns: minmax(0, 1fr); gap: 6px }
+  .ce .ce-mode { padding: 10px 12px; gap: 2px 9px }
+  .ce-mode small { grid-column: 2 }
+}
+.ce-pair label:only-child { grid-column: 1 / -1 }
 .ce-pair { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 12px }
 .ce-actions { margin-top: 6px; gap: 0 18px; flex-wrap: wrap; justify-content: end }
 .ce-options { margin-right: auto; font-size: .8125rem }
@@ -60,8 +78,9 @@
 .ce-more summary { min-height: 24px }
 .ce-more:first-of-type { margin-top: 18px; border-top: 1px solid var(--pu-line) }
 .ce-delete { color: var(--muted); border: 0 }
-.ce-request { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; padding-left: 14px; border-left: 3px solid var(--ink); margin-block: 10px }
+.ce-request { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 4px 10px; align-items: end; padding-left: 14px; border-left: 3px solid var(--ink); margin-block: 10px }
 .ce-request label { margin: 0 }
+.ce-request .pu-check { grid-column: 1 / -1; padding-block: 5px }
 .ce-request button { min-height: 44px }
 .ce-summary { background: var(--box); border-radius: 26px; padding: var(--pad); position: sticky; top: calc(var(--bar) + 22px); max-height: calc(100dvh - var(--bar) - 48px); overflow: auto }
 .ce-summary .pu-btn { width: 100%; margin-top: 12px }
@@ -140,13 +159,13 @@
   .ce-head nav { grid-row: 2; grid-column: 1 / -1; justify-content: space-between; gap: 0 }
   .ce-head button { padding: 7px 8px 7px 5px; gap: 4px; font-size: .75rem }
   .ce-head button span { width: 18px; height: 18px; font-size: .6875rem }
-  .ce .ce-layout :is(input, select, textarea):not([type=checkbox], [type=file]) { font-size: 1rem }
+  .ce .ce-layout :is(input, select, textarea):not([type=checkbox], [type=radio], [type=file]) { font-size: 1rem }
   .ce-recipient { padding: 12px 12px 8px }
   .ce-recipients li { gap: 8px; align-items: start; flex-wrap: wrap }
   .ce-recipients li div { flex: 1 1 48% }
   .ce-docs li { gap: 8px; padding: 10px }
   .ce-request { grid-template-columns: minmax(0,1fr); gap: 2px }
-  .ce-request button { justify-self: start }
+  .ce-request button { justify-self: start; grid-row: 4 }
 }
 @media (max-width: 500px) {
   .ce-pair { grid-template-columns: minmax(0, 1fr); gap: 0 }
@@ -161,3 +180,15 @@
   .ce-tools { top: 0 }
   .ce [data-hint] { display: none }
 }
+
+/* The event is proposed until the host confirms it in Review. */
+.ce-event { padding: 18px 20px; border: 1px solid color-mix(in srgb, var(--violet-ink) 20%, var(--pu-line)); background: color-mix(in srgb, var(--violet-ink) 4%, var(--pu-paper)); border-radius: 18px }
+.ce-event-row { display: flex; align-items: center; gap: 12px; margin-bottom: 16px }
+.ce-event-row > span { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 12px; color: var(--violet-ink); background: var(--pu-paper) }
+.ce-event-row div { min-width: 0; margin-right: auto; overflow-wrap: anywhere }
+.ce-event-row small { color: var(--muted); font-size: .8125rem }
+.ce-event h2 { font-size: 1.0625rem; line-height: 1.35 }
+.ce-event .sg-link { color: var(--violet-ink); font-size: .875rem }
+.ce-event .pu-help { margin: 7px 0 0 }
+.ce-event .pu-callout { margin: 12px 0 0 }
+.ce-summary [data-skip-event] { white-space: normal }

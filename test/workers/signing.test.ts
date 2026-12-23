@@ -80,8 +80,8 @@ interface Setup {
   kind?: 'contract' | 'template'
 }
 /** A contract through the real pages: upload, then one save, as the editor does. */
-async function make(o: Setup): Promise<FullContract> {
-  const res = await post('/dashboard/contracts', { kind: o.kind ?? 'contract', file: samplePdf })
+async function make(o: Setup, who = HOST): Promise<FullContract> {
+  const res = await post('/dashboard/contracts', { kind: o.kind ?? 'contract', file: samplePdf }, who)
   expect(res.status, await res.clone().text()).toBe(303)
   const id = res.headers.get('location')!.split('/').pop()!
   const full = (await signing().full(id))!
@@ -92,7 +92,7 @@ async function make(o: Setup): Promise<FullContract> {
     fields: people.filter((p) => p.role === 'signer').flatMap((p, i) => [{ ...at(i), id: `s${i}`, kind: 'signature', recipientId: p.id }, { ...at(i), x: 0.5, id: `t${i}`, kind: 'text', recipientId: p.id }]),
     uploads: (o.uploads ?? []).map((u, i) => ({ id: `u${i}`, recipientId: people[u.person]!.id, label: u.label, required: true })),
   }
-  const saved = await (await post(`/dashboard/contracts/${id}/save`, { revision: String(full.contract.revision), data: JSON.stringify(data) })).json<Record<string, unknown>>()
+  const saved = await (await post(`/dashboard/contracts/${id}/save`, { revision: String(full.contract.revision), data: JSON.stringify(data) }, who)).json<Record<string, unknown>>()
   expect(saved).toMatchObject({ ok: true })
   return (await signing().full(id))!
 }
@@ -485,6 +485,72 @@ describe('contract settings on event types', () => {
   const editor = async (target: string) => (await get(`/dashboard/event-types/${target}`, sessions[HOST]!.cookie)).text()
   const basics = { title: 'Planning', slug: 'planning', durationMinutes: '30', locationType: 'google_meet', active: '1' }
 
+  it('returns to the editable template after creating the first event, then connects only on confirmation', async () => {
+    const { contract } = await make({ kind: 'template', people: [{ name: '', email: '' }] }, OTHER)
+    const page = (path: string) => get(path, sessions[OTHER]!.cookie)
+    const base = `/dashboard/contracts/${contract.id}`
+    const choose = await page(`/dashboard/event-types?template=${contract.id}&from=review`)
+    const url = choose.headers.get('location')!
+    expect(url).toBe(`/dashboard/event-types/new?forTemplate=${contract.id}`)
+    const html = await (await page(url)).text()
+    expect(html).toContain('Create &amp; return')
+    expect(html).toContain('Mutual NDA')
+    expect(html).not.toContain('id="sendContract"')
+    expect(html).toContain(`href="${base}?step=review">Cancel`)
+    expect((await get(url, sessions[HOST]!.cookie)).status).toBe(404)
+    const form = { ...basics, slug: 'review-first-event', forTemplate: contract.id }
+    const invalid = await post('/dashboard/event-types', { ...form, title: '' }, OTHER)
+    expect(invalid.status).toBe(400)
+    expect(await invalid.text()).toContain(`name="forTemplate" value="${contract.id}"`)
+    const created = await post('/dashboard/event-types', form, OTHER)
+    expect(created.status).toBe(303)
+    const back = created.headers.get('location')!
+    const event = new URL(back, BASE).searchParams.get('event')!
+    expect(back).toBe(`${base}?step=review&event=${event}&created=1`)
+    expect(await signing().rule(event)).toBeNull()
+    const review = await (await page(back)).text()
+    expect(review).toContain('Event type created')
+    expect(review).toContain('Connect &amp; finish')
+    expect(review).toContain('>Hello</textarea>')
+    expect(review).toContain('>Planning</h2>')
+    const data = JSON.parse(review.match(/id="ce-data">([^<]+)<\/script>/)![1]!)
+    expect(data.review).toBe(true)
+    expect(data.connection.eventId).toBe(event)
+    expect(data.fields).toHaveLength(2)
+    expect((await page(`${base}?step=review&event=${ET}`)).status).toBe(404)
+    const connect = { event, eventRevision: data.connection.revision, revision: String(contract.revision), timing: 'after' }
+    expect((await post(base + '/connect', { ...connect, event: ET }, OTHER)).status).toBe(404)
+    expect((await post(base + '/connect', { ...connect, timing: 'unknown' }, OTHER)).status).toBe(400)
+    expect((await post(base + '/connect', { ...connect, revision: '0' }, OTHER)).status).toBe(409)
+    expect(await signing().rule(event)).toBeNull()
+    const confirmed = await post(base + '/connect', connect, OTHER)
+    expect(await confirmed.json()).toEqual({ ok: true, to: `/dashboard/contracts?tab=templates&connected=${event}` })
+    expect(await signing().rule(event)).toMatchObject({ templateId: contract.id, timing: 'after', userId: OTHER })
+    expect((await post(base + '/connect', connect, OTHER)).status).toBe(409)
+    await signing().deleteRule(event)
+    await db.prepare('DELETE FROM event_types WHERE id=?').bind(event).run()
+  })
+
+  it('chooses an existing event inside review and refuses to replace a connection made in another tab', async () => {
+    const { contract } = await make({ kind: 'template', people: [{ name: '', email: '' }] })
+    const path = `/dashboard/contracts/${contract.id}`
+    const chooser = await (await get(`/dashboard/event-types?template=${contract.id}&from=review`, sessions[HOST]!.cookie)).text()
+    expect(chooser).toContain(`${path}?step=review&amp;event=${ET}`)
+    expect(chooser).toContain(`/dashboard/event-types/new?forTemplate=${contract.id}`)
+    const review = async () => (await get(`${path}?step=review&event=${ET}`, sessions[HOST]!.cookie)).text()
+    const revision = (html: string) => JSON.parse(html.match(/id="ce-data">([^<]+)<\/script>/)![1]!).connection.revision
+    const connect = { event: ET, eventRevision: revision(await review()), revision: String(contract.revision), timing: 'booked' }
+    const other = await make({ kind: 'template', people: [{ name: '', email: '' }] })
+    await post(`/dashboard/event-types/${ET}/contract`, { template: other.contract.id, timing: 'after' })
+    expect((await post(path + '/connect', connect)).status).toBe(409)
+    expect((await signing().rule(ET))?.templateId).toBe(other.contract.id)
+    const refreshed = await review()
+    expect(refreshed).toContain('Replace &amp; finish')
+    expect((await post(path + '/connect', { ...connect, eventRevision: revision(refreshed) })).status).toBe(200)
+    expect((await signing().rule(ET))?.templateId).toBe(contract.id)
+    await signing().deleteRule(ET)
+  })
+
   it('starts off on new and existing events and only preselects a template on an explicit link', async () => {
     const template = (await make({ kind: 'template', people: [{ name: '', email: '' }] })).contract.id
     for (const target of ['new', ET]) {
@@ -577,6 +643,50 @@ describe('after a booking', () => {
     const editor = await (await get(`/dashboard/event-types/${ET}?contract=saved`, sessions[HOST]!.cookie)).text()
     expect(editor).toContain('Sends Mutual NDA after the meeting')
   })
+  it('shows event names and timing on the template, and the linked template on each event', async () => {
+    const id = template.contract.id
+    const open = async (path: string) => (await get(path, sessions[HOST]!.cookie)).text()
+    const url = '/dashboard/contracts?tab=templates'
+    const list = await open(url + '&connected=' + ET)
+    expect(list).toContain('Mutual NDA connected to Intro call.')
+    expect(list).toContain('Booking guest · Connected to 1 event type')
+    expect(list).toContain(`href="/dashboard/event-types/${ET}#contract"`)
+    expect(list).toContain('Intro call</span><small>After meeting')
+    expect(list).toContain('Connect another')
+    const overview = await open('/dashboard')
+    expect(overview).toContain(`class="db-et-template" href="/dashboard/contracts/${id}"`)
+    expect(overview).toContain('Mutual NDA</span>')
+    expect(overview).toContain('<small>After meeting</small>')
+    expect(await open(url + '&connected=unknown')).not.toContain('Mutual NDA connected to')
+
+    const team = 'sign_links_team'
+    await db.prepare('INSERT INTO teams (id,slug,name,created_at) VALUES (?,?,?,?)').bind(team, 'links-team', 'Admin team', now()).run()
+    await db.prepare("INSERT INTO team_members (team_id,user_id,role) VALUES (?,?,'owner')").bind(team, HOST).run()
+    const events = ['et_alpha', 'et_zulu']
+    try {
+      for (const event of events) {
+        await db.prepare("INSERT INTO event_types (id,owner_team_id,scheduling_type,slug,title,duration_minutes,location_type,active,created_at) VALUES (?,?,'collective',?,?,30,'google_meet',1,?)")
+          .bind(event, team, event, event + ' <Zoom>', now()).run()
+        expect(await signing().setRule({ eventTypeId: event, templateId: id, userId: HOST, timing: 'booked', enabledAt: now() })).toBe(true)
+      }
+      const many = await open(url)
+      expect(many).toContain('Connected to 3 event types')
+      expect(many).toContain('et_alpha &lt;Zoom&gt;</span><small>On booking')
+      expect(many).toContain('<details><summary>1 more')
+      expect(many).toContain('et_zulu &lt;Zoom&gt;')
+      expect(await open('/dashboard/contracts/' + id)).toContain('et_zulu &lt;Zoom&gt;')
+      await db.prepare("UPDATE team_members SET role='member' WHERE team_id=?").bind(team).run()
+      expect(await open(url)).not.toContain('et_alpha')
+    } finally {
+      await db.batch([
+        db.prepare('DELETE FROM sign_rules WHERE event_type_id IN (?,?)').bind(...events),
+        db.prepare('DELETE FROM event_types WHERE owner_team_id=?').bind(team),
+        db.prepare('DELETE FROM team_members WHERE team_id=?').bind(team),
+        db.prepare('DELETE FROM teams WHERE id=?').bind(team),
+      ])
+    }
+  })
+
   it('freezes connected templates and refuses to connect a revision that changed', async () => {
     const c = template.contract
     const rule = (await signing().rule(ET))!
@@ -689,6 +799,13 @@ describe('a template shared with a team', () => {
     await db.prepare("INSERT INTO event_types (id,owner_user_id,scheduling_type,slug,title,duration_minutes,location_type,active,created_at) VALUES ('et_other',?,'personal','call','Call',30,'google_meet',1,?)").bind(OTHER, now()).run()
     const set = await post('/dashboard/event-types/et_other/contract', { template: id, timing: 'booked' }, OTHER)
     expect(set.headers.get('location')).toContain('contract=saved')
+    const library = '/dashboard/contracts?tab=templates&connected=et_other'
+    const other = await (await page(library, OTHER)).text()
+    expect(other).toContain('data-filter="live team"')
+    expect(other).toContain('/dashboard/event-types/et_other#contract')
+    expect(other).toContain('Call</span><small>On booking')
+    expect(await (await page(library, HOST)).text()).not.toContain('/dashboard/event-types/et_other')
+    expect(await (await page(library, HOST)).text()).not.toContain('Mutual NDA connected to Call')
     await post(`/dashboard/contracts/${id}/delete`, {})
     expect(await signing().full(id)).not.toBeNull()
 
@@ -702,6 +819,8 @@ describe('a template shared with a team', () => {
 
     await post(`/dashboard/contracts/${id}/share`, { team: '' })
     expect(await (await page('/dashboard/event-types/et_other', OTHER)).text()).toContain('no longer shared with you')
+    expect(await (await page(library, OTHER)).text()).not.toContain('/dashboard/event-types/et_other')
+    expect(await (await page('/dashboard', OTHER)).text()).not.toContain(`class="db-et-template" href="/dashboard/contracts/${id}"`)
     await book('bk_shared2')
     await runSigningTasks(ports, now())
     expect((await drain()).map((m) => m.to)).toEqual([`${OTHER}@sign.test`])
