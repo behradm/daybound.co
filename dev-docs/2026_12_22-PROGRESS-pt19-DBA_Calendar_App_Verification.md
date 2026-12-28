@@ -1,19 +1,20 @@
 ---
 date_created: 2026-12-22
-date_edited: 2026-12-22T14:00
+date_edited: 2026-12-28T12:15
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
 status: PROGRESS
 series: daybound-booking-app
 part: 19
 lineage: ["DBA"]
 progress:
-  start_line: 88
+  start_line: 89
   start_heading: "## Progress"
   updated_by: Claude
   summary: >
-    Google: domain, branding, video and permission text done, submitted by
-    Behrad 22.12.2026, waiting for Google. Microsoft: partner
-    enrolment blocked (715-123160), needs a manual review.
+    Google reviewed the app and asked on 28.12.2026 for data protection measures
+    and an AI/ML disclosure in the privacy policy. The policy text is written;
+    Behrad resubmits and replies to the email. Microsoft: billing account under
+    review since 26.12.2026; retry the partner enrolment once it is Active.
 executive_summary: >
   Get Google and Microsoft to verify Daybound, so people connecting a calendar
   see no "unverified app" warning and the 100-user Google cap goes away.
@@ -26,6 +27,7 @@ solutions: >
   Microsoft: partner account for Bonanza Design GmbH, publisher domain, verified publisher.
 related_files:
   - dev-docs/2026_12_16-PROGRESS-pt6-DBA_Prelaunch_QA.md
+  - dev-docs/lessons.md
 claude_plans: []
 tags: [dev-docs, daybound, calendars]
 ---
@@ -87,6 +89,25 @@ Requirements from Microsoft's documentation: a verified Microsoft AI Cloud Partn
 
 ## Progress
 
+### 2026-12-28 — Claude (Google's first answer)
+
+- **State:** implemented, tested on staging; production follows from the same commit
+- **Correction:** the final Google submission was missed on 22.12.2026 and sent on 26.12.2026.
+- **Google asked (28.12.2026):** data protection measures in the privacy policy, plus a statement and list of AI/ML services. Nothing was raised about the video, permissions or branding.
+- **Changed:** privacy policy: "How we protect your calendar data" and "Artificial intelligence". Policy and DPA now name Resend (Plus Five Five, Inc.) as email sender; both still said Cloudflare. Plain http on our own host now redirects to https; before, http pages were served without a redirect.
+- **AI facts:** Daybound calls no AI service. Two indirect cases are disclosed: Resend's subprocessor TypeSafe checks a sample of outgoing emails for spam (no storage, no training, per resend.com/security), and an assistant a host connects over MCP sees bookings, settings and free times.
+- **Proof:** 1,983 tests, typecheck clean, Codex FAIL in round 1 (false "no AI provider" claim), PASS in round 2; redirect and texts checked on staging.
+- **Owner:** Behrad
+- **Blocker:** none
+- **Next:** resubmit in the Google console, then reply to Google's email.
+
+### 2026-12-26 — Claude (Microsoft account review)
+
+- **State:** waiting for Microsoft
+- **Changed:** billing account email verified (behrad@bonanza.design), registration number HRB240659 added. The account then went "Under Review" (usually up to 2 days). Tax ID not added; the fields are locked during the review.
+- **Support:** the Microsoft 365 admin assistant did not open a case.
+- **Next:** when the status is Active, click Enroll once. If the review fails, try the VAT number as registration number, or phone 0800 808 8014 / 0800 808 8015.
+
 ### 2026-12-22 — Claude (Microsoft partner enrolment blocked)
 
 - **State:** blocked by Microsoft
@@ -116,4 +137,4 @@ Requirements from Microsoft's documentation: a verified Microsoft AI Cloud Partn
 
 ## Lessons
 
-None new.
+See dev-docs/lessons.md, 28.12.2026.

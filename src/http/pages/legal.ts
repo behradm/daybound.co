@@ -40,7 +40,8 @@ export interface LegalPageOptions {
 }
 
 const LAST_UPDATED = '2026-12-17'
-const PRIVACY_UPDATED = '2026-12-22'
+const PRIVACY_UPDATED = '2026-12-28'
+const DPA_UPDATED = '2026-12-28'
 
 /** The legal page options from the deployment's config: /terms, /privacy and the order confirmation email use the same. */
 export function legalOptionsFrom(
@@ -160,6 +161,36 @@ except as needed to provide the service, do not use it for advertising, and do
 not allow humans to read it except with your explicit consent, for security
 purposes, or where required by law.</p>
 
+<h3>How we protect your calendar data</h3>
+<ul>
+  <li><strong>Encrypted on the way</strong> — all traffic between your browser, ${b}, Google and Microsoft uses HTTPS (TLS).</li>
+  <li><strong>Encrypted in storage</strong> — the tokens that give us access to your calendar are encrypted with AES-256-GCM before they are saved, and each one is locked to your account and that one connection. The keys are kept separately from the database. Our hosting provider also encrypts the whole database and the cache at rest.</li>
+  <li><strong>Limited access</strong> — only the people who run the service can reach our production systems, and they are bound to confidentiality.</li>
+  <li><strong>As little data as possible</strong> — we ask Google only for busy times, not event details, and keep them for at most 60 seconds.</li>
+  <li><strong>Deleted when you leave</strong> — disconnecting a calendar deletes its tokens immediately, and so does deleting your account.</li>
+</ul>
+
+<h3>Artificial intelligence</h3>
+<p>${b} has no artificial intelligence or machine learning features. We do not
+use Google or Microsoft calendar data, in raw, aggregated, anonymised or derived
+form, to create, train or improve AI or machine learning models, and we do not
+let our service providers do so. We never send your busy times, your list of
+calendars or your calendar tokens to an AI provider.</p>
+<p>One of our service providers uses AI for security: Resend, which sends our
+emails, has a sample of outgoing emails checked for spam and phishing by its
+subprocessor TypeSafe. Such an email can be a booking confirmation, with the
+meeting time and its video link. <a href="https://resend.com/security">Resend
+states</a> that TypeSafe does not store the content and that it is not used to
+train models.</p>
+<p>You can choose to connect an AI assistant you already use, such as Claude or
+ChatGPT, to your ${b} account. This is off unless you set it up and approve the
+access. The assistant can then see your ${b} bookings and settings, and the times
+that are still free to book, which take your busy times into account. It never
+receives your calendar tokens, your list of calendars, or your other calendar
+events. What the assistant's provider does with what it receives is governed by
+your agreement with that provider, so check its settings on training. You can
+disconnect it at any time under API keys.</p>
+
 <h2>Why we are allowed to use it</h2>
 <ul>
   <li><strong>To provide the service you asked for</strong> (GDPR Article 6(1)(b)) — your account, your booking page, the bookings you make or receive, calendar connections and the related emails, and, if you pay for a plan, taking payment, the trial reminder email and the plan's status.</li>
@@ -176,7 +207,8 @@ Article 22.</p>
 <p>We do not sell personal data. We share only with the service providers
 required to run the service:</p>
 <ul>
-  <li><strong>Cloudflare, Inc.</strong> — hosting, database, file storage, and sending and receiving email.</li>
+  <li><strong>Cloudflare, Inc.</strong> — hosting, database, file storage, and receiving email.</li>
+  <li><strong>Plus Five Five, Inc. (Resend)</strong> — sending our emails, such as sign-in links, booking confirmations and reminders. It receives the recipient's email address and the content of the email.</li>
   <li><strong>Google LLC</strong> — the mailbox where emails to our support address are answered.</li>
   <li><strong>Stripe Payments Europe, Ltd.</strong> (Ireland) — payments, for account holders who pay for a plan: your name, email address, billing address, card details and payment history, and the device and network data Stripe uses to prevent fraud. Stripe also sends the invoices. Stripe processes this data for us, and for its own legal duties (such as fraud prevention and financial regulation) as a controller in its own right, under <a href="https://stripe.com/privacy">Stripe's privacy policy</a>. Stripe receives no data about your guests.</li>
 </ul>
@@ -184,8 +216,8 @@ required to run the service:</p>
 point of a booking — and written to the calendar a host has connected.</p>
 
 <h2>Transfers outside the EU</h2>
-<p>Cloudflare and Google are based in the United States, and Cloudflare serves
-pages from data centres around the world. Both are certified under the
+<p>Cloudflare, Resend and Google are based in the United States, and Cloudflare
+serves pages from data centres around the world. All three are certified under the
 EU-U.S. Data Privacy Framework, and transfers are additionally covered by the
 European Commission's Standard Contractual Clauses. Stripe may transfer
 payment data to the United States and other countries; those transfers are
@@ -239,8 +271,8 @@ particular the one where you live or work${o.supervisoryAuthority ? `, or the on
 
 <h2>Security</h2>
 
-<p>Calendar refresh tokens are encrypted with AES-GCM before storage. Session
-identifiers, sign-in links and API keys are stored only as hashes. Links in
+<p>All traffic uses HTTPS (TLS). Calendar tokens are encrypted with AES-256-GCM
+before storage, and the database is also encrypted at rest. Session identifiers, sign-in links and API keys are stored only as hashes. Links in
 emails that let a guest reschedule or cancel are signed and expire.</p>
 
 <h2>Children</h2>
@@ -498,7 +530,7 @@ effect.</p>
 
 /** GDPR Article 28 agreement between a host (controller) and the operator (processor). */
 export function dpaPage(o: LegalPageOptions): string {
-  const updated = o.lastUpdated ?? LAST_UPDATED
+  const updated = o.lastUpdated ?? DPA_UPDATED
   const operator = escapeHtml(o.operator ?? o.brandName)
   const b = escapeHtml(o.brandName)
   return shell(
@@ -546,7 +578,8 @@ infrastructure certified under ISO 27001 and SOC 2.</p>
 <h2>6. Subprocessors</h2>
 <p>You authorise these subprocessors:</p>
 <ul>
-  <li><strong>Cloudflare, Inc.</strong> (United States) — hosting, database, file storage, and sending and receiving email.</li>
+  <li><strong>Cloudflare, Inc.</strong> (United States) — hosting, database, file storage, and receiving email.</li>
+  <li><strong>Plus Five Five, Inc. (Resend)</strong> (United States) — sending booking and account emails.</li>
   <li><strong>Google LLC</strong> (United States) — our support mailbox, only for data you or your guests send to us by email.</li>
 </ul>
 <p>We will announce a new or replaced subprocessor by email at least 30 days
@@ -555,7 +588,7 @@ cannot resolve the objection, you may close your account. We impose the same
 data protection obligations on every subprocessor.</p>
 
 <h2>7. Transfers outside the EU</h2>
-<p>Both subprocessors are certified under the EU-U.S. Data Privacy Framework.
+<p>All subprocessors are certified under the EU-U.S. Data Privacy Framework.
 Transfers are additionally covered by the European Commission's Standard
 Contractual Clauses.</p>
 
