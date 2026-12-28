@@ -160,10 +160,17 @@ purposes, or where required by law.</p>
 </ul>
 
 <h3>Artificial intelligence</h3>
-<p>${b} does not use artificial intelligence or machine learning models. We do
-not send Google or Microsoft calendar data to any AI provider, and we do not use
-it, in raw, aggregated, anonymised or derived form, to create, train or improve
-AI or machine learning models, nor do we let anyone else do so on our behalf.</p>
+<p>${b} has no artificial intelligence or machine learning features. We do not
+use Google or Microsoft calendar data, in raw, aggregated, anonymised or derived
+form, to create, train or improve AI or machine learning models, and we do not
+let our service providers do so. We never send your busy times, your list of
+calendars or your calendar tokens to an AI provider.</p>
+<p>One of our service providers uses AI for security: Resend, which sends our
+emails, has a sample of outgoing emails checked for spam and phishing by its
+subprocessor TypeSafe. Such an email can be a booking confirmation, with the
+meeting time and its video link. <a href="https://resend.com/security">Resend
+states</a> that TypeSafe does not store the content and that it is not used to
+train models.</p>
 <p>You can choose to connect an AI assistant you already use, such as Claude or
 ChatGPT, to your ${b} account. This is off unless you set it up and approve the
 access. The assistant can then see your ${b} bookings and settings, and the times

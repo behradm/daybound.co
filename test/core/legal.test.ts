@@ -55,7 +55,7 @@ describe('legal pages', () => {
   })
   it('privacy says how calendar data is protected and that it never trains AI (pt19, Google review)', () => {
     const html = privacyPage(full)
-    for (const s of ['How we protect your calendar data', 'AES-256-GCM', 'HTTPS (TLS)', 'does not use artificial intelligence', 'create, train or improve', 'Limited Use', 'Claude or'])
+    for (const s of ['How we protect your calendar data', 'AES-256-GCM', 'HTTPS (TLS)', 'no artificial intelligence or machine learning features', 'TypeSafe', 'create, train or improve', 'Limited Use', 'Claude or'])
       expect(html).toContain(s)
   })
   it('privacy and DPA name the company that sends our email (pt19)', () => {
