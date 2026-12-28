@@ -1,6 +1,9 @@
 # Lessons Learned — Daybound
 > Entries dated ≤ 2026-12-16 are compressed one-liners; full narratives in dev-docs/lessons-archive.md.
 
+### 2026-12-28 — Switching a provider changes the privacy policy and DPA too
+Email moved to Resend while `legal.ts` still named Cloudflare as sender. When a provider changes, update `/privacy` and `/dpa` in the same commit, and read the provider's own AI and subprocessor page before writing "no AI".
+
 ### 2026-12-21 — A form that sends saved values back must not hold them to a stricter cap
 Onboarding and Personalise send the first meeting's name and description back on every save and checked them against 120/2,000 characters, while REST accepts 200/5,000; a meeting made through the API blocked every save. Check only what the person changed (`welcomeMeeting` compares with the saved meeting, CRLF and LF alike), or use one cap everywhere.
 
