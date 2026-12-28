@@ -53,6 +53,17 @@ describe('legal pages', () => {
   it('escapes operator text', () => {
     expect(imprintPage({ ...base, operator: '<b>x</b>' })).toContain('&lt;b&gt;x&lt;/b&gt;')
   })
+  it('privacy says how calendar data is protected and that it never trains AI (pt19, Google review)', () => {
+    const html = privacyPage(full)
+    for (const s of ['How we protect your calendar data', 'AES-256-GCM', 'HTTPS (TLS)', 'does not use artificial intelligence', 'create, train or improve', 'Limited Use', 'Claude or'])
+      expect(html).toContain(s)
+  })
+  it('privacy and DPA name the company that sends our email (pt19)', () => {
+    for (const html of [privacyPage(full), dpaPage(full)]) {
+      expect(html).toContain('Plus Five Five, Inc. (Resend)')
+      expect(html).not.toContain('sending and receiving email')
+    }
+  })
   it('data processing agreement names both parties, subprocessors and breach notice', () => {
     const html = dpaPage(full)
     for (const s of ['Article 28', 'Example GmbH', 'Example Street 1', 'Cloudflare, Inc.', 'Google LLC', '30 days', '48 hours', 'Contractual Clauses'])

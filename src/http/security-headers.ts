@@ -73,9 +73,29 @@ export const PAYMENT_PAGE_POLICY_REPORT_ONLY =
 /** Paths served cross-origin to customers' pages, outside the booking routes. */
 const FRAMEABLE_PATHS = new Set(['/embed.js'])
 
+/**
+ * The visitor came over plain http, said explicitly by the proxy in front
+ * (Cloudflare sets `x-forwarded-proto`). The request URL alone is not enough:
+ * behind a proxy that ends TLS itself it is always http, and redirecting on
+ * it would loop.
+ */
+function cameOverHttp(req: { header(name: string): string | undefined; url: string }): boolean {
+  return req.header('x-forwarded-proto') === 'http' && new URL(req.url).protocol === 'http:'
+}
+
 export function securityHeaders(baseUrl: string): MiddlewareHandler<{ Variables: FramingVars }> {
   const https = baseUrl.startsWith('https://')
+  const host = new URL(baseUrl).host
   return async (c, next) => {
+    // Plain http on our own address goes to https before anything runs. 308
+    // keeps the method and body for anything that is not a page view.
+    if (https && cameOverHttp(c.req)) {
+      const url = new URL(c.req.url)
+      if (url.host === host) {
+        url.protocol = 'https:'
+        return c.redirect(url.toString(), c.req.method === 'GET' || c.req.method === 'HEAD' ? 301 : 308)
+      }
+    }
     await next()
     const headers: Record<string, string> = {
       'x-content-type-options': 'nosniff',
