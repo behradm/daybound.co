@@ -7,7 +7,7 @@ series: daybound-booking-app
 part: 1
 lineage: []
 progress:
-  start_line: 180
+  start_line: 186
   start_heading: "## Progress"
   updated_by: Codex
   summary: >
@@ -39,6 +39,9 @@ solutions: >
   team, 6) Settings → Booking page look: set colours and a photo, check the booking page,
   7) Settings → Your data: download, then delete the second account. Design work is pt2.
 related_files:
+  - dev-docs/2026_12_22-READY4QA-pt22-DBA_Note_Taker.md
+  - dev-docs/2026_12_22-SCOPE-pt21-DBA_Trusted_Contract_Seal.md
+  - dev-docs/2026_12_22-PROGRESS-pt17-DBA_Signing.md
   - dev-docs/2026_12_16-READY4QA-pt5-DBA_App.md
   - dev-docs/2026_12_16-READY4QA-pt4-DBA_MCP_Settings_And_Bookings.md
   - dev-docs/2026_12_16-READY4QA-pt3-DBA_Homepage.md
@@ -50,6 +53,7 @@ related_files:
   - /Users/abm/CascadeProjects/claude_brain/dev-docs/evidence/what_to_build/README.md
   - dev-docs/2026_12_17-SCOPE-pt9-DBA_Stripe_Payments_And_Trial.md
   - dev-docs/2026_12_21-PROGRESS-pt14-DBA_Public_Holidays_And_Calendar_Sync.md
+  - dev-docs/2026_12_22-SCOPE-pt16-DBA_Signing_And_Note_Taker.md
 claude_plans:
   - ~/.claude/plans/daybound-pt1-build-review.md
 tags: [dev-docs, booking, calendly-alternative, punctual, christmas-2026]

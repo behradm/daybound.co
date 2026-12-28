@@ -4,6 +4,39 @@
 ### 2026-12-28 — Switching a provider changes the privacy policy and DPA too
 Email moved to Resend while `legal.ts` still named Cloudflare as sender. When a provider changes, update `/privacy` and `/dpa` in the same commit, and read the provider's own AI and subprocessor page before writing "no AI".
 
+### 2026-12-28 — A renamed Electron app cannot open what the old name encrypted
+Moving `~/Library/Application Support/<old>` keeps models and notes, but files sealed with the old "<name> Safe Storage" keychain key (here `companion.json`) stay locked; delete them so the app makes new ones.
+
+### 2026-12-28 — A whole-word rename also breaks sorted lists, hashes and escaped hosts
+After the rename script, 4 unit tests failed: a list sorted by the old name, a UUID hashed from the app id, and `yogurt\.so` inside test regexes that the plain rule missed; the `pnpm-lock.yaml` patch hash changed too.
+
+### 2026-12-28 — Rebuild the packaged app after every source fix
+A fix in source is not in the app until it is rebuilt: Codex found the old stop-at-once code inside `Yogurt.app/Contents/Resources/app.asar` after `watch.ts` was fixed; check the fix by grepping the extracted `out/main/index.js`. (dev-docs/2026_12_22-READY4QA-pt22-DBA_Note_Taker.md)
+
+### 2026-12-28 — Yogurt's tests run hidden, where nothing starts by itself
+Playwright sets `YOGURT_BACKGROUND=1`, and `notReady()` then returns `background`; a test of automatic recording needs `YOGURT_FAKE_AUTO_START=1`, and `__fake__.advance(ms)` only runs 1 watcher tick. (daybound-desktop `app/e2e/daybound.spec.ts`)
+
+### 2026-12-28 — electron-builder's `AppIcon.icon` needs a working Xcode `actool`
+On a Mac where `actool --version` fails ("try xcodebuild -runFirstLaunch"), packaging stops; pointing `mac.icon` at `build/icon.icns` in the build config avoids it. (daybound-desktop `app/scripts/daybound-mac.sh`)
+
+### 2026-12-28 — A README's paid feature can have a free local twin in the code
+OpenWhispr's README lists its AI connection as paid cloud only, and it was ruled down for that; the code also has a free local access point (`cliBridge.js`). Search the code before rejecting a project over a missing feature (pt22).
+
+### 2026-12-22 — Adobe-trusted certificates do not come as a file
+Their key must sit on secure hardware or in the provider's online service, so one cannot be pasted in as a P12 secret like a self-made one. Plan a connection to the provider and count seals: plans are priced per seal (pt21).
+
+### 2026-12-22 — A signer must see everything that ends up in the sealed copy
+The signing page first showed only the signer's own fields over the original PDF, while the sealed file held everyone's answers. Show what others filled in, mark their open fields, and store the exact sentence agreed to (pt17, `consentText`).
+
+### 2026-12-22 — Files in R2 need a cleanup list written in the same D1 transaction
+Deleting rows first and files after leaves a private file behind forever if the run stops in between. D1 triggers on the owning tables write to `sign_trash`, files are listed there before they are stored, and the 5-minute job deletes what no row uses (pt17).
+
+### 2026-12-22 — PayPal through Stripe is closed to platforms like Daybound
+Stripe's PayPal page says it is not available to platforms that enable other businesses to accept payments directly, and has no direct charges. PayPal's own multiparty API returns 401 without partner approval. Check a payment method's Connect limits before promising it (pt16).
+
+### 2026-12-22 — Size a repository by where it runs, not by stars or licence
+The 16.12.2026 shortlist ranked signing and note taker projects by stars and licence, but fit came down to runtime: SignuDoc needs Postgres and Node, Vexa about 30 containers, Meetily is a desktop app. Check that against Daybound's Worker and D1 first, then test the riskiest piece in local workerd (pt16: `@libpdf/core` sealing).
+
 ### 2026-12-21 — A form that sends saved values back must not hold them to a stricter cap
 Onboarding and Personalise send the first meeting's name and description back on every save and checked them against 120/2,000 characters, while REST accepts 200/5,000; a meeting made through the API blocked every save. Check only what the person changed (`welcomeMeeting` compares with the saved meeting, CRLF and LF alike), or use one cap everywhere.
 
@@ -36,6 +69,7 @@ Set `width: 100%` alongside `aspect-ratio` on the homepage embed demo. Its 526px
 
 ### 2026-12-16 — Clip oversized artwork around focusable controls
 Use `overflow: clip` on the homepage `.poster`. With `overflow: hidden`, focusing background swatches scrolled the poster by 46px and exposed its base colour. Check `scrollTop` after switching backgrounds.
+
 ### 2026-12-16 — MCP tool argument errors are results, not protocol errors
 Bad tool arguments came back as JSON-RPC -32602; the MCP spec (2025-11-25 on) wants a tool result with `isError: true` so the model can fix the call. Every refusal a model could fix is now `isError` naming the field; JSON-RPC errors are only for an unknown tool, bad JSON-RPC, auth and scope (test/workers/api.test.ts, mcp-tools.test.ts).
 
