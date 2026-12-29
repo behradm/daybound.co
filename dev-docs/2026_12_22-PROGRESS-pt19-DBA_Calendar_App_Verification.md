@@ -1,6 +1,6 @@
 ---
 date_created: 2026-12-22
-date_edited: 2026-12-29T13:00
+date_edited: 2026-12-29T15:20
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
 status: PROGRESS
 series: daybound-booking-app
@@ -12,8 +12,8 @@ progress:
   updated_by: Claude
   summary: >
     Google approved the app on 29.12.2026 (calendar.events). Microsoft: partner
-    enrolment blocked again on 28.12.2026 (715-123160); next is a phone call by
-    Behrad to get a case number.
+    enrolment blocked again on 28.12.2026 (715-123160); support request opened
+    29.12.2026, waiting for Microsoft's reply by email.
 executive_summary: >
   Get Google and Microsoft to verify Daybound, so people connecting a calendar
   see no "unverified app" warning and the 100-user Google cap goes away.
@@ -87,6 +87,16 @@ Requirements from Microsoft's documentation: a verified Microsoft AI Cloud Partn
 - 22.12.2026, Behrad: do both, Google first.
 
 ## Progress
+
+### 2026-12-29 — Claude (Microsoft support request opened)
+
+- **State:** Google verified; Microsoft waiting for support
+- **Changed:** Behrad opened a support request in the Azure portal (Billing, "Add or update VAT, tax id, PO number or profile information", Basic plan, severity C), asking for the case to be routed to the Partner Center enrolment team.
+- **Route that worked:** https://aka.ms/azure-support, signed in with the work account. 0800 589 2332 and 069 380 789 508 did not connect from Behrad's phone.
+- **Proof:** Microsoft's confirmation email of 29.12.2026; the request number is in that email.
+- **Owner:** Microsoft
+- **Blocker:** Microsoft's automatic trust check
+- **Next:** read Microsoft's email reply and answer it. Do not retry the enrolment.
 
 ### 2026-12-29 — Claude (Google approved)
 
