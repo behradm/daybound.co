@@ -9,6 +9,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { applyD1Migrations, env } from 'cloudflare:test'
 import { buildPorts, type Env } from '../../src/index.js'
 import { createSlotService } from '../../src/engine.js'
+import { createEnvOAuthCredentials } from '../../src/adapters/oauth.js'
 import { buildRouter } from '../../src/http/router.js'
 import { createApiKey } from '../../src/core/domain/auth-flows.js'
 import { SESSION_ABSOLUTE_TTL_MS, SESSION_COOKIE_NAME, SESSION_TTL_MS } from '../../src/core/domain/auth-service.js'
@@ -207,6 +208,28 @@ describe('discovery', () => {
       `Bearer realm="daybound", resource_metadata="${BASE}/.well-known/oauth-protected-resource/mcp", scope="read write"`,
     )
     expect(body.error?.message).toContain('OAuth')
+  })
+})
+
+describe('Microsoft publisher domain file', () => {
+  const PATH = '/.well-known/microsoft-identity-association.json'
+
+  it('names the configured Microsoft app as JSON and never the secret', async () => {
+    const ports = testPorts()
+    const oauth = createEnvOAuthCredentials({ MICROSOFT_CLIENT_ID: 'ms-app-id', MICROSOFT_CLIENT_SECRET: 'ms-secret' }, BASE)
+    const withMicrosoft = { ...ports, oauth }
+    const app = buildRouter(withMicrosoft, createSlotService(withMicrosoft))
+    const res = await app.fetch(new Request(`${BASE}${PATH}`), env)
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toMatch(/^application\/json(; charset=utf-8)?$/i)
+    const text = await res.text()
+    expect(JSON.parse(text)).toEqual({ associatedApplications: [{ applicationId: 'ms-app-id' }] })
+    expect(text).not.toContain('ms-secret')
+  })
+
+  it('is a 404 when no Microsoft app is configured', async () => {
+    const w = world()
+    expect((await w.fetch(PATH)).status).toBe(404)
   })
 })
 

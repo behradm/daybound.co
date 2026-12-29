@@ -259,6 +259,16 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
   app.route('/', buildOAuthRoutes(ports))
   app.route('/', buildEmbedRoutes(ports))
 
+  // Microsoft's publisher-domain check: names the Entra app this deployment
+  // connects Outlook calendars with. The client id is public (it is in every
+  // sign-in URL). Read from the deployment's own credentials, so a self-hoster
+  // publishes their app and not ours; 404 without a Microsoft app.
+  app.get('/.well-known/microsoft-identity-association.json', (c) => {
+    const microsoft = ports.oauth.forProvider('microsoft')
+    if (!microsoft) return c.notFound()
+    return c.json({ associatedApplications: [{ applicationId: microsoft.clientId }] })
+  })
+
   // Dashboard, auth and guest-manage routes. Mount order is load-bearing:
   // `/:userSlug/:eventSlug` below swallows ANY two-segment path, so
   // `/dashboard/event-types` would resolve as a booking page for a host called
