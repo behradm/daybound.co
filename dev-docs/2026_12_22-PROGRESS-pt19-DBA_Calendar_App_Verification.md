@@ -1,6 +1,6 @@
 ---
 date_created: 2026-12-22
-date_edited: 2026-12-28T12:15
+date_edited: 2026-12-29T13:00
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
 status: PROGRESS
 series: daybound-booking-app
@@ -11,10 +11,9 @@ progress:
   start_heading: "## Progress"
   updated_by: Claude
   summary: >
-    Google reviewed the app and asked on 28.12.2026 for data protection measures
-    and an AI/ML disclosure in the privacy policy. The policy text is written;
-    Behrad resubmits and replies to the email. Microsoft: billing account under
-    review since 26.12.2026; retry the partner enrolment once it is Active.
+    Google approved the app on 29.12.2026 (calendar.events). Microsoft: partner
+    enrolment blocked again on 28.12.2026 (715-123160); next is a phone call by
+    Behrad to get a case number.
 executive_summary: >
   Get Google and Microsoft to verify Daybound, so people connecting a calendar
   see no "unverified app" warning and the 100-user Google cap goes away.
@@ -88,6 +87,16 @@ Requirements from Microsoft's documentation: a verified Microsoft AI Cloud Partn
 - 22.12.2026, Behrad: do both, Google first.
 
 ## Progress
+
+### 2026-12-29 — Claude (Google approved)
+
+- **State:** Google verified; Microsoft blocked
+- **Google:** approval email of 29.12.2026 for project 349558933751, scope calendar.events, the only sensitive one. New sensitive scopes or changes to the consent screen need a new request.
+- **Microsoft:** Behrad retried the enrolment on 28.12.2026, blocked again. Billing account status at that time not confirmed.
+- **Proof:** Google's email in the verification thread, following our reply of 28.12.2026.
+- **Owner:** Behrad
+- **Blocker:** Microsoft's automatic trust check
+- **Next:** phone 0800 808 8014 or 0800 808 8015, get a case number. Do not retry the enrolment.
 
 ### 2026-12-28 — Claude (Google's first answer)
 
