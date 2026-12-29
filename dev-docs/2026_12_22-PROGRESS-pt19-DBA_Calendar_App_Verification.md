@@ -1,6 +1,6 @@
 ---
 date_created: 2026-12-22
-date_edited: 2026-12-29T15:00
+date_edited: 2026-12-29T16:50
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
 status: PROGRESS
 series: daybound-booking-app
@@ -11,9 +11,9 @@ progress:
   start_heading: "## Progress"
   updated_by: Claude
   summary: >
-    Google approved the app on 29.12.2026 (calendar.events). Microsoft: partner
-    enrolment went through on 29.12.2026 and the company verification is in
-    progress on Microsoft's side; nothing to do until Microsoft answers.
+    Google approved the app on 29.12.2026 (calendar.events). Microsoft verified
+    the company on 29.12.2026; the publisher-domain file is live on daybound.co.
+    Next: set the publisher domain, then add the Partner ID to the app.
 executive_summary: >
   Get Google and Microsoft to verify Daybound, so people connecting a calendar
   see no "unverified app" warning and the 100-user Google cap goes away.
@@ -87,6 +87,16 @@ Requirements from Microsoft's documentation: a verified Microsoft AI Cloud Partn
 - 22.12.2026, Behrad: do both, Google first.
 
 ## Progress
+
+### 2026-12-29 — Claude (Microsoft company verified, publisher-domain file live)
+
+- **State:** Google verified; Microsoft company verified; app badge still open
+- **Changed:** `/.well-known/microsoft-identity-association.json` names the deployment's own Microsoft app (commit 7558b01, `src/http/router.ts`), live in production version 36360ac7. Reviewed by Claude only, no Codex review.
+- **Proof:** Partner Center shows contact, identity, business and overall Verified. Typecheck clean, 1,985 tests in 100 files and 43 `cli/` tests pass; the live file returns 200 `application/json` with the app id. For some minutes after the deploy it alternated between 200 and 404 while the old version drained.
+- **Requirement:** the partner contact's email domain must match the app's publisher domain or be a DNS-verified custom domain in the Microsoft directory. The contact uses bonanza.design and the publisher domain is daybound.co, so bonanza.design likely has to be added to the directory (one TXT record).
+- **Owner:** Behrad
+- **Blocker:** none
+- **Next:** app, Branding & properties, publisher domain daybound.co, Verify and save; then custom domain, Partner ID, Outlook test.
 
 ### 2026-12-29 — Claude (Microsoft enrolment accepted, verification running)
 
