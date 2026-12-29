@@ -1,6 +1,6 @@
 ---
 date_created: 2026-12-22
-date_edited: 2026-12-29T16:50
+date_edited: 2026-12-29T17:03
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
 status: PROGRESS
 series: daybound-booking-app
@@ -11,9 +11,9 @@ progress:
   start_heading: "## Progress"
   updated_by: Claude
   summary: >
-    Google approved the app on 29.12.2026 (calendar.events). Microsoft verified
-    the company on 29.12.2026; the publisher-domain file is live on daybound.co.
-    Next: set the publisher domain, then add the Partner ID to the app.
+    Google approved the app on 29.12.2026 (calendar.events). Microsoft: company,
+    daybound.co and bonanza.design verified on 29.12.2026; adding the Partner ID
+    to the app failed twice with "temporary problem". Next: retry 30.12.2026.
 executive_summary: >
   Get Google and Microsoft to verify Daybound, so people connecting a calendar
   see no "unverified app" warning and the 100-user Google cap goes away.
@@ -87,6 +87,15 @@ Requirements from Microsoft's documentation: a verified Microsoft AI Cloud Partn
 - 22.12.2026, Behrad: do both, Google first.
 
 ## Progress
+
+### 2026-12-29 — Claude (Microsoft domains verified, Partner ID step fails)
+
+- **State:** Google verified; Microsoft company and both domains verified; app badge still open
+- **Changed:** Behrad set the app's publisher domain to daybound.co and verified bonanza.design as a custom domain in the Microsoft directory (one TXT record in Cloudflare; MX unchanged, not made primary).
+- **Proof:** Entra shows daybound.co as publisher domain and "Successfully verified domain name bonanza.design".
+- **Owner:** Behrad
+- **Blocker:** "Verify and save" with the PartnerGlobal ID answers "There's a temporary problem with the service", twice, the second time after opening the app again as Global Administrator. Cause unknown; the company approval was only hours old.
+- **Next:** retry once on 30.12.2026. If it fails again: check that the directory is listed under Partner Center, Tenants, and that the user has an admin role there, then add it to the open support request. Never use the PartnerLocation ID. Then test with an Outlook calendar.
 
 ### 2026-12-29 — Claude (Microsoft company verified, publisher-domain file live)
 
