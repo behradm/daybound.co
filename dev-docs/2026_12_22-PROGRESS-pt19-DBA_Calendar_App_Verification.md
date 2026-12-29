@@ -1,6 +1,6 @@
 ---
 date_created: 2026-12-22
-date_edited: 2026-12-29T15:20
+date_edited: 2026-12-29T15:00
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
 status: PROGRESS
 series: daybound-booking-app
@@ -12,8 +12,8 @@ progress:
   updated_by: Claude
   summary: >
     Google approved the app on 29.12.2026 (calendar.events). Microsoft: partner
-    enrolment blocked again on 28.12.2026 (715-123160); support request opened
-    29.12.2026, waiting for Microsoft's reply by email.
+    enrolment went through on 29.12.2026 and the company verification is in
+    progress on Microsoft's side; nothing to do until Microsoft answers.
 executive_summary: >
   Get Google and Microsoft to verify Daybound, so people connecting a calendar
   see no "unverified app" warning and the 100-user Google cap goes away.
@@ -87,6 +87,16 @@ Requirements from Microsoft's documentation: a verified Microsoft AI Cloud Partn
 - 22.12.2026, Behrad: do both, Google first.
 
 ## Progress
+
+### 2026-12-29 — Claude (Microsoft enrolment accepted, verification running)
+
+- **State:** Google verified; Microsoft company verification in progress
+- **Changed:** Behrad retried the enrolment with the VPN off and it was accepted. The VPN is the likely cause of block 715-123160, not proven. The last page showed "Something went wrong", but Legal info then showed Pending, so the submission counted.
+- **Submitted:** the court register letter as business document. No domain document: the registrar's records do not name the company.
+- **Proof:** Partner Center, Verification status, 29.12.2026: contact Verified, identity In progress, business "In Progress - Microsoft Action", "No further actions are needed from you at this time".
+- **Owner:** Microsoft
+- **Blocker:** none
+- **Next:** once verified: host `/.well-known/microsoft-identity-association.json`, set the publisher domain, add the Partner ID to the app, test with an Outlook calendar. If Microsoft asks for domain proof, first add the company to the domain's owner record.
 
 ### 2026-12-29 — Claude (Microsoft support request opened)
 
