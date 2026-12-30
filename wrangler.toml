@@ -208,10 +208,10 @@ BRAND_NAME = "Daybound"
 FROM_NAME = "Daybound"
 INSIGHTS_DATASET = "daybound_insights"
 TELEMETRY_ENABLED = "0"
-# Stripe payments (pt9). "0" = off: trial buttons go to /coming-soon and
-# nobody is asked to pay. Turn on only after the go-live checklist in the
-# pt9 dev-doc (live key, webhook secret, exempt list, open sign-ups).
-BILLING_ENABLED = "0"
+# Stripe payments (pt9), LIVE mode, on since 31.12.2026. "0" = off: trial
+# buttons go to /coming-soon and nobody is asked to pay. Who may create an
+# account is set by the SIGNUPS secret.
+BILLING_ENABLED = "1"
 # Live Stripe settings made by scripts/stripe-setup.mjs --live. Neither is a secret.
 STRIPE_PORTAL_CONFIGURATION = "bpc_1UsVd4L5qpY9wco0XwoLiv0H"
 STRIPE_PUBLISHABLE_KEY = "pk_live_51K8jmCL5qpY9wco0vQoGCfPV756Uihfn5N0CHICPpBflIADEnTLqg14anxbh32Hp1Cu33kkjerXecini07ujjS6100Pr1lWQDL"
