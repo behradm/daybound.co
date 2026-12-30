@@ -1,19 +1,20 @@
 ---
 date_created: 2026-12-22
-date_edited: 2026-12-29T17:03
+date_edited: 2026-12-30T06:40
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
 status: PROGRESS
 series: daybound-booking-app
 part: 19
 lineage: ["DBA"]
 progress:
-  start_line: 89
+  start_line: 90
   start_heading: "## Progress"
   updated_by: Claude
   summary: >
-    Google approved the app on 29.12.2026 (calendar.events). Microsoft: company,
-    daybound.co and bonanza.design verified on 29.12.2026; adding the Partner ID
-    to the app failed twice with "temporary problem". Next: retry 30.12.2026.
+    Google approved the app on 29.12.2026 (calendar.events). Microsoft: company and
+    both domains verified; adding the Partner ID to the app is refused, most likely
+    by Microsoft's account risk check. Password changed 30.12.2026. Next: retry once
+    on 31.12.2026.
 executive_summary: >
   Get Google and Microsoft to verify Daybound, so people connecting a calendar
   see no "unverified app" warning and the 100-user Google cap goes away.
@@ -87,6 +88,16 @@ Requirements from Microsoft's documentation: a verified Microsoft AI Cloud Partn
 - 22.12.2026, Behrad: do both, Google first.
 
 ## Progress
+
+### 2026-12-30 — Claude (Partner ID refusal: hidden error found)
+
+- **State:** Google verified; Microsoft company and both domains verified; app badge still open
+- **Changed:** Behrad changed the work account's password after a two-step sign-in and signed in again. No code change.
+- **Proof:** The portal's "temporary problem" text hides a 400 answer from Microsoft Graph `setVerifiedPublisher` (browser developer tools, Network tab, Response): "You are unable to add a verified publisher to this application. Please contact your administrator for assistance." The error code is empty. The wording nearly matches `UserUnableToAddPublisher` in Microsoft's troubleshooting guide, which means the signed-in user is rated "at risk". Likely, not proven; the trigger is unknown.
+- **Ruled out:** partner roles (Global admin, Account admin, partner admin), directory link in Partner Center, two-step sign-in, publisher domain.
+- **Owner:** Behrad
+- **Blocker:** Microsoft's risk rating may need time to clear.
+- **Next:** retry once on 31.12.2026, VPN off. If refused again, send the exact error, time and request ID to the open support request. Then test with an Outlook calendar.
 
 ### 2026-12-29 — Claude (Microsoft domains verified, Partner ID step fails)
 
