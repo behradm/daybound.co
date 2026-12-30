@@ -956,6 +956,21 @@ describe('a plan ended outside Daybound: support is alerted, nothing is changed'
     expect(monthly.text).toContain(`${unused} of ${total} days are unused`)
   })
 
+  it('another product in the same Stripe account: its subscriptions ending never alert and are not stored', async () => {
+    const from = emails.sent.length
+    const other = { ...structuredClone(stripe.subs.get('sub_cl_portal')!), id: 'sub_other_product', customer: 'cus_other_product', metadata: {}, cancel_at: null }
+    stripe.subs.set(other.id, other)
+    const { object, before } = setEnd(other.id, Math.floor((clock + 20 * DAY) / 1000))
+    expect((await webhook(on, 'customer.subscription.updated', object, before, 'evt_other_set')).status).toBe(200)
+    const t = Math.floor(clock / 1000)
+    Object.assign(other, { status: 'canceled', canceled_at: t, ended_at: t, cancellation_details: { comment: null, reason: 'cancellation_requested' } })
+    expect((await webhook(on, 'customer.subscription.deleted', structuredClone(other) as unknown as Record<string, unknown>, undefined, 'evt_other_del')).status).toBe(200)
+    expect(alerts(from)).toHaveLength(0)
+    expect(await pendingEmail('outside:sub_other_product:evt_other_set')).toBeNull()
+    expect(await pendingEmail('outside:sub_other_product:evt_other_del')).toBeNull()
+    stripe.subs.delete(other.id)
+  })
+
   it('cancel → keep → cancel outside Daybound: a fresh alert each time it is set to end', async () => {
     const from = emails.sent.length
     const a = setEnd('sub_cl_resumed', Math.floor((clock + 40 * DAY) / 1000))

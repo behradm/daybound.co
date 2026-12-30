@@ -408,10 +408,14 @@ export async function alertOutsideEnd(ports: EnginePorts, billing: BillingPort, 
     return false
   }
 
+  // The Stripe account may be shared with other products, and Stripe sends
+  // their events here too: only a subscription tied to a Daybound account counts.
+  const userId = sub.metadata?.['daybound_user_id'] || (await billing.store.bySubscription(sub.id))?.userId || null
+  if (!userId) return false
+
   const paid = await paidPeriod(billing, sub.id)
   const item = sub.items?.data?.[0]
-  const userId = sub.metadata?.['daybound_user_id'] || (await billing.store.bySubscription(sub.id))?.userId || null
-  const user = userId ? await ports.repositories({ consistency: 'bookmark' }).users.byId(userId) : null
+  const user = await ports.repositories({ consistency: 'bookmark' }).users.byId(userId)
   const firstPaid = Math.max(sub.start_date ?? sub.created ?? 0, sub.trial_end ?? 0) * 1000
   const content = outsideEndEmail({
     subscriptionId: sub.id,
