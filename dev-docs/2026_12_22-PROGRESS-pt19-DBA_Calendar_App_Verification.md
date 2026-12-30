@@ -1,20 +1,19 @@
 ---
 date_created: 2026-12-22
-date_edited: 2026-12-30T06:40
+date_edited: 2026-12-30T22:34
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
 status: PROGRESS
 series: daybound-booking-app
 part: 19
 lineage: ["DBA"]
 progress:
-  start_line: 90
+  start_line: 89
   start_heading: "## Progress"
   updated_by: Claude
   summary: >
-    Google approved the app on 29.12.2026 (calendar.events). Microsoft: company and
-    both domains verified; adding the Partner ID to the app is refused, most likely
-    by Microsoft's account risk check. Password changed 30.12.2026. Next: retry once
-    on 31.12.2026.
+    Both approvals are in: Google on 29.12.2026 (calendar.events), Microsoft
+    publisher verification on 30.12.2026. Next: test a live Outlook and a live
+    Google calendar connection.
 executive_summary: >
   Get Google and Microsoft to verify Daybound, so people connecting a calendar
   see no "unverified app" warning and the 100-user Google cap goes away.
@@ -88,6 +87,16 @@ Requirements from Microsoft's documentation: a verified Microsoft AI Cloud Partn
 - 22.12.2026, Behrad: do both, Google first.
 
 ## Progress
+
+### 2026-12-30 — Claude (Microsoft publisher verified)
+
+- **State:** Google verified; Microsoft publisher verified; live connections not yet tested
+- **Changed:** Behrad retried the Partner ID in the evening, in a new private window with the new password, and Microsoft accepted it. No code change.
+- **Proof:** Entra message "The publisher of this application has been successfully verified."
+- **Learned:** the same step was refused right after the password change and accepted later that day. This fits an account risk rating that needed time to clear, but Microsoft never confirmed the cause.
+- **Owner:** Behrad
+- **Blocker:** none
+- **Next:** connect an Outlook calendar and a Google calendar on daybound.co and make a test booking. Then close the Microsoft support request.
 
 ### 2026-12-30 — Claude (Partner ID refusal: hidden error found)
 
