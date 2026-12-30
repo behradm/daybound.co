@@ -1,13 +1,13 @@
 ---
 date_created: 2026-12-17
-date_edited: 2026-12-30T23:07
+date_edited: 2026-12-30T23:08
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
-status: PROGRESS
+status: READY4QA
 series: daybound-booking-app
 part: 9
 lineage: ["DBA"]
 progress:
-  start_line: 118
+  start_line: 120
   start_heading: "## Progress"
   updated_by: Claude
   summary: >
@@ -16,7 +16,7 @@ progress:
 executive_summary: >
   Daybound takes payment through Behrad's Stripe account. A new customer gives card details at sign-up,
   gets 14 days free, is emailed 3 days before the trial ends, and is then charged automatically.
-  Until payments are ready, every pricing button leads to a short "coming soon" page.
+  Live on daybound.co since 31.12.2026.
 problem: >
   The homepage advertises Solo (€3 a month, €36 billed yearly) and Team (€6 a month, €72 billed yearly,
   up to 6 people) with "Start 14-day trial" buttons, but Daybound has no payment code at all and
@@ -32,6 +32,8 @@ evidence: >
   reminder from that event. Terms published 17.12.2026 say the service is free of charge and the
   liability clause relies on that.
 solutions: >
+  READY4QA — live since 31.12.2026 (payments switched on in bbef142). To verify: the first real charge after a trial,
+  the reminder 3 days before, a failed payment, a refund, and a sign-up by a stranger's email.
   SCOPE — Stripe Checkout in subscription mode with a 14-day trial and card collected up front;
   Stripe webhook to Daybound keeps each account's plan and status; on trial_will_end Daybound sends
   its own "your trial ends in 3 days, you will be charged" email; Stripe Customer Portal for card
@@ -54,7 +56,7 @@ tags: [dev-docs, daybound, payments, stripe, trial, pricing]
 
 # pt9: DBA_Stripe_Payments_And_Trial
 
-> Daybound takes payment through Behrad's Stripe account. A new customer gives card details at sign-up, gets 14 days free, is emailed 3 days before the trial ends, and is then charged automatically. Until payments are ready, every pricing button leads to a short "coming soon" page.
+> Daybound takes payment through Behrad's Stripe account. A new customer gives card details at sign-up, gets 14 days free, is emailed 3 days before the trial ends, and is then charged automatically. Live on daybound.co since 31.12.2026.
 
 ## Scope
 

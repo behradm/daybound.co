@@ -1,6 +1,15 @@
 # Lessons Learned — Daybound
 > Entries dated ≤ 2026-12-16 are compressed one-liners; full narratives in dev-docs/lessons-archive.md.
 
+### 2026-12-31 — A shared Stripe account sends every product's events to every webhook
+Daybound's Stripe account also serves other products, so act only on subscriptions tied to a Daybound account (`daybound_user_id` metadata or `billing_accounts`); `alertOutsideEnd` would have emailed support about foreign cancellations.
+
+### 2026-12-31 — Stripe will not add a second German VAT registration by hand while one runs
+The dashboard greys out "Domestic" until the current one ends; the API (`POST /v1/tax/registrations`) accepts one with a future `active_from`, so the change has no gap.
+
+### 2026-12-30 — Microsoft's "temporary problem" can hide a real refusal
+Entra showed "temporary problem" for the Partner ID step while `setVerifiedPublisher` answered 400; read the reply in the browser's Network tab first. A password change and some hours later it was accepted (pt19).
+
 ### 2026-12-28 — Switching a provider changes the privacy policy and DPA too
 Email moved to Resend while `legal.ts` still named Cloudflare as sender. When a provider changes, update `/privacy` and `/dpa` in the same commit, and read the provider's own AI and subprocessor page before writing "no AI".
 

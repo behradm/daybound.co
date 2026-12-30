@@ -1,13 +1,13 @@
 ---
 date_created: 2026-12-22
-date_edited: 2026-12-30T23:07
+date_edited: 2026-12-30T23:08
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
-status: PROGRESS
+status: READY4QA
 series: daybound-booking-app
 part: 19
 lineage: ["DBA"]
 progress:
-  start_line: 88
+  start_line: 90
   start_heading: "## Progress"
   updated_by: Claude
   summary: >
@@ -21,6 +21,8 @@ problem: >
 evidence: >
   pt6 (both apps registered and tested 17.12.2026); Google and Microsoft documentation read 22.12.2026.
 solutions: >
+  READY4QA — both approvals are in and Outlook connects live. To verify: a busy Outlook event
+  blocks that time on the booking page.
   Google: domain proof, branding check, video, scope texts, submission.
   Microsoft: partner account for Bonanza Design GmbH, publisher domain, verified publisher.
 related_files:

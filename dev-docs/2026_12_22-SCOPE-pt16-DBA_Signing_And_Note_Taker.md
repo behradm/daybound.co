@@ -33,7 +33,7 @@ related_files:
   - dev-docs/2026_12_22-PROGRESS-pt17-DBA_Signing.md
   - dev-docs/2026_12_16-PROGRESS-pt6-DBA_Prelaunch_QA.md
   - dev-docs/2026_12_17-PROGRESS-pt8-DBA_Passkey_Sign_In.md
-  - dev-docs/2026_12_17-PROGRESS-pt9-DBA_Stripe_Payments_And_Trial.md
+  - dev-docs/2026_12_17-READY4QA-pt9-DBA_Stripe_Payments_And_Trial.md
   - dev-docs/2026_12_17-PROGRESS-pt10-DBA_Sign_In.md
   - dev-docs/2026_12_17-PROGRESS-pt11-DBA_Booking_Studio.md
   - dev-docs/2026_12_17-PROGRESS-pt12-DBA_Polls.md
