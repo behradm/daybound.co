@@ -1,19 +1,18 @@
 ---
 date_created: 2026-12-22
-date_edited: 2026-12-30T22:34
+date_edited: 2026-12-30T23:07
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
 status: PROGRESS
 series: daybound-booking-app
 part: 19
 lineage: ["DBA"]
 progress:
-  start_line: 89
+  start_line: 88
   start_heading: "## Progress"
   updated_by: Claude
   summary: >
-    Both approvals are in: Google on 29.12.2026 (calendar.events), Microsoft
-    publisher verification on 30.12.2026. Next: test a live Outlook and a live
-    Google calendar connection.
+    Both approvals are in: Google on 29.12.2026, Microsoft on 30.12.2026.
+    Outlook connects live. Open: Outlook busy-time check and Behrad's sign-off.
 executive_summary: >
   Get Google and Microsoft to verify Daybound, so people connecting a calendar
   see no "unverified app" warning and the 100-user Google cap goes away.
@@ -87,6 +86,15 @@ Requirements from Microsoft's documentation: a verified Microsoft AI Cloud Partn
 - 22.12.2026, Behrad: do both, Google first.
 
 ## Progress
+
+### 2026-12-31 — Claude (Outlook connected live)
+
+- **State:** Google and Microsoft verified; Outlook connected live
+- **Proof:** Behrad's screenshots: verified badge with the company name in Entra, and Outlook "Connected" in Daybound. Behrad tested Google with a booking for the review video, before the approval.
+- **Not tested:** whether a busy Outlook event blocks a time on the booking page.
+- **Owner:** Behrad
+- **Blocker:** none
+- **Next:** Behrad's sign-off; close the Microsoft support request.
 
 ### 2026-12-30 — Claude (Microsoft publisher verified)
 

@@ -1,20 +1,18 @@
 ---
 date_created: 2026-12-17
-date_edited: 2026-12-17T22:30
+date_edited: 2026-12-30T23:07
 last_session_id: d0df318f-936f-4d2a-a830-bbd0730ed0ca
 status: PROGRESS
 series: daybound-booking-app
 part: 9
 lineage: ["DBA"]
 progress:
-  start_line: 119
+  start_line: 118
   start_heading: "## Progress"
   updated_by: Claude
   summary: >
-    17.12.2026: Stripe payments built behind BILLING_ENABLED (off by default; live site unchanged),
-    commit c1c54c1 on feat/pt9-DBA_Stripe_Payments_And_Trial, not merged, not deployed. Tests 1546 passed.
-    Test-mode prices + portal created; a real test Checkout Session opened from the local preview.
-    Next: Behrad's answers to the open items, terms section, go-live checklist below.
+    Payments are live and sign-ups are open since 31.12.2026. Live test passed:
+    trial start and cancellation. Next: check the first real customer and charge.
 executive_summary: >
   Daybound takes payment through Behrad's Stripe account. A new customer gives card details at sign-up,
   gets 14 days free, is emailed 3 days before the trial ends, and is then charged automatically.
@@ -118,6 +116,18 @@ See frontmatter `evidence`.
 All open questions closed 17.12.2026.
 
 ## Progress
+
+### 2026-12-31 — Claude (payments live, sign-ups open)
+
+- **State:** deployed; live sign-up, trial start and cancellation verified once with a real card
+- **Changed:** live Stripe product, 2 prices, customer portal and webhook created; `BILLING_ENABLED = "1"` in production; free-forever list set; `SIGNUPS` set to open. Daybound now ignores subscriptions of other products in the same Stripe account (`alertOutsideEnd`, test added).
+- **Proof:** 1,986 tests pass. Live test: monthly plan, 14-day trial, 0 euros invoiced, terms and order confirmation recorded, cancelled in Settings, Stripe `cancel_at` equals the trial end, receipt email sent.
+- **Decisions (Behrad):** launch with payments; he reported that the lawyer confirmed; sales to private customers in other EU countries are below 10,000 euros a year, so the Stripe registration changes to "small seller" on 31.12.2026 at 23:50 Berlin time.
+- **Not tested live:** a real charge after the trial, the 3-day reminder, a failed payment, a refund.
+- **Good to know:** the Stripe account is shared with other products and shows the public name "Bonanza Studios" to customers.
+- **Owner:** Claude
+- **Blocker:** none
+- **Next:** check the first real customer sign-up and the first real charge.
 
 ### 2026-12-17 — Claude (deploy order rule; live site ahead of GitHub)
 
