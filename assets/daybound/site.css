@@ -1,57 +1,174 @@
-/* The menus in the shared header, and the text pages under /products,
-   /compare, /guides and /pricing. Everything else comes from the homepage. */
-.st-menu { position: relative }
-.st-menu summary { cursor: pointer; list-style: none; padding-block: 9px }
-.st-menu summary::-webkit-details-marker { display: none }
-.st-menu summary::after { content: " ▾"; font-size: .8em }
-.st-menu > div {
-  position: absolute; top: 100%; left: -18px; z-index: 5;
-  display: flex; flex-direction: column; min-width: 15rem;
-  padding: 10px 18px; border-radius: 16px;
-  background: white; box-shadow: 0 14px 45px #2520181c;
+/* Public product and reference pages. The first spread pairs the headline
+   with a sample, the price cards, or the guide's working calculator. */
+.st-page {
+  --st-ink: var(--ink); --st-muted: var(--muted); --st-line: var(--line);
+  --st-paper: #fff; --st-wash: #f0ebff; --st-accent: #5a2ada;
+  --space: clamp(44px, 5.2vw, 88px);
+  padding-block: clamp(22px, 2.5vw, 44px) var(--space);
 }
-.st-tag {
-  margin-left: .4em; padding: .1em .6em; border: 1px solid currentColor;
-  border-radius: 99px; font-size: .75em; white-space: nowrap;
+.st-story {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: clamp(28px, 5vw, 82px); align-items: center;
 }
-footer nav { flex-wrap: wrap; row-gap: 0 }
-@media (max-width: 860px) {
-  .st-menu > div { position: static; padding: 0 0 6px 14px; box-shadow: none }
+.st-story > * { grid-column: 1 / -1; min-width: 0 }
+.st-story .st-intro { grid-column: 1; padding-block: 1vw }
+.st-intro h1 {
+  font-size: clamp(40px, 5.18vw, 86px); text-wrap: balance; overflow-wrap: anywhere;
 }
+.st-intro .st-lede {
+  max-width: 46ch; margin-top: 1.15em; color: #4c4b47;
+  font-size: clamp(17px, 1.47vw, 23px); line-height: 1.45; letter-spacing: -.033em;
+}
+.st-action { margin-top: clamp(20px, 2.2vw, 36px) !important }
+.st-page .button {
+  max-width: 100%; height: auto; min-height: clamp(48px, 4vw, 58px);
+  padding-block: .85em; line-height: 1.22;
+}
+.st-page .button svg { flex: none }
+.st-intro .st-trail { margin-bottom: 1.25em; font-weight: 500; font-size: 15px }
+.st-trail a { display: inline-flex; gap: .45em; align-items: center; padding-block: 4px }
+.st-trail a:hover { color: var(--st-accent) }
+.st-intro .st-soon {
+  font-size: clamp(14px, 1vw, 16px); line-height: 1.55; color: #554632; margin-bottom: 1.7em;
+  max-width: 56ch; padding-left: 14px; border-left: 3px solid #ffac31;
+}
+.st-soon strong { color: #783700; font-weight: 660 }
+.st-story .st-art {
+  grid-column: 2; position: relative; width: 100%; aspect-ratio: 1.13;
+  container-type: inline-size; overflow: clip; border-radius: clamp(22px, 2.45vw, 40px);
+  --lift: 0 1px 3px #24143c24, 0 2cqi 4cqi -1cqi #321d3b24, 0 5cqi 10cqi -3cqi #25132726;
+}
+.st-kind-compare .st-art { aspect-ratio: 1.32 }
+.st-kind-compare h1 { font-size: clamp(38px, 4.65vw, 76px) }
+.st-story > p { max-width: 62ch; font-size: 1.1rem; margin-top: 2em }
+.st-story > .st-table { margin-top: var(--space) }
 
-.st-page { padding-top: clamp(20px, 2.5vw, 40px) }
-.st-page article > :where(p, ul, ol), .st-page section > :where(p, ul, ol) { max-width: 68ch }
-.st-page section { margin-top: clamp(40px, 4.5vw, 72px) }
-.db-story.st-page h2 { font-size: clamp(27px, 2.6vw, 40px); letter-spacing: -.05em; margin-bottom: .6em }
-.db-story.st-page h3 { font-size: clamp(19px, 1.5vw, 23px); letter-spacing: -.04em; margin: 1.4em 0 .4em }
-.db-story.st-page :is(p, li) { font-size: clamp(16px, 1.15vw, 18px); line-height: 1.6; color: #3f3e3a }
-.st-page :is(p, ul, ol) + :is(p, ul, ol) { margin-top: 1em }
-.st-page :is(ul, ol) { margin: 0; padding-left: 1.3em }
-.st-page li + li { margin-top: .4em }
-.st-page :is(article, .st-next) a:not(.button) { text-decoration: underline; text-underline-offset: .2em; white-space: normal }
-.db-story.st-page .st-lede { font-size: clamp(18px, 1.55vw, 23px); margin-top: 1.1em }
-.st-page .button { margin-top: 1.4em }
-.st-soon { padding: .8em 1.1em; border-radius: 14px; background: #fff0c9 }
-.st-soon + h1, .st-trail + h1 { margin-top: .35em }
-.st-table { overflow-x: auto }
-.st-table table { min-width: 34rem; margin: 24px 0 }
-.db-alternative .st-table :is(th, td) { text-align: left; vertical-align: top; font-size: 1em }
-.st-page pre { overflow-x: auto; padding: 1em; border-radius: 14px; background: #f0efea; font-size: 14px }
-.st-next { display: block }
-.st-page .db-plans { margin-block: 32px }
-.db-story.st-page .db-plan h3 { margin: 0 0 7px }
-.db-story.st-page .db-plan .button { margin-top: 1.4em }
-
-.st-calculator { padding: clamp(20px, 2.6vw, 36px); border-radius: 22px; background: #f0efea }
-.st-calculator label { display: block; margin-bottom: 14px; font-weight: 540 }
-.st-calculator :is(input, select) {
-  display: block; width: 100%; max-width: 22rem; height: 46px; margin-top: 6px; padding-inline: 12px;
-  border: 1px solid #b9b8b2; border-radius: 10px; background: white; color: inherit; font: inherit; font-size: 16px;
+/* Keep an editorial left margin for section headings. Longer reference
+   material gets the width of the whole page. */
+.st-section {
+  display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
+  gap: 24px clamp(36px, 6vw, 100px); align-items: start;
+  border-top: var(--story-rule); padding-top: var(--space); margin-top: var(--space);
 }
-.db-story .st-calculator output { display: block; margin-top: 20px; font-size: clamp(22px, 2.2vw, 32px); font-weight: 540 }
+.st-section:has(.st-table, .st-looks) { display: block }
+.st-page h2, .st-next h2 {
+  font-size: clamp(32px, 3.35vw, 54px); line-height: 1.065; letter-spacing: -.061em;
+}
+.st-section h2 { max-width: 26ch; overflow-wrap: anywhere }
+.st-section:has(.st-table, .st-looks) h2 { margin-bottom: .85em; max-width: 38ch }
+.st-copy { min-width: 0 }
+.st-copy > :is(p, ul, ol):not(.st-looks), .st-story > p, .st-faq details p {
+  line-height: 1.55; font-size: clamp(17px, 1.34vw, 21px); color: #4d4c48; letter-spacing: -.027em;
+  overflow-wrap: anywhere; max-width: 68ch;
+}
+.st-copy > :is(p, pre, ul, ol) + :is(p, ul, ol) { margin-top: 1em }
+.st-copy h3 { font-size: clamp(21px, 1.85vw, 29px); line-height: 1.22; letter-spacing: -.045em; margin-bottom: .38em }
+.st-copy h3:not(:first-child) { padding-top: 1.1em; margin-top: 1.1em; border-top: var(--story-rule) }
+.st-page :is(.st-copy, .st-table, article > p) a:not(.button) {
+  color: var(--st-ink); text-decoration: underline; text-decoration-color: #9c9b95;
+  text-underline-offset: .18em; text-decoration-thickness: 1px;
+}
+.st-page :is(.st-copy, .st-table, article > p) a:hover { color: var(--st-accent); text-decoration-color: currentColor }
+.st-page strong { font-weight: 620 }
+.st-copy :is(ul, ol), .st-next ul, .st-sources ul { list-style: none; margin: 0; padding: 0 }
+.st-copy > :is(ul, ol):not(.st-looks) li { position: relative; padding-left: 1.3em }
+.st-copy > :is(ul, ol):not(.st-looks) li + li { margin-top: .9em }
+.st-copy > ul:not(.st-looks) li::before {
+  content: ""; position: absolute; left: 0; top: .56em; width: .44em; height: .44em;
+  border-radius: 50%; background: var(--ink);
+}
+.st-copy > ol:not(.st-looks) li { padding: .2em 0 .25em 3.1em; counter-increment: step }
+.st-copy > ol li::before {
+  content: counter(step); position: absolute; inset: .1em auto auto 0;
+  display: grid; place-items: center; width: 2.35em; height: 2.35em;
+  color: #4320a9; background: #eae4ff; border-radius: 50%; font-size: .85em; font-weight: 580;
+}
+.st-copy > ol li:nth-child(3n+2)::before { color: #743908; background: #ffe4bb }
+.st-copy > ol li:nth-child(3n)::before { color: #13564b; background: #d3efe5 }
+.st-copy pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #20201e; color: #fcfaf2; padding: 1.5em; border-radius: 16px; line-height: 1.6 }
+.st-copy .st-looks {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+  gap: 24px 16px; font-size: 15px; font-weight: 520;
+}
+.st-looks li { min-width: 0 }
+.st-faq details:first-child { border-top: none }
+.st-faq details:first-child summary { padding-top: 0 }
+.st-faq summary { font-size: clamp(18px, 1.6vw, 26px); line-height: 1.32 }
+.st-faq summary::after { width: .72em }
+.st-faq summary:is(:hover, :focus-visible), .st-faq details[open] summary { color: #4926b6 }
+.st-sources h2 + p { margin-top: 1.25em; max-width: 50ch }
+.st-sources ul { display: flex; flex-wrap: wrap; gap: 8px }
+.st-sources li { min-width: 0; max-width: 100% }
+.st-sources a {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 44px; padding: 10px 14px; border-radius: 14px;
+  background: #fff; border: 1px solid var(--line); font-size: 15px; line-height: 1.3;
+  font-weight: 480; overflow-wrap: anywhere;
+}
+.st-sources svg, .st-next svg { flex: none }
+.st-sources a:hover { border-color: var(--ink) }
+.st-next {
+  display: block; border-top: var(--story-rule); padding-block: clamp(44px, 5vw, 80px);
+}
+.st-next ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 14px; margin-top: 32px }
+.st-next li { min-width: 0 }
+.st-next a {
+  display: grid; grid-template-columns: auto 1fr auto; height: 100%; gap: 6px 16px; align-items: center;
+  font-size: clamp(18px, 1.5vw, 23px); line-height: 1.18; letter-spacing: -.045em; font-weight: 535;
+  background: white; border-radius: 20px; padding: 15px 20px 15px 15px; overflow-wrap: anywhere;
+  border: 1px solid #e8e7e2;
+}
+.st-next a::after { content: none }
+.st-next a > span:first-child { width: clamp(54px, 5vw, 80px); aspect-ratio: 1; border-radius: 13px; background-size: cover; background-position: center }
+.st-next .st-tag { grid-area: 2 / 2; justify-self: start }
+.st-next a:has(.st-tag) > span:first-child { grid-row: span 2 }
+.st-next a:hover { border-color: #c3bdb7 }
 
-.st-looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 18px; padding: 0 !important; list-style: none }
-.st-page .st-looks li { margin: 0 }
+/* Use the original plan cards and interactive calculators alongside the title. */
+.st-kind-pricing, .st-kind-guide { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) }
+.st-kind-pricing .db-plans, .st-kind-guide .st-intro + .st-section { grid-column: 2; margin: 0 }
+.st-kind-pricing .db-plans { gap: clamp(12px, 1.2vw, 20px) }
+.st-kind-pricing .db-plan { --inset: clamp(18px, 2vw, 32px); background: white; border: 1px solid var(--line) }
+.st-kind-pricing .db-plan img { position: static; display: block; width: 33%; margin-block: 24px }
+.st-kind-pricing .db-plan + .db-plan { background: #ebe8fc; border-color: transparent }
+.st-kind-pricing .db-amount strong { font-weight: 510 }
+.st-kind-pricing .db-plan .button { font-size: 15px; gap: 12px; padding-inline: 1.15em }
+.st-kind-guide .st-intro + .st-section { display: block; padding: 0; border: 0 }
+.st-kind-guide .st-intro + .st-section h2 { font-size: clamp(25px, 2vw, 32px); letter-spacing: -.05em }
+.st-kind-guide .st-intro + .st-section p { font-size: 14px; max-width: none; color: var(--muted) }
+.st-kind-guide .st-controls, .st-kind-guide .st-quote { padding-inline: clamp(16px, 1.75vw, 30px) }
+@media (min-width: 1181px) {
+  .st-kind-guide .st-intro h1 { font-size: min(4.4vw, 72px) }
+}
+@media (min-width: 701px) and (max-width: 1180px) {
+  .st-kind-pricing, .st-kind-guide { grid-template-columns: 1fr; row-gap: 0 }
+  .st-kind-pricing .db-plans, .st-kind-guide .st-intro + .st-section { grid-column: 1; margin-top: 34px }
+  :is(.st-kind-pricing, .st-kind-guide) .st-intro h1 { max-width: 17ch; font-size: 7vw }
+}
+@media (max-width: 850px) {
+  .st-section { grid-template-columns: 1fr }
+  .st-next a { padding: 12px 16px 12px 12px }
+}
+@media (max-width: 700px) {
+  .st-story { grid-template-columns: minmax(0, 1fr) }
+  .st-story .st-art, .st-kind-pricing .db-plans, .st-kind-guide .st-intro + .st-section { grid-column: 1; margin-top: 32px }
+  .st-intro h1 { font-size: clamp(42px, 11.6vw, 66px); line-height: 1.035 }
+  .st-intro .st-trail { margin-bottom: 1em }
+  .st-intro .st-lede { margin-top: 1em }
+  .st-intro .st-soon { margin-bottom: 1.25em }
+  .st-intro .button { font-size: 15px; padding-inline: 19px; gap: 8px }
+  .st-story > p { margin-top: 1.5em }
+  .st-copy .st-looks { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+}
+@media (max-width: 560px) {
+  .st-kind-pricing .db-plans { grid-template-columns: 1fr }
+  .st-kind-pricing .db-plan img { position: absolute; width: 22%; margin: 0 }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .st-next a, .st-sources a, .st-next svg, .st-sources svg { transition: transform .24s, border-color .24s }
+  .st-next a:hover { transform: translateY(-3px) }
+  :is(.st-next, .st-sources) a:hover svg { transform: translate(2px, -2px) }
+}
 .st-look { position: relative; display: block; aspect-ratio: 4 / 3; margin-bottom: 6px; overflow: hidden; border-radius: 12px }
 .st-look .pu-lt-mock {
   position: absolute; left: 50%; top: 50%; display: flex; flex-direction: column; gap: 7px;
@@ -60,22 +177,8 @@ footer nav { flex-wrap: wrap; row-gap: 0 }
 .st-look .pu-lt-h { font-size: 26px; line-height: 1 }
 .st-look .pu-lt-l { height: 5px; width: 80%; border-radius: 3px; background: var(--lt-line) }
 .st-look .pu-lt-b { width: 54px; height: 16px; margin-top: auto; border-radius: var(--lt-r); background: var(--lt-fill) }
-
-.st-about > p { max-width: 62ch; margin-top: 1.2em; font-size: clamp(17px, 1.45vw, 22px) }
-.st-about ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(22px, 3vw, 48px); margin: var(--story-gap) 0 0; padding: 0; list-style: none }
-.st-about h3 { font-size: clamp(21px, 1.8vw, 28px); margin-bottom: .5em }
-.st-about h3 a { text-decoration: underline; text-underline-offset: .2em; text-decoration-thickness: 1px }
-.st-about .st-tag { letter-spacing: -.02em; font-size: 13px; vertical-align: middle }
-@media (max-width: 760px) { .st-about ul { grid-template-columns: 1fr } }
-
-.st-poll { display: grid; place-items: center; padding: clamp(24px, 4vw, 56px) 16px; border-radius: 22px; background: #eee6ff; font-size: 16px }
-.st-poll .ft-sheet { width: min(100%, 24em) }
-.st-page .button { text-decoration: none }
-.st-page section > .st-looks { max-width: none }
-.db-story.st-page .db-amount { color: inherit }
-/* The homepage tints the second column, ours; here the columns vary by page. */
-.db-compare .st-table tr > :nth-child(2) { background: none; font-weight: inherit }
-.db-alternative .st-table table tr > :is(th, td) { padding-inline: 0 1.2em }
-.db-compare .st-table thead th { font-weight: 600 }
-.st-page :is(.st-calculator, .st-poll) { margin-top: 22px }
-.st-page :is(.st-calculator, .st-table) + p { margin-top: 1em }
+.st-paper-ribbon { background-image: url(ribbon.svg) }
+.st-paper-tide { background-image: url(tide.svg) }
+.st-paper-solar { background-image: url(solar.svg) }
+.st-paper-prism { background-image: url(prism.svg) }
+.st-paper-grove { background-image: url(grove.svg) }

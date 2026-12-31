@@ -1,0 +1,154 @@
+/* Self-contained, fluid previews in the hero's .st-art size container. */
+.sc-demo {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  font-size: 3.2cqi; line-height: 1.2; letter-spacing: -.025em; font-weight: 500;
+  color: #141412; text-align: left; background-position: center; background-size: cover;
+  --petal: #ffe369;
+}
+.sc-demo > * { grid-area: 1 / 1 }
+.sc-card {
+  position: relative; width: 76cqi; padding: 5.4cqi;
+  background: #fff; border-radius: 4.8cqi;
+  box-shadow: 0 5cqi 12cqi -3cqi #31154740, 0 1.5cqi 4cqi -1cqi #15092329, 0 0 .35cqi #211b2529;
+}
+.sc-row { display: flex; align-items: center; gap: .85em }
+.sc-demo strong { display: block; font-size: 1.47em; font-weight: 610; letter-spacing: -.052em }
+.sc-demo b { font-weight: 610; letter-spacing: -.035em }
+.sc-demo small { display: block; font-size: .91em; color: #595955; margin-bottom: .2em }
+.sc-row > svg { width: 1.25em; height: 1.25em }
+.sc-row .studio { width: 3.45em; height: 3.45em }
+.sc-options { display: flex; gap: .45em }
+.sc-options label { position: relative; flex: 1; cursor: pointer; touch-action: manipulation }
+.sc-options input { position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; opacity: 0; cursor: inherit }
+.sc-options span {
+  display: grid; place-content: center; height: 100%; border-radius: .7em;
+  font-weight: 560; text-align: center; white-space: nowrap;
+}
+.sc-options label:hover span { background: #ecebe8 }
+.sc-options input:focus-visible + span { outline: 3px solid #401cd9; outline-offset: 2px }
+.sc-options input:checked + span { color: white; background: #191816 }
+.sc-modes, .sc-views { padding: .2em; gap: 0; border-radius: 99px; background: #f3f2ef }
+.sc-modes span, .sc-views span { min-height: max(28px, 2.2em); padding: 0 .85em; font-size: .93em; color: #535250; border-radius: 99px }
+:is(.sc-modes, .sc-views) input:checked + span { background: white; color: #171715; box-shadow: 0 .08em .35em #221f1826 }
+
+/* The same studio, calendar and colours as the booking demo on the homepage. */
+.sc-calendar { background-image: url(ribbon.svg); background-color: #bf36ff }
+.sc-duration {
+  font-size: .96em; color: #535353; gap: .46em;
+  padding: 1em 0; margin-bottom: 1em; border-bottom: 1px solid #e8e8e6;
+}
+.sc-duration svg + svg { margin-left: .7em }
+.sc-days { margin: .65em 0 .85em }
+.sc-days span { min-height: 3.75em; font-size: 1.1em; background: #f6f6f4 }
+.sc-days small { font-size: .8em; margin-bottom: .27em }
+.sc-days input:checked + span { background: #623dea }
+.sc-days input:checked + span small { color: inherit }
+.sc-times span { min-height: 2.9em; border-radius: 99px; border: 1px solid #d5d4ce }
+.sc-times input:checked + span { border-color: transparent }
+
+/* A layered PDF and a close-up of the signature pad. */
+.sc-agreement, .sc-contract { background-color: #ff8645; background-image: url(solar.svg) }
+.sc-paper {
+  border-radius: 2cqi; width: 62cqi; height: 63cqi;
+  transform: translate(-9%, -7%) rotate(-7deg); color: #252321;
+}
+.sc-paper strong { font-family: Georgia, serif; font-weight: 500; font-size: 1.55em; letter-spacing: -.04em }
+.sc-lines { display: grid; gap: .5em; margin-top: 1.2em }
+.sc-lines i { display: block; height: .33em; border-radius: 99px; background: #e7e6e2 }
+.sc-lines i:nth-child(2) { width: 93% }
+.sc-lines i:last-child { width: 70% }
+.sc-pad { transform: translate(8%, 35%); width: 73cqi; padding: 4cqi; border-radius: 3.7cqi }
+.sc-pad .sc-row { justify-content: space-between }
+.sc-pad b { font-size: 1.1em }
+.sc-canvas {
+  margin-top: 1em; height: 22cqi; display: grid; place-items: center;
+  background: linear-gradient(transparent calc(74% - 1px), #d7d6df 0 74%, transparent 0) #fff;
+  border-radius: 2cqi; border: 1px solid #deddd9;
+}
+.sc-ink { display: block; width: 86%; color: #4430d2 }
+.sc-canvas em { display: none; font: italic 3.2em Georgia, serif; letter-spacing: -.06em; color: #4430d2 }
+.sc-pad:has(label:first-child input:checked) .sc-canvas em { display: block }
+.sc-pad:has(label:first-child input:checked) .sc-ink { display: none }
+
+/* Booking to contract. */
+.sc-contract { align-content: center; gap: 6.8cqi; background-position: 70% 50% }
+.sc-contract > * { grid-area: auto; width: 68cqi; border-radius: 4cqi; padding: 4cqi 4.6cqi }
+.sc-event { display: flex; align-items: center; justify-content: space-between; transform: translateX(-8%) }
+.sc-event > svg { width: 1.6em; height: 1.6em }
+.sc-template { transform: translateX(8%) }
+.sc-wire {
+  position: absolute; top: -9.05cqi; left: 34%; width: 11.3cqi; aspect-ratio: 1;
+  background: #181715; color: white; border-radius: 50%; display: grid; place-items: center;
+  box-shadow: 0 .6cqi 2cqi #26110930;
+}
+.sc-wire svg { width: 48%; height: 48% }
+.sc-page {
+  display: block; width: 2.87em; height: 3.45em; transform: rotate(-6deg);
+  border-radius: .3em; padding: .5em .35em; box-shadow: 0 .12em .25em #41200c29;
+  background: white; border: 1px solid #e9e6df;
+}
+.sc-page .sc-lines { gap: .19em; margin: 0 0 .22em }
+.sc-page .sc-lines i { height: .19em; background: #d3d1ca }
+.sc-page .sc-ink { width: 100%; stroke-width: 7px }
+.sc-timing { flex-direction: column; margin-top: 1.1em }
+.sc-timing span {
+  min-height: 2.87em; display: flex; align-items: center; gap: .65em; padding: 0 .83em;
+  border: 1px solid #e1e0dc; justify-content: start; font-size: .98em;
+}
+.sc-timing span::before { content: ''; width: 1.1em; height: 1.1em; border: 1px solid #aaa8a2; border-radius: 50% }
+.sc-timing input:checked + span { color: #36201b; background: #fff2df; border-color: #e46b21 }
+.sc-timing input:checked + span::before { border: .34em solid #bd4209; background: #fff }
+
+/* The note taker and on-device transcription. */
+.sc-notes { background-color: #6731fc; background-image: linear-gradient(140deg, #00aaff75, transparent 70%), url(prism.svg) }
+.sc-window { justify-content: space-between }
+.sc-window b { font-size: 1.15em; margin-right: 1.2em }
+.sc-window i { width: .68em; height: .68em; border-radius: 50%; background: #ff6258; box-shadow: 1.04em 0 #ffbc34, 2.08em 0 #26c842; margin-right: 2em }
+.sc-wave { display: block; width: 100%; margin: 1.2em 0 }
+.sc-views { width: 83%; margin-inline: auto }
+.sc-copy { display: grid; gap: 1em; margin-top: 1.4em; height: 5.9em }
+.sc-copy .sc-lines { margin-top: 0; margin-left: 2.25em; position: relative; gap: .48em; align-content: start }
+.sc-copy .sc-lines::before { content: ''; position: absolute; left: -2.25em; width: 1.52em; aspect-ratio: 1; border-radius: 50%; background: #d9c7ff }
+.sc-copy .sc-lines:first-child::before { background: #9adfff }
+.sc-copy .sc-lines:first-child i:last-child { width: 49% }
+.sc-views:has(label:last-child input:checked) + .sc-copy .sc-lines { margin-left: 1.25em }
+.sc-views:has(label:last-child input:checked) + .sc-copy .sc-lines::before { left: -1.25em; width: .52em; background: #5138da }
+.sc-views:has(label:last-child input:checked) + .sc-copy i:last-child { display: none }
+.sc-mac { background-color: #5253ff; background-image: linear-gradient(145deg, #b961ff91, #490bd15e), url(tide.svg) }
+.sc-screen {
+  position: relative; display: grid; place-items: center;
+  width: 76cqi; aspect-ratio: 1.55; border-radius: 3.8cqi 3.8cqi 0 0; border: 1.67cqi solid #10101b;
+  box-shadow: 0 0 0 .25cqi #cbd0f1, 0 6cqi 10cqi #11003a66;
+  background: radial-gradient(ellipse at 50% 70%, #6f46db, #282054 52%, #100e26 90%); color: white;
+}
+.sc-screen > * { grid-area: 1 / 1 }
+.sc-screen .sc-wave { width: 91%; margin: 0; filter: brightness(1.6) }
+.sc-screen span {
+  z-index: 1; width: 19cqi; height: 19cqi; display: grid; place-items: center; border-radius: 50%;
+  border: .34cqi solid #ffffff85; background: linear-gradient(145deg, #c0cbff, #7861ff 50%, #522eff);
+  box-shadow: inset 0 0 2cqi #e5e2ff60, 0 1cqi 6cqi #31107b;
+}
+.sc-screen span svg { width: 48%; height: 48% }
+.sc-screen b { align-self: end; margin-bottom: 6cqi }
+.sc-screen::before { content: ''; position: absolute; top: 0; width: 12cqi; height: 1.4cqi; background: #10101b; border-radius: 0 0 1cqi 1cqi }
+.sc-screen::after {
+  content: ''; position: absolute; bottom: -3.2cqi; width: 89cqi; height: 3.1cqi; border-radius: .2cqi .2cqi 4cqi 4cqi;
+  background: linear-gradient(transparent 46%, #565467 98%), linear-gradient(90deg, #77798b, #f8f6ff 3%, #c1c4d2 10% 40%, #9da2b8 42% 58%, #d2d3e2 60% 90%, #fff 97%, #767385);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sc-options span { transition: background .16s, color .16s, transform .2s }
+  .sc-options label:hover span { transform: translateY(-.1em) }
+  .sc-canvas path { animation: sc-draw 1.4s ease both }
+  .sc-wave { animation: sc-speak 1.65s ease both }
+  .sc-notes:has(.sc-views label:last-child input:checked) .sc-wave { animation: none }
+  .sc-copy .sc-lines, .sc-copy .sc-lines::before { transition: .28s }
+  .sc-contract:has(.sc-timing label:last-child input:checked) .sc-wire svg { animation: sc-slide .48s ease }
+  @keyframes sc-draw { from { stroke-dasharray: 0 1 } to { stroke-dasharray: 1 1 } }
+  @keyframes sc-speak { 0%, 45%, 70% { transform: scaleY(.65) } 22%, 58%, 100% { transform: scaleY(1) } }
+  @keyframes sc-slide { 45% { opacity: 0; transform: translateY(28%) } 46% { opacity: 0; transform: translateY(-28%) } }
+}
+@media (forced-colors: active) {
+  .sc-options input + span { border: 1px solid ButtonText }
+  .sc-options input:checked + span { outline: 3px solid Highlight; outline-offset: -3px }
+}

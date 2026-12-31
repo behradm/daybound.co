@@ -1,7 +1,7 @@
 import { LOOK_FONTS, LOOK_PRESETS } from '../../../core/domain/look-presets.js'
 import { poll } from '../homepage/highlights.js'
 import { prices } from '../homepage/pricing.js'
-import { a, list, p, section, steps, table } from './blocks.js'
+import { a, featured, list, p, section, steps, table } from './blocks.js'
 import type { SitePage } from './types.js'
 
 const calendly: [string, string] = ['Calendly pricing', 'https://calendly.com/pricing']
@@ -61,7 +61,7 @@ export const bookingComparisons: SitePage[] = [
     body: (c) => [
       section('The options side by side', table('Calendly and its alternatives', ['Tool', 'Free plan', 'First paid plan', 'Good for'], [
         ['Calendly', '1 meeting type, 1 calendar', '$12 per person a month, or $10 billed yearly', 'Links to many other apps'],
-        [a('/products/booking', c.brand), 'No. 14-day trial', `${ourPrice}, per person`, 'A page in your own style, on your website'],
+        [featured(a('/products/booking', c.brand)), 'No. 14-day trial', `${ourPrice}, per person`, 'A page in your own style, on your website'],
         ['Cal.com', 'Unlimited meeting types, 1 person', '$16 per person a month, or $12 billed yearly', 'Working alone on a free plan'],
         ['Acuity Scheduling', 'No. 7-day trial', '$20 a month, or $16 billed yearly, with 1 calendar', 'Appointments paid at booking, classes'],
         ['TidyCal', 'Unlimited meeting types, 1 calendar', '$29 once, or $12 a month', 'Paying once'],
@@ -69,7 +69,7 @@ export const bookingComparisons: SitePage[] = [
         ['YouCanBookMe', '30 bookings a month, 1 calendar', '$9 a month, or $8.10 billed yearly', 'A simple page with your own logo'],
         ['Google Calendar', '1 booking page', 'Part of paid Google plans', 'People who live in Google Calendar'],
       ])),
-      section(`${c.brand} and Calendly in detail`, table(`${c.brand} compared with Calendly`, ['', c.brand, 'Calendly'], [
+      section(`${c.brand} and Calendly in detail`, table(`${c.brand} compared with Calendly`, ['', featured(c.brand), 'Calendly'], [
         ['1 person, yearly', `€${prices.yearly}, VAT included`, '$120 before tax, Standard'],
         ['3 people with round robin, yearly', `€${prices.yearly * 3}, VAT included`, '$576 before tax, Teams'],
         ['Meeting types', 'Unlimited', '1 on Free, unlimited on paid plans'],
@@ -122,7 +122,7 @@ export const bookingComparisons: SitePage[] = [
       tryPoll(),
       section('When2meet and other poll tools', table('Group poll tools', ['Tool', 'Price for polls', 'Limits', 'Ads'], [
         ['When2meet', 'Free', 'None stated', 'Not stated'],
-        [c.brand, `In the plan: ${ourPrice}`, '40 times, 100 voters', 'No'],
+        [featured(c.brand), `In the plan: ${ourPrice}`, '40 times, 100 voters', 'No'],
         ['Cal.com', 'Free', 'No limit on polls', 'No'],
         ['SavvyCal', 'Free', 'No limit on polls or voters', 'No'],
         ['Rallly', 'Free, or $10 a month for more', '3 open polls on the free plan', 'No'],
@@ -153,7 +153,7 @@ export const bookingComparisons: SitePage[] = [
     ],
     sources: [cal, ['Cal.com embeds', 'https://cal.com/embed'], calClosed, ['Cal.diy', 'https://github.com/calcom/cal.diy'], calPolls],
     body: (c) => [
-      section('Side by side', table(`${c.brand} and Cal.com`, ['', c.brand, 'Cal.com'], [
+      section('Side by side', table(`${c.brand} and Cal.com`, ['', featured(c.brand), 'Cal.com'], [
         ['Free plan', 'No. 14-day trial', 'Yes, for 1 person'],
         ['Team price per person', ourPrice, '$16 a month, or $12 a month billed yearly'],
         ['Round robin and shared meetings', 'Yes', 'From Teams'],
@@ -192,7 +192,7 @@ export const bookingComparisons: SitePage[] = [
     ],
     sources: [acuity, ['Acuity Scheduling features', 'https://acuityscheduling.com/features'], ['Acuity: add scheduling to your website', 'https://acuityscheduling.com/learn/add-acuity-scheduling-to-website']],
     body: (c) => [
-      section('Side by side', table(`${c.brand} and Acuity Scheduling`, ['', c.brand, 'Acuity Scheduling'], [
+      section('Side by side', table(`${c.brand} and Acuity Scheduling`, ['', featured(c.brand), 'Acuity Scheduling'], [
         ['1 person', ourPrice, 'Starter: $20 a month, or $16 billed yearly'],
         ['Small team', 'Same price for each person', 'Standard: $34 a month, or $27 billed yearly, up to 6 calendars'],
         ['Trial', '14 days, with a card', '7 days, no card'],
@@ -237,7 +237,7 @@ export const bookingComparisons: SitePage[] = [
     body: (c) => [
       section('Doodle and its alternatives', table('Poll tools', ['Tool', 'Free polls', 'Ads', 'Booking page'], [
         ['Doodle', '1 poll', 'On the free plan', 'Yes, 1 on the free plan'],
-        [c.brand, `No free plan. ${ourPrice}`, 'No', 'Yes'],
+        [featured(c.brand), `No free plan. ${ourPrice}`, 'No', 'Yes'],
         ['Cal.com', 'Yes, no limit', 'No', 'Yes, free for 1 person'],
         ['SavvyCal', 'Yes, no limit', 'No', 'On paid plans'],
         ['Rallly', '3 open polls', 'No', 'Not on the pages we read'],

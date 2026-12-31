@@ -33,6 +33,24 @@ describe('the public site (pt24)', () => {
     }
   })
 
+  it('pairs each product and feature with a preview and exposes its launch status', () => {
+    for (const page of SITE_PAGES.filter((p) => p.kind === 'product' || p.kind === 'capability')) {
+      const html = renderSitePage(page, { ...opts, live: before })
+      expect(html, page.path).toContain('class="st-art"')
+      expect(html.includes('<strong>Upcoming.</strong>'), page.path).toBe(!before[page.product])
+    }
+  })
+
+  it('identifies our row or column and labels each value when comparisons stack', () => {
+    for (const page of SITE_PAGES.filter((p) => p.kind === 'compare')) {
+      const html = renderSitePage(page, opts)
+      expect(html, page.path).toMatch(/class="st-own(-cell)?"/)
+      const values = [...html.matchAll(/<td [^>]*>(.*?)<\/td>/gs)]
+      expect(values.length, page.path).toBeGreaterThan(0)
+      for (const [, value] of values) expect(value, page.path).toContain('class="st-cell-label" aria-hidden="true"')
+    }
+  })
+
   it('keeps launch pages out of menus, sitemap and search until their product is live', () => {
     const waiting = SITE_PAGES.filter((page) => isWaiting(page, before))
     expect(waiting).toHaveLength(7)

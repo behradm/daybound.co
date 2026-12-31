@@ -162,7 +162,7 @@ export function landingPage(opts: LandingPageOptions): string {
     homepage: true,
     brandName: opts.brandName,
     analyticsId: opts.analyticsId,
-    css: ['site.css'],
+    css: ['site-nav.css'],
     jsonLd: homepageFacts(opts),
   }, homepageContent(opts))
 }

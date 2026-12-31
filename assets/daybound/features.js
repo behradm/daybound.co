@@ -12,23 +12,36 @@ function marketingMenu() {
     setMenu(!header.classList.contains('open'))
     if (header.classList.contains('open')) find('#sections summary').focus({preventScroll: true})
   })
-  document.addEventListener('click', (event) => {
-    if (!header.contains(event.target)) setMenu(false)
-    document.querySelectorAll('.st-menu[open]').forEach(item => { if (!item.contains(event.target)) item.open = false })
+  const closeOthers = (target) => {
+    header.querySelectorAll('.st-menu[open]').forEach(item => {
+      if (!item.contains(target)) item.open = false
+    })
+    if (!header.contains(target)) setMenu(false)
+  }
+  document.addEventListener('click', event => closeOthers(event.target))
+  header.addEventListener('focusout', event => {
+    // In the mobile list, collapsing a row on pointer-down would move the
+    // next link out from under the pointer. Wait for its click instead.
+    const next = event.relatedTarget
+    if (next && (!header.classList.contains('open') || !header.contains(next))) closeOthers(next)
   })
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') document.querySelectorAll('.st-menu[open]').forEach(item => {
-      const inside = item.contains(document.activeElement)
-      item.open = false
-      if (inside) item.querySelector('summary').focus()
-    })
-    if (event.key === 'Escape' && header.classList.contains('open')) {
+    if (event.key === 'ArrowDown' && event.target.matches('.st-menu summary')) {
+      event.preventDefault()
+      const disclosure = event.target.closest('details')
+      disclosure.open = true
+      disclosure.querySelector('a').focus()
+    }
+    if (event.key !== 'Escape') return
+    const disclosure = header.querySelector('.st-menu[open]')
+    if (disclosure) {
+      const inside = disclosure.contains(document.activeElement)
+      disclosure.open = false
+      if (inside) disclosure.querySelector('summary').focus()
+    } else if (header.classList.contains('open')) {
       setMenu(false)
       menu.focus()
     }
-  })
-  header.addEventListener('focusout', (event) => {
-    if (!header.contains(event.relatedTarget)) setMenu(false)
   })
 }
 

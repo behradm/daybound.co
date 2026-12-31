@@ -4,6 +4,8 @@ import { marketingFooter, marketingHeader } from '../homepage/content.js'
 import { featureList } from '../homepage/directory.js'
 import { TRIAL_PATH } from '../homepage/pricing.js'
 import { shell, type LandingPageOptions } from '../landing.js'
+import { illustration, paper } from './illustrations.js'
+import { showcase } from './showcase.js'
 import { CHECKED } from './blocks.js'
 import { LIVE_PRODUCTS, isWaiting, sitePage } from './catalog.js'
 import type { LiveProducts, SiteContext, SitePage } from './types.js'
@@ -47,6 +49,8 @@ export function renderSitePage(page: SitePage, opts: SitePageOptions): string {
     .map((path) => sitePage(path))
     .filter((other): other is SitePage => other !== undefined && !isWaiting(other, live))
 
+  const preview = showcase(page.path)
+  const art = preview || illustration(page, context)
   return shell({
     title: `${page.title} | ${opts.brandName}`,
     description: page.description,
@@ -56,7 +60,7 @@ export function renderSitePage(page: SitePage, opts: SitePageOptions): string {
     brandName: opts.brandName,
     analyticsId: opts.analyticsId,
     noindex: isWaiting(page, live),
-    css: ['site.css', ...(page.css ?? [])],
+    css: ['site-nav.css', 'site.css', 'site-data.css', ...(preview ? ['site-showcase.css'] : art ? ['site-illustrations.css'] : []), ...(page.css ?? [])],
     jsonLd: {
       '@context': 'https://schema.org',
       '@type': 'BreadcrumbList',
@@ -67,19 +71,22 @@ export function renderSitePage(page: SitePage, opts: SitePageOptions): string {
   }, `<div class="page${page.directory ? ' ft-directory' : ''}" id="top">
     ${marketingHeader(opts)}
     <main>
-      <div class="db-story db-compare db-alternative st-page"><article>
-        ${parent ? `<p class="st-trail"><a href="${parent.path}">${parent.label}</a></p>` : ''}
-        ${upcoming && page.kind !== 'guide' ? `<p class="st-soon"><strong>Upcoming.</strong> Our ${PRODUCT_NAMES[page.product].toLowerCase()} isn’t available yet. ${page.kind === 'compare' ? 'The other products on this page are.' : 'This page describes what we’re building.'}</p>` : ''}
-        <h1>${escapeHtml(page.h1)}</h1>
-        <p class="st-lede">${escapeHtml(page.lede)}</p>
-        <p>${callToAction(page, opts, live)}</p>
+      <div class="db-story st-page"><article class="st-story st-kind-${page.kind}">
+        <div class="st-intro">
+          ${parent ? `<p class="st-trail"><a href="${parent.path}">${icon('left', 16)}${parent.label}</a></p>` : ''}
+          ${upcoming && page.kind !== 'guide' ? `<p class="st-soon"><strong>Upcoming.</strong> Our ${PRODUCT_NAMES[page.product].toLowerCase()} isn’t available yet. ${page.kind === 'compare' ? 'The other products on this page are.' : 'This page describes what we’re building.'}</p>` : ''}
+          <h1>${escapeHtml(page.h1)}</h1>
+          <p class="st-lede">${escapeHtml(page.lede)}</p>
+          <p class="st-action">${callToAction(page, opts, live)}</p>
+        </div>
+        ${art ? `<div class="st-art">${art}</div>` : ''}
         ${page.body(context)}
-        ${page.faq ? `<section class="st-faq"><h2>Questions</h2>${page.faq.map(([question, answer]) => `<details><summary>${escapeHtml(question)}</summary><p>${escapeHtml(answer)}</p></details>`).join('')}</section>` : ''}
-        ${page.sources ? `<section><h2>Sources</h2><p>Read on ${CHECKED} on each company’s own website. Prices are in US dollars unless another currency is shown, and tax may be added. Prices and limits change, so check the original before you buy.</p>
-        <ul>${page.sources.map(([label, url]) => `<li><a href="${escapeHtml(url)}">${escapeHtml(label)}</a></li>`).join('')}</ul></section>` : ''}
+        ${page.faq ? `<section class="st-faq st-section"><h2>Questions</h2><div>${page.faq.map(([question, answer]) => `<details><summary>${escapeHtml(question)}</summary><p>${escapeHtml(answer)}</p></details>`).join('')}</div></section>` : ''}
+        ${page.sources ? `<section class="st-sources st-section"><div><h2>Sources</h2><p>Read on ${CHECKED} on each company’s own website. Prices are in US dollars unless another currency is shown, and tax may be added. Prices and limits change, so check the original before you buy.</p></div>
+        <ul>${page.sources.map(([label, url]) => `<li><a href="${escapeHtml(url)}">${escapeHtml(label)}${icon('arrow', 16)}</a></li>`).join('')}</ul></section>` : ''}
       </article></div>
       ${page.directory ? featureList() : ''}
-      ${related.length ? `<nav class="db-story st-page st-next" aria-label="Read next"><h2>Read next</h2><ul>${related.map((other) => `<li><a href="${other.path}">${other.label}</a></li>`).join('')}</ul></nav>` : ''}
+      ${related.length ? `<nav class="db-story st-next" aria-label="Read next"><h2>Read next</h2><ul>${related.map((other, index) => `<li><a href="${other.path}"><span class="st-paper-${paper(other, index)}" aria-hidden="true"></span>${other.label}${!live[other.product] && other.kind !== 'guide' ? '<span class="st-tag">Upcoming</span>' : ''}${icon('arrow', 20)}</a></li>`).join('')}</ul></nav>` : ''}
     </main>
     ${marketingFooter(opts)}
   </div>

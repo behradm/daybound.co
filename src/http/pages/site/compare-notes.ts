@@ -1,4 +1,4 @@
-import { a, list, p, section, table } from './blocks.js'
+import { a, featured, list, p, section, table } from './blocks.js'
 import type { SitePage } from './types.js'
 
 const granola: [string, string] = ['Granola pricing', 'https://www.granola.ai/pricing']
@@ -13,7 +13,7 @@ const fathom: [string, string] = ['Fathom pricing', 'https://www.fathom.ai/prici
 const fireflies: [string, string] = ['Fireflies pricing', 'https://fireflies.ai/pricing']
 
 const ourRow = (brand: string) => [
-  a('/products/note-taker', brand), 'No', 'On your Mac', 'Mac with Apple silicon',
+  featured(a('/products/note-taker', brand)), 'No', 'On your Mac', 'Mac with Apple silicon',
 ]
 
 export const notesComparisons: SitePage[] = [
@@ -84,7 +84,7 @@ export const notesComparisons: SitePage[] = [
     body: (c) => [
       section('Bot or no bot', table('How each app captures a call', ['App', 'Bot in the call', 'Free plan', 'First paid plan'], [
         ['Otter', 'Optional', '300 minutes a month, 30 minutes per conversation', '$16.99 a month, or $8.33 billed yearly'],
-        [a('/products/note-taker', c.brand), 'No', a('/pricing', 'See pricing'), a('/pricing', 'See pricing')],
+        [featured(a('/products/note-taker', c.brand)), 'No', a('/pricing', 'See pricing'), a('/pricing', 'See pricing')],
         ['Fathom', 'Optional. Bot-free is in beta', 'Unlimited recordings and transcripts', '$20 a month, or $16 billed yearly'],
         ['Fireflies', 'Optional', '400 minutes of storage per team', '$18 a month, or $10 billed yearly'],
         ['Granola', 'No', 'Unlimited notes, last 30 days visible', '$14 a month'],

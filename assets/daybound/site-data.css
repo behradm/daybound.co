@@ -1,0 +1,189 @@
+/* Comparisons, price guides and sample polls use the same local artwork and
+   form controls as the product tour. Keep the data in HTML at every width. */
+.st-table, .st-calculator, .st-poll {
+  margin-block-start: 1.4rem;
+  color: var(--st-ink);
+  font-size: clamp(1rem, 1.15vw, 1.125rem);
+  line-height: 1.45;
+  letter-spacing: -.024em;
+  font-variant-numeric: tabular-nums;
+}
+.st-page :is(.st-table, .st-calculator) + p { margin-block-start: 1em }
+
+.st-table { container: st-table / inline-size }
+.st-table table {
+  width: 100%; border-spacing: 0; border-collapse: separate; background: white;
+  border: 1px solid var(--st-line); border-radius: 22px; overflow: hidden;
+  text-align: left; overflow-wrap: break-word;
+}
+.st-table :is(td, th) { padding: clamp(14px, 1.9cqi, 25px); text-align: left; vertical-align: middle }
+.st-table thead th {
+  background: #efeeea; color: var(--st-muted); font-weight: 580;
+  font-size: .9em; letter-spacing: -.018em;
+}
+.st-table tbody th { font-weight: 610; line-height: 1.3; letter-spacing: -.03em }
+.st-table tbody :is(th, td) { border-top: 1px solid var(--st-line) }
+.st-table tbody td { color: #42413e }
+.st-table .st-cell-label { display: none }
+.st-table .st-own > *, .st-table .st-own-cell {
+  background: #f0ebff; color: #3d2380; font-weight: 520;
+  border-color: #dfd6fb;
+}
+.st-table .st-own > th, .st-table th.st-own-cell {
+  color: #411ab2; font-size: 1.05em; font-weight: 675; letter-spacing: -.045em;
+}
+.st-table .st-own > th { box-shadow: inset 4px 0 var(--st-accent) }
+.st-table th.st-own-cell { box-shadow: inset 0 4px var(--st-accent) }
+.st-table .st-own > th > span:last-child::before, .st-table th.st-own-cell::before {
+  content: ""; display: inline-block; vertical-align: -.1em;
+  width: 1.15em; height: 1.05em; margin-right: .38em;
+  background: url(/daybound/mark.svg) center / contain no-repeat;
+}
+.st-status {
+  display: inline-flex; gap: .45em; align-items: center; padding: .38em .82em;
+  color: #77420c; background: #ffedc1; border-radius: 99px; font-size: .85em; font-weight: 580;
+}
+.st-status::before { content: ""; width: .5em; height: .5em; flex: none; background: currentColor; border-radius: 50% }
+.st-status-live { color: #096249; background: #ddf7e9 }
+
+@media (hover: hover) {
+  .st-table tbody tr:not(.st-own):hover > :not(.st-own-cell) { background: #f7f6f3 }
+  .st-table .st-own:hover > *, .st-table tbody tr:hover .st-own-cell { background: #e7deff }
+}
+
+/* Each data row becomes a record. The real column headings stay in the
+   accessibility tree; their visible copies beside each value are decorative. */
+@container st-table (max-width: 39rem) {
+  .st-table table, .st-table tbody { display: block }
+  .st-table table { background: none; border: 0; overflow: visible; overflow-wrap: anywhere }
+  .st-table thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap;
+  }
+  .st-table tbody tr {
+    display: block; background: white; border-radius: 18px; border: 1px solid var(--st-line);
+    overflow: hidden;
+  }
+  .st-table tr + tr { margin-top: .75em }
+  .st-table tbody th {
+    display: flex; align-items: baseline; gap: .75em; background: #f2f1ed; border: 0;
+    font-size: 1.05em; padding: .85em 1em;
+  }
+  .st-table tbody th .st-cell-label { order: 1; margin-left: auto; font-size: .79em; letter-spacing: -.01em; flex: none }
+  .st-table tbody td {
+    display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.35fr);
+    gap: .85em; align-items: baseline; padding: .78em 1em; font-size: .95em;
+  }
+  .st-table .st-cell-label { display: block; color: var(--st-muted); font-size: .91em; font-weight: 510 }
+  .st-table tbody .st-own { border-color: #cabaff }
+  .st-table tbody .st-own th { background: #e5dcff }
+  /* The DocuSign plan guide refers to "the third column". Preserve the
+     original column order and its numbering alongside the stacked values. */
+  .st-kind-guide .st-table tr:has(> :nth-child(5)) { counter-reset: column }
+  .st-kind-guide .st-table tr:has(> :nth-child(5)) > * { counter-increment: column }
+  .st-kind-guide .st-table tr:has(> :nth-child(5)) .st-cell-label::before { content: counter(column) ". " }
+  .st-kind-guide .st-table tr:has(> :nth-child(5)) td:nth-child(3) { background: #f0ebff; font-weight: 580 }
+  .st-table .st-own-cell .st-cell-label, .st-table .st-own .st-cell-label { color: #49239f; font-weight: 620 }
+}
+
+/* Numeric fields remain directly editable, alongside touch-sized steppers. */
+.st-calculator {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  border-radius: 28px; background: white; border: 1px solid var(--st-line);
+  padding: 8px; gap: 8px;
+}
+.st-controls, .st-quote {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.1em; align-content: center;
+  padding: clamp(16px, 2.8vw, 42px); min-width: 0;
+}
+.st-controls :is(label, legend) {
+  display: block; padding: 0; font-weight: 565; letter-spacing: -.027em;
+}
+.st-controls fieldset { margin: 0; padding: 0; border: 0; min-width: 0 }
+.st-controls select, .st-quantity, .st-billing {
+  margin-top: .45em; display: flex; padding: 4px; background: white;
+  align-items: center; border-radius: 15px; border: 1px solid #cccac5;
+  font-size: 1rem; color: inherit; width: 100%; min-height: 52px;
+}
+.st-controls :is(select, input) { font-family: inherit; font-weight: 490; letter-spacing: inherit }
+.st-controls > label { position: relative }
+.st-controls > label::after {
+  content: ""; pointer-events: none; position: absolute; right: 19px; bottom: 23px;
+  height: 9px; width: 9px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.st-controls select { display: block; padding-inline: .85em 2.8em; cursor: pointer; appearance: none }
+.st-quantity input {
+  background: none; border: 0; color: inherit; appearance: textfield;
+  padding: .3em; font-size: 1.15em; line-height: 1.45; text-align: center;
+  width: 100%; min-width: 0; border-radius: 9px;
+}
+.st-quantity input::-webkit-inner-spin-button, .st-quantity input::-webkit-outer-spin-button { appearance: none; margin: 0 }
+.st-quantity button {
+  width: 42px; height: 42px; flex: none; border-radius: 11px;
+  background: #f3f2ef; font-size: 1.5em; line-height: 1;
+}
+.st-quantity button:disabled { opacity: .43; cursor: default }
+.st-quantity button:enabled:hover { background: #eee7ff; color: #4516bf }
+.st-billing { background: #f3f2ef; border-color: transparent; gap: .25em }
+.st-billing label { flex: 1; position: relative; min-width: 0 }
+.st-billing input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer }
+.st-billing span {
+  display: grid; place-items: center; min-height: 42px; border-radius: 11px;
+  color: var(--st-muted); font-weight: 535;
+}
+.st-billing input:hover + span { background: #ffffffa6 }
+.st-billing input:checked + span { background: var(--st-ink); color: white; box-shadow: 0 2px 6px #1c18231f }
+.st-billing input:focus-visible + span { outline: 3px solid #401cd9; outline-offset: 3px }
+.st-quote {
+  container: st-quote / inline-size;
+  background: #8969f4 url(/daybound/prism.svg) center / cover no-repeat;
+  border-radius: 21px; padding-block: clamp(30px, 4vw, 70px);
+}
+.st-quote output {
+  display: block; border-radius: 18px; color: #4a4741; background: white; text-align: center;
+  box-shadow: 0 18px 40px -12px #29105952; font-size: clamp(1rem, 4.7cqi, 1.35rem);
+  padding: 1.65em .8em; line-height: 1.35; letter-spacing: -.035em; font-weight: 505;
+  overflow-wrap: anywhere; text-wrap: balance;
+}
+.st-quote strong {
+  display: block; color: var(--st-ink); font-size: clamp(2rem, 16cqi, 5rem);
+  font-weight: 585; line-height: 1.1; letter-spacing: -.075em; margin-bottom: .14em;
+}
+.st-quote .st-long-price { font-size: clamp(1.25rem, 10.5cqi, 3.5rem) }
+
+/* Keep the tour's working ballot, with more room for touch and keyboard use. */
+.st-poll {
+  display: grid; place-items: center; border-radius: 26px; padding: clamp(30px, 5vw, 76px) 12px;
+  background: #ffcaad url(/daybound/poll-hills.svg) center / cover no-repeat;
+}
+.st-poll .ft-sheet {
+  width: min(100%, 26em); padding: clamp(15px, 3vw, 32px); min-width: 0;
+  box-shadow: 0 2px 5px #34244817, 0 20px 52px -16px #28134861;
+}
+.st-poll .ft-line { font-size: 1.3em; font-weight: 610; letter-spacing: -.047em; margin-bottom: 1em }
+.st-poll .ft-end { font-size: .7em }
+.st-poll .ft-ballot button {
+  border-radius: 16px; background: #f6f5f2; font-weight: 620;
+  min-width: 0; padding: 1.2em .2em; font-size: clamp(.9rem, 1.36vw, 1.125rem);
+}
+.st-poll .ft-ballot button[aria-pressed=true] {
+  background: #f0ebff; color: #3d1896; box-shadow: inset 0 0 0 2px var(--st-accent);
+}
+.st-poll .ft-ballot i { width: 1.85em; height: 1.85em; margin: 1.1em auto .6em }
+.st-poll .ft-ballot [aria-pressed=true] i { background: var(--st-accent); box-shadow: 0 2px 8px #36187d30 }
+.st-poll .ft-ballot b { font-weight: 560 }
+.st-poll .ft-hint { margin-top: 1.15em }
+
+@media (prefers-reduced-motion: no-preference) {
+  .st-table :is(td, th), .st-billing span, .st-quantity button, .st-poll .ft-ballot button {
+    transition: background-color .18s, color .18s, transform .18s, box-shadow .18s;
+  }
+  .st-quantity button:enabled:active, .st-poll .ft-ballot button:active { transform: scale(.96) }
+  .st-poll .ft-ballot [aria-pressed=true] i { animation: st-vote .32s ease-out }
+  .st-quote strong { animation: st-amount .22s ease-out }
+}
+@keyframes st-vote { 0% { transform: scale(.65) } 60% { transform: scale(1.12) } }
+@keyframes st-amount { from { transform: translateY(3px); opacity: .75 } }
+@media (forced-colors: active) {
+  .st-billing input:checked + span, .st-poll .ft-ballot button[aria-pressed=true] { border: 2px solid Highlight }
+}

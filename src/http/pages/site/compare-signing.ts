@@ -1,4 +1,4 @@
-import { a, list, p, section, table } from './blocks.js'
+import { a, featured, list, p, section, table } from './blocks.js'
 import type { SitePage } from './types.js'
 
 const signwell: [string, string] = ['SignWell pricing', 'https://www.signwell.com/pricing/']
@@ -42,7 +42,7 @@ export const signingComparisons: SitePage[] = [
       section('The options side by side', table('DocuSign and its alternatives', ['Tool', 'First paid plan', 'What you can send', 'Free plan'], [
         ['DocuSign Personal', '$10 a month billed yearly, $15 monthly', '5 envelopes a month, 1 person', 'Signing only, plus a trial'],
         ['DocuSign Standard', '$25 billed yearly, $45 monthly', '100 a year per person on yearly billing', 'Signing only, plus a trial'],
-        [a('/products/contract-signing', c.brand), a('/pricing', 'See pricing'), 'PDF contracts, up to 25 people each', a('/pricing', 'See pricing')],
+        [featured(a('/products/contract-signing', c.brand)), a('/pricing', 'See pricing'), 'PDF contracts, up to 25 people each', a('/pricing', 'See pricing')],
         ['SignWell Light', '$10 billed yearly, $12 monthly', 'Unlimited, 1 sender', '3 documents a month'],
         ['BoldSign Growth', '$5 billed yearly, $15 monthly', '50 a month per person', '25 envelopes a month'],
         ['Zoho Sign Standard', '$10 billed yearly, $12 monthly', '25 a month per person', '5 envelopes a month'],
@@ -83,7 +83,7 @@ export const signingComparisons: SitePage[] = [
     ],
     sources: [pandadoc, pandadocFree, ['PandaDoc: file formats', 'https://support.pandadoc.com/en/articles/11197006-create-a-document-new-experience']],
     body: (c) => [
-      section('Side by side', table(`PandaDoc and ${c.brand}`, ['', 'PandaDoc', c.brand], [
+      section('Side by side', table(`PandaDoc and ${c.brand}`, ['', 'PandaDoc', featured(c.brand)], [
         ['Price', 'Starter $19 a month billed yearly or $35 monthly. Business $49 or $65. Per person', a('/pricing', 'See pricing')],
         ['Free plan', '5 documents a month, 2 people each', a('/pricing', 'See pricing')],
         ['Files', 'PDF, Word, Excel, PowerPoint and images', 'PDF'],
@@ -126,7 +126,7 @@ export const signingComparisons: SitePage[] = [
     ],
     sources: [signwell, ['SignWell: uploading documents', 'https://help.signwell.com/article/286-preparing-and-uploading-documents']],
     body: (c) => [
-      section('Side by side', table(`SignWell and ${c.brand}`, ['', 'SignWell', c.brand], [
+      section('Side by side', table(`SignWell and ${c.brand}`, ['', 'SignWell', featured(c.brand)], [
         ['Price', 'Light $10 a month billed yearly or $12 monthly, 1 sender. Business $30 or $36, 3 senders', a('/pricing', 'See pricing')],
         ['Free plan', '3 documents a month', a('/pricing', 'See pricing')],
         ['Templates', '5 on Light, unlimited on Business', 'Yes, and you can share them with your team'],

@@ -1,0 +1,148 @@
+/* Shared disclosures. The menus retain native details / summary behaviour. */
+.st-menu { position: relative }
+.st-menu summary {
+  display: flex; align-items: center; gap: 5px;
+  min-height: 44px; list-style: none; cursor: pointer;
+}
+.st-menu summary::-webkit-details-marker { display: none }
+.st-menu summary svg { transform: rotate(90deg); color: var(--muted) }
+.st-menu[open] summary svg { transform: rotate(-90deg); color: inherit }
+.st-menu > div {
+  position: absolute; top: calc(100% + 6px); left: -20px;
+  width: max-content; min-width: 14rem; max-height: calc(100dvh - 120px); overflow: auto;
+  padding: 8px; border-radius: 21px; border: 1px solid #14141214;
+  background: white; box-shadow: 0 20px 46px -12px #29231a30, 0 4px 8px #29231a08;
+}
+.st-menu a {
+  display: flex; align-items: center; gap: 12px; min-height: 44px;
+  padding: 9px 12px; border-radius: 13px;
+}
+.st-menu a::after { content: none }
+.st-menu a:is(:hover, :focus-visible) { background: #f6f5f2; outline-offset: -3px }
+.st-menu a > svg { margin-left: auto; color: #77756f; flex: none }
+.st-menu a:has(.st-all) {
+  padding-bottom: 12px; margin-bottom: 4px;
+  border-bottom: 1px solid #ecebe7; border-radius: 13px 13px 0 0;
+}
+.st-glyph {
+  display: grid; place-items: center; flex: none; width: 36px; aspect-ratio: 1;
+  background: #f4f3ef center / cover; border-radius: 11px;
+}
+.st-glyph:not(.st-all) svg {
+  background: white; border-radius: 6px; width: 24px; height: 24px;
+  padding: 3px; box-shadow: 0 2px 6px #1515122e; transform: rotate(-7deg);
+}
+.st-booking { background-image: url(ribbon.svg) }
+.st-signing { background-image: url(solar.svg) }
+.st-notes { background-image: url(prism.svg) }
+.st-tag {
+  display: inline-flex; gap: .45em; align-items: center; vertical-align: middle;
+  background: #ffedc5; color: #733c02; border-radius: 99px;
+  padding: .45em .7em; font-size: 12px; line-height: 1; font-weight: 570; letter-spacing: -.015em;
+  white-space: nowrap;
+}
+.st-tag::before { content: ""; width: .55em; height: .55em; background: #c05a00; border-radius: 50% }
+
+@media (861px <= width <= 1050px) {
+  #sections { gap: 1.65vw }
+  header .wordmark { font-size: 25px }
+  header .actions { gap: 14px }
+}
+@media (max-width: 860px) {
+  #sections {
+    padding: 10px; align-items: stretch; gap: 0;
+    max-height: calc(100dvh - 90px); overflow-y: auto;
+    border-radius: 22px; border: 1px solid #14141214;
+  }
+  #sections > a, .st-menu summary { padding: 13px 12px; font-size: 16px }
+  #sections > a::after { content: none }
+  #sections > a:focus-visible, .st-menu summary:focus-visible { outline-offset: -3px; border-radius: 12px }
+  .st-menu summary { justify-content: space-between }
+  .st-menu > div {
+    position: static; width: auto; max-height: none; padding: 4px;
+    background: var(--bg); box-shadow: none; border: 0; border-radius: 14px;
+  }
+  .st-menu a:is(:hover, :focus-visible) { background: white }
+  .st-menu a { gap: 8px; padding: 8px; font-size: 14px }
+  .st-menu a:has(.st-tag) > svg { display: none }
+  .st-menu .st-tag { margin-left: auto }
+}
+@media (max-width: 860px) and (scripting: none) {
+  header { flex-wrap: wrap; padding-top: 16px }
+  #sections { display: flex; position: static; width: 100%; order: 1; margin-top: 16px; max-height: none }
+}
+
+/* Homepage product prints. The whole print is a target for its heading link. */
+.st-about {
+  display: grid; grid-template-columns: 2fr 3fr; gap: var(--story-gap);
+}
+.st-about h2 { max-width: 8em }
+.st-about > p { align-self: center; max-width: 62ch; font-size: clamp(17px, 1.45vw, 22px) }
+.st-about ul {
+  grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(18px, 2.1vw, 34px); margin: 0; padding: 0; list-style: none;
+}
+.st-about li { position: relative }
+.st-about h3 {
+  font-size: clamp(22px, 1.9vw, 30px); letter-spacing: -.05em; margin: .87em 0 .45em;
+}
+.st-about h3 a { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px }
+.st-about h3 a::after { content: ""; position: absolute; inset: 0; border-radius: 22px }
+.st-about h3 a:focus-visible { outline: none }
+.st-about h3 a:focus-visible::after { outline: 3px solid #401cd9; outline-offset: 6px }
+.st-about li p { max-width: 42ch }
+.st-print {
+  display: grid; place-items: center; position: relative;
+  aspect-ratio: 1.65; overflow: hidden; border-radius: clamp(16px, 1.8vw, 28px);
+  background-size: cover; background-position: center;
+}
+.st-print > svg {
+  width: 53%; transform: rotate(-8deg);
+  filter: drop-shadow(0 2px 1px #20122c26) drop-shadow(0 8px 10px #20122c42);
+}
+.st-print.st-signing > svg { transform: rotate(8deg) }
+.st-print.st-notes > svg { width: 60%; transform: rotate(-6deg) }
+.st-print > span {
+  position: absolute; top: 6%; right: 4%; display: grid; place-items: center;
+  background: white; border-radius: 50%; width: clamp(32px, 3vw, 44px); aspect-ratio: 1;
+}
+@media (max-width: 965px) {
+  .st-about { grid-template-columns: 1fr; gap: 20px }
+  .st-about h2 { max-width: none }
+  .st-about > p { max-width: 70ch }
+  .st-about ul { margin-top: 14px; grid-template-columns: 1fr; gap: 24px }
+  .st-about li { display: grid; grid-template-columns: 35% 1fr; column-gap: 24px; align-content: center }
+  .st-about h3 { margin-top: 0; align-self: end }
+  .st-about li p { max-width: none }
+  .st-print { grid-row: span 2; align-self: center }
+}
+@media (max-width: 640px) {
+  .st-about ul { gap: 36px }
+  .st-about li { display: block }
+  .st-about h3 { margin-top: 18px }
+  .st-print { aspect-ratio: 1.85 }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .st-menu[open] > div { animation: st-reveal .18s ease-out }
+  .st-menu summary svg, .st-menu a > svg, .st-glyph svg { transition: transform .18s }
+  .st-menu a:is(:hover, :focus-visible) > svg { transform: translateX(3px) }
+  .st-menu a:is(:hover, :focus-visible) .st-glyph svg { transform: rotate(0) scale(1.08) }
+  .st-print > svg { transition: transform .42s cubic-bezier(.18,.78,.26,1.3) }
+  .st-print > span { transition: background-color .22s, color .22s }
+  .st-about li:is(:hover, :focus-within) .st-print > svg { transform: rotate(0) scale(1.07) }
+  .st-about li:is(:hover, :focus-within) .st-print > span { background: var(--ink); color: white }
+  .st-about li:is(:hover, :focus-within) .st-tick {
+    transform-origin: center; transform-box: fill-box; animation: st-confirm .38s ease;
+  }
+  .st-about li:is(:hover, :focus-within) .st-script { stroke-dasharray: 1; animation: st-write .72s ease-out }
+  .st-about li:is(:hover, :focus-within) .st-sound path {
+    transform-origin: center; transform-box: fill-box; animation: st-talk .33s ease-in-out 4 alternate;
+  }
+  .st-about li:is(:hover, :focus-within) .st-sound path:nth-child(even) { animation-delay: .18s }
+  @keyframes st-confirm { 50% { transform: scale(1.25) } }
+  @keyframes st-reveal { from { transform: translateY(-5px) } }
+  @keyframes st-write { from { stroke-dashoffset: 1 } }
+  @keyframes st-talk { to { transform: scaleY(.4) } }
+}
+
+footer nav { flex-wrap: wrap; row-gap: 0 }
