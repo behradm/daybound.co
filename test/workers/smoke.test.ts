@@ -550,6 +550,7 @@ describe('only the bare booking page is indexable', () => {
   it('serves a robots.txt that keeps crawlers out of the private surfaces', async () => {
     const { status, body } = await fetchPage('/robots.txt')
     expect(status).toBe(200)
+    expect(body).toMatch(/^Sitemap: https?:\/\/\S+\/sitemap\.xml$/m)
     for (const line of ['Disallow: /dashboard/', 'Disallow: /auth/', 'Disallow: /api/', 'Disallow: /mcp/', 'Disallow: /booking/']) {
       expect(body).toContain(`${line}\n`)
     }

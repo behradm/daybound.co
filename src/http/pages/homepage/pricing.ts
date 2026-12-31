@@ -1,3 +1,4 @@
+import { LOOK_PRESETS } from '../../../core/domain/look-presets.js'
 import { icon, print } from './art.js'
 
 // Per-person prices in euros, VAT included (decided 17.12.2026, pt9).
@@ -37,7 +38,7 @@ export function comparison(): string {
     ['Free plan', 'Trial only', yes, yes],
     ['Custom branding', yes, yes, yes],
     ['Photo &amp; video backgrounds', yes, unknown, yes],
-    ['Ready-made looks', '10', unknown, unknown],
+    ['Ready-made looks', String(LOOK_PRESETS.length), unknown, unknown],
     ['Inline booking', yes, yes, yes],
     ['Pop-ups &amp; floating buttons', yes, yes, unknown],
     ['Branded corner panel', yes, unknown, unknown],
@@ -68,14 +69,19 @@ export function comparison(): string {
   </section>`
 }
 
+/** The 2 price cards, on the homepage and on /pricing. */
+export function plans(trialPath: string): string {
+  return `<div class="db-plans">
+      ${priceCard('monthly', trialPath)}
+      ${priceCard('yearly', trialPath)}
+    </div>`
+}
+
 export function pricing(_signupsOpen: boolean, trialPath: string = TRIAL_PATH): string {
   return `<section class="db-story db-pricing" id="pricing" aria-labelledby="pricing-title">
     <h2 id="pricing-title">Simple pricing</h2>
     <p>One price per person, every feature included. Try it free for 14 days.</p>
-    <div class="db-plans">
-      ${priceCard('monthly', trialPath)}
-      ${priceCard('yearly', trialPath)}
-    </div>
+    ${plans(trialPath)}
   </section>
   ${comparison()}`
 }

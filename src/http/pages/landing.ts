@@ -3,15 +3,13 @@
  * keeps its existing typography and navigation.
  */
 
-import { directory } from './homepage/directory.js'
 import { homepageContent } from './homepage/content.js'
+import { prices } from './homepage/pricing.js'
 import { brandMark, escapeHtml } from './booking.js'
 import { pageCss, LANDING_CSS } from '../styles.js'
 
 export interface LandingPageOptions {
   signupsOpen?: boolean
-  /** Alternate path when an existing host owns the features slug. */
-  featuresPath?: string
   brandName: string
   baseUrl: string
   /** Path to a real, live booking page used for the "see a booking page" CTA. */
@@ -27,14 +25,6 @@ export interface LandingPageOptions {
   analyticsId?: string
   /** Where "Start 14-day trial" leads: /coming-soon (the default) until BILLING_ENABLED, then /signup (pt9). */
   trialPath?: string
-}
-
-export interface CalendlyAlternativePageOptions {
-  brandName: string
-  baseUrl: string
-  githubUrl?: string
-  operator?: string
-  analyticsId?: string
 }
 
 /**
@@ -64,7 +54,7 @@ gtag('config', '${safeId}');
 
 /** Exported for pages/docs.ts: the docs pages want the exact same page frame. */
 export function shell(
-  opts: { title: string; description: string; baseUrl: string; path?: string; homepage?: boolean; analyticsId?: string; brandName: string },
+  opts: { title: string; description: string; baseUrl: string; path?: string; homepage?: boolean; analyticsId?: string; brandName: string; noindex?: boolean; css?: string[]; jsonLd?: object },
   body: string,
 ): string {
   const origin = opts.baseUrl.replace(/\/$/, '')
@@ -80,7 +70,8 @@ export function shell(
 <meta name="color-scheme" content="${opts.homepage ? 'light' : 'light dark'}">
 <meta name="theme-color" content="${opts.homepage ? '#faf9f6' : '#0E7C4C'}">
 <link rel="icon" href="${opts.homepage ? '/daybound/mark.svg' : '/favicon.svg'}" type="image/svg+xml">
-<link rel="canonical" href="${escapeHtml(url)}">
+${opts.noindex ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="${escapeHtml(url)}">`}
+${opts.jsonLd ? `<script type="application/ld+json">${JSON.stringify(opts.jsonLd).replace(/</g, '\\u003c')}</script>` : ''}
 ${analyticsTag(opts.analyticsId)}
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="${escapeHtml(opts.brandName)}">
@@ -100,7 +91,8 @@ ${opts.homepage
 <link rel="stylesheet" href="/daybound/story.css">
 <link rel="stylesheet" href="/daybound/showcase.css">
 <link rel="stylesheet" href="/daybound/embeds.css">
-<link rel="stylesheet" href="/daybound/pricing.css">${opts.path === '/calendly-alternative' ? '' : '\n<link rel="stylesheet" href="/daybound/features.css">'}`
+<link rel="stylesheet" href="/daybound/pricing.css">
+<link rel="stylesheet" href="/daybound/features.css">${(opts.css ?? []).map((file) => `\n<link rel="stylesheet" href="/daybound/${file}">`).join('')}`
   : `<link rel="preload" href="/fonts/schibstedgrotesk-600.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/ibmplexmono-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/ibmplexmono-600.woff2" as="font" type="font/woff2" crossorigin>
@@ -118,7 +110,9 @@ export function footer(githubUrl: string, operator: string | undefined, brandNam
   <nav aria-label="Footer">
     <a href="${escapeHtml(githubUrl)}">GitHub</a>
     <a href="/docs">Docs</a>
-    <a href="/calendly-alternative">vs. Calendly</a>
+    <a href="/products">Products</a>
+    <a href="/pricing">Pricing</a>
+    <a href="/calendly-alternative">Calendly alternatives</a>
     <a href="/privacy">Privacy</a>
     <a href="/terms">Terms</a>
     <a href="/imprint">Imprint</a>
@@ -130,67 +124,45 @@ export function footer(githubUrl: string, operator: string | undefined, brandNam
 </footer>`
 }
 
+/** Facts for search engines. No ratings: there are none to show. */
+function homepageFacts(opts: LandingPageOptions): object {
+  const url = `${opts.baseUrl.replace(/\/$/, '')}/`
+  const offer = (name: string, price: number, unit: string) => ({
+    '@type': 'Offer',
+    name,
+    price: String(price),
+    priceCurrency: 'EUR',
+    priceSpecification: { '@type': 'UnitPriceSpecification', price: String(price), priceCurrency: 'EUR', unitText: unit, valueAddedTaxIncluded: true },
+  })
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      { '@type': 'Organization', '@id': `${url}#organization`, name: opts.brandName, url, logo: `${url}daybound/mark.svg`, ...(opts.operator ? { legalName: opts.operator } : {}) },
+      { '@type': 'WebSite', '@id': `${url}#website`, name: opts.brandName, url, publisher: { '@id': `${url}#organization` } },
+      {
+        '@type': 'SoftwareApplication',
+        name: opts.brandName,
+        url,
+        applicationCategory: 'BusinessApplication',
+        operatingSystem: 'Web',
+        description: 'Booking pages and scheduling for one-person businesses and small teams.',
+        publisher: { '@id': `${url}#organization` },
+        offers: [offer('Monthly', prices.monthly, 'person per month'), offer('Yearly', prices.yearly, 'person per year')],
+      },
+    ],
+  }
+}
+
 export function landingPage(opts: LandingPageOptions): string {
   return shell({
-    title: `${opts.brandName} — Scheduling, as personal as you are.`,
+    title: `Booking Pages and Scheduling for Small Teams | ${opts.brandName}`,
     description: 'Personalise your booking page with photos, video and 20 designs. Try five website embeds, connect Google Calendar or Outlook and see one simple price per person.',
     baseUrl: opts.baseUrl,
     path: '/',
     homepage: true,
     brandName: opts.brandName,
     analyticsId: opts.analyticsId,
+    css: ['site.css'],
+    jsonLd: homepageFacts(opts),
   }, homepageContent(opts))
-}
-
-export function featuresPage(opts: LandingPageOptions): string {
-  return shell({
-    title: `All features — ${opts.brandName}`,
-    description: 'Explore booking pages, calendar sync, team scheduling, polls, reminders, website embeds and AI assistants connected through MCP.',
-    baseUrl: opts.baseUrl,
-    path: opts.featuresPath ?? '/features',
-    homepage: true,
-    brandName: opts.brandName,
-    analyticsId: opts.analyticsId,
-  }, directory(opts))
-}
-
-/** Keep the standalone page qualitative. Dated prices are maintained in one
- * place on the homepage, alongside the links to the original price lists. */
-export function calendlyAlternativePage(opts: CalendlyAlternativePageOptions): string {
-  const brand = escapeHtml(opts.brandName)
-  const rows = [
-    ['Hosted pricing', '€4 per person a month, or €3 a month billed yearly, VAT included', 'Seat-based subscription for paid plans'],
-    ['Branding', 'Logo, fonts, colour, photo and video', 'Logo, profile picture and embed colours'],
-    ['On your site', 'Inline, pop-ups, floating button and corner panel', 'Inline, pop-ups and floating button'],
-    ['License', 'MIT, open source', 'Proprietary'],
-    ['Self-hosting', 'Available separately from hosted plans', 'Hosted by Calendly'],
-  ]
-
-  return shell({
-    title: `${opts.brandName} vs Calendly`,
-    description: 'Compare personalisation, website embeds and team pricing. See how each scheduling tool fits your website.',
-    baseUrl: opts.baseUrl,
-    path: '/calendly-alternative',
-    homepage: true,
-    brandName: opts.brandName,
-    analyticsId: opts.analyticsId,
-  }, `<div class="page">
-    <header>
-      <a class="wordmark" href="/"><img src="/daybound/mark.svg" alt="" width="34" height="32">${escapeHtml(opts.brandName.toLowerCase())}</a>
-      <div class="actions"><a class="button" href="/#pricing">View pricing</a></div>
-    </header>
-    <main class="db-story db-compare db-alternative">
-      <h1>${brand} vs Calendly</h1>
-      <table aria-label="Comparison">
-        <thead><tr><th scope="col">Feature</th><th scope="col">${brand}</th><th scope="col">Calendly</th></tr></thead>
-        <tbody>${rows.map(([label, ours, theirs]) => `<tr><th scope="row">${label}</th><td>${ours}</td><td>${theirs}</td></tr>`).join('')}</tbody>
-      </table>
-      <p>Features vary by plan. <a href="https://calendly.com/help/embed-options-overview">Calendly embeds</a> ·
-        <a href="https://calendly.com/pricing">Calendly pricing</a> · <a href="/#compare">Compare annual prices with TimeTuna</a></p>
-    </main>
-    <footer><a class="pu-mark" href="/">${brandMark(opts.brandName)}</a>
-      ${opts.operator ? `<p>${escapeHtml(opts.operator)}</p>` : ''}
-      <nav aria-label="Footer"><a href="/">Home</a><a href="/docs">Docs</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/imprint">Imprint</a></nav>
-    </footer>
-  </div>`)
 }

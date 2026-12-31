@@ -10,12 +10,18 @@ function marketingMenu() {
   menu.hidden = false
   menu.addEventListener('click', () => {
     setMenu(!header.classList.contains('open'))
-    if (header.classList.contains('open')) find('#sections a:not([hidden])').focus({preventScroll: true})
+    if (header.classList.contains('open')) find('#sections summary').focus({preventScroll: true})
   })
   document.addEventListener('click', (event) => {
-    if (!menu.contains(event.target)) setMenu(false)
+    if (!header.contains(event.target)) setMenu(false)
+    document.querySelectorAll('.st-menu[open]').forEach(item => { if (!item.contains(event.target)) item.open = false })
   })
   document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') document.querySelectorAll('.st-menu[open]').forEach(item => {
+      const inside = item.contains(document.activeElement)
+      item.open = false
+      if (inside) item.querySelector('summary').focus()
+    })
     if (event.key === 'Escape' && header.classList.contains('open')) {
       setMenu(false)
       menu.focus()
@@ -24,8 +30,6 @@ function marketingMenu() {
   header.addEventListener('focusout', (event) => {
     if (!header.contains(event.relatedTarget)) setMenu(false)
   })
-  const embeds = find('.ft-directory #sections a[href$="#embeds"]')
-  if (embeds) embeds.hidden = false
 }
 
 // Links go directly to the directory without JS. With it, preview in place.
@@ -83,7 +87,12 @@ function mountTour(tour) {
     tour.querySelector('.ft-break').hidden = !enabled
     tour.querySelector('.ft-hours time').textContent = enabled ? '9:45' : '9:30'
   })
-  tour.querySelectorAll('[data-votes]').forEach(button => {
+  mountPoll(tour)
+}
+
+/** The sample poll, in the homepage tour and on the When2meet and Doodle pages. */
+function mountPoll(root) {
+  root.querySelectorAll('[data-votes]').forEach(button => {
     button.addEventListener('click', () => {
       const selected = button.getAttribute('aria-pressed') !== 'true'
       button.setAttribute('aria-pressed', String(selected))
@@ -185,4 +194,5 @@ function mountDirectory(directory) {
 
 marketingMenu()
 document.querySelectorAll('.ft-tour').forEach(mountTour)
+document.querySelectorAll('.st-poll').forEach(mountPoll)
 document.querySelectorAll('.ft-directory').forEach(mountDirectory)

@@ -302,7 +302,7 @@ describe('billing off: no links, no pages (the site as before)', () => {
 describe('the footer links, with billing on', () => {
   it('"Cancel contracts here" and "Withdraw from contract here" are in the footer of every public and dashboard page', async () => {
     const who = await as(FREE.id)
-    for (const [path, cookie] of [['/', undefined], ['/features', undefined], ['/docs', undefined], ['/calendly-alternative', undefined], ['/terms', undefined], ['/privacy', undefined], ['/coming-soon', undefined], ['/cl-free/chat', undefined], ['/dashboard', who.cookie], ['/dashboard/settings', who.cookie]] as const) {
+    for (const [path, cookie] of [['/', undefined], ['/products/booking', undefined], ['/pricing', undefined], ['/docs', undefined], ['/calendly-alternative', undefined], ['/terms', undefined], ['/privacy', undefined], ['/cl-free/chat', undefined], ['/dashboard', who.cookie], ['/dashboard/settings', who.cookie]] as const) {
       const html = await (await get(on, path, cookie)).text()
       expect(html, path).toMatch(/<a href="\/cancel-contract"[^>]*data-consumer-link>Cancel contracts here <span lang="de">\(Verträge hier kündigen\)<\/span><\/a>/)
       expect(html, path).toMatch(/<a href="\/withdraw-contract"[^>]*data-consumer-link>Withdraw from contract here <span lang="de">\(Vertrag hier widerrufen\)<\/span><\/a>/)

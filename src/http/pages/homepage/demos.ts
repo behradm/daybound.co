@@ -74,7 +74,7 @@ const embeds = [
 export function embedding(): string {
   return `<section class="embeds" id="embeds" aria-labelledby="embeds-heading" hidden>
     <div class="embed-head">
-      <h2 id="embeds-heading">Book anywhere.</h2>
+      <h2 id="embeds-heading">Put your booking page on any website</h2>
       <p>Try five ways to let clients book without leaving your site.</p>
     </div>
     <div class="formats" role="group" aria-label="Try an embed">

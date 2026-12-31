@@ -18,12 +18,14 @@
  */
 export const RESERVED_SLUGS = new Set([
   // Live routes
-  'api', 'health', 'mcp', 'embed', 'embed.js', 'favicon.svg', 'robots.txt',
+  'api', 'health', 'mcp', 'embed', 'embed.js', 'favicon.svg', 'robots.txt', 'sitemap.xml',
   'auth', 'login', 'logout', 'dashboard', 'booking', 'bookings', 'og', 'avatars',
   // Daybound pt2: since `/:slug` is a host's page of meeting types, every
   // first segment the router or the asset folder answers must be here too
   // (test/workers/embeds.test.ts checks the router's own route list).
   'calendly-alternative', 'features', 'dev', 'fonts', 'brand',
+  // pt24: the public site's sections (pages/site/catalog.ts) and the coming German one.
+  'products', 'compare', 'guides', 'de',
   // pt9: the consumer-law cancel and withdraw forms (contract-routes.ts).
   'cancel-contract', 'withdraw-contract',
   // Near-misses and likely future routes

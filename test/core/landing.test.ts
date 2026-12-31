@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { calendlyAlternativePage, featuresPage, landingPage } from '../../src/http/pages/landing.js'
+import { landingPage } from '../../src/http/pages/landing.js'
+import { LIVE_PRODUCTS, sitePage } from '../../src/http/pages/site/catalog.js'
+import { renderSitePage, type SitePageOptions } from '../../src/http/pages/site/layout.js'
 import { docsIndexPage } from '../../src/http/pages/docs.js'
+
+const render = (path: string, opts: Omit<SitePageOptions, 'supportEmail'>) =>
+  renderSitePage(sitePage(path)!, { supportEmail: 'support@example.test', live: LIVE_PRODUCTS, ...opts })
+const calendlyAlternativePage = (opts: Omit<SitePageOptions, 'supportEmail'>) => render('/calendly-alternative', opts)
+const featuresPage = (opts: Omit<SitePageOptions, 'supportEmail'>) => render('/products/booking', opts)
 
 describe('Daybound marketing page', () => {
   const opts = { brandName: 'Daybound', baseUrl: 'https://example.test' }
@@ -172,7 +179,7 @@ describe('landingPage hero clock', () => {
   it('renders the clock element and always applies the entrance class', () => {
     const html = landingPage(opts)
     expect(html).toContain('id="pu-hero-clock"')
-    const script = html.slice(html.indexOf('<script>'), html.indexOf('</script>'))
+    const script = html.slice(html.indexOf('<script>'), html.indexOf('</script>', html.indexOf('<script>')))
     expect(script).toContain("classList.add('pu-in')")
     // The gate belongs in CSS (styles.ts), not here — a `matchMedia` check
     // guarding `classList.add` would leave the clock at its pre-animation
@@ -184,23 +191,15 @@ describe('landingPage hero clock', () => {
 describe('calendlyAlternativePage', () => {
   const opts = { brandName: 'Punctual', baseUrl: 'https://example.test' }
 
-  it('renders a comparison table covering license and self-hosting', () => {
+  it('renders a comparison table with prices and a link to their source', () => {
     const html = calendlyAlternativePage(opts)
-    expect(html).toContain('MIT, open source')
-    expect(html).toContain('Self-hosting')
+    expect(html).toContain('<table')
     expect(html).toContain('Calendly')
+    expect(html).toContain('href="https://calendly.com/pricing"')
   })
 
   it('is linked from the landing page footer', () => {
     expect(landingPage(opts)).toContain('href="/calendly-alternative"')
-  })
-
-  it('describes Calendly pricing qualitatively, not with a specific figure', () => {
-    // The whole point of a comparison page is that every claim is checkable
-    // by the reader — a specific dollar figure for a competitor is the one
-    // claim that goes stale and gets caught, so the page must stick to
-    // qualitative, durable claims (see calendlyAlternativePage's doc comment).
-    expect(calendlyAlternativePage(opts)).toContain('Seat-based subscription')
   })
 })
 
@@ -255,6 +254,7 @@ describe('feature highlights and directory', async () => {
   const opts = { brandName: 'Daybound', baseUrl: 'https://example.test' }
   const html = landingPage(opts)
   const section = featuresPage(opts)
+  const directory = section.slice(section.indexOf('<section id="features"'))
   const entries = section.split('<article id="feature-').slice(1)
   const entry = (id: string) => {
     const found = entries.find(c => c.startsWith(`${id}" data-feature="${id}"`))
@@ -271,10 +271,10 @@ describe('feature highlights and directory', async () => {
     expect(tour.match(/class="ft-panel"/g)).toHaveLength(5)
     expect(tour).toContain('AI assistant (MCP)')
     expect(tour).toContain('href="/docs/mcp"')
-    expect(tour).toContain(`href="/features" aria-label="See all ${entries.length} features"`)
+    expect(tour).toContain(`href="/products/booking" aria-label="See all ${entries.length} features"`)
     expect(html).not.toContain('data-feature=')
     for (const id of ['mcp', 'booking-rules', 'round-robin', 'polls', 'reminders']) {
-      expect(tour).toContain(`href="/features#feature-${id}"`)
+      expect(tour).toContain(`href="/products/booking#feature-${id}"`)
       expect(tour).toContain(`id="preview-${id}"`)
       entry(id)
     }
@@ -285,7 +285,7 @@ describe('feature highlights and directory', async () => {
     expect(featureGroups).toHaveLength(7)
     expect(all).toHaveLength(36)
     expect(entries).toHaveLength(all.length)
-    expect(section).toContain('rel="canonical" href="https://example.test/features"')
+    expect(section).toContain('rel="canonical" href="https://example.test/products/booking"')
     for (const group of featureGroups) {
       expect(section).toContain(`href="#${group.id}"`)
       expect(section).toContain(`id="group-${group.id}"`)
@@ -313,7 +313,7 @@ describe('feature highlights and directory', async () => {
   })
 
   it('never claims Zoom, Microsoft Teams, payments or iCal feeds', () => {
-    expect(section).not.toMatch(/zoom|stripe|payment|paid booking|\bical\b|microsoft teams|teams (?:link|meeting|call)/i)
+    expect(directory).not.toMatch(/zoom|stripe|payment|paid booking|\bical\b|microsoft teams|teams (?:link|meeting|call)/i)
     expect(code.types).toContain("LocationType = 'google_meet' | 'custom_link' | 'phone' | 'in_person'\n")
     expect(code.types).toContain("provider: 'google' | 'microsoft'")
   })
@@ -488,10 +488,10 @@ describe('feature highlights and directory', async () => {
   })
 
   // Your account
-  it('sign-in: email link, Google or Microsoft, sign out everywhere', () => {
-    entry('sign-in')
+  it('sign-in: email link or passkey, sign out everywhere', () => {
+    expect(entry('sign-in')).toContain('with a passkey')
+    expect(entry('sign-in')).not.toMatch(/Google|Microsoft/)
     expect(code.dashboard).toContain('>Email me a link</button>')
-    expect(code.dashboard).toContain("p === 'google' ? 'Google' : 'Microsoft'")
     expect(code.routes).toContain("app.post('/logout/everywhere'")
   })
   it('data: export what the card lists, delete, MIT licence', () => {

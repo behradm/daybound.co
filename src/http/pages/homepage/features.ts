@@ -88,7 +88,7 @@ export const featureGroups: FeatureGroup[] = [
     id: 'account',
     title: 'Your account',
     features: [
-      { id: 'sign-in', title: 'Passwordless sign-in', copy: 'Sign in with a link sent to your email, or with Google or Microsoft. Sign out of every device at once.' },
+      { id: 'sign-in', title: 'Passwordless sign-in', copy: 'Sign in with a link sent to your email or with a passkey. Sign out of every device at once.' },
       { id: 'export', title: 'Download your data', copy: 'Download your profile, bookings, guest details and settings in one file, any time.' },
       { id: 'delete', title: 'Close your account', copy: 'Delete your account yourself from Settings.' },
       { id: 'open-source', title: 'Open source', copy: 'Daybound’s code is public under the MIT licence, so anyone can check how it works.' },

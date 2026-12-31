@@ -4,6 +4,8 @@ import { google, icon, outlook, sun } from './art.js'
 import { embedding, preview } from './demos.js'
 import { prices, TRIAL_PATH } from './pricing.js'
 import { story } from './story.js'
+import { LIVE_PRODUCTS, publishedPages } from '../site/catalog.js'
+import type { SitePage } from '../site/types.js'
 
 function liveDemo(path?: string): string {
   // A real booking requires a configured local event. The separate sample
@@ -26,34 +28,52 @@ function cta(opts: LandingPageOptions, text: string) {
   return `<a class="button" href="/login">${opts.signupsOpen === false ? 'Sign in' : text}${icon('arrow', 19)}</a>`
 }
 
-export function marketingHeader(opts: LandingPageOptions, directory = false) {
+/** One menu of the header: a native disclosure, so it works without scripts. */
+function menu(title: string, pages: SitePage[]): string {
+  return `<details class="st-menu" name="site-menu"><summary>${title}</summary><div>${pages.map((page) =>
+    `<a href="${page.path}">${page.label}${LIVE_PRODUCTS[page.product] ? '' : '<span class="st-tag">Upcoming</span>'}</a>`).join('')}</div></details>`
+}
+
+/** Guides about a rival stay useful before our own product is out, so they carry no tag. */
+const guideLinks = (pages: SitePage[]) => pages.map((page) => `<a href="${page.path}">${page.label}</a>`).join('')
+
+export function marketingHeader(opts: LandingPageOptions) {
   const brand = escapeHtml(opts.brandName)
-  const home = directory ? '/' : ''
-  const links = `
-        <a href="${home}#embeds" hidden>Embeds</a>
-        <a href="${home}#how">How it works</a>
-        <a href="${home}#pricing">Pricing</a>
-        <a href="${home}#compare">Compare</a>
-        <a href="${directory ? '#top' : '#features'}"${directory ? ' aria-current="page"' : ''}>Features</a>
-        <a href="${home}#faq">FAQs</a>`
+  const pages = publishedPages()
   return `<header>
       <a class="wordmark" href="/" aria-label="${brand} home"><img src="/daybound/mark.svg" alt="" width="34" height="32">${escapeHtml(opts.brandName.toLowerCase())}</a>
-      <nav id="sections" aria-label="Main">${links}${opts.signupsOpen === false ? '' : '<a class="phone-login" href="/login">Log in</a>'}</nav>
+      <nav id="sections" aria-label="Main">
+        ${menu('Products', pages.filter((page) => page.kind === 'product'))}
+        ${menu('Compare', pages.filter((page) => page.kind === 'compare'))}
+        <details class="st-menu" name="site-menu"><summary>Guides</summary><div>${guideLinks(pages.filter((page) => page.kind === 'guide'))}</div></details>
+        <a href="/pricing">Pricing</a>
+        <a href="/docs">Docs</a>
+        ${opts.signupsOpen === false ? '' : '<a class="phone-login" href="/login">Log in</a>'}</nav>
       <div class="actions">
         ${opts.signupsOpen === false ? '' : '<a href="/login">Log in</a>'}
-        ${cta(opts, 'Try Daybound')}
+        ${cta(opts, `Try ${brand}`)}
         <button class="menu" type="button" hidden aria-expanded="false" aria-label="Toggle navigation" aria-controls="sections">${icon('menu', 23)}${icon('close', 23)}</button>
       </div>
     </header>`
 }
 
-export function marketingFooter(opts: LandingPageOptions, directory = false) {
+export function marketingFooter(opts: LandingPageOptions, home = false) {
   return `<footer>
       <div class="signature"><a class="pu-mark" href="/">${brandMark(opts.brandName)}</a>
-        ${directory ? '' : '<span id="pu-hero-clock" aria-hidden="true"></span>'}</div>
+        ${home ? '<span id="pu-hero-clock" aria-hidden="true"></span>' : ''}</div>
       ${opts.operator ? `<p>${escapeHtml(opts.operator)}</p>` : ''}
-      <nav aria-label="Footer">${directory ? '<a href="/">Home</a>' : `<a href="${escapeHtml(opts.featuresPath ?? '/features')}">All features</a>`}<a href="/docs">Docs</a><a href="/calendly-alternative">vs. Calendly</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/imprint">Imprint</a></nav>
+      <nav aria-label="Footer"><a href="/products">Products</a><a href="/products/booking#features">All features</a><a href="/pricing">Pricing</a><a href="/docs">Docs</a><a href="/calendly-alternative">Calendly alternatives</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/imprint">Imprint</a></nav>
     </footer>`
+}
+
+/** What the product is, in plain words, and the 3 products with their status. */
+function about(brand: string): string {
+  const products = publishedPages().filter((page) => page.kind === 'product' && page.path !== '/products')
+  return `<section class="db-story st-about" id="about" aria-labelledby="about-title">
+    <h2 id="about-title">What is ${brand}?</h2>
+    <p>${brand} is a booking app for one-person businesses and small teams. You design your own booking page, connect Google Calendar or Outlook, and share a link or add booking to your website. Clients pick a free time and you both get an invite. Contract signing and a private note taker are ${LIVE_PRODUCTS.signing && LIVE_PRODUCTS.notes ? 'part of it too' : 'on the way'}.</p>
+    <ul>${products.map((page) => `<li><h3><a href="${page.path}">${page.label}</a>${LIVE_PRODUCTS[page.product] ? '' : '<span class="st-tag">Upcoming</span>'}</h3><p>${escapeHtml(page.lede)}</p></li>`).join('')}</ul>
+  </section>`
 }
 
 export function homepageContent(opts: LandingPageOptions) {
@@ -73,12 +93,13 @@ export function homepageContent(opts: LandingPageOptions) {
         </div>
         ${preview()}
       </section>
+      ${about(brand)}
       ${embedding()}
       ${liveDemo(opts.demoPath)}
-      ${story(brand, opts.signupsOpen !== false, escapeHtml(opts.featuresPath ?? '/features'), opts.trialPath)}
+      ${story(brand, opts.signupsOpen !== false, '/products/booking', opts.trialPath)}
       <section class="end"><h2>Make it yours.</h2>${trialCta(opts)}</section>
     </main>
-    ${marketingFooter(opts)}
+    ${marketingFooter(opts, true)}
   </div>
   <script>
     (function(){

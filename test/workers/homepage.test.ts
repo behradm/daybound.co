@@ -159,7 +159,7 @@ describe('the instance homepage', () => {
   it('is the landing until an admin says otherwise', async () => {
     const html = await (await app.fetch(new Request(`${BASE}/`))).text()
     expect(html).toContain('Calendly')
-    expect(html).toContain('href="/features"')
+    expect(html).toContain('href="/products/booking"')
     expect(html).not.toContain('class="pu-home-list"')
   })
 
@@ -167,11 +167,11 @@ describe('the instance homepage', () => {
     await ports.repositories({ consistency: 'unconstrained' }).settings.set('signups', 'closed', NOW)
     const config = fakeConfig({ baseUrl: BASE, brandName: 'Daybound', analyticsId: 'G-ABC123', legalOperator: 'Office & Co' })
     const site = buildRouter({ ...ports, config }, slots)
-    const res = await site.request(`${BASE}/features?embed=1`)
+    const res = await site.request(`${BASE}/products/booking?embed=1`)
     expect(res.status).toBe(200)
     expect(res.headers.get('x-frame-options')).toBe('DENY')
     const html = await res.text()
-    expect(html).toContain(`<link rel="canonical" href="${BASE}/features">`)
+    expect(html).toContain(`<link rel="canonical" href="${BASE}/products/booking">`)
     expect(html).toContain('id="feature-mcp"')
     expect(html).toContain('property="og:site_name" content="Daybound"')
     expect(html).toContain('Office &amp; Co')
@@ -180,7 +180,7 @@ describe('the instance homepage', () => {
     expect(html).not.toContain('Try Daybound')
 
     const pinned = buildRouter({ ...ports, config: { ...config, signupPolicy: { mode: 'open' } } }, slots)
-    expect(await (await pinned.request(`${BASE}/features`)).text()).toContain('Try Daybound')
+    expect(await (await pinned.request(`${BASE}/products/booking`)).text()).toContain('Try Daybound')
   })
 
   /**
@@ -215,18 +215,14 @@ describe('the instance homepage', () => {
       const embed = await app.request(`${BASE}/features?embed=1`)
       expect(embed.headers.get('x-frame-options')).toBeNull()
       expect(await embed.text()).toContain(`s:'calendar'`)
-      const home = await (await app.request(`${BASE}/`)).text()
-      expect(home).toContain('href="/features?catalog=1"')
-      const directory = await (await app.request(`${BASE}/features?catalog=1`)).text()
-      expect(directory).toContain(`<link rel="canonical" href="${BASE}/features?catalog=1">`)
-      expect(directory).toContain('id="feature-mcp"')
     }),
   )
 
   it('keeps a legacy account without public meetings private', () =>
     asFeatures('users', MEMBER, async () => {
-      expect(await (await app.request(`${BASE}/`)).text()).not.toContain('/features?catalog=1')
-      expect(await (await app.request(`${BASE}/features`)).text()).toContain('id="feature-mcp"')
+      const moved = await app.request(`${BASE}/features`)
+      expect(moved.status).toBe(301)
+      expect(moved.headers.get('location')).toBe('/products/booking')
     }))
 
   it('an admin picks the index; a member cannot; the page lists the picked links under their owners', async () => {
@@ -291,7 +287,7 @@ describe('the instance homepage', () => {
     expect(html).toContain('href="mailto:hello@acme.example"')
     expect(html).not.toContain('/ada/old')
     expect(html).not.toContain('Calendly')
-    expect(await (await app.request(`${BASE}/features`)).text()).toContain('id="feature-mcp"')
+    expect(await (await app.request(`${BASE}/products/booking`)).text()).toContain('id="feature-mcp"')
 
     // A website that is not an address is refused, and nothing changes.
     const bad = await postForm('/dashboard/admin/homepage', cookie, { csrf, home_mode: 'index', website: 'acme dot example' })

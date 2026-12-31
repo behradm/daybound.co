@@ -28,7 +28,9 @@ import { comingSoonPage } from './pages/coming-soon.js'
 import { buildBillingPublicRoutes, closedBookingPage } from './billing-routes.js'
 import { hostGate } from '../adapters/billing-service.js'
 import { buildContractRoutes, consumerLinks } from './contract-routes.js'
-import { calendlyAlternativePage, featuresPage, landingPage } from './pages/landing.js'
+import { landingPage } from './pages/landing.js'
+import { SITE_PAGES, sitemapXml } from './pages/site/catalog.js'
+import { renderSitePage, type SitePageOptions } from './pages/site/layout.js'
 import { parseSignupPolicy } from '../core/domain/auth-flows.js'
 import { instanceHomePage } from './pages/home.js'
 import { HOME_KEYS, homeFeatured, homeGroups, homeItems, parseHomeSettings, withTeamPeople } from '../core/domain/home.js'
@@ -149,24 +151,46 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     })
   })
 
-  // An existing bookable /features profile keeps its URL, embeds and meeting
-  // links. Only those instances need a different link to the feature list.
-  app.on('GET', ['/', '/features'], async (c) => {
-    const catalogue = c.req.path === '/features'
-    const repos = ports.repositories(publicScope)
-    const [values, legacyProfile] = await Promise.all([
-      repos.settings.getMany(catalogue ? ['signups'] : [...HOME_KEYS, COMPANY_LOGO_KEY, COMPANY_LOGO_SHAPE, 'signups']),
-      readProfile(repos, 'features'),
-    ])
-    if (catalogue && legacyProfile && c.req.query('catalog') !== '1') {
-      const denied = await bookingPageRateLimited(ports, c)
-      return denied ?? renderProfile(c, legacyProfile)
+  // The feature list moved into /products/booking (pt24). An existing bookable
+  // /features profile keeps its URL, embeds and meeting links.
+  app.get('/features', async (c) => {
+    const legacyProfile = await readProfile(ports.repositories(publicScope), 'features')
+    if (!legacyProfile) return c.redirect('/products/booking', 301)
+    const denied = await bookingPageRateLimited(ports, c)
+    return denied ?? renderProfile(c, legacyProfile)
+  })
+
+  const siteOptions = async (repos = ports.repositories(publicScope), signups?: string | undefined): Promise<SitePageOptions> => {
+    const stored = signups ?? (await repos.settings.getMany(['signups'])).signups
+    return {
+      signupsOpen: (ports.config.signupPolicy ?? parseSignupPolicy(stored ?? undefined)).mode === 'open',
+      brandName: ports.config.brandName,
+      baseUrl: ports.config.baseUrl,
+      supportEmail: ports.config.supportEmail,
+      ...(ports.config.demoBookingPath ? { demoPath: ports.config.demoBookingPath } : {}),
+      ...(ports.config.legalOperator ? { operator: ports.config.legalOperator } : {}),
+      ...(ports.config.analyticsId ? { analyticsId: ports.config.analyticsId } : {}),
+      ...(ports.billing?.settings.enabled ? { trialPath: '/signup' } : {}),
     }
+  }
+  for (const page of SITE_PAGES) {
+    app.get(page.path, async (c) => c.html(renderSitePage(page, await siteOptions())))
+  }
+  app.get('/sitemap.xml', (c) =>
+    c.body(sitemapXml(ports.config.baseUrl), 200, {
+      'content-type': 'application/xml; charset=utf-8',
+      'cache-control': 'public, max-age=3600',
+    }),
+  )
+
+  app.get('/', async (c) => {
+    const repos = ports.repositories(publicScope)
+    const values = await repos.settings.getMany([...HOME_KEYS, COMPANY_LOGO_KEY, COMPANY_LOGO_SHAPE, 'signups'])
 
     // The instance decides what its front page is (core/domain/home.ts):
     // the Punctual landing, or an index of its own booking links.
-    const home = catalogue ? null : parseHomeSettings(values)
-    if (home?.mode === 'index') {
+    const home = parseHomeSettings(values)
+    if (home.mode === 'index') {
       const items = await withTeamPeople(repos, homeItems(home, await repos.eventTypes.listActiveWithOwners()))
       const featured = homeFeatured(home, items)
       return c.html(
@@ -184,19 +208,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
         }),
       )
     }
-    const render = catalogue ? featuresPage : landingPage
-    return c.html(
-      render({
-        featuresPath: legacyProfile ? '/features?catalog=1' : '/features',
-        signupsOpen: (ports.config.signupPolicy ?? parseSignupPolicy(values.signups ?? undefined)).mode === 'open',
-        brandName: ports.config.brandName,
-        baseUrl: ports.config.baseUrl,
-        ...(ports.config.demoBookingPath ? { demoPath: ports.config.demoBookingPath } : {}),
-        ...(ports.config.legalOperator ? { operator: ports.config.legalOperator } : {}),
-        ...(ports.config.analyticsId ? { analyticsId: ports.config.analyticsId } : {}),
-        ...(ports.billing?.settings.enabled ? { trialPath: '/signup' } : {}),
-      }),
-    )
+    return c.html(landingPage(await siteOptions(repos, values.signups)))
   })
   app.get('/docs', (c) =>
     c.html(
@@ -238,17 +250,6 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
       }),
     ),
   )
-  app.get('/calendly-alternative', (c) =>
-    c.html(
-      calendlyAlternativePage({
-        brandName: ports.config.brandName,
-        baseUrl: ports.config.baseUrl,
-        ...(ports.config.legalOperator ? { operator: ports.config.legalOperator } : {}),
-        ...(ports.config.analyticsId ? { analyticsId: ports.config.analyticsId } : {}),
-      }),
-    ),
-  )
-
   // Programmatic surfaces. Mounted before the /:userSlug/:eventSlug catch-all
   // so a host cannot claim the slug "api" and shadow them.
   app.route('/api/v1', buildApiRoutes(ports, slots))
@@ -313,8 +314,10 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
         shellFoot(),
     ),
   )
-  app.get('/coming-soon', (c) =>
-    c.html(
+  app.get('/coming-soon', (c) => {
+    // 302, not 301: it is the fallback again if payments are switched off.
+    if (ports.billing?.settings.enabled) return c.redirect('/pricing', 302)
+    return c.html(
       shellHead({
         title: `Sign-up opens soon · ${ports.config.brandName}`,
         brandName: ports.config.brandName,
@@ -322,8 +325,8 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
       }) +
         comingSoonPage({ brandName: ports.config.brandName, supportEmail: ports.config.supportEmail }) +
         shellFoot(),
-    ),
-  )
+    )
+  })
   app.get('/dpa', (c) =>
     c.html(
       shellHead({
@@ -374,6 +377,8 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
         'Disallow: /*/confirm$',
         'Disallow: /*/confirm?',
         'Allow: /',
+        '',
+        `Sitemap: ${ports.config.baseUrl.replace(/\/$/, '')}/sitemap.xml`,
         '',
       ].join('\n'),
       200,

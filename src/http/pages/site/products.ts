@@ -1,0 +1,363 @@
+import { LOOK_FONTS, LOOK_PRESETS } from '../../../core/domain/look-presets.js'
+import { DEFAULT_SNIPPET_OPTIONS, EMBED_STYLES, EMBED_STYLE_LABELS, embedSnippet } from '../../embed-snippets.js'
+import { lookTilesCss } from '../../look-render.js'
+import { escapeHtml } from '../booking.js'
+import { featureCount } from '../homepage/features.js'
+import { plans, prices } from '../homepage/pricing.js'
+import { a, list, p, section, steps, table } from './blocks.js'
+import type { LiveProducts, Product, SitePage } from './types.js'
+
+const status = (live: LiveProducts, product: Product) => (live[product] ? 'Available now' : 'Upcoming')
+const price = `€${prices.monthly} per person a month, or €${prices.yearly} a year, VAT included`
+
+export const productPages: SitePage[] = [
+  {
+    path: '/products',
+    title: 'Booking, Contracts and Meeting Notes',
+    description: 'Daybound makes tools for one-person businesses and small teams: online booking today, with contract signing and a private note taker to come.',
+    h1: 'Tools for the work around your meetings',
+    lede: 'Book the call, send the contract, keep the notes. Booking is available today. Contract signing and the note taker are upcoming.',
+    label: 'All products',
+    kind: 'product',
+    product: 'booking',
+    related: ['/pricing', '/calendly-alternative', '/products/booking/ai-assistants'],
+    body: (c) => [
+      table('Daybound products', ['Product', 'What it does', 'Status'], [
+        [a('/products/booking', 'Booking'), 'A booking page in your own style. Clients pick a time that is free in your calendar.', status(c.live, 'booking')],
+        [a('/products/contract-signing', 'Contract signing'), 'Upload a PDF, place the fields and send it. Everyone gets a sealed copy.', status(c.live, 'signing')],
+        [a('/products/note-taker', 'Note taker'), 'A Mac app that records and transcribes your calls on your own computer, with no bot in the meeting.', status(c.live, 'notes')],
+      ]),
+      section('Who it’s for', p(
+        `${c.brand} is for people who sell their time: consultants, coaches, designers, therapists and studios of a few people. If you book a call, send an agreement and write up what was said, these 3 products cover those 3 steps.`,
+      )),
+      section('How they fit together', list(
+        '<strong>Booking and contracts:</strong> a meeting type will be able to send a contract by itself, right after someone books or when the meeting ends.',
+        '<strong>Booking and AI assistants:</strong> Claude, ChatGPT and other assistants can already read your bookings and make changes you allow.',
+        '<strong>Booking and notes:</strong> the first version of the note taker works on its own. Linking a note to its booking comes later.',
+      )),
+      section('What you’ll need another tool for', p(
+        `${c.brand} has no invoices, bookkeeping or client management, and it doesn’t take payment when someone books. If you want proposals, invoices and projects in one place, an all-in-one such as HoneyBook, Bonsai or Dubsado is closer to what you’re after.`,
+      )),
+      section('Price', p(`Booking costs ${price}. You can try it free for 14 days. The full terms are on the ${a('/pricing', 'pricing page')}.`)),
+    ].join('\n'),
+  },
+  {
+    path: '/products/booking',
+    title: 'Online Booking Page for Small Businesses',
+    description: `A booking page with your own photos, colours and logo. Google Calendar and Outlook sync, website embeds, team scheduling and polls. ${featureCount} features in 1 plan.`,
+    h1: 'A booking page that looks like your business',
+    lede: 'Share a link or put booking on your website. Clients see the times you’re free, pick one, and you both get a calendar invite.',
+    label: 'Booking',
+    kind: 'product',
+    product: 'booking',
+    directory: true,
+    related: ['/products/booking/page-design', '/products/booking/website-embeds', '/products/booking/ai-assistants', '/calendly-alternative', '/pricing'],
+    faq: [
+      ['Do my clients need an account?', 'No. They open your link, choose a time and enter their details.'],
+      ['Which calendars does it work with?', 'Google Calendar and Outlook. You can connect more than one account and choose which calendars are checked for conflicts.'],
+      ['Can I take payment when someone books?', 'No. If you need clients to pay at the moment of booking, pick a tool that offers it, such as Acuity Scheduling or Calendly’s paid plans.'],
+      ['Is there a free plan?', 'No. There is a 14-day free trial, and you add a card when you sign up.'],
+    ],
+    body: () => [
+      section('How it works', steps(
+        '<strong>Connect your calendar.</strong> Google Calendar or Outlook. Times when you’re busy are never offered.',
+        '<strong>Set up a meeting.</strong> Choose its length, place, questions, breaks between calls and how much notice you need.',
+        '<strong>Share it.</strong> Send the link, or copy the embed code for your website.',
+      )),
+      section('What people choose it for',
+        `<h3>${a('/products/booking/page-design', 'A page in your own style')}</h3>`,
+        p(`Start with one of ${LOOK_PRESETS.length} designs, then add your logo, font, colours, and a photo or video background.`),
+        `<h3>${a('/products/booking/website-embeds', 'Booking on your own website')}</h3>`,
+        p('Show the calendar inside a page, open it from a button, or keep it in the corner like a chat window.'),
+        `<h3>${a('/products/booking/ai-assistants', 'Booking through Claude or ChatGPT')}</h3>`,
+        p('Ask your assistant what’s free, then let it book, move or cancel a meeting with your permission.'),
+        '<h3>Scheduling with a team</h3>',
+        p('Take turns with round robin, or offer only the times when every required host is free. Teams get their own booking page.'),
+        '<h3>Finding a time for a group</h3>',
+        p(`Send a poll with a few times. Guests vote without an account, and you book the winner. It’s an option if you’re looking for ${a('/compare/when2meet-alternative', 'an alternative to When2meet')}.`),
+      ),
+      section('What it doesn’t do', list(
+        'No free plan. After the 14-day trial, bookings need a paid plan.',
+        'No payment at the time of booking.',
+        'No built-in Zoom or Microsoft Teams connection. You can add your own fixed video link. Google Meet links are made for you.',
+        'Reminders go out by email, not by text message.',
+      )),
+      section('Price', p(`${price}. Every feature is included. ${a('/pricing', 'See pricing')} or compare it with ${a('/guides/calendly-pricing', 'what Calendly costs')}.`)),
+    ].join('\n'),
+  },
+  {
+    path: '/products/contract-signing',
+    title: 'Contract Signing for Small Businesses',
+    description: 'Upload a PDF, place the fields and send it for signing. Reminders, signing order, templates and a sealed copy for everyone. Upcoming from Daybound.',
+    h1: 'Send a contract and get it signed',
+    lede: 'Upload your PDF, mark where people sign and send it. When the last person has signed, everyone gets a sealed copy and a signing certificate.',
+    label: 'Contract signing',
+    kind: 'product',
+    product: 'signing',
+    related: ['/guides/docusign-pricing', '/products/contract-signing/nda-after-booking', '/compare/docusign-alternatives', '/compare/pandadoc-alternative', '/compare/signwell-alternative', '/products'],
+    faq: [
+      ['Can I send a Word file?', 'No. Contracts are PDFs. Save the Word file as a PDF first.'],
+      ['Do signers need an account?', 'No. They open the link in their email and sign in the browser.'],
+      ['What does the seal prove?', 'It shows whether the file was changed after signing. Daybound makes the seal itself, so PDF readers such as Adobe Reader will call its issuer “unknown”. You can check a file on Daybound’s own check page.'],
+      ['Is it right for every contract?', 'No. Some documents need a qualified electronic signature, a notary or ink on paper. This product doesn’t offer qualified signatures. Ask a lawyer when you’re not sure.'],
+    ],
+    body: () => [
+      section('How it works', steps(
+        '<strong>Upload a PDF.</strong> Up to 5 files of 10 MB each in 1 contract.',
+        '<strong>Place the fields.</strong> Signature, initials, date, name, text, checkboxes and choices, 10 kinds in all.',
+        '<strong>Add the people.</strong> Signers, approvers and people who only receive a copy. They can act in order or all at once.',
+        '<strong>Send it.</strong> Now or later, with reminders and a deadline.',
+        '<strong>Get the sealed copy.</strong> Everyone receives the finished PDF. The certificate lists what happened and when.',
+      )),
+      section('What’s in the first version', list(
+        'Type, draw or upload a signature',
+        'Templates, which you can share with your team',
+        'An access code, or a one-time code by email, for signers',
+        'Decline with a reason, cancel, or correct a signer’s details',
+        'Ask a signer for a file, such as an ID, after they sign. It is stored privately and deleted automatically',
+        'Send a contract by itself after a booking or a meeting',
+        'Contracts through the API and through AI assistants',
+      )),
+      section('Its limits', p('These are not in the first version:'), list(
+        'Word files and web forms',
+        'Sending 1 contract to a long list at once',
+        'Signing inside another website',
+        'A signing page in other languages. Names can use Latin, Greek and Cyrillic letters',
+        'Qualified electronic signatures',
+        'A seal that Adobe Reader recognises by itself',
+      )),
+    ].join('\n'),
+  },
+  {
+    path: '/products/note-taker',
+    title: 'Private AI Note Taker Without a Bot',
+    description: 'A Mac app that records, transcribes and sums up your calls on your own computer. No bot joins the meeting. Upcoming from Daybound.',
+    h1: 'Meeting notes that stay on your Mac',
+    lede: 'The app notices your call, records it on your computer, and writes the transcript and summary there. No bot joins the meeting.',
+    label: 'Note taker',
+    kind: 'product',
+    product: 'notes',
+    related: ['/products/note-taker/private-mac-transcription', '/compare/granola-alternatives', '/compare/otter-ai-alternatives', '/products/booking', '/products'],
+    faq: [
+      ['Will other people see a bot?', 'No. The app records your microphone and the sound of the call on your own computer. Nothing joins the meeting.'],
+      ['Should I tell people I’m recording?', 'Yes. Many places require it by law, and rules differ between countries and US states. Ask before you record.'],
+      ['Does it work on Windows?', 'Not at first. The Mac version comes first and Windows follows.'],
+      ['How accurate is it?', 'We haven’t published results yet. We’ll describe quality once we’ve tested the app on real calls.'],
+    ],
+    body: () => [
+      section('How it works', steps(
+        '<strong>It notices the meeting.</strong> For a calendar meeting you accepted, recording starts after a 5-second countdown you can cancel.',
+        '<strong>It transcribes on your Mac.</strong> You pick the language of your meetings, and the app downloads a speech model for it.',
+        '<strong>It writes the summary.</strong> An open AI model on your computer sums up the call, together with any notes you typed.',
+        '<strong>It asks before it stops.</strong> When the call seems over, you get 30 seconds to keep going.',
+      )),
+      section('What stays on your computer, and what can leave it', table('Where note taker data goes', ['Data', 'Where it is'], [
+        ['Audio', 'On your computer. It is never uploaded'],
+        ['Transcript and summary', 'Made and stored on your computer'],
+        ['If you connect a cloud AI, such as Claude or ChatGPT', 'The notes that assistant reads go to the company behind it'],
+        ['If you share a note', 'A copy of that note goes online'],
+        ['Downloads', 'The app goes online to fetch speech and AI models'],
+      ])),
+      section('Good to know', list(
+        'You need a Mac with Apple silicon, macOS 14.4 or newer and at least 8 GB of memory.',
+        'The first version works by itself. It doesn’t link notes to your Daybound bookings yet.',
+        'The speech models cover 99 languages between them. How well each one works varies.',
+      )),
+    ].join('\n'),
+  },
+  {
+    path: '/pricing',
+    title: `Pricing: €${prices.monthly} per Person a Month`,
+    description: `Daybound booking costs ${price}. Every feature included, with a 14-day free trial.`,
+    h1: 'One price, every feature',
+    lede: `${price}. Try it free for 14 days.`,
+    label: 'Pricing',
+    kind: 'pricing',
+    product: 'booking',
+    related: ['/products/booking', '/guides/calendly-pricing', '/calendly-alternative', '/products'],
+    faq: [
+      ['Do I need a card for the trial?', 'Yes. You add a card when you sign up. You pay nothing for 14 days. We email you 3 days before the trial ends, and you can cancel before then.'],
+      ['What happens after the trial?', 'Your plan starts, monthly or yearly, whichever you picked. Without a plan, your booking page stops taking new bookings.'],
+      ['How do teams pay?', 'Per person. Every person on your team has the same features.'],
+      ['How do I cancel?', 'From your billing settings, or with the “Cancel contracts here” link at the bottom of the site.'],
+      ['What about contract signing and the note taker?', 'They are upcoming and have no price on this page yet. This price is for booking.'],
+    ],
+    body: (c) => [
+      plans(c.trialPath),
+      section('What it comes to', table('Price by team size', ['People', 'Billed monthly, per year', 'Billed yearly'],
+        [1, 2, 5, 10].map((n) => [String(n), `€${prices.monthly * 12 * n}`, `€${prices.yearly * n}`]))),
+      section('What’s included', p(`All ${featureCount} features: your own design, calendar sync, website embeds, team scheduling, polls, reminders, the API and AI assistants. ${a('/products/booking#features', 'See the full list')}.`)),
+    ].join('\n'),
+  },
+]
+
+const looks = () => `<style>${lookTilesCss()}</style>
+<ul class="st-looks">${LOOK_PRESETS.map((look) => `<li><span class="pu-lt st-look" aria-hidden="true"><span class="pu-lt-art pu-lt-art-${look.id}"><i></i><i></i><i></i></span><span class="pu-lt-mock pu-lt-mock-${look.id}"><span class="pu-lt-h">Aa</span><span class="pu-lt-l"></span><span class="pu-lt-l"></span><span class="pu-lt-b"></span></span></span>${escapeHtml(look.name)}</li>`).join('')}</ul>`
+
+export const capabilityPages: SitePage[] = [
+  {
+    path: '/products/booking/page-design',
+    title: `Booking Page Design: ${LOOK_PRESETS.length} Examples to Start From`,
+    description: `See ${LOOK_PRESETS.length} booking page designs. Pick one, then change the font, colours and logo, or use your own photo or video as the background.`,
+    h1: 'Booking page design',
+    lede: `${LOOK_PRESETS.length} designs to start from. Change the font, colours and corners, add your logo, or put your own photo or video behind the page.`,
+    label: 'Booking page design',
+    kind: 'capability',
+    product: 'booking',
+    related: ['/products/booking/website-embeds', '/products/booking', '/calendly-alternative'],
+    body: () => [
+      section(`The ${LOOK_PRESETS.length} designs`, looks()),
+      section('What you can change', table('Design options', ['Part', 'Your options'], [
+        ['Background', 'A ready-made design, a photo or video from the library, or your own photo or video'],
+        ['Font', LOOK_FONTS.map((font) => escapeHtml(font.name)).join(', ')],
+        ['Colours', 'Your accent colour and background colour'],
+        ['Corners', 'Sharp, soft or round'],
+        ['Logo', 'One for your page, and a different one for each meeting if you like'],
+        ['Words', 'A headline and a welcome line'],
+      ])),
+      section('Tips for a page people book from', list(
+        '<strong>Match your website.</strong> Use the same logo, font and main colour, so the step from your site to your booking page feels like one place.',
+        '<strong>Show your face or your work.</strong> A photo tells a new client they’re in the right spot.',
+        '<strong>Keep the calendar easy to read.</strong> On a busy photo, pick a calmer image or a design with a solid card.',
+        '<strong>Name the meeting plainly.</strong> “30-minute intro call” says more than “Discovery session”.',
+        '<strong>Offer few choices.</strong> If you have many meeting types, link to the one each client needs.',
+      )),
+    ].join('\n'),
+  },
+  {
+    path: '/products/booking/website-embeds',
+    title: 'Add a Booking Widget to Your Website',
+    description: 'Put online booking on your website: inside a page, in a pop-up, as a floating button or as a corner panel. Copy the code and paste it into your site.',
+    h1: 'Put booking on your own website',
+    lede: 'Clients can book without leaving your site. Pick a style, copy 1 piece of code and paste it where you want it.',
+    label: 'Website embeds',
+    kind: 'capability',
+    product: 'booking',
+    related: ['/products/booking/page-design', '/products/booking', '/pricing'],
+    faq: [
+      ['Does it work with my website builder?', 'It works wherever you can paste your own HTML code. Some builders only allow that on paid plans. If yours blocks scripts, use the plain iframe.'],
+      ['Can I show all my meetings in 1 embed?', 'Yes. Embed 1 meeting type, or your page with all of them.'],
+      ['Can I change the colours to match my site?', 'Yes. You choose the button text and colour, the side of the screen, and light or dark. The booking page can have its own colours in the embed.'],
+    ],
+    body: (c) => [
+      p(`You can ${a('/#embeds', 'try the embeds on our homepage')}. Nothing you click there books a real meeting.`),
+      section('Which style to use', table('Embed styles', ['Style', 'Good for'],
+        EMBED_STYLES.map((style) => [EMBED_STYLE_LABELS[style].name, EMBED_STYLE_LABELS[style].help]))),
+      section('How to add it', steps(
+        'Open a meeting in your dashboard and choose “Embed on your website”.',
+        'Pick a style. The preview shows the real page.',
+        'Copy the code.',
+        'Paste it into your site, in an HTML or “custom code” block, and publish.',
+      )),
+      section('What the code looks like',
+        p('This one shows the calendar inside a page. Yours will have your own link.'),
+        `<pre><code>${escapeHtml(embedSnippet(c.baseUrl, '/your-name/intro-call', DEFAULT_SNIPPET_OPTIONS))}</code></pre>`,
+        p('And this one keeps a button in the corner of every page:'),
+        `<pre><code>${escapeHtml(embedSnippet(c.baseUrl, '/your-name/intro-call', { ...DEFAULT_SNIPPET_OPTIONS, style: 'badge', text: 'Book a call' }))}</code></pre>`),
+    ].join('\n'),
+  },
+  {
+    path: '/products/booking/ai-assistants',
+    title: 'Book Meetings With Claude or ChatGPT',
+    description: 'Connect Daybound to Claude, ChatGPT or another AI assistant through MCP. Ask what’s free, then book, move or cancel meetings with your permission.',
+    h1: 'Let your AI assistant handle bookings',
+    lede: 'Connect Claude, ChatGPT or another assistant. Ask about your bookings, or let it book, move and cancel meetings for you.',
+    label: 'AI assistants',
+    kind: 'capability',
+    product: 'booking',
+    related: ['/products/booking', '/products/booking/website-embeds', '/calendly-alternative'],
+    faq: [
+      ['What is MCP?', 'The Model Context Protocol, a shared standard that lets AI assistants use other apps. Daybound has its own MCP connection.'],
+      ['Can it do something I can’t undo?', 'It can’t delete meeting types, schedules, teams or your account, and it can’t remove teammates. It can cancel a booking if you allow changes.'],
+      ['Which AI company sees my data?', 'The one whose assistant you connect. What it reads from Daybound is handled under that company’s terms.'],
+    ],
+    body: (c) => [
+      section('What you can ask', table('Example requests', ['You say', 'What the assistant does'], [
+        ['“When is my next call with Leo?”', 'Looks through your upcoming bookings'],
+        ['“What’s free on Thursday afternoon?”', 'Reads the open times for a meeting type'],
+        ['“Move my call with Maya to 3 pm.”', 'Checks that the time is free, then moves the booking. Maya gets the new invite by email'],
+        ['“I’m off on Friday.”', 'Closes that day in your schedule'],
+        ['“Use the Aurora design on my page.”', 'Changes your booking page'],
+      ]), p('These are examples written by us. An assistant words its own answers.')),
+      section('You decide what it may do', list(
+        '<strong>Read only:</strong> it sees your bookings and settings.',
+        '<strong>Read and change:</strong> it can also book, move, cancel and update settings.',
+        'It can never do more than you can do in your own dashboard.',
+        'You can disconnect it at any time.',
+      )),
+      section('Connect it', steps(
+        'In your assistant, add a custom connector.',
+        `Paste this address: <strong>${escapeHtml(c.baseUrl)}/mcp</strong>`,
+        `Sign in to ${c.brand} and choose what it may do.`,
+      ), p(`The ${a('/docs/mcp', 'MCP guide')} lists every action and has the steps for Claude Code and API keys.`)),
+    ].join('\n'),
+  },
+  {
+    path: '/products/contract-signing/nda-after-booking',
+    title: 'Send an NDA Automatically After a Booking',
+    description: 'Let your booking page send the NDA. The guest books a call, gets the contract by email and signs it in the browser. You both get a sealed copy.',
+    h1: 'Send an NDA when someone books',
+    lede: 'Set it up once on a meeting type. Each guest who books gets your NDA by email, right after booking or when the meeting ends.',
+    label: 'NDA after booking',
+    kind: 'capability',
+    product: 'signing',
+    withLaunch: true,
+    related: ['/products/contract-signing', '/products/booking', '/compare/docusign-alternatives'],
+    faq: [
+      ['Does the guest have to sign before the call?', 'No. The booking stands either way. You can see whether the NDA is signed before you join.'],
+      ['Can I skip it for someone?', 'Yes. You can stop the contract for a single meeting.'],
+      ['What if the same guest books again?', 'They get the contract again for each new booking.'],
+      ['Do you provide the NDA text?', 'No. You upload your own. Have a lawyer check it for the places you work in.'],
+    ],
+    body: () => [
+      section('From booking to signed copy', steps(
+        'You save your NDA as a template, with the fields in place.',
+        'You choose that template on a meeting type, and pick when it goes out: after the booking or after the meeting.',
+        'A guest books. Within about 5 minutes they get an email with a link.',
+        'They read the NDA and sign in the browser, without an account.',
+        'You both receive the sealed PDF and the signing certificate.',
+      )),
+      section('Before or after the call?', table('When to send the NDA', ['Send it', 'When it fits'], [
+        ['Right after booking', 'You’ll discuss something confidential on the first call'],
+        ['When the meeting ends', 'The first call is general, and details follow once you both want to go on'],
+      ])),
+      section('What else it can send', p('Any PDF works the same way: a consent form, a coaching agreement or terms for a workshop. You can also ask for a file after signing, such as an ID.')),
+    ].join('\n'),
+  },
+  {
+    path: '/products/note-taker/private-mac-transcription',
+    title: 'Transcribe Meetings on Your Mac, Privately',
+    description: 'How to transcribe calls on a Mac without uploading the audio: what runs on your computer, what goes online, and what changes if you connect a cloud AI.',
+    h1: 'Transcribe meetings on your Mac without uploading audio',
+    lede: 'The speech model runs on your own computer. The recording never leaves it.',
+    label: 'Private Mac transcription',
+    kind: 'capability',
+    product: 'notes',
+    withLaunch: true,
+    related: ['/products/note-taker', '/compare/granola-alternatives', '/compare/otter-ai-alternatives'],
+    faq: [
+      ['Does it work without internet?', 'Recording, transcribing and summing up run on your Mac. You need to be online once to download the models.'],
+      ['How big are the downloads?', 'The speech models are about 530 to 670 MB, depending on the language. The model that writes summaries is a separate download.'],
+      ['Is local always better?', 'No. A cloud service can use bigger models and works on slow computers. Local is the better fit when the audio may not go to another company.'],
+    ],
+    body: () => [
+      section('What happens, step by step', steps(
+        'You join a call. The app records your microphone and the call’s sound on your Mac.',
+        'A speech model on your Mac turns the sound into text.',
+        'An open AI model on your Mac writes the summary.',
+        'The recording, transcript and notes are saved in a folder on your Mac.',
+      )),
+      section('When something does go online', table('Online activity', ['When', 'What is sent'], [
+        ['First start, or when you change language', 'The app downloads a model. No meeting data is sent'],
+        ['You connect a cloud AI to your notes', 'The notes it reads go to that company'],
+        ['You share a note', 'That note'],
+      ])),
+      section('What your Mac needs', list(
+        'Apple silicon and macOS 14.4 or newer',
+        'At least 8 GB of memory',
+        'Permission to use the microphone and the sound of your calls. macOS asks you for both',
+      )),
+      section('Ask before you record', p('Keeping the audio on your Mac doesn’t replace consent. Tell people at the start of the call that you’re recording, and stop if someone objects.')),
+    ].join('\n'),
+  },
+]

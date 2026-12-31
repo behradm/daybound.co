@@ -1,15 +1,13 @@
-import type { LandingPageOptions } from '../landing.js'
 import { escapeHtml } from '../booking.js'
 import { icon } from './art.js'
-import { marketingFooter, marketingHeader } from './content.js'
 import { featurePrint } from './feature-art.js'
 import { featureCount, featureGroups } from './features.js'
 
 const guides: Record<string, [string, string]> = {
   mcp: ['/docs/mcp', 'Set up MCP'],
   api: ['/docs/api', 'Read the API docs'],
-  'inline-embed': ['/#embeds', 'Try the embeds'],
-  looks: ['/', 'Try the booking page'],
+  'inline-embed': ['/products/booking/website-embeds', 'See every embed'],
+  looks: ['/products/booking/page-design', 'See all 20 designs'],
 }
 
 function guide(id: string) {
@@ -41,15 +39,13 @@ function index() {
   </aside>`
 }
 
-/** The full directory is server-rendered, including all deep-link targets. */
-export function directory(opts: LandingPageOptions) {
-  return `<div class="page ft-directory" id="top">
-    ${marketingHeader(opts, true)}
-    <main>
+/** Every feature, server-rendered with all deep-link targets; part of /products/booking. */
+export function featureList(): string {
+  return `<section id="features" aria-labelledby="features-title">
       <div class="ft-mast">
         <div>
-          <h1>All features</h1>
-          <p>Every plan includes all ${featureCount} features.</p>
+          <h2 id="features-title">All ${featureCount} features</h2>
+          <p>Every plan includes all of them.</p>
         </div>
         <div class="ft-collection">
           ${featureGroups.map(g => `<a href="#${g.id}" aria-label="${g.title}" data-caption="${g.title}">${featurePrint(g.id, 'mast')}</a>`).join('')}
@@ -69,12 +65,5 @@ export function directory(opts: LandingPageOptions) {
           </section>`).join('')}
         </div>
       </div>
-      <div class="ft-bottom">
-        <a href="#top">Back to top ${icon('down', 17)}</a>
-        <a class="button" href="/#pricing">View pricing ${icon('arrow', 18)}</a>
-      </div>
-    </main>
-    ${marketingFooter(opts, true)}
-  </div>
-  <script src="/daybound/features.js" defer></script>`
+    </section>`
 }

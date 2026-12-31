@@ -238,6 +238,12 @@ describe('the homepage and /signup with billing on', () => {
     expect(home).not.toContain('href="/coming-soon"')
   })
 
+  it('/coming-soon, still in search results, forwards to the prices (pt24)', async () => {
+    const res = await get(on, '/coming-soon')
+    expect(res.status).toBe(302)
+    expect(res.headers.get('location')).toBe('/pricing')
+  })
+
   it('/signup remembers the plan and goes to the plan page (sign-in first when needed)', async () => {
     const res = await get(on, '/signup?plan=yearly')
     expect(res.status).toBe(302)

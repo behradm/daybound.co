@@ -1,0 +1,81 @@
+/* The menus in the shared header, and the text pages under /products,
+   /compare, /guides and /pricing. Everything else comes from the homepage. */
+.st-menu { position: relative }
+.st-menu summary { cursor: pointer; list-style: none; padding-block: 9px }
+.st-menu summary::-webkit-details-marker { display: none }
+.st-menu summary::after { content: " ▾"; font-size: .8em }
+.st-menu > div {
+  position: absolute; top: 100%; left: -18px; z-index: 5;
+  display: flex; flex-direction: column; min-width: 15rem;
+  padding: 10px 18px; border-radius: 16px;
+  background: white; box-shadow: 0 14px 45px #2520181c;
+}
+.st-tag {
+  margin-left: .4em; padding: .1em .6em; border: 1px solid currentColor;
+  border-radius: 99px; font-size: .75em; white-space: nowrap;
+}
+footer nav { flex-wrap: wrap; row-gap: 0 }
+@media (max-width: 860px) {
+  .st-menu > div { position: static; padding: 0 0 6px 14px; box-shadow: none }
+}
+
+.st-page { padding-top: clamp(20px, 2.5vw, 40px) }
+.st-page article > :where(p, ul, ol), .st-page section > :where(p, ul, ol) { max-width: 68ch }
+.st-page section { margin-top: clamp(40px, 4.5vw, 72px) }
+.db-story.st-page h2 { font-size: clamp(27px, 2.6vw, 40px); letter-spacing: -.05em; margin-bottom: .6em }
+.db-story.st-page h3 { font-size: clamp(19px, 1.5vw, 23px); letter-spacing: -.04em; margin: 1.4em 0 .4em }
+.db-story.st-page :is(p, li) { font-size: clamp(16px, 1.15vw, 18px); line-height: 1.6; color: #3f3e3a }
+.st-page :is(p, ul, ol) + :is(p, ul, ol) { margin-top: 1em }
+.st-page :is(ul, ol) { margin: 0; padding-left: 1.3em }
+.st-page li + li { margin-top: .4em }
+.st-page :is(article, .st-next) a:not(.button) { text-decoration: underline; text-underline-offset: .2em; white-space: normal }
+.db-story.st-page .st-lede { font-size: clamp(18px, 1.55vw, 23px); margin-top: 1.1em }
+.st-page .button { margin-top: 1.4em }
+.st-soon { padding: .8em 1.1em; border-radius: 14px; background: #fff0c9 }
+.st-soon + h1, .st-trail + h1 { margin-top: .35em }
+.st-table { overflow-x: auto }
+.st-table table { min-width: 34rem; margin: 24px 0 }
+.db-alternative .st-table :is(th, td) { text-align: left; vertical-align: top; font-size: 1em }
+.st-page pre { overflow-x: auto; padding: 1em; border-radius: 14px; background: #f0efea; font-size: 14px }
+.st-next { display: block }
+.st-page .db-plans { margin-block: 32px }
+.db-story.st-page .db-plan h3 { margin: 0 0 7px }
+.db-story.st-page .db-plan .button { margin-top: 1.4em }
+
+.st-calculator { padding: clamp(20px, 2.6vw, 36px); border-radius: 22px; background: #f0efea }
+.st-calculator label { display: block; margin-bottom: 14px; font-weight: 540 }
+.st-calculator :is(input, select) {
+  display: block; width: 100%; max-width: 22rem; height: 46px; margin-top: 6px; padding-inline: 12px;
+  border: 1px solid #b9b8b2; border-radius: 10px; background: white; color: inherit; font: inherit; font-size: 16px;
+}
+.db-story .st-calculator output { display: block; margin-top: 20px; font-size: clamp(22px, 2.2vw, 32px); font-weight: 540 }
+
+.st-looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 18px; padding: 0 !important; list-style: none }
+.st-page .st-looks li { margin: 0 }
+.st-look { position: relative; display: block; aspect-ratio: 4 / 3; margin-bottom: 6px; overflow: hidden; border-radius: 12px }
+.st-look .pu-lt-mock {
+  position: absolute; left: 50%; top: 50%; display: flex; flex-direction: column; gap: 7px;
+  width: 150px; height: 104px; margin: -52px 0 0 -75px; padding: 13px; transform: scale(.68);
+}
+.st-look .pu-lt-h { font-size: 26px; line-height: 1 }
+.st-look .pu-lt-l { height: 5px; width: 80%; border-radius: 3px; background: var(--lt-line) }
+.st-look .pu-lt-b { width: 54px; height: 16px; margin-top: auto; border-radius: var(--lt-r); background: var(--lt-fill) }
+
+.st-about > p { max-width: 62ch; margin-top: 1.2em; font-size: clamp(17px, 1.45vw, 22px) }
+.st-about ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(22px, 3vw, 48px); margin: var(--story-gap) 0 0; padding: 0; list-style: none }
+.st-about h3 { font-size: clamp(21px, 1.8vw, 28px); margin-bottom: .5em }
+.st-about h3 a { text-decoration: underline; text-underline-offset: .2em; text-decoration-thickness: 1px }
+.st-about .st-tag { letter-spacing: -.02em; font-size: 13px; vertical-align: middle }
+@media (max-width: 760px) { .st-about ul { grid-template-columns: 1fr } }
+
+.st-poll { display: grid; place-items: center; padding: clamp(24px, 4vw, 56px) 16px; border-radius: 22px; background: #eee6ff; font-size: 16px }
+.st-poll .ft-sheet { width: min(100%, 24em) }
+.st-page .button { text-decoration: none }
+.st-page section > .st-looks { max-width: none }
+.db-story.st-page .db-amount { color: inherit }
+/* The homepage tints the second column, ours; here the columns vary by page. */
+.db-compare .st-table tr > :nth-child(2) { background: none; font-weight: inherit }
+.db-alternative .st-table table tr > :is(th, td) { padding-inline: 0 1.2em }
+.db-compare .st-table thead th { font-weight: 600 }
+.st-page :is(.st-calculator, .st-poll) { margin-top: 22px }
+.st-page :is(.st-calculator, .st-table) + p { margin-top: 1em }

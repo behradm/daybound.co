@@ -50,7 +50,7 @@ function team() {
   </div>`
 }
 
-function poll() {
+export function poll() {
   return `<div class="ft-sheet ft-poll">
     <div class="ft-line">Team lunch<span class="ft-end">3 voters</span></div>
     <div class="ft-ballot">${['Wed 16', 'Thu 17', 'Fri 18'].map((day, i) => `
@@ -106,7 +106,7 @@ const highlightsList = [
 /** The normal links still reach the directory without JavaScript. */
 export function highlights(path: string) {
   return `<section class="db-story ft-tour" id="features" aria-labelledby="features-title">
-    <h2 id="features-title">Behind every booking</h2>
+    <h2 id="features-title">Scheduling features behind every booking</h2>
     <a class="button ft-index-link" href="${path}" aria-label="See all ${featureCount} features"><span>See all </span>${featureCount} features${icon('arrow', 18)}</a>
     <div class="ft-tabs" aria-label="Feature previews">
       ${highlightsList.map(({ key, print, label, short }) =>

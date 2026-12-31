@@ -249,7 +249,7 @@
     })
     choose('launcher')
     find('.embeds').hidden = false
-    find('a[href="#embeds"]').hidden = false
+    if (location.hash === '#embeds') find('.embeds').scrollIntoView()
   }
 
   document.querySelectorAll('.sample').forEach(setupCalendar)
