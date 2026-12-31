@@ -6,7 +6,8 @@ import { TRIAL_PATH } from '../homepage/pricing.js'
 import { shell, type LandingPageOptions } from '../landing.js'
 import { illustration, paper } from './illustrations.js'
 import { showcase } from './showcase.js'
-import { CHECKED } from './blocks.js'
+import { notesFeatures, signingFeatures } from './feature-lists.js'
+import { CHECKED, section } from './blocks.js'
 import { LIVE_PRODUCTS, isWaiting, sitePage } from './catalog.js'
 import type { LiveProducts, SiteContext, SitePage } from './types.js'
 
@@ -27,6 +28,17 @@ function callToAction(page: SitePage, opts: SitePageOptions, live: LiveProducts)
   return `<a class="button" href="mailto:${escapeHtml(opts.supportEmail)}?subject=${subject}">Tell me when our ${PRODUCT_NAMES[page.product].toLowerCase()} is live${icon('arrow', 19)}</a>`
 }
 
+/** The searchable list for the page's product. */
+function features(page: SitePage, live: LiveProducts): string {
+  const linked = (path: string) => {
+    const other = sitePage(path)
+    return !other || !isWaiting(other, live)
+  }
+  if (page.product === 'booking') return featureList({ linked })
+  const groups = page.product === 'signing' ? signingFeatures : notesFeatures
+  return featureList({ groups, linked, note: live[page.product] ? 'All of them are in the first version.' : 'Planned for the first version. The list can still change before launch.' })
+}
+
 /** The trail above the heading: the page it belongs under, when there is one. */
 function parentOf(page: SitePage): SitePage | undefined {
   if (page.path === '/products' || !page.path.startsWith('/products/')) return undefined
@@ -37,17 +49,25 @@ export function renderSitePage(page: SitePage, opts: SitePageOptions): string {
   const live = opts.live ?? LIVE_PRODUCTS
   const upcoming = !live[page.product]
   const origin = opts.baseUrl.replace(/\/$/, '')
+  const banner = (title: string, text: string) => section(title, `<p>${text}</p>`, `<p class="st-action">${callToAction(page, opts, live)}</p>`)
   const context: SiteContext = {
     brand: escapeHtml(opts.brandName),
     baseUrl: origin,
     trialPath: opts.trialPath ?? TRIAL_PATH,
     live,
+    banner,
   }
   const parent = parentOf(page)
   const trail = [{ label: 'Home', path: '/' }, ...(parent ? [parent] : []), page]
   const related = page.related
     .map((path) => sitePage(path))
     .filter((other): other is SitePage => other !== undefined && !isWaiting(other, live))
+
+  const ending = `${page.more ? page.more(context) : ''}
+    ${page.faq ? `<section class="st-faq st-section"><h2>Questions</h2><div>${page.faq.map(([question, answer]) => `<details><summary>${escapeHtml(question)}</summary><p>${escapeHtml(answer)}</p></details>`).join('')}</div></section>` : ''}
+    ${page.sources ? `<section class="st-sources st-section"><div><h2>Sources</h2><p>Read on ${CHECKED} on each company’s own website. Prices are in US dollars unless another currency is shown, and tax may be added. Prices and limits change, so check the original before you buy.</p></div>
+    <ul>${page.sources.map(([label, url]) => `<li><a href="${escapeHtml(url)}">${escapeHtml(label)}${icon('arrow', 16)}</a></li>`).join('')}</ul></section>` : ''}
+    ${page.closing ? banner(...page.closing) : ''}`
 
   const preview = showcase(page.path)
   const art = preview || illustration(page, context)
@@ -81,11 +101,10 @@ export function renderSitePage(page: SitePage, opts: SitePageOptions): string {
         </div>
         ${art ? `<div class="st-art">${art}</div>` : ''}
         ${page.body(context)}
-        ${page.faq ? `<section class="st-faq st-section"><h2>Questions</h2><div>${page.faq.map(([question, answer]) => `<details><summary>${escapeHtml(question)}</summary><p>${escapeHtml(answer)}</p></details>`).join('')}</div></section>` : ''}
-        ${page.sources ? `<section class="st-sources st-section"><div><h2>Sources</h2><p>Read on ${CHECKED} on each company’s own website. Prices are in US dollars unless another currency is shown, and tax may be added. Prices and limits change, so check the original before you buy.</p></div>
-        <ul>${page.sources.map(([label, url]) => `<li><a href="${escapeHtml(url)}">${escapeHtml(label)}${icon('arrow', 16)}</a></li>`).join('')}</ul></section>` : ''}
+        ${page.directory ? '' : ending}
       </article></div>
-      ${page.directory ? featureList() : ''}
+      ${page.directory ? `${features(page, live)}
+      <div class="db-story st-page st-more"><div class="st-story st-kind-${page.kind}">${ending}</div></div>` : ''}
       ${related.length ? `<nav class="db-story st-next" aria-label="Read next"><h2>Read next</h2><ul>${related.map((other, index) => `<li><a href="${other.path}"><span class="st-paper-${paper(other, index)}" aria-hidden="true"></span>${other.label}${!live[other.product] && other.kind !== 'guide' ? '<span class="st-tag">Upcoming</span>' : ''}${icon('arrow', 20)}</a></li>`).join('')}</ul></nav>` : ''}
     </main>
     ${marketingFooter(opts)}

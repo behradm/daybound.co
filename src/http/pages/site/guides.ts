@@ -26,6 +26,7 @@ export const guidePages: SitePage[] = [
     kind: 'guide',
     product: 'booking',
     related: ['/calendly-alternative', '/pricing', '/compare/cal-com-alternative', '/compare/acuity-alternative'],
+    closing: ['Round robin and reminders at 1 price', 'Daybound has 1 plan with every feature in it. Try it free for 14 days.'],
     js: ['price-calculator.js'],
     faq: [
       ['Is Calendly free?', 'Yes, for 1 person with 1 event type and 1 connected calendar. Bookings are unlimited.'],
@@ -87,6 +88,7 @@ export const guidePages: SitePage[] = [
     kind: 'guide',
     product: 'signing',
     related: ['/products/contract-signing', '/compare/docusign-alternatives', '/compare/pandadoc-alternative', '/products'],
+    closing: ['Contracts for small businesses', 'We’re building contract signing for people who send a few agreements a month.'],
     js: ['price-calculator.js'],
     faq: [
       ['What is a DocuSign envelope?', 'One sending. It can hold several documents and go to several signers, and it still counts once.'],

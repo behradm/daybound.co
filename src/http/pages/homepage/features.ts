@@ -10,7 +10,9 @@ export interface Feature {
 }
 
 export interface FeatureGroup {
-  id: Print
+  /** The anchor of the group on its page. */
+  id: string
+  print: Print
   title: string
   features: Feature[]
 }
@@ -18,6 +20,7 @@ export interface FeatureGroup {
 export const featureGroups: FeatureGroup[] = [
   {
     id: 'page',
+    print: 'page',
     title: 'Your booking page',
     features: [
       { id: 'meeting-types', title: 'Meeting types', copy: 'Give each meeting type a link with its own length, description and questions for guests. You can also add a different logo for each one.' },
@@ -32,6 +35,7 @@ export const featureGroups: FeatureGroup[] = [
   },
   {
     id: 'availability',
+    print: 'availability',
     title: 'Calendars and availability',
     features: [
       { id: 'calendar-sync', title: 'Calendar sync', copy: 'Connect one or more Google Calendar or Outlook accounts. Choose which calendars to check for conflicts and where to add new bookings.' },
@@ -42,6 +46,7 @@ export const featureGroups: FeatureGroup[] = [
   },
   {
     id: 'website',
+    print: 'website',
     title: 'On your website',
     features: [
       { id: 'inline-embed', title: 'Booking inside your page', copy: 'Show the booking calendar right inside a page of your website.' },
@@ -52,6 +57,7 @@ export const featureGroups: FeatureGroup[] = [
   },
   {
     id: 'teams',
+    print: 'teams',
     title: 'Teams and groups',
     features: [
       { id: 'team-invites', title: 'Invite your team', copy: 'Teammates join by accepting an email invitation. Admins manage the team and can set each member’s hours.' },
@@ -63,6 +69,7 @@ export const featureGroups: FeatureGroup[] = [
   },
   {
     id: 'bookings',
+    print: 'bookings',
     title: 'Bookings and reminders',
     features: [
       { id: 'emails', title: 'Confirmation emails', copy: 'You and your guest get an email with a calendar invite whenever a meeting is booked, moved or cancelled.' },
@@ -76,6 +83,7 @@ export const featureGroups: FeatureGroup[] = [
   },
   {
     id: 'ai',
+    print: 'ai',
     title: 'AI and developer tools',
     features: [
       { id: 'mcp', title: 'Connect your AI assistant (MCP)', copy: 'Ask Claude, ChatGPT or another AI assistant about your bookings. With your permission it can book, move or cancel meetings and change your hours, meeting types and booking page.' },
@@ -86,6 +94,7 @@ export const featureGroups: FeatureGroup[] = [
   },
   {
     id: 'account',
+    print: 'account',
     title: 'Your account',
     features: [
       { id: 'sign-in', title: 'Passwordless sign-in', copy: 'Sign in with a link sent to your email or with a passkey. Sign out of every device at once.' },

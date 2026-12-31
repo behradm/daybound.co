@@ -14,7 +14,7 @@ describe('the public site (pt24)', () => {
   it('has the whole sitemap, each page once', () => {
     expect(new Set(SITE_PAGES.map((page) => page.path)).size).toBe(SITE_PAGES.length)
     expect(new Set(SITE_PAGES.map((page) => page.title)).size).toBe(SITE_PAGES.length)
-    expect(SITE_PAGES).toHaveLength(22)
+    expect(SITE_PAGES).toHaveLength(24)
   })
 
   it.each(SITE_PAGES.map((page) => [page.path, page] as const))('%s: heading, description, links and files are sound', (path, page) => {
@@ -53,7 +53,7 @@ describe('the public site (pt24)', () => {
 
   it('keeps launch pages out of menus, sitemap and search until their product is live', () => {
     const waiting = SITE_PAGES.filter((page) => isWaiting(page, before))
-    expect(waiting).toHaveLength(7)
+    expect(waiting).toHaveLength(9)
     const published = publishedPages(before)
     for (const page of waiting) {
       expect(sitemapXml(opts.baseUrl, before)).not.toContain(page.path)

@@ -22,7 +22,8 @@ export const signingComparisons: SitePage[] = [
     kind: 'compare',
     product: 'signing',
     withLaunch: true,
-    related: ['/products/contract-signing', '/guides/docusign-pricing', '/compare/signwell-alternative', '/compare/pandadoc-alternative', '/products/contract-signing/nda-after-booking'],
+    related: ['/products/contract-signing', '/guides/docusign-pricing', '/compare/signwell-alternative', '/compare/pandadoc-alternative', '/products/contract-signing/nda-after-booking', '/products/contract-signing/audit-trail'],
+    closing: ['Contracts next to your bookings', 'Send a PDF for signing by hand, or let a meeting type send it after someone books.'],
     faq: [
       ['Is there a free alternative to DocuSign?', 'Yes, for low volumes. BoldSign’s free plan includes 25 envelopes a month, DocuSeal’s 10 request emails, Zoho Sign’s 5 envelopes, PandaDoc’s 5 documents and SignWell’s 3.'],
       ['Are signatures from other tools valid?', 'In the US and the EU, an electronic signature can’t be refused only because it’s electronic. Some documents have extra rules, so ask a lawyer when it matters.'],
@@ -62,6 +63,7 @@ export const signingComparisons: SitePage[] = [
         'How does it count? DocuSign counts an envelope when you send it, signed or not.',
         'What happens at the limit? Some tools stop, others bill you.',
         'Can you download signed files and their certificates from your old account? Do that before you cancel.',
+        `Does each contract come with a record of who signed and when? Read ${a('/products/contract-signing/audit-trail', 'what an audit trail should show')}.`,
       )),
     ].join('\n'),
   },
@@ -76,6 +78,7 @@ export const signingComparisons: SitePage[] = [
     product: 'signing',
     withLaunch: true,
     related: ['/products/contract-signing', '/compare/docusign-alternatives', '/compare/signwell-alternative', '/guides/docusign-pricing'],
+    closing: ['Keep the PDF you already use', 'Mark where people sign, save it as a template and send it again with 2 details.'],
     faq: [
       ['Does PandaDoc have a free plan?', 'Yes. You can send 5 documents a month, each to 2 people, and keep 5 templates.'],
       ['Does PandaDoc limit documents on paid plans?', 'Not for documents you create in its app. Documents made through its API, bulk sending or forms use paid credits.'],
@@ -119,6 +122,7 @@ export const signingComparisons: SitePage[] = [
     product: 'signing',
     withLaunch: true,
     related: ['/products/contract-signing', '/products/contract-signing/nda-after-booking', '/compare/docusign-alternatives', '/compare/pandadoc-alternative'],
+    closing: ['1 place for calls and contracts', 'Clients book the call, and the contract follows by email.'],
     faq: [
       ['Is SignWell free?', 'It has a free plan with 3 documents a month, 1 sender and 1 template.'],
       ['Which one has the stronger seal?', 'SignWell. Its seal is trusted by Adobe, so Adobe Reader recognises it. Daybound’s seal shows changes to the file, but its issuer appears as “unknown”.'],

@@ -8,6 +8,8 @@ export interface SiteContext {
   /** Where "Start 14-day trial" leads. */
   trialPath: string
   live: LiveProducts
+  /** A prompt between 2 sections: start a trial, or hear when the product is live. */
+  banner: (title: string, text: string) => string
 }
 
 export interface SitePage {
@@ -32,7 +34,11 @@ export interface SitePage {
   /** Extra stylesheet or script files under /daybound/. */
   css?: string[]
   js?: string[]
-  /** `features`: the searchable list of every feature follows the body. */
+  /** The searchable list of the product's features follows the body. */
   directory?: boolean
   body: (c: SiteContext) => string
+  /** After the feature list and before the questions. */
+  more?: (c: SiteContext) => string
+  /** The prompt at the end of the page. */
+  closing?: [title: string, text: string]
 }

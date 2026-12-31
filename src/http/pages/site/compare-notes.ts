@@ -28,6 +28,7 @@ export const notesComparisons: SitePage[] = [
     product: 'notes',
     withLaunch: true,
     related: ['/products/note-taker', '/products/note-taker/private-mac-transcription', '/compare/otter-ai-alternatives'],
+    closing: ['Notes made on your own Mac', 'No bot in the call, and no audio sent to a cloud service.'],
     faq: [
       ['Does Granola record audio?', 'On Mac and Windows it transcribes in real time and says it doesn’t store the audio. On phones the audio is kept for a short time until it’s transcribed.'],
       ['Is Granola free?', 'It has a free plan. You can take as many notes as you like and see the last 30 days of them.'],
@@ -74,7 +75,8 @@ export const notesComparisons: SitePage[] = [
     kind: 'compare',
     product: 'notes',
     withLaunch: true,
-    related: ['/products/note-taker', '/compare/granola-alternatives', '/products/note-taker/private-mac-transcription'],
+    related: ['/products/note-taker', '/compare/granola-alternatives', '/products/note-taker/private-mac-transcription', '/products/note-taker/in-person-meetings'],
+    closing: ['Notes made on your own Mac', 'No bot in the call. The audio, transcript and summary stay on your computer.'],
     faq: [
       ['Does Otter need a bot?', 'No. It can send a note taker to the meeting, or record without a bot on the desktop, in Chrome or on a phone.'],
       ['Which alternative has the most generous free plan?', 'Fathom lists unlimited recordings and transcripts on its free plan, with 5 advanced or customised summaries a month.'],

@@ -1,21 +1,25 @@
 import { escapeHtml } from '../booking.js'
 import { icon } from './art.js'
 import { featurePrint } from './feature-art.js'
-import { featureCount, featureGroups } from './features.js'
+import { featureGroups, type FeatureGroup } from './features.js'
 
 const guides: Record<string, [string, string]> = {
   mcp: ['/docs/mcp', 'Set up MCP'],
   api: ['/docs/api', 'Read the API docs'],
   'inline-embed': ['/products/booking/website-embeds', 'See every embed'],
   looks: ['/products/booking/page-design', 'See all 20 designs'],
+  'contract-automation': ['/products/contract-signing/nda-after-booking', 'See how it works'],
+  'signing-certificate': ['/products/contract-signing/audit-trail', 'See what it records'],
+  'on-your-mac': ['/products/note-taker/private-mac-transcription', 'See what goes online'],
+  'in-person': ['/products/note-taker/in-person-meetings', 'Recording a room'],
 }
 
-function guide(id: string) {
+function guide(id: string, linked: (path: string) => boolean) {
   const entry = guides[id]
-  return entry ? `<a class="ft-guide" href="${entry[0]}">${entry[1]}${icon('arrow', 15)}</a>` : ''
+  return entry && linked(entry[0]) ? `<a class="ft-guide" href="${entry[0]}">${entry[1]}${icon('arrow', 15)}</a>` : ''
 }
 
-function index() {
+function index(featureGroups: FeatureGroup[]) {
   return `<aside class="ft-side" aria-label="Find a feature">
     <div class="ft-search" hidden>
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
@@ -39,28 +43,37 @@ function index() {
   </aside>`
 }
 
-/** Every feature, server-rendered with all deep-link targets; part of /products/booking. */
-export function featureList(): string {
+export interface FeatureListOptions {
+  groups?: FeatureGroup[]
+  note?: string
+  /** False for a page that isn't out yet, so nothing links to it. */
+  linked?: (path: string) => boolean
+}
+
+/** Every feature of 1 product, server-rendered with all deep-link targets. */
+export function featureList(opts: FeatureListOptions = {}): string {
+  const { groups = featureGroups, note = 'Every plan includes all of them.', linked = () => true } = opts
+  const count = groups.reduce((total, group) => total + group.features.length, 0)
   return `<section id="features" aria-labelledby="features-title">
       <div class="ft-mast">
         <div>
-          <h2 id="features-title">All ${featureCount} features</h2>
-          <p>Every plan includes all of them.</p>
+          <h2 id="features-title">All ${count} features</h2>
+          <p>${note}</p>
         </div>
         <div class="ft-collection">
-          ${featureGroups.map(g => `<a href="#${g.id}" aria-label="${g.title}" data-caption="${g.title}">${featurePrint(g.id, 'mast')}</a>`).join('')}
+          ${groups.map(g => `<a href="#${g.id}" aria-label="${g.title}" data-caption="${g.title}">${featurePrint(g.print, 'mast')}</a>`).join('')}
         </div>
       </div>
       <div class="ft-body">
-        ${index()}
+        ${index(groups)}
         <div id="ft-list">
           <div class="ft-results" role="status" aria-live="polite"></div>
           <button type="button" class="ft-reset" hidden>Show all features</button>
-          ${featureGroups.map(g => `<section class="ft-chapter" id="${g.id}" aria-labelledby="group-${g.id}">
-            <h2 id="group-${g.id}">${featurePrint(g.id, 'list')}${g.title}</h2>
+          ${groups.map(g => `<section class="ft-chapter" id="${g.id}" aria-labelledby="group-${g.id}">
+            <h2 id="group-${g.id}">${featurePrint(g.print, 'list')}${g.title}</h2>
             ${g.features.map(f => `<article id="feature-${f.id}" data-feature="${f.id}">
               <h3><a href="#feature-${f.id}">${escapeHtml(f.title)}${icon('link', 16)}</a></h3>
-              <div><p>${escapeHtml(f.copy)}</p>${guide(f.id)}</div>
+              <div><p>${escapeHtml(f.copy)}</p>${guide(f.id, linked)}</div>
             </article>`).join('')}
           </section>`).join('')}
         </div>

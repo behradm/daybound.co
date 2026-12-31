@@ -97,8 +97,10 @@ function mac(): string {
 export function showcase(path: string): string {
   switch (path) {
     case '/products/booking': return booking()
-    case '/products/contract-signing': return signing()
-    case '/products/note-taker': return notes()
+    case '/products/contract-signing':
+    case '/products/contract-signing/audit-trail': return signing()
+    case '/products/note-taker':
+    case '/products/note-taker/in-person-meetings': return notes()
     case '/products/contract-signing/nda-after-booking': return nda()
     case '/products/note-taker/private-mac-transcription': return mac()
     default: return ''

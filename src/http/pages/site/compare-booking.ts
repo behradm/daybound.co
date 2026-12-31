@@ -40,6 +40,7 @@ export const bookingComparisons: SitePage[] = [
     kind: 'compare',
     product: 'booking',
     related: ['/guides/calendly-pricing', '/compare/cal-com-alternative', '/compare/acuity-alternative', '/products/booking', '/pricing'],
+    closing: ['See how your own page would look', 'Connect your calendar, pick a design and share the link. The first 14 days are free.'],
     faq: [
       ['Which Calendly alternatives have a free plan?', 'Cal.com’s free plan has unlimited meeting types and calendars for 1 person. TidyCal’s free plan has unlimited meeting types with 1 calendar.'],
       ['Which alternative is open source?', 'Daybound is open source under the MIT licence, and you can run your own copy. Cal.com closed its main code in April 2026 and offers a separate open edition for self-hosting, Cal.diy.'],
@@ -112,6 +113,7 @@ export const bookingComparisons: SitePage[] = [
     kind: 'compare',
     product: 'booking',
     related: ['/compare/doodle-alternative', '/products/booking', '/calendly-alternative', '/pricing'],
+    closing: ['Polls and bookings in 1 place', 'Send a poll for the group call, and a booking link for everything else. The first 14 days are free.'],
     faq: [
       ['Is there a free alternative?', 'Yes. Cal.com, SavvyCal and Rallly offer free polls, and Calendly includes them in its free plan.'],
       ['Do voters need an account?', 'Not with the alternatives on this page. We couldn’t confirm it for When2meet from its website.'],
@@ -146,6 +148,7 @@ export const bookingComparisons: SitePage[] = [
     kind: 'compare',
     product: 'booking',
     related: ['/calendly-alternative', '/products/booking/page-design', '/pricing', '/guides/calendly-pricing'],
+    closing: ['Try it with your team', 'Invite a teammate, set up round robin and take a test booking. The first 14 days are free.'],
     faq: [
       ['Is Cal.com still open source?', 'Its main product isn’t. The company closed the code in April 2026. It keeps a separate open edition, Cal.diy, which you have to host yourself.'],
       ['Is Daybound open source?', 'Yes, under the MIT licence. You can use our hosted version or run your own copy.'],
@@ -185,6 +188,7 @@ export const bookingComparisons: SitePage[] = [
     kind: 'compare',
     product: 'booking',
     related: ['/calendly-alternative', '/products/booking', '/products/booking/website-embeds', '/pricing'],
+    closing: ['Bookings now, invoices later', 'If clients pay you after the meeting, try a page in your own style. The first 14 days are free.'],
     faq: [
       ['Does Acuity have a free plan?', 'No. It has a 7-day trial without a card.'],
       ['Can Daybound take payments like Acuity?', 'No. Daybound doesn’t take payment at booking. Stay with Acuity if you need that.'],
@@ -224,6 +228,7 @@ export const bookingComparisons: SitePage[] = [
     kind: 'compare',
     product: 'booking',
     related: ['/compare/when2meet-alternative', '/products/booking', '/calendly-alternative', '/pricing'],
+    closing: ['Send your first poll', 'Pick a few times, share 1 link and book the winner. The first 14 days are free.'],
     faq: [
       ['Which Doodle alternative is free without ads?', 'Cal.com, SavvyCal, Rallly and Calendly all say their polls have no ads, and each has a free way to use them.'],
       ['Do people need an account to vote in Doodle?', 'No. Doodle says you can take part in a group poll without one.'],

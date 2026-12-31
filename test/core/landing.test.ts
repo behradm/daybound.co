@@ -254,7 +254,8 @@ describe('feature highlights and directory', async () => {
   const opts = { brandName: 'Daybound', baseUrl: 'https://example.test' }
   const html = landingPage(opts)
   const section = featuresPage(opts)
-  const directory = section.slice(section.indexOf('<section id="features"'))
+  const from = section.indexOf('<section id="features"')
+  const directory = section.slice(from, section.indexOf('st-more', from)) // the questions after it do name payments
   const entries = section.split('<article id="feature-').slice(1)
   const entry = (id: string) => {
     const found = entries.find(c => c.startsWith(`${id}" data-feature="${id}"`))
