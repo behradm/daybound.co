@@ -1,13 +1,13 @@
 import { escapeHtml } from '../booking.js'
 import { icon } from '../homepage/art.js'
-import { marketingFooter, marketingHeader } from '../homepage/content.js'
+import { marketingFooter, marketingHeader, productPrint } from '../homepage/navigation.js'
 import { featureList } from '../homepage/directory.js'
 import { TRIAL_PATH } from '../homepage/pricing.js'
 import { shell, type LandingPageOptions } from '../landing.js'
 import { illustration, paper } from './illustrations.js'
 import { showcase } from './showcase.js'
 import { notesFeatures, signingFeatures } from './feature-lists.js'
-import { CHECKED, section } from './blocks.js'
+import { CHECKED } from './blocks.js'
 import { LIVE_PRODUCTS, isWaiting, sitePage } from './catalog.js'
 import type { LiveProducts, SiteContext, SitePage } from './types.js'
 
@@ -49,7 +49,12 @@ export function renderSitePage(page: SitePage, opts: SitePageOptions): string {
   const live = opts.live ?? LIVE_PRODUCTS
   const upcoming = !live[page.product]
   const origin = opts.baseUrl.replace(/\/$/, '')
-  const banner = (title: string, text: string) => section(title, `<p>${text}</p>`, `<p class="st-action">${callToAction(page, opts, live)}</p>`)
+  const long = page.kind === 'capability' || page.kind === 'product'
+  const banner = (title: string, text: string, closing = false) => `<section class="st-callout${closing ? ' st-final' : ''}">
+    ${productPrint(page.product)}
+    <div><h2>${title}</h2><p>${text}</p></div>
+    ${callToAction(page, opts, live)}
+  </section>`
   const context: SiteContext = {
     brand: escapeHtml(opts.brandName),
     baseUrl: origin,
@@ -67,7 +72,7 @@ export function renderSitePage(page: SitePage, opts: SitePageOptions): string {
     ${page.faq ? `<section class="st-faq st-section"><h2>Questions</h2><div>${page.faq.map(([question, answer]) => `<details><summary>${escapeHtml(question)}</summary><p>${escapeHtml(answer)}</p></details>`).join('')}</div></section>` : ''}
     ${page.sources ? `<section class="st-sources st-section"><div><h2>Sources</h2><p>Read on ${CHECKED} on each company’s own website. Prices are in US dollars unless another currency is shown, and tax may be added. Prices and limits change, so check the original before you buy.</p></div>
     <ul>${page.sources.map(([label, url]) => `<li><a href="${escapeHtml(url)}">${escapeHtml(label)}${icon('arrow', 16)}</a></li>`).join('')}</ul></section>` : ''}
-    ${page.closing ? banner(...page.closing) : ''}`
+    ${page.closing ? banner(...page.closing, true) : ''}`
 
   const preview = showcase(page.path)
   const art = preview || illustration(page, context)
@@ -80,7 +85,8 @@ export function renderSitePage(page: SitePage, opts: SitePageOptions): string {
     brandName: opts.brandName,
     analyticsId: opts.analyticsId,
     noindex: isWaiting(page, live),
-    css: ['site-nav.css', 'site.css', 'site-data.css', ...(preview ? ['site-showcase.css'] : art ? ['site-illustrations.css'] : []), ...(page.css ?? [])],
+    css: ['site-nav.css', 'site.css', 'site-data.css', ...(preview ? ['site-showcase.css'] : art ? ['site-illustrations.css'] : []), ...(page.css ?? []), ...(page.path === '/products' ? ['site-showcase.css'] : []), ...(long ? ['site-reader.css'] : []),
+      ...(page.directory ? ['site-directory.css', `site-tour-${page.product}.css`] : [])],
     jsonLd: {
       '@context': 'https://schema.org',
       '@type': 'BreadcrumbList',
@@ -89,8 +95,8 @@ export function renderSitePage(page: SitePage, opts: SitePageOptions): string {
       })),
     },
   }, `<div class="page${page.directory ? ' ft-directory' : ''}" id="top">
-    ${marketingHeader(opts)}
-    <main>
+    ${marketingHeader(opts, live)}
+    <main class="st-read-${page.product}${long ? ' st-read' : ''}">
       <div class="db-story st-page"><article class="st-story st-kind-${page.kind}">
         <div class="st-intro">
           ${parent ? `<p class="st-trail"><a href="${parent.path}">${icon('left', 16)}${parent.label}</a></p>` : ''}
@@ -100,6 +106,14 @@ export function renderSitePage(page: SitePage, opts: SitePageOptions): string {
           <p class="st-action">${callToAction(page, opts, live)}</p>
         </div>
         ${art ? `<div class="st-art">${art}</div>` : ''}
+        ${long ? `</article></div>
+          <nav class="st-rail" aria-label="On this page" hidden>
+            <details><summary>${icon('menu')}<span>On this page</span>${icon('right', 16)}</summary><div></div></details>
+            ${page.directory || parent ? `<a href="${page.directory ? '' : parent?.path}#features">All features${icon(page.directory ? 'down' : 'arrow', 16)}</a>` : ''}
+            <a href="#top" aria-label="Back to top">${icon('down', 18)}</a>
+            <i aria-hidden="true"></i>
+          </nav>
+          <div class="db-story st-page st-body"><article class="st-story st-kind-${page.kind}">` : ''}
         ${page.body(context)}
         ${page.directory ? '' : ending}
       </article></div>
@@ -107,7 +121,8 @@ export function renderSitePage(page: SitePage, opts: SitePageOptions): string {
       <div class="db-story st-page st-more"><div class="st-story st-kind-${page.kind}">${ending}</div></div>` : ''}
       ${related.length ? `<nav class="db-story st-next" aria-label="Read next"><h2>Read next</h2><ul>${related.map((other, index) => `<li><a href="${other.path}"><span class="st-paper-${paper(other, index)}" aria-hidden="true"></span>${other.label}${!live[other.product] && other.kind !== 'guide' ? '<span class="st-tag">Upcoming</span>' : ''}${icon('arrow', 20)}</a></li>`).join('')}</ul></nav>` : ''}
     </main>
-    ${marketingFooter(opts)}
+    ${marketingFooter(opts, false, live)}
   </div>
-  ${['features.js', ...(page.js ?? [])].map((file) => `<script src="/daybound/${file}" defer></script>`).join('\n  ')}`)
+  ${['features.js', ...(long ? ['site-reader.js'] : []), ...(page.js ?? []), ...(page.directory ? ['site-directory.js'] : []),
+    ...(page.kind === 'capability' && page.product === 'booking' ? ['site-play.js'] : [])].map((file) => `<script src="/daybound/${file}" defer></script>`).join('\n  ')}`)
 }

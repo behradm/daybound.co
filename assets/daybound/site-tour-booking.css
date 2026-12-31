@@ -1,0 +1,56 @@
+.st-plate .ft-scene, .bk-paint, .bk-embed {
+  --petal: #e3d6fd; position: absolute; inset: 0; padding: 0; background-size: cover; background-position: center;
+  font-size: 3.3cqi; display: grid; align-content: center; justify-items: center;
+}
+.bk-paint, .bk-embed { background-image: var(--print); font-weight: 540 }
+.bk-paint { --print: url(ribbon.svg); gap: 5cqi }
+.bk-paint:has([value="Grove"]:checked), .bk-paint [value="Grove"] { --print: url(grove.svg) }
+.bk-paint:has([value="Solar"]:checked), .bk-paint [value="Solar"] { --print: url(solar.svg) }
+.bk-paint:has([value="Prism"]:checked), .bk-paint [value="Prism"] { --print: url(prism.svg) }
+.bk-paint:has([value="Tide"]:checked), .bk-paint [value="Tide"] { --print: url(tide.svg) }
+.bk-paint [value="Ribbon"] { --print: url(ribbon.svg) }
+.bk-pass, .bk-window, .bk-modal, .bk-paint [role] {
+  background: white; box-shadow: 0 2cqi 5cqi -1cqi #2115372b, 0 6cqi 12cqi -4cqi #15132135;
+}
+.bk-pass { display: grid; width: 61cqi; border-radius: 4.5cqi; padding: 2cqi 2cqi 4cqi }
+.bk-pass i { height: 18cqi; border-radius: 2.8cqi; background: var(--print) center/cover }
+.bk-pass .studio { width: 13cqi; margin: -7cqi 0 0 2cqi; border-radius: 50%; outline: 1cqi solid white }
+.bk-pass b, .bk-window > b, .bk-modal b { font-size: 5cqi; letter-spacing: -.06em; font-weight: 585 }
+.bk-pass b { margin: 2cqi }
+.bk-pass div, .bk-window label > span:first-of-type {
+  display: flex; align-items: center; justify-content: space-between; gap: .75em; margin: 1cqi 2cqi 0;
+  border-radius: 2cqi; padding: .8em; background: #f3f2ef;
+}
+.bk-paint [role] { display: flex; gap: 1.65cqi; padding: 1.8cqi; border-radius: 20cqi }
+.bk-paint input {
+  appearance: none; width: 8cqi; height: 8cqi; margin: 0; border-radius: 50%;
+  border: .5cqi solid white; background: var(--print) center/cover; cursor: pointer;
+}
+.bk-paint input:checked { box-shadow: 0 0 0 .4cqi var(--ink) }
+.bk-embed { --print: url(grove.svg) }
+.bk-window {
+  display: grid; justify-items: center; width: 76cqi; position: relative; border-radius: 3.5cqi;
+  overflow: clip; padding-bottom: 7cqi;
+}
+.bk-bar { display: flex; width: 100%; padding: 3cqi; background: #f5f4f2; gap: 1cqi }
+.bk-bar i { width: 1.6cqi; aspect-ratio: 1; background: #cccac5; border-radius: 50% }
+.bk-window > svg { width: 13cqi; margin: 6cqi 0 2cqi }
+.bk-window label { cursor: pointer; margin-top: 3cqi }
+.bk-window label > span:first-of-type { background: var(--ink); color: white; border-radius: 4em; padding-inline: 1.35em }
+.bk-window label svg, .bk-pass div svg { width: 1.25em; height: 1.25em }
+.bk-window input { position: absolute; opacity: 0; width: 1px; height: 1px }
+.bk-modal {
+  position: absolute; inset: 11cqi 7cqi 5cqi; display: none; align-content: center; gap: 1.7cqi; padding: 4cqi;
+  border-radius: 2.6cqi; box-shadow: 0 0 0 20cqi #19161d61;
+}
+.bk-modal > span { display: flex; gap: 1.4cqi; margin-top: 1.5cqi }
+.bk-modal i { background: #efe7ff; padding: .85em 0; flex: 1; text-align: center; font-style: normal; border-radius: 1em; font-size: .88em }
+.bk-modal > svg { position: absolute; top: 3cqi; right: 3cqi }
+.bk-window input:checked ~ .bk-modal { display: grid }
+.bk-window input:focus-visible:not(:checked) + span, .bk-window input:focus-visible:checked ~ .bk-modal { outline: 3px solid #401cd9; outline-offset: 3px }
+@media (prefers-reduced-motion: no-preference) {
+  .bk-paint input:hover { transform: scale(1.12) }
+  .bk-window label:hover > span:first-of-type { transform: translateY(-2px) }
+  .bk-modal { animation: bk-reveal .25s ease-out }
+  @keyframes bk-reveal { from { opacity: 0; transform: translateY(3%) } }
+}

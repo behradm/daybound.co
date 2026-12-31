@@ -1,0 +1,119 @@
+/* Each self-contained scene fits its parent's size, including phone previews. */
+.nt-scene {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  font: 480 3.5cqi/1.28 Inter, sans-serif; letter-spacing: -.032em;
+  color: #1b1924; text-align: left;
+  background: #7242ea url(prism.svg) center / cover;
+  --nt-lift: 0 5cqi 13cqi -4cqi #260c555c, 0 1cqi 2cqi #11072d20;
+}
+.nt-scene b { font-weight: 625; letter-spacing: -.041em }
+.nt-card { width: 76cqi; background: white; border-radius: 5cqi; padding: 5cqi; box-shadow: var(--nt-lift) }
+.nt-options { display: flex; padding: .24em; border-radius: 99px; background: #f0eff3 }
+.nt-options label { flex: 1 }
+.nt-options label, .nt-toggle {
+  position: relative; display: grid; border-radius: 99px; cursor: pointer; touch-action: manipulation;
+}
+.nt-scene input { position: absolute; inset: 0; opacity: 0; margin: 0; width: 100%; height: 100%; cursor: inherit }
+.nt-scene label:has(input:focus-visible) { outline: 3px solid #411ab2; outline-offset: 3px }
+.nt-scene label span {
+  display: flex; align-items: center; justify-content: center; gap: .45em;
+  min-height: max(32px, 2.85em); border-radius: inherit; font-weight: 565;
+}
+.nt-options label:hover span { background: #faf9fc }
+.nt-options :checked + span { background: white; box-shadow: 0 .1em .45em #1e0a3921 }
+
+/* A preview started by the reader. No countdown runs while scrolling. */
+.nt-record { background-image: linear-gradient(130deg, #7147ff44, #140e497d), url(tide.svg) }
+.nt-record .nt-card { width: 67cqi; text-align: center }
+.nt-meeting { display: flex; align-items: center; gap: .55em }
+.nt-meeting svg { width: 1.35em; height: 1.35em }
+.nt-meeting svg:last-child { margin-left: auto; color: #68616f }
+.nt-dial {
+  margin: 3.6cqi auto 2.4cqi; width: 30cqi; aspect-ratio: 1;
+  display: grid; place-items: center; color: #5522df;
+}
+.nt-dial > * { grid-area: 1 / 1 }
+.nt-dial > svg { width: 100%; fill: none; stroke: #f1edfc; stroke-width: 6; transform: rotate(-90deg) }
+.nt-dial circle:last-child { stroke: currentColor; stroke-linecap: round }
+.nt-dial span { height: 1em; overflow: hidden; font-size: 15cqi; font-weight: 555 }
+.nt-dial i { display: grid; height: 1em; place-items: center; font-style: normal; line-height: 1 }
+.nt-dial i svg { width: .9em; height: .9em }
+.nt-record .nt-toggle { margin-top: 3.2cqi; background: #161519; color: white }
+.nt-record .nt-toggle:hover { background: #5423cf }
+.nt-record .nt-toggle input:not(:checked) ~ span:last-child,
+.nt-record .nt-toggle :checked + span { display: none }
+.nt-record:has(:checked) .nt-dial i { transform: translateY(-500%) }
+
+/* Highlight the lines of the selected speaker while keeping the whole exchange. */
+.nt-voices .nt-card { width: 80cqi; padding: 3.7cqi }
+.nt-lines { display: grid; gap: .35em; margin-top: .75em; font-size: .95em }
+.nt-lines div { padding: .58em .72em; border-radius: .8em; text-wrap: pretty }
+.nt-lines b { display: flex; gap: .44em; align-items: center; margin-bottom: .14em; color: #5321cf }
+.nt-lines b::before { content: ""; width: .94em; height: .94em; border-radius: 50%; background: linear-gradient(145deg,#fa99d2,#7331fc) }
+.nt-lines div:nth-child(even) b { color: #0e50a2 }
+.nt-lines div:nth-child(even) b::before { background: linear-gradient(150deg,#80e9ff,#1d67fc) }
+.nt-options:has(label:first-child :checked) + .nt-lines div:nth-child(odd) { background: #f0ebff }
+.nt-options:has(label:last-child :checked) + .nt-lines div:nth-child(even) { background: #e7f2ff }
+
+/* Two ways to organise the same sample notes. */
+.nt-summary::before {
+  content: ""; position: absolute; width: 72cqi; height: 59cqi;
+  background: #ede8ff; transform: rotate(-8deg); box-shadow: var(--nt-lift); border-radius: 4cqi;
+}
+.nt-summary .nt-card { position: relative; width: 73cqi }
+.nt-sheet { margin-top: 1em; min-height: 10em; font-size: 1.04em }
+.nt-sheet b {
+  display: flex; gap: .6em; align-items: center; font-size: 1.13em;
+  margin-block: 1em .35em;
+}
+.nt-sheet b::before { content: ""; height: .82em; width: .82em; border-radius: .25em; background: #ae8cff }
+.nt-sheet b:last-of-type::before { background: #ffbc63 }
+.nt-options:has(label:first-child :checked) + :is(.nt-sheet, .nt-quotes) > div:last-child,
+.nt-options:has(label:last-child :checked) + :is(.nt-sheet, .nt-quotes) > div:first-child { display: none }
+
+/* A source that unfolds from the answer. */
+.nt-ask { background-image: linear-gradient(115deg,#5331b370,#1b104033), url(tide.svg) }
+.nt-thread { display: grid; gap: 1em; width: 82cqi }
+.nt-question {
+  width: 64cqi; justify-self: end; padding: 1em 1.25em; text-wrap: pretty;
+  background: #20192f; border-radius: 5cqi 5cqi 1cqi 5cqi; color: white; box-shadow: var(--nt-lift);
+}
+.nt-ask .nt-card { width: 71cqi; border-bottom-left-radius: 1cqi }
+.nt-ask .nt-card > b { font-size: 1.25em }
+.nt-ask .nt-toggle { width: fit-content; margin-top: .9em; color: #5325c0; background: #f0ebff; padding-inline: 1em }
+.nt-ask .nt-toggle:hover { background: #e1d6ff }
+.nt-ask svg { width: 1.1em; height: 1.1em }
+.nt-ask .nt-toggle:has(:checked) svg:last-child { transform: rotate(90deg) }
+.nt-quote { border-left: .2em solid #b69aff; padding-left: .8em; margin-top: 1em }
+.nt-quote b { display: block; margin-bottom: .28em }
+.nt-ask .nt-toggle:not(:has(:checked)) + .nt-quote { display: none }
+
+/* Two alternating voices on the same timeline. */
+.nt-room .nt-card { background: #191727; color: white }
+.nt-room .nt-options { background: #312e40 }
+.nt-room .nt-options label:hover span { background: #494358 }
+.nt-room .nt-options :checked + span { background: white; color: #15141a }
+.nt-room label:has(input:focus-visible) { outline-color: white }
+.nt-tracks { display: grid; gap: .7em; margin-block: .4em 1em }
+.nt-tracks div {
+  display: flex; justify-content: space-between; align-items: center; color: #b595ff;
+  background: #262238; padding: .55em; border-radius: .8em;
+}
+.nt-tracks div + div { justify-content: center; color: #50e8ff }
+.nt-tracks svg { width: 32%; height: auto }
+.nt-room:has(label:first-child :checked) .nt-tracks div:last-child,
+.nt-room:has(label:last-child :checked) .nt-tracks div:first-child { opacity: .43 }
+.nt-quotes { margin-top: 1em; min-height: 3.85em; font-size: 1.18em; text-wrap: pretty }
+
+@media (prefers-reduced-motion: no-preference) {
+  .nt-record:has(:checked) .nt-dial circle:last-child { animation: nt-progress 5s linear }
+  .nt-record:has(:checked) .nt-dial i { animation: nt-count 5s steps(5) }
+  .nt-lines div, .nt-options span, .nt-tracks div { transition: background-color .18s, opacity .18s }
+  .nt-quote, .nt-sheet > div, .nt-quotes > div { animation: nt-appear .24s ease-out }
+}
+@keyframes nt-progress { to { stroke-dashoffset: 1 } }
+@keyframes nt-count { from { transform: translateY(0) } to { transform: translateY(-500%) } }
+@keyframes nt-appear { from { opacity: 0; transform: translateY(.24em) } }
+@media (forced-colors: active) {
+  .nt-scene input:checked + span { outline: 2px solid Highlight }
+}

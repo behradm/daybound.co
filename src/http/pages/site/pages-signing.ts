@@ -1,3 +1,5 @@
+import { signingScenes } from './tour-signing.js'
+import { reference, stop, tour } from './tour.js'
 import { signingFeatures } from './feature-lists.js'
 import { a, featured, list, p, section, steps, table } from './blocks.js'
 import type { SitePage } from './types.js'
@@ -42,35 +44,39 @@ export const signingPage: SitePage = {
       '<strong>Send it.</strong> Now or later, with reminders and a deadline.',
       '<strong>Get the sealed copy.</strong> Everyone gets a link to the finished PDF. The certificate lists what happened and when.',
     )),
-    section('Set up a contract once',
-      p('Drag each field to its place on the page and say who fills it in. Names, email addresses and dates fill in by themselves, so signers have less to type.',
-        'Save the result as a template. Next time you add the client’s name and email, check it and send. Teammates can use your templates, and only you can change the original.'),
-      table('The 10 kinds of field', ['Field', 'Used for'], [
-        ['Signature and initials', 'Signing the contract, or marking a page as read'],
-        ['Date, name and email', 'Filled in automatically'],
-        ['Text and number', 'An address, a company name or an amount'],
-        ['Checkbox', 'Agreeing to a single point'],
-        ['Choices and dropdown', 'Picking 1 option from several'],
-      ])),
-    section('Send the contract after a booking',
-      p('Clients who book a call with you can get your agreement by themselves. Link a template to a meeting type and choose when it goes out: after the booking, or when the meeting is due to end. The guest’s name and email are filled in.',
-        'If someone doesn’t turn up, you can stop the contract for that 1 meeting.',
-        ...(c.live.signing ? [`${a('/products/contract-signing/nda-after-booking', 'See how an NDA goes out after a booking')}.`] : []))),
-    section('Easy for the person who signs',
-      p('Your client gets an email with a link. They read the document, fill in their fields, and type, draw or upload a signature. There’s no account to make and no app to install.',
-        'If they don’t agree, they can decline and tell you why. After signing you can ask for a file, such as an ID, or show your own Stripe or PayPal payment link.')),
+    tour(
+      stop(signingScenes.prepare, 'Set up a contract once',
+        p('Drag each field to its place on the page and say who fills it in. Names, email addresses and dates fill in by themselves, so signers have less to type.',
+          'Save the result as a template. Next time you add the client’s name and email, check it and send. Teammates can use your templates, and only you can change the original.'),
+        reference('The 10 kinds of field', ['Field', 'Used for'], [
+          ['Signature and initials', 'Signing the contract, or marking a page as read'],
+          ['Date, name and email', 'Filled in automatically'],
+          ['Text and number', 'An address, a company name or an amount'],
+          ['Checkbox', 'Agreeing to a single point'],
+          ['Choices and dropdown', 'Picking 1 option from several'],
+        ])),
+      stop(signingScenes.timing, 'Send the contract after a booking',
+        p('Clients who book a call with you can get your agreement by themselves. Link a template to a meeting type and choose when it goes out: after the booking, or when the meeting is due to end. The guest’s name and email are filled in.',
+          'If someone doesn’t turn up, you can stop the contract for that 1 meeting.',
+          ...(c.live.signing ? [`${a('/products/contract-signing/nda-after-booking', 'See how an NDA goes out after a booking')}.`] : []))),
+      stop(signingScenes.phone, 'Easy for the person who signs',
+        p('Your client gets an email with a link. They read the document, fill in their fields, and type, draw or upload a signature. There’s no account to make and no app to install.',
+          'If they don’t agree, they can decline and tell you why. After signing you can ask for a file, such as an ID, or show your own Stripe or PayPal payment link.')),
+    ),
     c.banner('Send the contract while the call is still fresh', 'Prepare your agreement once. After that, sending it takes a name and an email address.'),
-    section('See who still has to sign', list(
-      '<strong>Status:</strong> who opened it, who signed and whose turn it is.',
-      '<strong>Reminders:</strong> every 3 days unless you change it, or by hand.',
-      '<strong>Deadline:</strong> 30 days unless you pick another.',
-      '<strong>Corrections:</strong> fix a wrong email address, and the old link stops working.',
-      '<strong>Cancel:</strong> stop a contract and say why. Everyone involved can see it’s closed.',
-    )),
-    section('Proof of what was signed',
-      p('Each finished PDF is sealed, so a later change can be detected. It comes with a certificate that lists who signed, when, and how they were checked.',
-        'Anyone with the file can test it on the check page. Their browser works out the file’s fingerprint, a code that changes when the file changes, and sends only that. The file stays on their device.',
-        ...(c.live.signing ? [`${a('/products/contract-signing/audit-trail', 'See what the certificate records')}.`] : []))),
+    tour(
+      stop(signingScenes.status, 'See who still has to sign', list(
+        '<strong>Status:</strong> who opened it, who signed and whose turn it is.',
+        '<strong>Reminders:</strong> every 3 days unless you change it, or by hand.',
+        '<strong>Deadline:</strong> 30 days unless you pick another.',
+        '<strong>Corrections:</strong> fix a wrong email address, and the old link stops working.',
+        '<strong>Cancel:</strong> stop a contract and say why. Everyone involved can see it’s closed.',
+      )),
+      stop(signingScenes.certificate, 'Proof of what was signed',
+        p('Each finished PDF is sealed, so a later change can be detected. It comes with a certificate that lists who signed, when, and how they were checked.',
+          'Anyone with the file can test it on the check page. Their browser works out the file’s fingerprint, a code that changes when the file changes, and sends only that. The file stays on their device.',
+          ...(c.live.signing ? [`${a('/products/contract-signing/audit-trail', 'See what the certificate records')}.`] : []))),
+    ),
     section('What small businesses send', table('Examples', ['Document', 'A way to set it up'], [
       ['NDA', 'A template with 1 open spot, sent after a booking'],
       ['Client agreement', 'You sign last, once the client has signed'],
@@ -105,6 +111,8 @@ export const signingPage: SitePage = {
 export const signingCapabilities: SitePage[] = [
   {
     path: '/products/contract-signing/nda-after-booking',
+    css: ['site-examples.css'],
+    js: ['site-examples.js'],
     title: 'Send an NDA Automatically After a Booking',
     description: 'Let your booking page send the NDA. The guest books a call, gets the contract by email and signs it in the browser. You both get a sealed copy.',
     h1: 'Send an NDA when someone books',
@@ -133,13 +141,13 @@ export const signingCapabilities: SitePage[] = [
         'They read the NDA and sign in the browser, without an account.',
         'You both get a link to the sealed PDF and the signing certificate.',
       )),
-      section('A sample timeline', table('Example for a call on Thursday', ['When', 'What happens'], [
+      section('A sample timeline', '<div class="ex-story ex-nda">' + table('Example for a call on Thursday', ['When', 'What happens'], [
         ['Monday, 10:00', 'Leo books a 30-minute call for Thursday. He gets his calendar invite'],
         ['Monday, 10:04', 'The NDA arrives in his inbox, with his name and email filled in'],
         ['Monday, 18:20', 'Leo reads it on his phone and signs'],
         ['Monday, 18:21', 'It’s your turn, if you sign too'],
         ['Thursday, 15:00', 'You open the booking, see that the NDA is signed, and join the call'],
-      ]), p('The names and times are made up.')),
+      ]) + '</div>', p('The names and times are made up.')),
       section('Before or after the call?', table('When to send the NDA', ['Send it', 'When it fits', 'Keep in mind'], [
         ['Right after booking', 'You’ll discuss something confidential on the first call', 'A new contact gets a legal document before they’ve met you. Say so in the meeting description'],
         ['When the meeting ends', 'The first call is general, and details follow once you both want to go on', 'It goes out at the planned end time. Stop it if the call didn’t happen'],
@@ -165,6 +173,8 @@ export const signingCapabilities: SitePage[] = [
   },
   {
     path: '/products/contract-signing/audit-trail',
+    css: ['site-examples.css'],
+    js: ['site-examples.js'],
     title: 'Electronic Signature Audit Trail, Explained',
     description: 'What an electronic signature audit trail is, what a signing certificate records, and how to check that a signed PDF hasn’t been changed.',
     h1: 'Electronic signature audit trail',
@@ -198,7 +208,7 @@ export const signingCapabilities: SitePage[] = [
         ['The device', 'Network address and browser'],
         ['The history', 'Each event with its time, in UTC'],
       ])),
-      section('A sample history', table('Example', ['Time (UTC)', 'What happened', 'Who'], [
+      section('A sample history', '<div class="ex-story ex-audit">' + table('Example', ['Time (UTC)', 'What happened', 'Who'], [
         ['4 May, 09:12', 'Created', 'Maya'],
         ['4 May, 09:20', 'Sent', 'Maya'],
         ['4 May, 09:20', 'Signing link emailed', 'Leo'],
@@ -208,7 +218,7 @@ export const signingCapabilities: SitePage[] = [
         ['4 May, 13:49', 'Signed', 'Leo'],
         ['4 May, 14:05', 'Signed', 'Maya'],
         ['4 May, 14:05', 'Completed', ''],
-      ]), p('This is a sample with made-up names. Reminders, corrections, declines, uploads and cancellations are listed the same way.')),
+      ]) + '</div>', p('This is a sample with made-up names. Reminders, corrections, declines, uploads and cancellations are listed the same way.')),
       section('How to check a signed PDF', steps(
         'Open the check page and choose the signed PDF or its certificate.',
         'Your browser works out the file’s fingerprint, a code that changes when anything in the file changes. The file itself stays on your device.',

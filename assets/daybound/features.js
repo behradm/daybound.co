@@ -18,7 +18,16 @@ function marketingMenu() {
     })
     if (!header.contains(target)) setMenu(false)
   }
-  document.addEventListener('click', event => closeOthers(event.target))
+  document.addEventListener('click', event => {
+    closeOthers(event.target)
+    if (event.target.closest('#sections a')) {
+      for (const item of header.querySelectorAll('.st-menu[open]')) item.open = false
+      setMenu(false)
+    }
+  })
+  for (const link of header.querySelectorAll('#sections a')) {
+    if (link.pathname === location.pathname && !link.hash) link.setAttribute('aria-current', 'page')
+  }
   header.addEventListener('focusout', event => {
     // In the mobile list, collapsing a row on pointer-down would move the
     // next link out from under the pointer. Wait for its click instead.
@@ -81,9 +90,13 @@ function mountTour(tour) {
     })
   })
   choose(0)
+  mountExamples(tour)
+}
 
+function mountExamples(tour) {
   function onClick(selector, callback) {
     const button = tour.querySelector(selector)
+    if (!button) return
     button.hidden = false
     button.addEventListener('click', () => callback(button))
   }
@@ -115,97 +128,30 @@ function mountPoll(root) {
   })
 }
 
-function mountDirectory(directory) {
-  const search = directory.querySelector('.ft-search')
-  const input = search.querySelector('input')
-  const clear = search.querySelector('button')
-  const jump = directory.querySelector('select')
-  const list = directory.querySelector('#ft-list')
-  const status = list.querySelector('.ft-results')
-  const reset = list.querySelector('.ft-reset')
-  const chapters = [...list.querySelectorAll('section')].map(section => ({
-    section,
-    link: directory.querySelector('.ft-nav a[href="#' + section.id + '"]'),
-    option: jump.querySelector('[value="' + section.id + '"]'),
-    rows: [...section.querySelectorAll('article')].map(row => ({
-      row,
-      terms: (section.querySelector('h2').textContent + ' ' + row.textContent + ' ' + row.dataset.feature)
-        .toLowerCase().replaceAll('-', ' '),
-    })),
-  }))
-  search.hidden = false
-  jump.parentElement.hidden = false
-
-  let current
-  function activeChapter() {
-    const threshold = window.innerHeight * .3
-    const visible = chapters.filter(c => !c.section.hidden)
-    const active = visible.filter(c => c.section.getBoundingClientRect().top <= threshold).pop() || visible[0]
-    if (active === current) return
-    current?.link.removeAttribute('aria-current')
-    active?.link.setAttribute('aria-current', 'location')
-    current = active
+function footerClock() {
+  const button = document.querySelector('.st-dial')
+  if (!button) return
+  const [hour, minute] = button.querySelectorAll('path')
+  const display = document.querySelector('.st-now')
+  function tick() {
+    const now = new Date()
+    const minutes = now.getMinutes()
+    minute.setAttribute('transform', 'rotate(' + minutes * 6 + ' 50 50)')
+    hour.setAttribute('transform', 'rotate(' + (now.getHours() * 30 + minutes / 2) + ' 50 50)')
+    if (display) display.textContent = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
   }
-
-  function filter() {
-    const query = input.value.trim().toLowerCase().replaceAll('-', ' ')
-    const words = query.split(/\s+/)
-    let matches = 0
-    chapters.forEach(({section, link, option, rows}) => {
-      let count = 0
-      rows.forEach(({row, terms}) => {
-        row.hidden = !words.every(word => word === 'ai' ? /\bai\b/.test(terms) : terms.includes(word))
-        if (!row.hidden) count++
-      })
-      matches += count
-      section.hidden = link.hidden = option.disabled = !count
-      link.querySelector('span').textContent = count
-    })
-    clear.hidden = input.value.length === 0
-    reset.hidden = matches > 0
-    jump.disabled = matches === 0
-    status.textContent = !query ? '' : matches ? matches + (matches === 1 ? ' feature found' : ' features found') : 'No matching features'
-    activeChapter()
-  }
-  function filterFromStart() {
-    filter()
-    if (list.getBoundingClientRect().top < 0) list.scrollIntoView({ behavior: 'instant' })
-  }
-  function startOver() {
-    input.value = ''
-    filterFromStart()
-    input.focus({ preventScroll: true })
-  }
-  function revealAnchor() {
-    const target = document.getElementById(location.hash.slice(1))
-    if (target?.closest('[hidden]')) {
-      input.value = ''
-      filter()
-      target.scrollIntoView()
-    }
-  }
-  input.addEventListener('input', filterFromStart)
-  clear.addEventListener('click', startOver)
-  reset.addEventListener('click', startOver)
-  jump.addEventListener('change', () => {
-    if (jump.value) location.hash = jump.value
-    jump.value = ''
+  tick()
+  button.hidden = false
+  setInterval(tick, 15000)
+  let print = 0
+  button.addEventListener('click', () => {
+    print = (print + 1) % 5
+    button.dataset.print = String(print)
   })
-  directory.querySelectorAll('.ft-collection a').forEach(link => link.addEventListener('click', () => {
-    input.value = ''
-    filter()
-  }))
-  window.addEventListener('hashchange', revealAnchor)
-  window.addEventListener('scroll', activeChapter, { passive: true })
-  window.addEventListener('resize', activeChapter)
-  window.addEventListener('pageshow', () => {
-    filter()
-    revealAnchor()
-  })
-  filter()
 }
 
 marketingMenu()
+footerClock()
 document.querySelectorAll('.ft-tour').forEach(mountTour)
 document.querySelectorAll('.st-poll').forEach(mountPoll)
-document.querySelectorAll('.ft-directory').forEach(mountDirectory)
+document.querySelectorAll('.st-read-booking .st-tour').forEach(mountExamples)

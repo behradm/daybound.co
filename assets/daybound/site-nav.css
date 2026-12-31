@@ -1,37 +1,59 @@
-/* Shared disclosures. The menus retain native details / summary behaviour. */
-.st-menu { position: relative }
-.st-menu summary {
-  display: flex; align-items: center; gap: 5px;
-  min-height: 44px; list-style: none; cursor: pointer;
+/* One disclosure at a time. Panels are anchored to the header, not to the
+   narrow trigger, so every product can expose its own set of links. */
+.st-header { z-index: 20; gap: 12px }
+.st-header #sections { gap: 2px; padding: 5px; background: #eeede8; border-radius: 28px }
+.st-header nav a::after, .st-footer nav a::after, .st-header summary::-webkit-details-marker { display: none }
+.st-menu { position: static }
+.st-menu summary, .st-header #sections > a:not(.phone-login) {
+  display: flex; align-items: center; gap: 7px; padding: 0 clamp(12px,1.25vw,21px); min-height: 42px;
+  list-style: none; cursor: pointer; border-radius: 24px; font-size: 15px; letter-spacing: -.033em;
 }
-.st-menu summary::-webkit-details-marker { display: none }
-.st-menu summary svg { transform: rotate(90deg); color: var(--muted) }
-.st-menu[open] summary svg { transform: rotate(-90deg); color: inherit }
-.st-menu > div {
-  position: absolute; top: calc(100% + 6px); left: -20px;
-  width: max-content; min-width: 14rem; max-height: calc(100dvh - 120px); overflow: auto;
-  padding: 8px; border-radius: 21px; border: 1px solid #14141214;
-  background: white; box-shadow: 0 20px 46px -12px #29231a30, 0 4px 8px #29231a08;
+.st-menu summary svg { transform: rotate(90deg) }
+.st-menu[open] summary svg { transform: rotate(-90deg) }
+.st-menu[open] summary, .st-menu summary:hover, .st-header #sections > a:hover,
+.st-header #sections > a[aria-current], .st-menu:has([aria-current]) summary {
+  background: white; box-shadow: 0 1px 5px #1c19210d;
 }
-.st-menu a {
-  display: flex; align-items: center; gap: 12px; min-height: 44px;
-  padding: 9px 12px; border-radius: 13px;
+.st-flyout {
+  position: absolute; top: calc(100% - 10px); width: min(100%, 980px); left: 50%; transform: translateX(-50%);
+  border-radius: 29px; padding: 18px; background: #fff; max-height: calc(100dvh - 130px); overflow: auto;
+  box-shadow: 0 28px 80px -24px #25173645, 0 4px 14px #150f2512, 0 0 0 1px #150f2510;
 }
-.st-menu a::after { content: none }
-.st-menu a:is(:hover, :focus-visible) { background: #f6f5f2; outline-offset: -3px }
-.st-menu a > svg { margin-left: auto; color: #77756f; flex: none }
-.st-menu a:has(.st-all) {
-  padding-bottom: 12px; margin-bottom: 4px;
-  border-bottom: 1px solid #ecebe7; border-radius: 13px 13px 0 0;
+.st-shelves { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 18px }
+.st-menu .st-cover { display: block; padding: 0; border-radius: 16px }
+.st-cover .st-print { aspect-ratio: 2.45; border-radius: 16px }
+.st-cover .st-print > svg { width: 42% }
+.st-cover .st-print > span { width: 30px; right: 9px; top: 9px }
+.st-cover .st-print > span svg { width: 16px }
+.st-cover strong {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 9px; font-weight: 580;
+  margin: 18px 10px 6px; font-size: clamp(18px, 1.65vw, 22px); letter-spacing: -.05em;
 }
-.st-glyph {
-  display: grid; place-items: center; flex: none; width: 36px; aspect-ratio: 1;
-  background: #f4f3ef center / cover; border-radius: 11px;
+.st-cover:hover .st-print > svg { transform: rotate(0) scale(1.09) }
+.st-cover:is(:hover, :focus-visible) .st-print > span { background: var(--ink); color: white }
+.st-sublinks a, .st-menu .st-all {
+  display: flex; align-items: center; gap: 5px; min-height: 37px;
+  border-radius: 10px; padding: 8px 10px; font-size: 15px; font-weight: 465; letter-spacing: -.026em;
 }
-.st-glyph:not(.st-all) svg {
-  background: white; border-radius: 6px; width: 24px; height: 24px;
-  padding: 3px; box-shadow: 0 2px 6px #1515122e; transform: rotate(-7deg);
+.st-sublinks a { color: #56544f }
+.st-sublinks a:is(:hover, :focus-visible, [aria-current]), .st-menu .st-all:hover { color: #35188d; background: #f2effc }
+.st-shelves .st-sublinks a:last-child { color: var(--ink); font-weight: 550; margin-top: 5px }
+.st-menu .st-all { margin-top: 14px; justify-content: center; background: #f6f5f2; font-weight: 550; padding: 13px; border-radius: 15px }
+.st-menu:not(.st-menu-products) .st-flyout { width: max-content; max-width: 100% }
+.st-library { display: flex; gap: 22px; padding-right: 15px }
+.st-library .st-sublinks { min-width: 165px }
+.st-library strong { display: block; padding: 10px 10px 8px; font-size: 18px; letter-spacing: -.045em; font-weight: 600 }
+.st-sleeve {
+  width: 168px; background: url(tide.svg) center / cover; border-radius: 17px;
+  min-height: 152px; display: grid; place-items: center; position: relative; isolation: isolate;
 }
+.st-menu-resources .st-sleeve { background-image: url(solar.svg) }
+.st-sleeve::before, .st-sleeve::after {
+  content: ""; grid-area: 1/1; width: 74px; aspect-ratio: .81; background: white;
+  border-radius: 12px; box-shadow: 0 10px 18px #24114830; transform: rotate(12deg) translateX(8px); z-index: -1;
+}
+.st-sleeve::before { transform: rotate(-14deg) translateX(-9px); background: #211f23 }
+.st-sleeve b, .st-sleeve svg { grid-area: 1/1; transform: translateX(8px) rotate(12deg); font-size: 30px; letter-spacing: -.06em; font-weight: 600 }
 .st-booking { background-image: url(ribbon.svg) }
 .st-signing { background-image: url(solar.svg) }
 .st-notes { background-image: url(prism.svg) }
@@ -44,32 +66,61 @@
 .st-tag::before { content: ""; width: .55em; height: .55em; background: #c05a00; border-radius: 50% }
 
 @media (861px <= width <= 1050px) {
-  #sections { gap: 1.65vw }
-  header .wordmark { font-size: 25px }
-  header .actions { gap: 14px }
+  .st-header .wordmark { font-size: 24px }
+  .st-header .actions { gap: 12px }
+  .st-header .actions .button { padding-inline: 15px; gap: 7px }
+  .st-menu summary, .st-header #sections > a:not(.phone-login) { font-size: 14px; padding-inline: 10px; gap: 4px }
+  .st-library { gap: 10px }
+  .st-sleeve { width: 134px }
 }
 @media (max-width: 860px) {
-  #sections {
-    padding: 10px; align-items: stretch; gap: 0;
-    max-height: calc(100dvh - 90px); overflow-y: auto;
-    border-radius: 22px; border: 1px solid #14141214;
+  .st-header #sections {
+    padding: 12px; background: white; align-items: stretch; gap: 0; overflow-y: auto;
+    max-height: calc(100dvh - 92px); overscroll-behavior: contain; border-radius: 22px;
+    box-shadow: 0 22px 60px -8px #2b20482e, 0 0 0 1px #14141214;
   }
-  #sections > a, .st-menu summary { padding: 13px 12px; font-size: 16px }
-  #sections > a::after { content: none }
-  #sections > a:focus-visible, .st-menu summary:focus-visible { outline-offset: -3px; border-radius: 12px }
+  .st-menu summary, .st-header #sections > a, .st-header #sections > a:not(.phone-login) {
+    padding: 11px 14px; font-size: 18px; font-weight: 530; letter-spacing: -.04em; border-radius: 12px;
+  }
   .st-menu summary { justify-content: space-between }
-  .st-menu > div {
-    position: static; width: auto; max-height: none; padding: 4px;
-    background: var(--bg); box-shadow: none; border: 0; border-radius: 14px;
+  .st-menu[open] summary { box-shadow: none }
+  .st-menu .st-flyout, .st-menu:not(.st-menu-products) .st-flyout {
+    position: static; transform: none; width: 100%; max-height: none; overflow: visible;
+    box-shadow: none; padding: 8px; background: #f7f6f3; border-radius: 16px;
   }
-  .st-menu a:is(:hover, :focus-visible) { background: white }
-  .st-menu a { gap: 8px; padding: 8px; font-size: 14px }
-  .st-menu a:has(.st-tag) > svg { display: none }
-  .st-menu .st-tag { margin-left: auto }
+  .st-shelves, .st-library { display: grid; grid-template-columns: 1fr; gap: 7px; padding: 0 }
+  .st-sleeve { display: none }
+  .st-menu .st-cover { display: flex; align-items: center; gap: 10px }
+  .st-cover .st-print { flex: 0 0 52px; aspect-ratio: 1.17; border-radius: 11px }
+  .st-cover .st-print > svg { width: 80% }
+  .st-cover .st-print > span { display: none }
+  .st-cover strong { margin: 0; font-size: 17px }
+  .st-cover .st-tag { font-size: 11px }
+  .st-sublinks a { padding-block: 10px; min-height: 40px }
+  .st-shelves .st-sublinks {
+    display: flex; flex-wrap: wrap; column-gap: 2px; padding-top: 4px;
+  }
+  .st-shelves .st-sublinks a {
+    flex: 1 1 46%; min-width: 0; padding: 8px; line-height: 1.25; font-size: 14px; text-wrap: pretty;
+  }
+  .st-shelves > div + div { border-top: 1px solid var(--line); padding-top: 10px }
+  .st-shelves .st-sublinks a:last-child { margin: 0 }
+  .st-menu .st-all { background: #fff; margin-top: 6px; padding-block: 10px }
+  .st-menu .st-sublinks a:hover { background: white }
 }
 @media (max-width: 860px) and (scripting: none) {
-  header { flex-wrap: wrap; padding-top: 16px }
-  #sections { display: flex; position: static; width: 100%; order: 1; margin-top: 16px; max-height: none }
+  .st-header { flex-wrap: wrap; padding-top: 16px }
+  .st-header #sections { display: flex; position: static; width: 100%; order: 1; max-height: none }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .st-menu summary, .st-sublinks a, .st-menu summary svg { transition: background .2s, transform .2s }
+  .st-flyout a:hover > svg { transform: translate(2px,-2px) }
+  .st-sleeve::before { transition: transform .3s ease }
+  .st-library:has(a:hover) .st-sleeve::before { transform: rotate(-26deg) translateX(-15px) }
+}
+@media (min-width: 861px) and (prefers-reduced-motion: no-preference) {
+  .st-menu[open] .st-flyout { animation: st-reveal .22s ease-out }
+  @keyframes st-reveal { from { transform: translate(-50%, -6px) scale(.99) } }
 }
 
 /* Homepage product prints. The whole print is a target for its heading link. */
@@ -123,10 +174,6 @@
   .st-print { aspect-ratio: 1.85 }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .st-menu[open] > div { animation: st-reveal .18s ease-out }
-  .st-menu summary svg, .st-menu a > svg, .st-glyph svg { transition: transform .18s }
-  .st-menu a:is(:hover, :focus-visible) > svg { transform: translateX(3px) }
-  .st-menu a:is(:hover, :focus-visible) .st-glyph svg { transform: rotate(0) scale(1.08) }
   .st-print > svg { transition: transform .42s cubic-bezier(.18,.78,.26,1.3) }
   .st-print > span { transition: background-color .22s, color .22s }
   .st-about li:is(:hover, :focus-within) .st-print > svg { transform: rotate(0) scale(1.07) }
@@ -140,9 +187,74 @@
   }
   .st-about li:is(:hover, :focus-within) .st-sound path:nth-child(even) { animation-delay: .18s }
   @keyframes st-confirm { 50% { transform: scale(1.25) } }
-  @keyframes st-reveal { from { transform: translateY(-5px) } }
   @keyframes st-write { from { stroke-dashoffset: 1 } }
   @keyframes st-talk { to { transform: scaleY(.4) } }
 }
 
-footer nav { flex-wrap: wrap; row-gap: 0 }
+/* A clock the reader can restyle. The legal strip also receives links
+   injected into the response by the billing middleware. */
+.st-footer {
+  display: block; color: #faf9f6; background: #161615; border-radius: clamp(24px, 3.2vw, 56px);
+  margin: clamp(16px,2vw,36px) 0; padding: clamp(25px,4.2vw,72px); padding-bottom: clamp(22px,2.4vw,36px);
+  font-size: clamp(14px,1.08vw,17px); letter-spacing: -.024em; font-weight: 430;
+}
+.st-footer nav { display: block; font-size: inherit; letter-spacing: inherit }
+.st-footer nav a { display: block; padding-block: 8px; line-height: 1.35; width: fit-content }
+.st-footer nav a::after { display: none }
+.st-footer :focus-visible { outline-color: #dfcdfd }
+.st-footer nav a:hover, .st-colophon a:hover { color: #cfbcff }
+.st-map { display: grid; grid-template-columns: 1.28fr 1.1fr 1.18fr 1fr auto; gap: 30px 22px }
+.st-map strong { display: block; color: #afaea7; font-weight: 460; margin-bottom: 12px }
+.st-map .st-tag { background: #42321c; color: #ffd99c; font-size: 11px; margin-left: .2em }
+.st-map .st-tag::before { background: currentColor }
+.st-legal {
+  border-block: 1px solid #ffffff29; margin-top: clamp(30px, 3vw, 56px); padding-block: 16px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0 clamp(16px,2vw,36px); color: #d3d2cb; font-size: .9em;
+}
+.st-legal a[data-consumer-link] { font-weight: 490; color: #faf9f6 }
+.st-legal [data-consumer-link] span { display: block; color: #b6b5b1; font-weight: 405 }
+.st-legal [href="/imprint"] { margin-right: auto }
+.st-salute {
+  display: flex; align-items: center; justify-content: space-between; gap: 2%; container-type: inline-size;
+  margin: clamp(26px,4.2vw,80px) 0; padding-bottom: 1%;
+}
+.st-salute .pu-mark {
+  display: block; min-width: 0; overflow-wrap: anywhere; font-size: 16.7cqi; line-height: 1.08;
+  letter-spacing: -.062em; font-weight: 675; margin-left: -.045em; padding-bottom: .07em;
+}
+.st-salute .pu-mark span { color: #c6ff72 }
+.st-dial {
+  flex: 0 0 16cqi; aspect-ratio: 1; background: #4324c5 url(ribbon.svg) center/cover;
+  border-radius: 50%; display: grid; place-items: center; box-shadow: inset 0 0 0 1px #ffffff38;
+}
+.st-dial[data-print="1"] { background-image: url(solar.svg) }
+.st-dial[data-print="2"] { background-image: url(grove.svg) }
+.st-dial[data-print="3"] { background-image: url(tide.svg) }
+.st-dial[data-print="4"] { background-image: url(prism.svg) }
+.st-dial svg { width: 95%; filter: drop-shadow(0 1px 2px #28174a4d) }
+.st-colophon, .st-colophon a { display: flex; align-items: center; gap: 9px }
+.st-colophon { font-size: 14px; color: #bcbcb5; flex-wrap: wrap }
+.st-colophon p { color: inherit; margin: 0 }
+.st-colophon a { margin-left: auto; color: #faf9f6; padding-block: 10px }
+.st-colophon a svg { transform: rotate(180deg) }
+.st-colophon :is(#pu-hero-clock, .st-now) { font-variant-numeric: tabular-nums; color: white; font-size: 1em }
+@media (max-width: 1100px) {
+  .st-map { grid-template-columns: 1.3fr 1fr 1fr }
+}
+@media (max-width: 740px) {
+  .st-map { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto auto 1fr }
+  .st-map > div:nth-child(3) { grid-row: span 2 }
+  .st-map .st-tag { margin: 5px 0 0; display: flex; width: fit-content }
+  .st-map strong { margin-bottom: 6px }
+  .st-footer nav a { padding-block: 9px }
+  .st-colophon { font-size: 13px }
+  .st-colophon p { order: 2; width: 100% }
+  .st-legal [data-consumer-link] { flex-basis: 100% }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .st-dial { transition: transform .42s cubic-bezier(.16,.86,.27,1.5) }
+  .st-dial:hover { transform: scale(1.05) }
+  .st-dial:active { transform: scale(.93) }
+  .st-footer nav a { transition: color .18s, transform .2s }
+  .st-footer nav a:hover { transform: translateX(3px) }
+}

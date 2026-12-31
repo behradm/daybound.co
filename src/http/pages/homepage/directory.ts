@@ -1,6 +1,6 @@
 import { escapeHtml } from '../booking.js'
 import { icon } from './art.js'
-import { featurePrint } from './feature-art.js'
+import { featurePrint, featureSample } from './feature-art.js'
 import { featureGroups, type FeatureGroup } from './features.js'
 
 const guides: Record<string, [string, string]> = {
@@ -38,7 +38,7 @@ function index(featureGroups: FeatureGroup[]) {
       </svg>
     </div>
     <nav aria-label="Feature categories" class="ft-nav">
-      ${featureGroups.map(g => `<a href="#${g.id}">${g.title}<span>${g.features.length}</span></a>`).join('')}
+      ${featureGroups.map(g => `<a href="#${g.id}">${featurePrint(g.print, 'nav')}${g.title}<span>${g.features.length}</span></a>`).join('')}
     </nav>
   </aside>`
 }
@@ -59,6 +59,7 @@ export function featureList(opts: FeatureListOptions = {}): string {
         <div>
           <h2 id="features-title">All ${count} features</h2>
           <p>${note}</p>
+          <button type="button" class="ft-expand" aria-controls="ft-list" hidden>Expand all</button>
         </div>
         <div class="ft-collection">
           ${groups.map(g => `<a href="#${g.id}" aria-label="${g.title}" data-caption="${g.title}">${featurePrint(g.print, 'mast')}</a>`).join('')}
@@ -69,12 +70,19 @@ export function featureList(opts: FeatureListOptions = {}): string {
         <div id="ft-list">
           <div class="ft-results" role="status" aria-live="polite"></div>
           <button type="button" class="ft-reset" hidden>Show all features</button>
-          ${groups.map(g => `<section class="ft-chapter" id="${g.id}" aria-labelledby="group-${g.id}">
+          ${groups.map((g, groupIndex) => `<section class="ft-chapter" id="${g.id}" aria-labelledby="group-${g.id}">
             <h2 id="group-${g.id}">${featurePrint(g.print, 'list')}${g.title}</h2>
-            ${g.features.map(f => `<article id="feature-${f.id}" data-feature="${f.id}">
-              <h3><a href="#feature-${f.id}">${escapeHtml(f.title)}${icon('link', 16)}</a></h3>
-              <div><p>${escapeHtml(f.copy)}</p>${guide(f.id, linked)}</div>
+            ${g.features.map((f, index) => `<article id="feature-${f.id}" data-feature="${f.id}">
+              <details${index === 0 ? ' open' : ''}>
+                <summary><h3>${escapeHtml(f.title)}</h3></summary>
+                <div class="ft-description">
+                  <div><p>${escapeHtml(f.copy)}</p>${guide(f.id, linked)}</div>
+                  ${featureSample(f.id)}
+                </div>
+                <a class="ft-permalink" href="#feature-${f.id}" aria-label="Link to ${escapeHtml(f.title)}">${icon('link', 16)}</a>
+              </details>
             </article>`).join('')}
+            ${groupIndex < groups.length - 1 ? `<a class="ft-later" href="#${groups[groupIndex + 1]!.id}" hidden>Next · ${groups[groupIndex + 1]!.title}${icon('right', 18)}</a>` : ''}
           </section>`).join('')}
         </div>
       </div>

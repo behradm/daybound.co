@@ -1,3 +1,5 @@
+import { bookingScenes } from './tour-booking.js'
+import { stop, tour } from './tour.js'
 import { LOOK_FONTS, LOOK_PRESETS } from '../../../core/domain/look-presets.js'
 import { DEFAULT_SNIPPET_OPTIONS, EMBED_STYLES, EMBED_STYLE_LABELS, embedSnippet } from '../../embed-snippets.js'
 import { lookTilesCss } from '../../look-render.js'
@@ -42,31 +44,35 @@ export const bookingPage: SitePage = {
       '<strong>Share it.</strong> Send the link, or copy the embed code for your website.',
       '<strong>Meet.</strong> You and your guest get a calendar invite. Your guest gets a reminder a day before and an hour before.',
     )),
-    section('Make the page your own',
-      p(`Start with one of ${LOOK_PRESETS.length} designs. Add your logo and a welcome line, pick from ${LOOK_FONTS.length} fonts, and set your colours. You can also put your own photo or video behind the page.`,
-        'A photographer can show their work and a coach can show their face, so a new client knows they’re in the right place.',
-        `${a('/products/booking/page-design', `See all ${LOOK_PRESETS.length} booking page designs`)}.`)),
-    section('Take bookings on your website',
-      p('Show the calendar inside a page, open it from a button or a text link, or keep it in the corner like a chat window. Clients book without leaving your site.',
-        'You pick a style in the dashboard, see a preview with your real page and copy the code.',
-        `${a('/products/booking/website-embeds', 'See every style and how to add it')}.`)),
-    section('Decide when people can book you', list(
-      '<strong>Hours:</strong> set your week, and give a meeting its own schedule if it needs one.',
-      '<strong>Breaks:</strong> keep up to 4 hours free before or after a meeting.',
-      '<strong>Notice:</strong> stop last-minute bookings, with up to 30 days’ notice.',
-      '<strong>Limits:</strong> cap the number of meetings a day and how far ahead people can book.',
-      '<strong>Days off:</strong> close a single date or change its hours.',
-    )),
+    tour(
+      stop(bookingScenes.paint, 'Make the page your own',
+        p(`Start with one of ${LOOK_PRESETS.length} designs. Add your logo and a welcome line, pick from ${LOOK_FONTS.length} fonts, and set your colours. You can also put your own photo or video behind the page.`,
+          'A photographer can show their work and a coach can show their face, so a new client knows they’re in the right place.',
+          `${a('/products/booking/page-design', `See all ${LOOK_PRESETS.length} booking page designs`)}.`)),
+      stop(bookingScenes.embed, 'Take bookings on your website',
+        p('Show the calendar inside a page, open it from a button or a text link, or keep it in the corner like a chat window. Clients book without leaving your site.',
+          'You pick a style in the dashboard, see a preview with your real page and copy the code.',
+          `${a('/products/booking/website-embeds', 'See every style and how to add it')}.`)),
+      stop(bookingScenes.hours, 'Decide when people can book you', list(
+        '<strong>Hours:</strong> set your week, and give a meeting its own schedule if it needs one.',
+        '<strong>Breaks:</strong> keep up to 4 hours free before or after a meeting.',
+        '<strong>Notice:</strong> stop last-minute bookings, with up to 30 days’ notice.',
+        '<strong>Limits:</strong> cap the number of meetings a day and how far ahead people can book.',
+        '<strong>Days off:</strong> close a single date or change its hours.',
+      )),
+    ),
     c.banner(...trial),
-    section('Share meetings across a team',
-      p('With round robin, new bookings go to your teammates in turn, and you can give someone a bigger or smaller share. For a call that needs several of you, clients only see times when every required host is free.',
-        'Your team gets its own booking page and its own look. Admins can set each member’s hours, and add or remove a co-host after a meeting is booked.')),
-    section('Find a time for a group',
-      p('Send a poll with up to 40 times. Up to 100 people can vote without an account. You mark who must attend, pick the winning time and everyone gets an invite.',
-        `If polls are what you came for, compare ${a('/compare/when2meet-alternative', 'When2meet and other poll tools')} or ${a('/compare/doodle-alternative', 'Doodle and its alternatives')}.`)),
-    section('Run your bookings from Claude or ChatGPT',
-      p('Connect your AI assistant and ask what’s on this week. If you allow changes, it can book, move or cancel a meeting, close a day or update your booking page.',
-        `${a('/products/booking/ai-assistants', 'See what you can ask')}.`)),
+    tour(
+      stop(bookingScenes.team, 'Share meetings across a team',
+        p('With round robin, new bookings go to your teammates in turn, and you can give someone a bigger or smaller share. For a call that needs several of you, clients only see times when every required host is free.',
+          'Your team gets its own booking page and its own look. Admins can set each member’s hours, and add or remove a co-host after a meeting is booked.')),
+      stop(bookingScenes.poll, 'Find a time for a group',
+        p('Send a poll with up to 40 times. Up to 100 people can vote without an account. You mark who must attend, pick the winning time and everyone gets an invite.',
+          `If polls are what you came for, compare ${a('/compare/when2meet-alternative', 'When2meet and other poll tools')} or ${a('/compare/doodle-alternative', 'Doodle and its alternatives')}.`)),
+      stop(bookingScenes.assistant, 'Run your bookings from Claude or ChatGPT',
+        p('Connect your AI assistant and ask what’s on this week. If you allow changes, it can book, move or cancel a meeting, close a day or update your booking page.',
+          `${a('/products/booking/ai-assistants', 'See what you can ask')}.`)),
+    ),
     section('Who uses a page like this', table('Examples by kind of work', ['Your work', 'A way to set it up'], [
       ['Consultant', 'A 30-minute intro call with 3 questions, a day’s notice and a break after each call'],
       ['Coach', 'A link for new clients and a longer one for current clients, with your photo behind both'],
@@ -113,6 +119,8 @@ export const bookingCapabilities: SitePage[] = [
     label: 'Booking page design',
     kind: 'capability',
     product: 'booking',
+    css: ['site-lessons.css'],
+    js: ['site-lessons.js'],
     related: ['/products/booking/website-embeds', '/products/booking', '/calendly-alternative'],
     faq: [
       ['Do I need to know design or code?', 'No. You choose a design and change it in Settings. A preview shows your page before you save.'],
@@ -125,9 +133,26 @@ export const bookingCapabilities: SitePage[] = [
     closing: ['See your own page in one of these', `Pick a design, add your logo and share the link. It’s free for 14 days, then ${price}.`],
     body: (c) => [
       section(`The ${LOOK_PRESETS.length} booking page designs`, looks()),
-      section('Every design, described', table('Designs and their fonts', ['Design', 'What it looks like', 'Font'],
-        LOOK_PRESETS.map((look) => [escapeHtml(look.name), escapeHtml(look.tagline), escapeHtml(fontName(look.font))])),
-      p('The font is only where a design starts. You can switch to another one.')),
+      section('Every design, described',
+        `<div class="ls-index"><div class="ls-filter" hidden>
+          <input type="search" aria-label="Search designs and fonts" placeholder="Search designs and fonts">
+          <div class="ls-palette" role="group" aria-label="Card colour">
+            <label><input type="radio" name="palette" value="all" checked><span>All</span></label>
+            <label><input type="radio" name="palette" value="light"><span>Light</span></label>
+            <label><input type="radio" name="palette" value="dark"><span>Dark</span></label>
+          </div>
+          <output aria-live="polite"></output>
+        </div>`,
+        table('Designs and their fonts', ['Design', 'What it looks like', 'Font'],
+          LOOK_PRESETS.map((look) => [
+            `<span class="ls-print" data-look="${look.id}" data-palette="${look.scheme}">
+              <span class="pu-lt" aria-hidden="true"><span class="pu-lt-art pu-lt-art-${look.id}"><i></i><i></i><i></i></span></span>${escapeHtml(look.name)}
+            </span>`,
+            escapeHtml(look.tagline),
+            `<span class="ls-type pu-lt-mock-${look.id}"><span class="pu-lt-h">${escapeHtml(fontName(look.font))}</span></span>`,
+          ])),
+        '</div>',
+        p('The font is only where a design starts. You can switch to another one.')),
       section('What you can change', table('Design options', ['Part', 'Your options'], [
         ['Background', 'A ready-made design, a photo or video from the library, or your own photo or video'],
         ['Font', LOOK_FONTS.map((font) => escapeHtml(font.name)).join(', ')],
@@ -160,12 +185,12 @@ export const bookingCapabilities: SitePage[] = [
         '<strong>Say what happens on the call.</strong> 1 or 2 sentences are enough.',
         '<strong>Offer few choices.</strong> If you have many meeting types, link to the one each client needs.',
       )),
-      section('Words you can copy', table('Sample headlines and welcome lines', ['Your work', 'Headline', 'Welcome line'], [
+      section('Words you can copy', '<div class="ls-words">', table('Sample headlines and welcome lines', ['Your work', 'Headline', 'Welcome line'], [
         ['Coach', 'Let’s find out if we’re a fit', 'Pick a time for a free 20-minute call. Bring 1 thing you’d like to change.'],
         ['Designer', 'Tell me about your project', 'We’ll talk about what you need, your deadline and your budget.'],
         ['Consultant', 'Book a first call', '30 minutes to look at your question. You’ll leave with a next step.'],
         ['Therapist', 'Book your session', 'Choose a time that suits you. You can move it from your confirmation email.'],
-      ])),
+      ]), '</div>'),
       section('The same design on your website', p(`When you ${a('/products/booking/website-embeds', 'put booking on your own site')}, you can keep this design or give the embed its own colours.`)),
     ].join('\n'),
   },
@@ -178,6 +203,8 @@ export const bookingCapabilities: SitePage[] = [
     label: 'Website embeds',
     kind: 'capability',
     product: 'booking',
+    css: ['site-lessons.css'],
+    js: ['site-lessons.js'],
     related: ['/products/booking/page-design', '/products/booking', '/pricing'],
     faq: [
       ['Does it work with my website builder?', 'It works wherever you can paste your own HTML code. Some builders only allow that on paid plans. If yours blocks scripts, use the plain iframe.'],
@@ -211,17 +238,16 @@ export const bookingCapabilities: SitePage[] = [
       )),
       c.banner('Put your calendar on your site today', 'Sign up, connect Google Calendar or Outlook, and copy your code. The first 14 days are free.'),
       section('Steps for your website builder',
-        '<h3>WordPress.com</h3>', p('Add a <strong>Custom HTML</strong> block to the page, choose “Edit HTML” and paste the code. WordPress.com says widgets like this need a paid plan with hosting features activated.'),
-        '<h3>Wix</h3>', p('For a calendar inside a page, open Add Elements, choose <strong>Embed Code</strong>, then <strong>Embed HTML</strong>, and paste it under “Enter Code”.', 'For a floating button on every page, go to Settings, then <strong>Custom Code</strong>, and add the code to all pages. Your site has to be published with its own domain first.'),
-        '<h3>Squarespace</h3>', p('Add a <strong>Code</strong> block, set it to HTML and paste the code. For a floating button on every page, paste it into the footer field under <strong>Code Injection</strong>. Squarespace offers both on its Core, Plus and Advanced plans.'),
-        '<h3>Another builder, or your own site</h3>', p('Look for a block called “HTML”, “embed” or “custom code”. On a site you code yourself, paste it into the page where the calendar should appear.')),
+        '<div class="ls-builders">',
+        builder('WordPress.com', p('Add a <strong>Custom HTML</strong> block to the page, choose “Edit HTML” and paste the code. WordPress.com says widgets like this need a paid plan with hosting features activated.'), true),
+        builder('Wix', p('For a calendar inside a page, open Add Elements, choose <strong>Embed Code</strong>, then <strong>Embed HTML</strong>, and paste it under “Enter Code”.', 'For a floating button on every page, go to Settings, then <strong>Custom Code</strong>, and add the code to all pages. Your site has to be published with its own domain first.')),
+        builder('Squarespace', p('Add a <strong>Code</strong> block, set it to HTML and paste the code. For a floating button on every page, paste it into the footer field under <strong>Code Injection</strong>. Squarespace offers both on its Core, Plus and Advanced plans.')),
+        builder('Another builder, or your own site', p('Look for a block called “HTML”, “embed” or “custom code”. On a site you code yourself, paste it into the page where the calendar should appear.')),
+        '</div>'),
       section('What the code looks like',
-        p('This one shows the calendar inside a page. Yours will have your own link.'),
-        codeBlock(embedSnippet(c.baseUrl, '/your-name/intro-call', DEFAULT_SNIPPET_OPTIONS)),
-        p('This one is a button that opens booking over the page:'),
-        codeBlock(embedSnippet(c.baseUrl, '/your-name/intro-call', { ...DEFAULT_SNIPPET_OPTIONS, style: 'button', text: 'Book a call' })),
-        p('And this one keeps a button in the corner of every page:'),
-        codeBlock(embedSnippet(c.baseUrl, '/your-name/intro-call', { ...DEFAULT_SNIPPET_OPTIONS, style: 'badge', text: 'Book a call' }))),
+        example('inline', 'This one shows the calendar inside a page. Yours will have your own link.', c.baseUrl),
+        example('button', 'This one is a button that opens booking over the page:', c.baseUrl),
+        example('badge', 'And this one keeps a button in the corner of every page:', c.baseUrl)),
       section('If it doesn’t show up', list(
         '<strong>You see the code as text.</strong> It was pasted into a normal text block. Use an HTML block.',
         '<strong>Nothing appears.</strong> Your builder may block scripts, or only run them on the published site. Publish the page and look again, or use the plain iframe.',
@@ -250,6 +276,8 @@ export const bookingCapabilities: SitePage[] = [
     label: 'AI assistants',
     kind: 'capability',
     product: 'booking',
+    css: ['site-lessons.css'],
+    js: ['site-lessons.js'],
     related: ['/products/booking', '/products/booking/website-embeds', '/calendly-alternative'],
     faq: [
       ['What is MCP?', 'The Model Context Protocol, a shared standard that lets AI assistants use other apps. Daybound has its own MCP connection.'],
@@ -264,14 +292,21 @@ export const bookingCapabilities: SitePage[] = [
     closing: ['Give your assistant a calendar it can use', `Connect it in 3 steps and ask what’s on this week. It’s free for 14 days, then ${price}.`],
     body: (c) => [
       section('What a conversation looks like',
+        `<div class="ls-chat">
+          <button type="button" class="ls-replay" hidden>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></svg>
+            <span>Replay</span>
+          </button>
+          <div class="ls-turns">`,
         p('<strong>You:</strong> What’s on tomorrow?',
           '<strong>Assistant:</strong> You have 2 meetings. An intro call with Leo at 10:00, and a project review with Maya at 14:00.',
           '<strong>You:</strong> Move Maya to Thursday, same time if it’s free.',
           '<strong>Assistant:</strong> Thursday at 14:00 is free. Shall I move it?',
           '<strong>You:</strong> Yes. And I’m off on Friday.',
           '<strong>Assistant:</strong> Done. Maya’s call is on Thursday at 14:00, and she’ll get the new invite by email. Friday is closed for bookings.'),
+        '</div></div>',
         p('This is a sample written by us. An assistant words its own answers.')),
-      section('What you can ask', table('Example requests', ['You say', 'What the assistant does'], [
+      section('What you can ask', '<div class="ls-prompts">', table('Example requests', ['You say', 'What the assistant does'], [
         ['“When is my next call with Leo?”', 'Looks through your upcoming bookings'],
         ['“What did Leo answer to my questions?”', 'Opens the booking and reads the answers'],
         ['“What’s free on Thursday afternoon?”', 'Reads the open times for a meeting type'],
@@ -281,7 +316,7 @@ export const bookingCapabilities: SitePage[] = [
         ['“Only take calls in the morning from now on.”', 'Changes your weekly hours'],
         ['“Make a 45-minute meeting called Project review.”', 'Creates a new meeting type with its own link'],
         ['“Use the Aurora design on my page.”', 'Changes your booking page'],
-      ])),
+      ]), '</div>'),
       section('Everything it can do', table('Actions', ['Part', 'Read only', 'Read and change'], [
         ['Bookings', 'List bookings, open 1 booking', 'Book, move and cancel'],
         ['Meeting types', 'List them with their settings, see free times', 'Create, change, switch on or off'],
@@ -298,7 +333,7 @@ export const bookingCapabilities: SitePage[] = [
       )),
       section('Connect Claude or ChatGPT', steps(
         'In your assistant, add a custom connector.',
-        `Paste this address: <strong>${escapeHtml(c.baseUrl)}/mcp</strong>`,
+        `Paste this address: <strong class="ls-address">${escapeHtml(c.baseUrl)}/mcp</strong>`,
         `Sign in to ${c.brand} and choose what it may do.`,
       ), p('Then ask “What are my next bookings?” to check that it works.', `The ${a('/docs/mcp', 'MCP guide')} lists every action and has the steps for Claude Code and API keys.`)),
       section('Good habits', list(
@@ -310,3 +345,15 @@ export const bookingCapabilities: SitePage[] = [
     ].join('\n'),
   },
 ]
+
+function builder(name: string, instructions: string, open = false): string {
+  return `<details${open ? ' open' : ''}><summary><h3>${name}</h3></summary>${instructions}</details>`
+}
+
+function example(style: 'inline' | 'button' | 'badge', introduction: string, baseUrl: string): string {
+  const options = style === 'inline' ? DEFAULT_SNIPPET_OPTIONS : { ...DEFAULT_SNIPPET_OPTIONS, style, text: 'Book a call' }
+  const code = embedSnippet(baseUrl, '/your-name/intro-call', options)
+  return `<div class="ls-example">${p(introduction)}
+    <div class="ls-snippet"><div class="ls-caption">${EMBED_STYLE_LABELS[style].name}</div>${codeBlock(code)}</div>
+  </div>`
+}

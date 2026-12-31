@@ -1,6 +1,7 @@
 import { LOOK_PRESETS } from '../../../core/domain/look-presets.js'
 import { featureCount, featureGroups } from '../homepage/features.js'
 import { plans, prices } from '../homepage/pricing.js'
+import { showcase } from './showcase.js'
 import { a, list, p, section, steps, table } from './blocks.js'
 import { notesFeatures, signingFeatures } from './feature-lists.js'
 import { bookingCapabilities, bookingPage, price } from './pages-booking.js'
@@ -45,13 +46,15 @@ export const productPages: SitePage[] = [
         '<strong>You talk.</strong> The note taker records on your Mac, and no bot joins the call.',
         '<strong>You follow up.</strong> The summary lists what you agreed, and you send the contract from a template.',
       ), ...(c.live.signing && c.live.notes ? [] : [p('Booking works today. The steps that use contract signing and the note taker follow when those products are live.')])),
-      section('Booking', p(
+      '<div class="st-suite">',
+      section('Booking', `<div class="st-plate">${showcase('/products/booking')}</div>`, p(
         `Clients book from your link or on your website. Choose one of ${LOOK_PRESETS.length} designs, connect Google Calendar or Outlook, and set your hours, breaks and limits. Teams can share meetings out, and groups can vote on a time.`,
         `Look at ${a('/products/booking/page-design', 'the designs')}, ${a('/products/booking/website-embeds', 'the website widgets')} or ${a('/products/booking/ai-assistants', 'what an AI assistant can do for you')}.`)),
-      section('Contract signing', p(
+      section('Contract signing', `<div class="st-plate">${showcase('/products/contract-signing')}</div>`, p(
         `Turn a PDF into a contract people can sign on a phone. Templates, signing order and reminders save you the chasing, and the certificate shows who signed and when. ${a('/products/contract-signing', 'See contract signing')}.`)),
-      section('Note taker', p(
+      section('Note taker', `<div class="st-plate">${showcase('/products/note-taker')}</div>`, p(
         `Get a transcript and a summary of each call without sending the audio anywhere. It also works for meetings in person, and you can ask questions about past meetings. ${a('/products/note-taker', 'See the note taker')}.`)),
+      '</div>',
       section('How they fit together', list(
         `<strong>Booking and contracts:</strong> a meeting type ${c.live.signing ? 'can' : 'will be able to'} send a contract by itself, right after someone books or when the meeting ends.`,
         '<strong>Booking and AI assistants:</strong> Claude, ChatGPT and other assistants can already read your bookings and make changes you allow.',

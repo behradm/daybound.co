@@ -182,3 +182,37 @@
 .st-paper-solar { background-image: url(solar.svg) }
 .st-paper-prism { background-image: url(prism.svg) }
 .st-paper-grove { background-image: url(grove.svg) }
+
+/* Mid-story prompt and closing invitation. */
+.st-callout {
+  display: grid; grid-template-columns: 10% minmax(0,1fr) auto; align-items: center;
+  gap: 3%; padding: 2.6%; margin-top: var(--space); background: white; border-radius: clamp(22px,2.5vw,36px);
+}
+.st-callout .st-print { aspect-ratio: 1 }
+.st-callout .st-print > svg { width: 77% }
+.st-callout .st-print > span { display: none }
+.st-callout h2 { font-size: clamp(26px,2.35vw,42px); letter-spacing: -.055em }
+.st-callout p { color: var(--muted); font-size: clamp(16px,1.28vw,20px); margin-top: .55em; max-width: 48ch }
+.st-callout .button { font-size: clamp(14px,1.1vw,18px) }
+.st-final {
+  grid-template-columns: 1fr 38%; gap: 0 5%; padding: 1.3%; color: white; background: var(--ink);
+}
+.st-final .st-print { grid-area: 1/2/3/3; height: 100%; aspect-ratio: 1.38; width: 100% }
+.st-final .st-print > svg { width: 60% }
+.st-final > div { align-self: end; padding: 6% 0 0 7% }
+.st-final h2 { font-size: clamp(34px,4vw,64px) }
+.st-final p { color: #d0cfc9; max-width: 42ch; margin-top: 1em }
+.st-final .button { background: white; color: var(--ink); margin: 5% 0 6% 7%; justify-self: start; align-self: start; max-width: 93% }
+.st-final .button:hover { background: #dfd6ff }
+@media(max-width: 960px) {
+  .st-callout:not(.st-final) { grid-template-columns: 21% 1fr; padding: 4%; gap: 20px 5% }
+  .st-callout:not(.st-final) .st-print { grid-row: span 2 }
+  .st-callout:not(.st-final) .button { justify-self: start }
+}
+@media(max-width: 720px) {
+  .st-callout, .st-callout:not(.st-final) { grid-template-columns: minmax(0,1fr); padding: 18px; gap: 20px }
+  .st-callout .st-print, .st-callout:not(.st-final) .st-print { grid-area: auto; width: 100%; aspect-ratio: 2.45; height: auto }
+  .st-callout .st-print > svg { width: 44% }
+  .st-callout > div { padding: 0 }
+  .st-callout .button { margin: 0; width: 100%; max-width: none; justify-self: stretch }
+}

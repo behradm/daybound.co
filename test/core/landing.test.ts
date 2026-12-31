@@ -15,7 +15,8 @@ describe('Daybound marketing page', () => {
   it('links to sign-up instead of pitching self-hosting or GitHub stars', () => {
     const html = landingPage(opts)
     expect(html).toMatch(/<a\b[^>]*\bhref="\/login"/)
-    expect(html).not.toMatch(/self-host(?:ing| for \$0| on the free tier)|Star on GitHub/i)
+    expect(html).toContain('href="/docs/self-hosting"')
+    expect(html.split('<main>')[1]!.split('</main>')[0]).not.toMatch(/self-host(?:ing| for \$0| on the free tier)|Star on GitHub/i)
   })
 
   it('keeps sign-in for existing accounts and sends every trial button to the coming-soon page (pt9)', () => {

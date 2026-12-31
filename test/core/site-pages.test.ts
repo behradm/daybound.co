@@ -8,7 +8,7 @@ import { renderSitePage } from '../../src/http/pages/site/layout.js'
 const before = { booking: true, signing: false, notes: false }
 const after = { booking: true, signing: true, notes: true }
 const opts = { brandName: 'Daybound', baseUrl: 'https://example.test', supportEmail: 'help@example.test', trialPath: '/signup' }
-const paths = new Set([...SITE_PAGES.map((page) => page.path), '/', '/docs', '/docs/mcp', '/docs/api', '/privacy', '/terms', '/imprint', '/login', '/signup'])
+const paths = new Set([...SITE_PAGES.map((page) => page.path), '/', '/docs', '/docs/mcp', '/docs/api', '/docs/self-hosting', '/dpa', '/privacy', '/terms', '/imprint', '/login', '/signup'])
 
 describe('the public site (pt24)', () => {
   it('has the whole sitemap, each page once', () => {
@@ -70,11 +70,29 @@ describe('the public site (pt24)', () => {
     }
   })
 
-  it('links every published page from the menus of every page', () => {
+  it('lists every public article in both navigation and footer, following each launch', () => {
+    for (const live of [before, after]) {
+      const html = renderSitePage(SITE_PAGES[0]!, { ...opts, live })
+      for (const section of ['header', 'footer']) {
+        const part = html.split(`<${section}`)[1]!.split(`</${section}>`)[0]!
+        for (const page of publishedPages(live)) expect(part, section).toContain(`href="${page.path}"`)
+      }
+      expect(html.match(/href="\/imprint"/g)).toHaveLength(1)
+    }
+  })
+
+  it('resolves homepage menu and footer links into the public product sections', () => {
     const home = landingPage(opts)
-    for (const page of publishedPages(before)) {
-      if (page.kind === 'capability') continue // linked from its product page
-      expect(home, page.path).toContain(`href="${page.path}"`)
+    const nav = ['header', 'footer'].map(tag => home.split(`<${tag}`)[1]!.split(`</${tag}>`)[0]!)
+    const pages = publishedPages(before)
+    for (const page of pages) {
+      for (const part of nav) expect(part, page.path).toContain(`href="${page.path}"`)
+      if (!page.directory) continue
+      const html = renderSitePage(page, { ...opts, live: before })
+      const fragments = [...nav.join('').matchAll(/href="([^"#]+)#([^"]+)"/g)]
+        .filter(([, path]) => path === page.path).map(([, , id]) => id)
+      expect(fragments).toContain('features')
+      for (const id of fragments) expect(html, page.path).toContain(`id="${id}"`)
     }
   })
 

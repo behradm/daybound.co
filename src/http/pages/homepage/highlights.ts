@@ -5,7 +5,7 @@ import { featureCount } from './features.js'
 // These are local, fictional examples. The controls only change their own preview.
 const tick = `<span class="ft-done">${icon('check', 15)}</span>`
 
-function assistant() {
+export function assistant() {
   const requests = [
     ['Move my call with Maya to 3 pm.', 'Meeting moved', 'Discovery call with Maya', '11:00 am', '3:00 pm'],
     ['When’s my next call with Leo?', 'Next meeting', 'Project review with Leo', '', '4:30 pm'],
@@ -28,7 +28,7 @@ function assistant() {
   </div>`
 }
 
-function hours() {
+export function hours() {
   return `<div class="ft-sheet ft-hours">
     <div class="ft-line">Friday, 18 June<span class="ft-end">${google}${outlook}</span></div>
     <div class="ft-slot">9:00<span>Client call</span></div>
@@ -38,7 +38,7 @@ function hours() {
   </div>`
 }
 
-function team() {
+export function team() {
   const people = ['Maya Reed', 'Leo Park', 'Nina Roy']
   return `<div class="ft-sheet ft-team">
     <div class="ft-line">Discovery call<span class="ft-end">Round robin</span></div>

@@ -43,84 +43,182 @@
   width: 12.5cqi; aspect-ratio: 1; background: #ffe15a; border-radius: 50%;
   font-size: 4.8cqi; letter-spacing: -.06em; padding-right: .07em;
 }
-.st-art label { cursor: pointer; position: relative; touch-action: manipulation }
-.st-art input[type=radio] { cursor: pointer }
-.st-design input, .st-switch input, .st-chat input {
-  position: absolute; width: 100%; height: 100%; margin: 0; opacity: 0; inset: 0; z-index: 1;
+@font-face {
+  font-family: "IBM Plex Mono"; font-weight: 600; font-display: swap;
+  src: url(/fonts/ibmplexmono-600.woff2) format("woff2");
 }
-.st-art :is(.st-switch, .st-chat) input:focus-visible + span { outline: 3px solid #401cd9; outline-offset: 3px }
-.st-design, .st-embed { display: grid; justify-items: center; align-content: center; gap: 5cqi }
+/* Real designs from the booking page gallery, with independent font and corner overrides. */
+.st-design, .st-embed {
+  display: grid; grid-template-columns: 1fr; justify-items: center; align-content: center;
+  gap: 4cqi; line-height: 1.15;
+}
 .st-design { isolation: isolate; background: #f5f1ea }
-.st-design > div:first-child, .st-switch {
-  display: flex; background: white; box-shadow: var(--lift); border-radius: 99px;
-  padding: 1.2cqi;
+.st-sample, .st-dock { position: relative; display: grid; align-items: center }
+.st-sample { width: 94cqi; grid-template-columns: 1fr 66cqi 1fr; justify-items: center }
+.st-sample button {
+  display: grid; place-items: center; width: 10cqi; aspect-ratio: 1;
+  background: white; border-radius: 50%; box-shadow: var(--lift);
 }
-.st-design > div:first-child { order: 2; padding: 2.3cqi; gap: 1.55cqi }
-.st-design label {
-  position: static; width: 10cqi; aspect-ratio: 1; background-position: center; background-size: cover;
-  border-radius: 50%; box-shadow: inset 0 0 0 1px #1716130d;
+.st-sample button svg { width: 5cqi; height: auto }
+.st-sample button:hover { color: white; background: var(--ink) }
+.st-design .st-pass { grid-column: 2; width: 100%; padding: 5cqi; text-align: center }
+.st-pass[data-corners=sharp] { --edge: 1cqi; --inner: .5cqi }
+.st-pass[data-corners=soft] { --edge: 4cqi; --inner: 2cqi }
+.st-pass[data-corners=round] { --edge: 8cqi; --inner: 99px }
+.st-design .st-sample .st-pass { border-radius: var(--edge) }
+.st-pass .studio { width: 13cqi; height: auto; display: block; margin: auto; color: #141412 }
+.st-pass b { font-size: 5.2cqi; letter-spacing: -.05em; display: block; margin: 2.2cqi 0 4cqi }
+.st-pass > span {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 3cqi; border-radius: var(--inner); font-weight: 550;
+  background: var(--lt-fill); color: var(--lt-on);
 }
-.st-design input { position: static; display: block }
-.st-design label:has(:checked) { outline: 2px solid var(--ink); outline-offset: 2px }
-.st-design label:has(:focus-visible) { outline: 3px solid #4410e7; outline-offset: 3px }
-.st-design label span { position: absolute; inset: 0; background-position: center; background-size: cover; z-index: -1; opacity: 0 }
-.st-design :checked + span { opacity: 1 }
-.st-pass, .st-frame {
-  position: relative; background: white; box-shadow: var(--lift); border-radius: 4cqi;
-  padding: 5cqi; text-align: center;
+.st-pass > span svg { width: 3.8cqi; height: auto }
+.st-dock, .st-switch { background: white; border-radius: 4cqi; box-shadow: var(--lift) }
+.st-dock { grid-template-columns: 1fr 1.5fr 1fr; width: 91cqi; padding-block: 3cqi }
+.st-dock label { position: relative; min-width: 0; padding: 0 2.8cqi; cursor: pointer }
+.st-dock label + label { border-left: 1px solid var(--line) }
+.st-dock span { display: flex; align-items: center; justify-content: space-between; font-size: 2.9cqi; color: var(--muted) }
+.st-dock svg { width: 3.5cqi; height: auto; transform: rotate(90deg) }
+.st-dock select {
+  display: block; appearance: none; width: 100%; margin-top: -3.5cqi; border: 0; padding: 5.24cqi 0 0; position: relative;
+  background: none; cursor: pointer; color: var(--ink); font: inherit; font-size: 3.16cqi; letter-spacing: inherit; font-weight: 560;
 }
-.st-pass { width: 69% }
-.st-design { grid-template-columns: 1fr }
-.st-pass .studio { width: 14cqi; display: block; margin: auto }
-.st-pass b, .st-frame > b { font-size: 5.2cqi; font-weight: 590; letter-spacing: -.055em; display: block; margin: 1.7cqi 0 4cqi }
-.st-pass > span, .st-frame > span {
-  display: flex; align-items: center; gap: 1.6cqi; font-weight: 510;
-  border: 1px solid var(--line); padding: 2.8cqi; border-radius: 2.6cqi;
-}
-.st-pass span svg { margin-left: auto }
-.st-pass span svg, .st-frame span svg { width: 1.15em; height: auto }
+.st-dock label:hover :is(span, select) { color: var(--st-accent) }
+.st-dock label:focus-within { outline: 3px solid #401cd9; border-radius: 1.5cqi }
+.st-dock select:focus-visible { outline: none }
+.st-looks button { width: 100%; text-align: left; border-radius: 12px }
+.st-looks button[aria-pressed=true] .st-look { outline: 2px solid currentColor; outline-offset: 2px }
+.st-looks button[aria-pressed=true] { font-weight: 670 }
+.st-looks button:hover { color: var(--st-accent) }
 
-/* A sample website switches between inline and button placements. */
-.st-frame { width: 80cqi; height: 56cqi; text-align: left; overflow: hidden; padding-top: 12cqi }
-.st-frame > div:first-child {
-  position: absolute; inset: 0 0 auto; padding: 3cqi 4cqi; display: flex; gap: 1cqi;
-  border-bottom: 1px solid var(--line);
+/* Keep native radio semantics while making their entire label the target. */
+.st-art label { cursor: pointer; position: relative; touch-action: manipulation }
+.st-art input[type=radio] {
+  position: absolute; width: 100%; height: 100%; margin: 0; opacity: 0; inset: 0; z-index: 1; cursor: pointer;
 }
-.st-frame i { display: block; width: 1.55cqi; aspect-ratio: 1; border-radius: 50%; background: #d3d1ca }
-.st-frame .studio { width: 7.2cqi; vertical-align: middle; margin-right: 1cqi }
-.st-frame > b { display: inline; vertical-align: middle; font-size: 4.2cqi }
+.st-art input:focus-visible + span { outline: 3px solid #401cd9; outline-offset: 1px }
+
+/* All six placements share one working sample calendar. */
+.st-embed { --pine: #184936 }
+.st-switch {
+  order: 2; width: 93cqi; padding: 1.5cqi; display: grid; grid-template-columns: 1fr 1.26fr 1fr; gap: .6cqi;
+}
+.st-switch span, .st-picker label span {
+  display: grid; text-align: center; align-content: center; font-weight: 510;
+  border-radius: 2.4cqi; font-size: 2.92cqi; min-height: 9.5cqi;
+}
+.st-switch label:hover span, .st-picker label:hover span { background: #e5eee7 }
+.st-switch :checked + span, .st-switch label:hover :checked + span { background: var(--ink); color: white }
+.st-frame {
+  position: relative; width: 82cqi; height: 53cqi; border-radius: 4cqi; overflow: clip; isolation: isolate;
+  padding: 10cqi 4cqi 3cqi; background: white; box-shadow: var(--lift); font-size: 3.1cqi;
+}
+.st-browser, .st-brand, .st-trigger, .st-dismiss, .st-picker > b, .st-welcome button {
+  display: flex; gap: 1.5cqi; align-items: center;
+}
+.st-browser {
+  position: absolute; inset: 0 0 auto; justify-content: center; height: 7.5cqi; gap: 1.1cqi;
+  color: var(--muted); font-size: .9em; border-bottom: 1px solid var(--line);
+}
+.st-browser i { width: 1.6cqi; aspect-ratio: 1; border-radius: 50%; background: #cececa }
+.st-browser span { margin-right: auto }
+.st-browser i:first-child { margin-left: 3cqi }
+.st-browser i:last-of-type { margin-right: auto }
+.st-browser::after { content: ''; width: 11cqi }
+.st-brand { font-size: 4cqi; font-weight: 620; letter-spacing: -.045em }
+.st-frame .studio { width: 6.8cqi; height: auto }
 .st-placeholder {
-  height: 5.5cqi; margin-block: 3cqi 1.8cqi;
-  background: linear-gradient(#e9e9e5 0 0) top left / 90% 1.7cqi no-repeat,
-    linear-gradient(#e9e9e5 0 0) bottom left / 60% 1.7cqi no-repeat;
+  height: 6.5cqi; margin-block: 4cqi;
+  background: linear-gradient(#e9e9e5 0 0) top left / 90% 1.9cqi no-repeat,
+    linear-gradient(#e9e9e5 0 0) bottom left / 60% 1.9cqi no-repeat;
 }
-.st-frame span { border: 0; padding: 1.5cqi 0; font-size: .96em }
-.st-dates { display: flex; gap: 1cqi; margin-top: 1cqi }
-.st-dates div { flex: 1; border-radius: 1.9cqi; padding: 1.6cqi; text-align: center; font-size: .83em; background: #f3f2ef }
-.st-dates b { display: block; margin-top: .28em; font-size: 1.3em; font-weight: 590 }
-.st-dates div:nth-child(3) { color: white; background: #303e2b }
-.st-switch span { display: block; padding: 2.2cqi; font-weight: 545; border-radius: 99px; font-size: .91em }
-.st-switch :checked + span { background: var(--ink); color: white }
-.st-embed:has(:checked:not([value=inline])) .st-dates { display: none }
-.st-embed:has(:checked:not([value=inline])) .st-frame > span {
-  position: absolute; left: 5cqi; top: 34cqi; padding: 2.65cqi 3.4cqi;
-  background: #303e2b; color: white; border-radius: 99px;
+.st-embed[data-style=inline] .st-placeholder { display: none }
+.st-embed[data-style=iframe] .st-placeholder { margin-block: 2cqi }
+.st-trigger {
+  padding: 2.6cqi 3.5cqi; border-radius: 99px; background: var(--pine); color: white; font-weight: 560;
 }
-.st-embed:has([value=badge]:checked) .st-frame > span { inset: auto 3cqi 3cqi auto; box-shadow: var(--lift) }
+.st-frame button svg, .st-picker svg, .st-chat svg { width: 1.18em; height: auto; flex: none }
+.st-embed[data-style=text] .st-trigger { padding-inline: 0; background: none; color: var(--pine); text-decoration: underline; text-underline-offset: .22em }
+.st-embed[data-style=text] .st-trigger svg, .st-embed[data-style=launcher] .st-trigger span { display: none }
+.st-embed:is([data-style=badge], [data-style=launcher]) .st-trigger {
+  position: absolute; inset: auto 3.5cqi 3.5cqi auto; box-shadow: var(--lift);
+}
+.st-embed[data-style=launcher] .st-trigger { padding: 3.5cqi; font-size: 4.5cqi }
+#st-widget { margin-top: 2.6cqi }
+.st-picker > b { font-weight: 520 }
+.st-dates, .st-times { display: flex; gap: 1cqi; margin-top: 2cqi }
+.st-picker label { flex: 1 }
+.st-picker label span { background: #f5f4f1 }
+.st-picker .st-dates span { height: 11.6cqi }
+.st-dates b { display: block; margin-top: .26em; font-size: 1.23em; font-weight: 600 }
+.st-times label span { min-height: 8cqi; background: white; border: 1px solid #deddd9; border-radius: 99px }
+.st-picker label :checked + span { background: var(--pine); color: white; border-color: var(--pine) }
+.st-embed[data-style=iframe] #st-widget {
+  margin-top: 0; height: 22.5cqi; overflow-y: scroll; scrollbar-width: thin; padding: 2.5cqi;
+  border: 1px solid #d5d4ce; border-radius: 2cqi;
+}
+.st-embed:not([data-style=inline],[data-style=iframe]) #st-widget {
+  position: absolute; inset: auto 7cqi 6cqi; padding: 4cqi; border-radius: 3cqi;
+  background: white; box-shadow: 0 0 0 100cqi #131e1a61, var(--lift);
+}
+.st-dismiss {
+  position: absolute; inset: 1cqi 1cqi auto auto; width: 9cqi; aspect-ratio: 1; justify-content: center;
+  border-radius: 50%;
+}
+.st-dismiss:hover { background: #edece7 }
+.st-embed[data-style=launcher] .st-welcome { text-align: center }
+.st-embed[data-style=launcher] #st-widget:has(.st-welcome:not([hidden])) {
+  inset: auto 3.5cqi 3.5cqi auto; width: 55cqi; box-shadow: var(--lift); border: 1px solid var(--line);
+}
+.st-welcome b { display: block; margin-block: 1.4cqi 3cqi; font-size: 1.2em; font-weight: 600 }
+.st-welcome button { background: var(--pine); color: white; width: 100%; justify-content: space-between; padding: 2.5cqi; border-radius: 2cqi }
 
-.st-chat { display: grid; align-content: center; gap: 2.6cqi; padding: 7cqi }
-.st-chat label { display: grid; justify-items: end; gap: 2.6cqi; font-size: 3.65cqi; line-height: 1.22 }
-.st-chat span {
-  display: flex; align-items: center; gap: 2cqi; border-radius: 4cqi 4cqi 1cqi 4cqi;
-  background: white; padding: 3.3cqi 3.6cqi; font-weight: 500; box-shadow: var(--lift);
+/* A question stays selectable, with the result attached to the active one. */
+.st-chat {
+  display: grid; align-content: center; gap: 2.6cqi; padding-inline: 5.5cqi;
+  line-height: 1.22;
 }
-.st-chat svg { width: 1.05em; height: auto; flex: none }
-.st-chat :checked + span { color: white; background: var(--ink) }
-.st-chat :checked + span svg { transform: rotate(135deg) }
-.st-chat span:last-child { display: none; justify-self: start; max-width: 77%; border-radius: 4cqi 4cqi 4cqi 1cqi; background: #ffeb96 }
-.st-chat :checked ~ span:last-child { display: flex }
+.st-chat label { display: grid; justify-items: end }
+.st-chat label > span { display: flex; gap: 2cqi; align-items: center; background: white; box-shadow: var(--lift) }
+.st-chat label > span:first-of-type {
+  padding: 3.2cqi 3.8cqi; border-radius: 5cqi 5cqi 1cqi 5cqi;
+  font-size: 3.6cqi; font-weight: 525;
+}
+.st-chat label:hover > span:first-of-type { background: #f0ebff }
+.st-chat label :checked + span:first-of-type { background: var(--ink); color: white }
+.st-chat :checked + span svg { color: #b6f0bf; transform: rotate(135deg) }
+.st-chat label > span:last-child {
+  display: none; justify-self: start; grid-template-columns: auto 1fr;
+  border-radius: 5cqi 5cqi 5cqi 1cqi; margin-top: 2.4cqi; padding: 3.5cqi 4cqi; font-weight: 505;
+}
+.st-chat label :checked ~ span:last-child { display: grid }
+.st-chat label > span:last-child > svg {
+  background: #d3f8dc; color: #115c38; border-radius: 50%; width: 5cqi; padding: .8cqi;
+}
+.st-chat label > span:last-child > span { display: flex; align-items: center; gap: 1.5cqi; grid-column: 1 / -1 }
+.st-free svg { margin-right: -.65cqi }
+.st-free b {
+  font-weight: 560; background: #f0ebff; color: #461fae; padding: 1.8cqi 3.4cqi; border-radius: 6cqi;
+}
+.st-free b:first-of-type { margin-left: auto }
+.st-week b {
+  padding: 1.3cqi 2cqi; border-radius: 2cqi; display: grid; justify-items: center; flex: 1;
+  background: #eef6ef; color: #15583d; font-weight: 550; gap: .6cqi;
+}
+.st-week b:last-child { background: #ffe6da; color: #992e11 }
+.st-aurora {
+  position: relative; isolation: isolate; overflow: clip; border-radius: 2cqi; justify-content: center; padding: 2.5cqi;
+}
+.st-aurora::before { animation: none !important }
+.st-aurora b {
+  display: flex; align-items: center; gap: 1.5cqi; padding: 1.6cqi 3cqi 1.6cqi 1.6cqi;
+  border-radius: 2cqi; background: #091925; color: #edfffa; font-weight: 560; position: relative;
+}
+.st-aurora .studio { --petal: #64f9c2; width: 5cqi; color: #091925 }
+
 @media (prefers-reduced-motion: no-preference) {
-  .st-duet span, .st-duet i, .st-collection a, .st-design label span, .st-collection .st-print svg {
+  .st-duet span, .st-duet i, .st-collection a, .st-collection .st-print svg {
     transition: transform .48s cubic-bezier(.2,.8,.2,1), opacity .4s;
   }
   .st-collection a:is(:hover, :focus-visible) { transform: rotate(0) scale(1.035) }
@@ -128,8 +226,11 @@
   .st-duet:hover span:first-child { transform: translate(-3%, -10%) rotate(-5deg) }
   .st-duet:hover span:nth-child(2) { transform: translate(2%, 10%) rotate(4deg) }
   .st-duet:hover i { transform: translate(-50%, -50%) rotate(8deg) scale(1.1) }
-  .st-chat :checked ~ span:last-child, .st-embed:has(:checked) .st-frame > span {
-    animation: st-arrive .36s ease-out;
+  .st-chat :checked ~ span:last-child, .st-embed :is(.st-welcome, .st-picker, .st-trigger) {
+    animation: st-arrive .32s ease-out;
   }
+  .st-design .st-pass, .st-pass > span { transition: border-radius .28s ease }
+  .st-looks button .st-look { transition: transform .24s ease }
+  .st-looks button:is(:hover, :focus-visible) .st-look { transform: translateY(-4px) }
 }
-@keyframes st-arrive { from { transform: translateY(10%); opacity: .5 } }
+@keyframes st-arrive { from { transform: translateY(3%) scale(.985) } }

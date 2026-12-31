@@ -1,7 +1,8 @@
-import { EMBED_STYLE_LABELS } from '../../embed-snippets.js'
+import { LOOK_CORNERS, LOOK_FONTS, LOOK_PRESETS, lookArtCss, lookPreset } from '../../../core/domain/look-presets.js'
+import { EMBED_STYLES, EMBED_STYLE_LABELS } from '../../embed-snippets.js'
 import { escapeHtml } from '../booking.js'
 import { art, icon, studio } from '../homepage/art.js'
-import { productPrint } from '../homepage/content.js'
+import { productPrint } from '../homepage/navigation.js'
 import { SITE_PAGES } from './catalog.js'
 import type { SiteContext, SitePage } from './types.js'
 
@@ -30,42 +31,87 @@ function comparison(page: SitePage, { brand }: SiteContext) {
   </div>`
 }
 
-// The controls affect the illustration alone and don't need any client script.
+/** Use the same artwork, palette and local typefaces as the gallery below. */
 function designs() {
-  return `<div class="st-design" role="group" aria-label="Preview a background">
-    <div>${art.map((name, i) => `<label class="st-paper-${name}"><input type="radio" name="print" aria-label="${name}"${i === 0 ? ' checked' : ''}><span class="st-paper-${name}"></span></label>`).join('')}</div>
-    <div class="st-pass">
-      ${studio}<b>Bloom Studio</b>
-      <span>30-minute intro call ${icon('right')}</span>
+  const first = lookPreset('ribbon')!
+  const control = (label: string, name: string, options: string[]) => `<label>
+    <span>${label}${icon('right')}</span>
+    <select name="${name}">${options.join('')}</select>
+  </label>`
+  return `<div class="st-design pu-lt" role="group" aria-label="Booking page preview">
+    <div class="pu-lt-art pu-lt-art-${first.id}" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="st-sample">
+      <button type="button" aria-label="Previous design" hidden>${icon('left')}</button>
+      <div class="st-pass pu-lt-mock-${first.id}" data-corners="soft">
+        ${studio}<b class="pu-lt-h">Bloom Studio</b>
+        <span>30-minute intro call ${icon('right')}</span>
+      </div>
+      <button type="button" aria-label="Next design" hidden>${icon('right')}</button>
+    </div>
+    <div class="st-dock" hidden>
+      ${control('Design', 'design', LOOK_PRESETS.map((p) =>
+        `<option value="${p.id}" data-font="${p.font}"${p === first ? ' selected' : ''}>${escapeHtml(p.name)}</option>`))}
+      ${control('Font', 'font', LOOK_FONTS.map((font) =>
+        `<option value="${font.id}" data-face="${escapeHtml(font.display)}" data-weight="${font.displayWeight}"${font.id === first.font ? ' selected' : ''}>${escapeHtml(font.name)}</option>`))}
+      ${control('Corners', 'corners', LOOK_CORNERS.map((corner) =>
+        `<option value="${corner.id}"${corner.id === 'soft' ? ' selected' : ''}>${corner.name}</option>`))}
     </div>
   </div>`
 }
 
+const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']
+
+/** A local sample only. No external iframe, booking requests or guest details. */
 function embeds() {
-  return `<div class="st-embed st-paper-grove" role="group" aria-label="Preview an embed style">
-    <div class="st-frame" aria-hidden="true">
-      <div><i></i><i></i><i></i></div>
-      ${studio}<b>Bloom Studio</b>
-      <div class="st-placeholder"></div>
-      <span>${icon('calendar')}30-minute intro call</span>
-      <div class="st-dates">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map((day, i) => `<div>${day}<b>${14 + i}</b></div>`).join('')}</div>
+  return `<div class="st-embed st-paper-grove" role="group" aria-label="Preview an embed style" data-style="inline">
+    <div class="st-switch" role="group" aria-label="Embed style" hidden>
+      ${EMBED_STYLES.map((style) =>
+        `<label><input type="radio" name="embed" value="${style}"${style === 'inline' ? ' checked' : ''}><span>${EMBED_STYLE_LABELS[style].name}</span></label>`,
+      ).join('')}
     </div>
-    <div class="st-switch">${(['inline', 'button', 'badge'] as const).map((style, i) =>
-      `<label><input type="radio" name="embed" value="${style}"${i === 0 ? ' checked' : ''}><span>${EMBED_STYLE_LABELS[style].name}</span></label>`,
-    ).join('')}</div>
+    <div class="st-frame">
+      <div class="st-browser"><i></i><i></i><i></i><span>Preview</span></div>
+      <div class="st-brand">${studio}Bloom Studio</div>
+      <div class="st-placeholder" aria-hidden="true"></div>
+      <button class="st-trigger" type="button" aria-expanded="false" aria-controls="st-widget" aria-label="Book a call" hidden>
+        ${icon('calendar')}<span>Book a call</span>
+      </button>
+      <div id="st-widget" role="group" aria-label="Preview only. No meeting booked.">
+        <button type="button" class="st-dismiss" aria-label="Close preview" hidden>${icon('close')}</button>
+        <div class="st-welcome" hidden>
+          ${studio}<b>Bloom Studio</b>
+          <button type="button">30-minute intro call ${icon('right')}</button>
+        </div>
+        <div class="st-picker">
+          <b>${icon('clock')}30-minute intro call</b>
+          <div class="st-dates" role="group" aria-label="Sample dates in June">
+            ${weekdays.map((day, i) => `<label><input type="radio" name="day"${i === 2 ? ' checked' : ''}><span>${day}<b>${14 + i}</b></span></label>`).join('')}
+          </div>
+          <div class="st-times" role="group" aria-label="Sample times">
+            ${['9:00 am', '1:30 pm', '3:00 pm'].map((time, i) => `<label><input type="radio" name="time"${i === 1 ? ' checked' : ''}><span>${time}</span></label>`).join('')}
+          </div>
+        </div>
+      </div>
+    </div>
   </div>`
 }
 
 function assistant() {
+  const aurora = lookPreset('aurora')!
   const requests = [
-    ['What’s free on Thursday afternoon?', 'Reads the open times for a meeting type', 'calendar'],
-    ['I’m off on Friday.', 'Closes that day in your schedule', 'clock'],
-    ['Use the Aurora design on my page.', 'Changes your booking page', 'check'],
+    ['What’s free on Thursday afternoon?', 'Reads the open times for a meeting type',
+      `<span class="st-free">${icon('clock')}Thu<b>1:30 pm</b><b>3:00 pm</b></span>`],
+    ['I’m off on Friday.', 'Closes that day in your schedule',
+      `<span class="st-week">${weekdays.map((day) => `<b>${day}${icon(day === 'Fri' ? 'close' : 'check')}</b>`).join('')}</span>`],
+    ['Use the Aurora design on my page.', 'Changes your booking page',
+      `<span class="st-aurora"><b>${studio}Bloom Studio</b></span>`],
   ] as const
   return `<div class="st-chat st-paper-tide" role="group" aria-label="Example requests">
-    ${requests.map(([question, answer, glyph], i) =>
-      `<label><input type="radio" name="request"${i === 0 ? ' checked' : ''}>
-        <span>${question}${icon('arrow')}</span><span>${icon(glyph)}${answer}</span></label>`,
+    <style>${lookArtCss(aurora, '.st-aurora')}</style>
+    ${requests.map(([question, answer, effect], i) =>
+      `<label><input type="radio" name="request" aria-label="${question}" aria-describedby="st-result-${i}"${i === 0 ? ' checked' : ''}>
+        <span>${question}${icon('arrow')}</span>
+        <span id="st-result-${i}">${icon('check')}${answer}${effect}</span></label>`,
     ).join('')}
   </div>`
 }

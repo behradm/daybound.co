@@ -1,0 +1,136 @@
+/* The contract tour uses the same warm print and paper as the signature pad. */
+.st-plate :is(.sg-prepare, .sg-phone, .sg-status) {
+  background: #fa7f3b url(solar.svg) center / cover;
+}
+.st-plate :is(.sc-contract, .sc-audit) {
+  --lift: 0 2cqi 6cqi -1cqi #31112538, 0 .4cqi 1.4cqi #31112518;
+}
+
+/* Place fields. The page and the tool palette both select the same fields. */
+.sg-prepare::before {
+  content: ""; grid-area: 1 / 1; width: 65cqi; height: 60cqi; margin-bottom: 15cqi;
+  background: #fff1df; transform: rotate(6deg); border-radius: 2cqi;
+  box-shadow: 0 1.4cqi 4cqi #39140a22;
+}
+.sg-pdf { width: 67cqi; height: 61cqi; border-radius: 2cqi; margin-bottom: 15cqi; padding: 6cqi }
+.sg-pdf strong { font-family: Georgia, serif; font-weight: 500; font-size: 4.9cqi; letter-spacing: -.042em }
+.sg-pdf .sc-lines { margin-top: 3.1cqi }
+.sg-pdf .sc-lines:last-of-type { width: 50% }
+.sg-field {
+  position: absolute; bottom: 5.2cqi; left: 6cqi; height: 9.2cqi; width: 29cqi;
+  display: grid; place-items: center; cursor: pointer; touch-action: manipulation;
+  color: #5227b8; font-size: 3cqi; font-weight: 560; background: #f5f1ff; border: 1px dashed #b6a4ed;
+}
+.sg-initials { inset: 34cqi 6cqi auto auto; width: 21cqi }
+.sg-date { left: auto; right: 6cqi; width: 21cqi }
+.sg-field:hover { background: #e8ddff }
+.sg-field i { display: none; position: absolute; top: -.9cqi; bottom: -.9cqi; flex-direction: column; justify-content: space-between }
+.sg-field i:first-child { left: -.9cqi }
+.sg-field i:last-child { right: -.9cqi }
+.sg-field i::before, .sg-field i::after {
+  content: ""; width: 1.8cqi; height: 1.8cqi; border: .3cqi solid #5b2ae1; border-radius: .32cqi; background: white;
+}
+.sg-prepare:has(#sg-field-signature:checked) .sg-signature,
+.sg-prepare:has(#sg-field-initials:checked) .sg-initials,
+.sg-prepare:has(#sg-field-date:checked) .sg-date {
+  color: #3c14aa; background: #e6deff; border: .36cqi solid #5b2ae1; box-shadow: 0 .65cqi 2.5cqi #361b7a24;
+}
+.sg-prepare:has(#sg-field-signature:checked) .sg-signature i,
+.sg-prepare:has(#sg-field-initials:checked) .sg-initials i,
+.sg-prepare:has(#sg-field-date:checked) .sg-date i { display: flex }
+.sg-tools {
+  z-index: 1; align-self: end; margin-bottom: 5.4cqi; padding: 1cqi; gap: .4cqi;
+  background: #181717; border-radius: 3.4cqi; box-shadow: 0 2cqi 4cqi #30100536;
+}
+.sg-tools label { flex: auto }
+.sg-tools span {
+  display: flex; align-items: center; justify-content: center; gap: 1.25cqi;
+  font-size: 3cqi; height: max(32px, 9.5cqi); color: white; padding: 0 2.4cqi;
+}
+.sg-tools svg, .sg-tools i { width: 3.45cqi; height: 3.45cqi; font-style: normal; font-size: 2.6cqi }
+.sg-tools input:checked + span { background: #fff; color: #4a21bc }
+.sg-tools label:hover input:not(:checked) + span { background: #39363c }
+.sg-tools input:focus-visible + span { outline: 2px solid #ffdb7e; outline-offset: 0 }
+
+/* An enlarged slice of the signer's page. The preview is a toggle, never a form. */
+.st-plate .sg-phone { background-position: 70% 50% }
+.sg-handset {
+  width: 46cqi; height: 77cqi; padding: 1.65cqi; border-radius: 8cqi; background: #161415;
+  box-shadow: 0 0 0 .28cqi #a3a09e, 0 0 0 .58cqi #534d48, 0 4cqi 8cqi #49180352;
+}
+.sg-screen {
+  position: relative; height: 100%; padding: 9cqi 3.4cqi 4cqi;
+  background: #faf9f7; border-radius: 6.6cqi;
+}
+.sg-screen::before, .sg-screen::after {
+  content: ""; position: absolute; left: 50%; transform: translateX(-50%); background: #161415;
+  width: 12cqi; height: 3.3cqi; border-radius: 99px; top: 1.5cqi;
+}
+.sg-screen::after { width: 13cqi; top: auto; bottom: 1.4cqi; height: .6cqi }
+.sg-phone-title { font-size: 3.7cqi; letter-spacing: -.045em; font-weight: 625 }
+.sg-document {
+  background: white; box-shadow: 0 .25cqi 1cqi #2d211321;
+  padding: .5cqi 2.6cqi 2.5cqi; margin-top: 2.5cqi; font-size: 2.4cqi;
+}
+.sg-press {
+  display: block; position: absolute; inset: auto -12cqi 5.2cqi;
+  cursor: pointer; touch-action: manipulation;
+}
+.sg-press input { position: absolute; width: 100%; height: 100%; margin: 0; inset: 0; cursor: inherit; opacity: 0 }
+.sg-paper-strip {
+  display: block; background: white; padding: 3cqi 4cqi; border-radius: 3.3cqi;
+  box-shadow: 0 3cqi 6cqi -2cqi #27112738, 0 .25cqi 1cqi #32140f1c;
+}
+.sg-autograph {
+  width: 100%; height: 17cqi; margin-top: 1.8cqi; display: grid; place-items: center;
+  border-radius: 1.4cqi; background: linear-gradient(transparent 74%, #cec5f0 74% calc(74% + 1px), transparent 0) #f7f4ff;
+}
+.sg-autograph .sc-ink { display: none; width: 45cqi }
+.sg-autograph svg:last-child { width: 6cqi; height: 6cqi; color: #5636c5 }
+.sg-act {
+  display: grid; place-items: center; margin: 3cqi auto 0; border-radius: 99px;
+  height: max(32px, 9.6cqi); width: 33cqi; font-weight: 610; color: white; background: #171717;
+}
+.sg-act span:last-child { display: none; gap: 1.4cqi; align-items: center }
+.sg-act svg { width: 3.8cqi; height: 3.8cqi }
+.sg-press input:focus-visible ~ .sg-act { outline: 3px solid #5430cf; outline-offset: 2px }
+.sg-press input:checked ~ .sg-act { background: #126047 }
+.sg-press input:checked ~ .sg-act span:first-child, .sg-press input:checked + .sg-paper-strip svg:last-child { display: none }
+.sg-press input:checked ~ .sg-act span:last-child { display: flex }
+.sg-press input:checked + .sg-paper-strip .sc-ink { display: block }
+
+/* The same agreement when it's your turn, then when everyone has signed. */
+.sg-record { padding: 5cqi 5.7cqi; width: 75cqi }
+.sg-head { display: flex; align-items: center; justify-content: space-between }
+.sg-record .sc-page { transform: rotate(7deg); margin-right: 1cqi }
+.sg-record .sc-modes { margin: 4cqi 0 2.1cqi }
+.sg-record .sc-modes span { min-height: max(32px, 8.5cqi); font-size: 3cqi }
+.sg-track { position: relative }
+.sg-track::before {
+  content: ""; position: absolute; height: 50%; left: 4.5cqi; top: 25%;
+  border-left: .4cqi dashed #d1d1cb;
+}
+.sg-recipient { position: relative; display: flex; align-items: center; gap: 2.8cqi; height: 15cqi }
+.sg-recipient > span:not(.sg-wait) {
+  display: grid; place-items: center; width: 9cqi; height: 9cqi;
+  border-radius: 50%; color: #116348; background: #d7f7e9; box-shadow: 0 0 0 .9cqi white;
+}
+.sg-recipient > span svg { height: 4.5cqi; width: 4.5cqi }
+.sg-recipient small { margin: .38em 0 0; font-variant-numeric: tabular-nums }
+.sg-recipient .sc-ink { width: 20cqi; margin-left: auto; stroke-width: 5 }
+.sg-recipient .sg-mark, .sg-wait { margin-left: auto }
+.sg-mark .sc-ink { transform: rotate(-8deg) scaleX(.8) }
+.sg-recipient > span.sc-first, .sg-wait { color: #874204; background: #ffedc8 }
+.sg-wait { padding: 1.5cqi 2.4cqi; border-radius: 99px; font-size: 2.85cqi }
+@media (prefers-reduced-motion: no-preference) {
+  .sg-field i { animation: sg-place .27s ease-out }
+  .sg-press input:checked + .sg-paper-strip path, .sg-mark path { animation: sc-draw 1.15s ease both }
+  .sg-act, .sg-field { transition: background .2s, transform .2s }
+  .sg-press:hover .sg-act { transform: translateY(-.32cqi) }
+  .sg-recipient > span.sc-second { animation: sg-place .4s ease }
+  @keyframes sg-place { 0% { opacity: 0; transform: scale(1.35) } }
+}
+@media (forced-colors: active) {
+  .sg-press input:focus-visible ~ .sg-act { outline: 3px solid Highlight }
+  .sg-field:has(i:first-child) { border-color: ButtonText }
+}

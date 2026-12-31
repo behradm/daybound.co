@@ -1,0 +1,165 @@
+/* Step through the article's own table. Keep the table in view and intact
+   with no script. Only these examples use the annotated first column. */
+.st-section:has(.ex-room) { display: block }
+.st-section:has(.ex-room) h2 { margin-bottom: .85em; max-width: 38ch }
+.st-copy :is(.ex-story, .ex-room) + p { color: var(--st-muted); font-size: 1rem; margin-top: 1em }
+:is(.ex-room, .ex-story) button {
+  appearance: none; padding: 0; background: none; color: inherit; border: 0;
+  cursor: pointer; font: inherit; letter-spacing: inherit; text-align: left;
+}
+:is(.ex-room, .ex-story) button:focus-visible { outline: 3px solid #6339e6; outline-offset: 3px }
+.ex-story {
+  --ex-ink: #923713; --ex-wash: #ffebdb; --ex-pop: #ff6231;
+  display: grid; gap: clamp(16px, 2vw, 32px); align-items: start;
+}
+.ex-audit { --ex-ink: #165346; --ex-wash: #dff7e9; --ex-pop: #72efc2 }
+.ex-mac { --ex-ink: #4a2bb5; --ex-wash: #f0ebff; --ex-pop: #6635f5 }
+.ex-story > * { min-width: 0 }
+.ex-story .st-table { margin: 0 }
+.ex-story .st-table tbody th { width: 34% }
+.ex-audit .st-table tbody th { width: 32% }
+.ex-mac .st-table tbody th { width: 44% }
+.ex-story .st-table tbody :is(td, th) { padding: .68em 1em; overflow-wrap: anywhere }
+.ex-story .st-table tbody th button {
+  line-height: 1.3; display: flex; align-items: center; gap: .65em; min-height: 40px;
+  width: 100%; padding: 4px; border-radius: 8px; overflow-wrap: anywhere;
+}
+.ex-story .st-table tbody th button::before {
+  content: ""; flex: none; width: .68em; aspect-ratio: 1; border-radius: 50%;
+  border: 1.5px solid currentColor; color: var(--ex-ink);
+}
+.ex-story .st-table tbody th button:is(:hover, [aria-pressed=true])::before {
+  background: currentColor; box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 12%, transparent);
+}
+.ex-story .st-table tbody tr:has([aria-pressed=true]) > :is(td, th) {
+  color: var(--ex-ink); background: var(--ex-wash);
+}
+.ex-story .st-table tbody th button:hover { color: var(--ex-ink) }
+@container st-table (max-width: 39rem) {
+  .ex-story .st-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) }
+  .ex-story .st-table tbody th { width: auto; align-items: center; padding: .4em .8em; font-size: 1em }
+  .ex-story .st-table tbody td { grid-template-columns: 1fr; gap: .25em }
+  .ex-story .st-table tbody td .st-cell-label { font-size: .82em }
+  .ex-audit .st-table tbody tr { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) }
+  .ex-audit .st-table tbody th { grid-column: 1 / -1 }
+}
+
+/* A desk clock and tear-off time slip. Only the hands and the values move. */
+.ex-frame {
+  position: relative; display: flex; flex-direction: column; justify-content: center;
+  align-items: center; gap: 22px; border-radius: 26px; padding: clamp(18px, 2.5vw, 38px);
+  container-type: inline-size; background: #ff934f url(solar.svg) 45% 50% / cover;
+}
+.ex-audit .ex-frame { background-image: linear-gradient(130deg, #390d3033, #62052c55), url(solar.svg); background-position: left }
+.ex-mac .ex-frame { background: #7440f0 url(tide.svg) center / cover }
+@media (min-width: 1050px) {
+  .ex-story:has(.ex-frame) { grid-template-columns: minmax(0, .8fr) minmax(0, 1.35fr) }
+  .ex-frame { position: sticky; top: 106px; min-height: min(390px, 60vh) }
+}
+@media (max-height: 650px) {
+  .ex-frame { position: static }
+}
+.ex-paper {
+  color: #201c1a; background: #fffcf6; box-shadow: 0 26px 56px -18px #301c3350, 0 4px 10px -2px #35162833;
+  width: min(100%, 410px); min-height: 260px; border-radius: 22px;
+  padding: 1.35em; display: grid; grid-template-columns: auto 1fr; align-content: center;
+  gap: 1em; align-items: center; font-size: clamp(15px, 4.4cqi, 19px);
+}
+.ex-detail { display: contents }
+.ex-detail > * { grid-column: 2; min-width: 0; overflow-wrap: anywhere }
+.ex-detail > span:first-child { align-self: end; line-height: 1.25; font-weight: 570; letter-spacing: -.025em }
+.ex-detail b {
+  align-self: start; font-size: clamp(28px, 11.6cqi, 57px); line-height: 1;
+  font-variant-numeric: tabular-nums; letter-spacing: -.075em; font-weight: 580; margin-top: -.25em;
+}
+.ex-detail span:last-child {
+  grid-column: 1 / -1; line-height: 1.37; letter-spacing: -.032em;
+  border-top: 1.5px dashed #201c1a38; padding-top: 1em; margin-top: .2em;
+}
+.ex-audit .ex-paper { background: #17191c; color: white; min-height: 230px }
+.ex-audit .ex-detail span:last-child { color: var(--ex-pop); border-color: #ffffff47; font-weight: 560 }
+.ex-dial {
+  position: relative; grid-row: 1 / span 2; width: clamp(54px, 24cqi, 96px); aspect-ratio: 1;
+  border-radius: 50%; background: var(--ex-pop); color: #17191c; margin-right: .25em;
+}
+.ex-dial::before, .ex-dial::after {
+  content: ""; position: absolute; inset: 5%; border-radius: 50%;
+  background: repeating-conic-gradient(currentColor 0deg 2deg, transparent 2deg 30deg);
+  mask-image: radial-gradient(circle, transparent 57%, black 57.5%);
+}
+.ex-dial::after { inset: 45%; background: currentColor; mask-image: none }
+.ex-dial i {
+  position: absolute; width: 4%; height: 24%; background: currentColor; left: 48%; bottom: 50%;
+  transform-origin: bottom; transform: rotate(var(--hours)); border-radius: 4px;
+}
+.ex-dial i + i { height: 35%; transform: rotate(var(--minutes)) }
+.ex-nav {
+  padding: 5px; background: #171717; width: min(100%, 275px); display: flex;
+  align-items: center; border-radius: 99px; gap: 12px; color: white;
+}
+.ex-nav button { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; flex: none }
+.ex-nav button:hover { background: #ffffff30 }
+.ex-nav button:focus-visible { outline-color: white; outline-offset: -2px }
+.ex-nav svg { width: 21px }
+.ex-bars { display: flex; gap: 4px; flex: 1 }
+.ex-bars i { flex: 1; height: 4px; border-radius: 4px; background: #ffffff50 }
+.ex-bars .is-lit { background: #fff }
+
+/* A model comes in. The other paths go out, only if configured. */
+.ex-mac .ex-paper { display: flex; flex-direction: column; align-items: stretch; min-height: 300px; background: white }
+.ex-mac .ex-detail span:first-child { display: none }
+.ex-mac .ex-detail b { font-size: 1.21em; line-height: 1.12; letter-spacing: -.045em; margin: 0 }
+.ex-mac .ex-detail span:last-child { margin: 0; color: var(--ex-ink) }
+.ex-route { display: flex; align-items: center; color: var(--ex-ink); gap: .8em; margin-bottom: .32em }
+.ex-route > svg { width: 25%; border-radius: 26%; padding: 4%; background: var(--ex-wash) }
+.ex-route > svg:first-child { color: white; background: var(--ex-pop) }
+.ex-route span { flex: 1; position: relative; border-bottom: 2px dashed #c3adff }
+.ex-route span svg {
+  background: white; width: 1.5em; position: absolute; top: 1px; left: 50%;
+  transform: translate(-50%, -50%);
+}
+.ex-download span { transform: rotate(180deg) }
+
+/* Pull a thread from a summary back to the original words. */
+.ex-room {
+  display: grid; grid-template-columns: minmax(0, 1.23fr) minmax(0, 1fr); align-items: stretch;
+  background: white; border-radius: 28px; overflow: clip; border: 1px solid var(--st-line);
+  font-size: clamp(17px, 1.56vw, 24px); letter-spacing: -.035em; line-height: 1.4; overflow-wrap: anywhere;
+}
+.ex-room > div, .st-copy .ex-room ul { padding: clamp(25px, 3.6vw, 62px); display: grid; gap: 1em; align-content: center }
+.ex-room strong { display: block; font-size: .8em; margin-bottom: .4em; font-weight: 620; letter-spacing: -.018em }
+.ex-room p strong { color: var(--st-muted); display: flex; align-items: center; gap: .5em }
+.ex-room p strong::before { content: ""; width: .7em; aspect-ratio: 1; border-radius: 50%; background: #6837ff }
+.ex-room p:nth-child(2) strong::before { background: #029a72 }
+.ex-room p + p { border-top: 1px solid var(--st-line); padding-top: 1em }
+.ex-room mark { color: inherit; background: transparent; border-radius: 3px; box-decoration-break: clone; -webkit-box-decoration-break: clone }
+.ex-room[data-selected="0"] p:not(:last-child) mark { background: #ebdcff; box-shadow: 0 0 0 2px #ebdcff }
+.ex-room[data-selected="1"] p:last-child mark { background: #c6f7d8; box-shadow: 0 0 0 2px #c6f7d8 }
+.st-copy .ex-room ul { background: #7244e2 url(prism.svg) center / cover; font-size: .94em }
+.ex-room li { background: white; border-radius: 18px; box-shadow: 0 8px 18px -8px #2511404d }
+.ex-room li:not(:has(button)), .ex-room button { padding: 1em 1.2em; width: 100%; border-radius: inherit }
+.ex-room button[aria-pressed=true] { background: #ebdcff; box-shadow: 0 0 0 3px #20182d }
+.ex-room li + li button[aria-pressed=true] { background: #c6f7d8 }
+.ex-room button:focus-visible { outline-offset: 6px; outline-color: white }
+.ex-room button strong::after {
+  content: ""; float: right; width: .9em; aspect-ratio: 1; border: 2px solid currentColor; border-radius: 50%;
+}
+.ex-room button[aria-pressed=true] strong::after { background: currentColor; box-shadow: inset 0 0 0 2px white }
+@media (max-width: 760px) {
+  .ex-room { grid-template-columns: 1fr }
+  .ex-room > div, .st-copy .ex-room ul { padding: 20px; gap: .8em }
+  .ex-room p + p { padding-top: .8em }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ex-dial i { transition: transform .6s cubic-bezier(.22,.6,.22,1) }
+  .ex-room mark, .ex-room button, .ex-bars i { transition: background .25s, box-shadow .25s, transform .25s }
+  .ex-room button:hover { transform: translateY(-2px) }
+  .ex-detail span:last-child { animation: ex-change .32s ease-out }
+  .ex-alt .ex-detail span:last-child { animation-name: ex-switch }
+  .ex-route span svg { animation: ex-travel .65s ease-in-out }
+  .ex-alt .ex-route span svg { animation-name: ex-move }
+}
+@keyframes ex-change { from { opacity: .5; transform: translateY(5px) } }
+@keyframes ex-switch { from { opacity: .5; transform: translateY(-5px) } }
+@keyframes ex-travel { from { left: 12% } 65% { left: 82% } }
+@keyframes ex-move { from { left: 12% } 65% { left: 82% } }

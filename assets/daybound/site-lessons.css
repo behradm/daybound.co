@@ -1,0 +1,135 @@
+.ls-index { scroll-margin-top: var(--st-rail) }
+/* A compact type specimen and swatch from the real look behind each row. */
+@font-face {
+  font-family: "IBM Plex Mono"; font-weight: 600; font-display: swap;
+  src: url(/fonts/ibmplexmono-600.woff2) format("woff2");
+}
+.ls-filter {
+  position: sticky; top: var(--st-rail, 0px); z-index: 1;
+  background: var(--bg); padding: 10px 0;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px;
+}
+.ls-filter [type=search] {
+  flex: 1 1 240px; min-width: 0; max-width: 26rem; font: inherit; letter-spacing: -.025em;
+  background: white; color: var(--ink); border: 1px solid var(--line); padding: 0 16px;
+  height: 48px; border-radius: 14px;
+}
+.ls-palette {
+  display: flex; padding: 4px; background: #eeede8; border-radius: 30px;
+}
+.ls-palette label { position: relative; display: flex }
+.ls-palette input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer }
+.ls-palette span {
+  display: grid; place-items: center; height: 40px; padding-inline: 16px;
+  font-weight: 510; border-radius: 24px; font-size: 15px;
+}
+.ls-palette input:hover + span { background: white }
+.ls-palette input:checked + span { background: var(--ink); color: white }
+.ls-palette input:focus-visible + span { outline: 3px solid #401cd9; outline-offset: 3px }
+.ls-filter output { margin-left: auto; font-size: 15px; color: var(--muted) }
+.ls-index .st-table { margin-top: 6px }
+.ls-index tbody :is(th,td) { padding-block: .72em }
+.ls-index tbody tr { margin: 0; scroll-margin-top: calc(var(--st-rail, 0px) + 145px) }
+.ls-print { display: flex; align-items: center; gap: .8em; min-height: 44px }
+.ls-print .pu-lt { position: relative; display: block; overflow: hidden; width: 3.45em; height: 2.45em; flex: none; border-radius: .6em }
+.ls-index button { text-align: left; letter-spacing: inherit; border-radius: .65em; scroll-margin-top: calc(var(--st-rail, 0px) + 140px) }
+.ls-index button .ls-print::after {
+  content: ""; height: .42em; width: .42em; border: solid var(--muted); border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg); margin-left: -.4em; flex: none;
+}
+.ls-index button:hover { color: var(--st-accent) }
+.ls-index button:hover .ls-print::after { border-color: currentColor }
+.ls-index .ls-type { border: 0; box-shadow: none; background: none; color: inherit; letter-spacing: 0; font-size: 1.06em }
+.ls-chat + p, .ls-index + p { margin-top: 1em }
+@container st-table (min-width: 39.01rem) {
+  .ls-index tbody th { width: 26% }
+  .ls-index tbody td:last-child { width: 26% }
+}
+@container st-table (max-width: 39rem) {
+  .ls-index tbody th { align-items: center; padding-block: .6em }
+  .ls-index tbody td { grid-template-columns: minmax(0, .6fr) minmax(0, 1.4fr) }
+}
+@media (max-width: 630px) {
+  .ls-filter { gap: 6px; padding-block: 6px }
+  .ls-filter [type=search] { flex-basis: 100%; max-width: none }
+  .ls-palette span { padding-inline: 13px }
+}
+
+/* Builder instructions and the paste-ready code, both always available without scripts. */
+.ls-builders details { padding: 0 1.3em; background: white; border-radius: 20px; border: 1px solid var(--line) }
+.ls-builders details + details { margin-top: 10px }
+.ls-builders details[open] { padding-bottom: 1.3em }
+.ls-builders summary {
+  display: flex; align-items: center; gap: 12px; padding-block: 1.2em;
+  cursor: pointer; list-style: none;
+}
+.ls-builders summary::-webkit-details-marker { display: none }
+.ls-builders summary h3 { margin: 0; font-size: clamp(19px, 1.6vw, 25px); letter-spacing: -.04em }
+.ls-builders summary::after {
+  content: ""; margin-left: auto; width: 30px; height: 30px; flex: none; border-radius: 50%;
+  background: linear-gradient(currentColor 0 0) center / 14px 1.5px no-repeat,
+              linear-gradient(currentColor 0 0) center / 1.5px 14px no-repeat, #f3f2ef;
+}
+.ls-builders details[open] summary::after { background-size: 14px 1.5px, 0 0 }
+.ls-builders summary:hover::after { color: white; background-color: var(--ink) }
+.ls-builders p, .ls-example p {
+  color: #4d4c48; line-height: 1.5; font-size: clamp(17px, 1.3vw, 20px);
+}
+.ls-builders details p { margin: 0; padding: 0; max-width: 60ch }
+.ls-builders details p + p { margin-top: .8em }
+.ls-example + .ls-example { margin-top: 2em }
+.ls-snippet { margin-top: .9em; border-radius: 20px; background: #20201e }
+.ls-caption {
+  display: flex; align-items: center; gap: .6em; flex-wrap: wrap;
+  padding: .8em 1.2em; border-bottom: 1px solid #ffffff25; color: white; font-weight: 510;
+}
+.ls-caption::before { content: ""; width: 1em; height: 1em; border-radius: 50%; background: url(ribbon.svg) center / cover }
+.ls-snippet pre { margin: 0; padding: 1.2em; color: #ede3ff; font-size: clamp(14px, 1.1vw, 17px) }
+.ls-snippet code { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere }
+.ls-copy, .ls-replay {
+  display: inline-flex; gap: .42em; align-items: center; min-height: 40px;
+  padding: .4em 1em; border-radius: 30px; font-size: 14px;
+  font-weight: 530; color: var(--ink); background: white;
+}
+.ls-copy { position: relative; margin-left: .4em; padding-left: 35px; border: 1px solid var(--line); vertical-align: middle }
+.ls-caption .ls-copy { margin-left: auto; border-color: transparent; background: #ffffff19; color: white }
+.ls-caption .ls-copy:focus-visible { outline-color: white }
+:is(.ls-words, .ls-prompts) .ls-copy {
+  font-size: 0; vertical-align: middle; height: 40px; width: 40px;
+  margin-left: 5px; padding: 0; background: none; border: 0;
+}
+.ls-copy::before, .ls-copy::after {
+  content: ""; position: absolute; left: 13px; top: calc(50% - 6px); border: 1.5px solid currentColor; border-radius: 3px; width: 12px; height: 13px;
+}
+.ls-copy::before { transform: translate(-2px, 2px); border-right-color: transparent; border-top-color: transparent }
+.ls-copy::after { transform: translate(2px, -2px) }
+.ls-copy + [role=status]:not(:empty) { display: inline-block; font-size: 14px; font-weight: 500; margin-left: .5em }
+.ls-copy:is(:hover, :focus-visible), .ls-replay:hover { background-color: var(--st-accent); color: white }
+
+/* Keep each part of the written example in its original reading order. */
+.ls-chat { background: #eeede9; padding: clamp(15px, 2vw, 32px); border-radius: 26px }
+.ls-chat + p { color: var(--muted); font-size: 15px }
+.ls-replay { margin-bottom: 16px }
+.ls-turns { display: grid; gap: 14px }
+.ls-turns p {
+  justify-self: start; max-width: 84%; padding: .9em 1.1em; border-radius: 20px 20px 20px 5px;
+  background: white; line-height: 1.45; font-size: clamp(16px, 1.17vw, 18px); text-wrap: pretty;
+}
+.ls-turns strong { display: block; margin-bottom: .3em; font-size: .82em; color: #6230d4 }
+.ls-turns p:nth-child(odd) { background: #281f42; color: white; justify-self: end; border-radius: 20px 20px 5px 20px }
+.ls-turns p:nth-child(odd) strong { color: #c9c0ff }
+@media (prefers-reduced-motion: no-preference) {
+  .ls-playing p { animation: ls-arrive .36s ease-out backwards }
+  .ls-playing p:nth-child(2) { animation-delay: .6s }
+  .ls-playing p:nth-child(3) { animation-delay: 1.6s }
+  .ls-playing p:nth-child(4) { animation-delay: 2.4s }
+  .ls-playing p:nth-child(5) { animation-delay: 3.2s }
+  .ls-playing p:nth-child(6) { animation-delay: 4s }
+  .ls-print .pu-lt { transition: transform .24s }
+  .ls-index button:hover .pu-lt { transform: rotate(-6deg) scale(1.09) }
+}
+@keyframes ls-arrive { from { transform: translateY(9px); opacity: 0 } }
+@media (forced-colors: active) {
+  .ls-palette input:checked + span { outline: 2px solid Highlight }
+  .ls-copy::before, .ls-copy::after { border-color: ButtonText }
+}

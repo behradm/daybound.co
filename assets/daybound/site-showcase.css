@@ -47,7 +47,7 @@
 .sc-times input:checked + span { border-color: transparent }
 
 /* A layered PDF and a close-up of the signature pad. */
-.sc-agreement, .sc-contract { background-color: #ff8645; background-image: url(solar.svg) }
+.sc-agreement, .sc-contract, .sc-audit { background-color: #ff8645; background-image: url(solar.svg) }
 .sc-paper {
   border-radius: 2cqi; width: 62cqi; height: 63cqi;
   transform: translate(-9%, -7%) rotate(-7deg); color: #252321;
@@ -70,14 +70,25 @@
 .sc-pad:has(label:first-child input:checked) .sc-canvas em { display: block }
 .sc-pad:has(label:first-child input:checked) .sc-ink { display: none }
 
-/* Booking to contract. */
+/* Radio switches are in the tab order before each live preview. */
+.sc-demo:has(.sc-options label:first-child input:checked) .sc-second,
+.sc-demo:has(.sc-options label:last-child input:checked) .sc-first { display: none }
+:is(.sc-audit, .sc-mac, .sc-room) .sc-views {
+  align-self: end; margin-bottom: 5.2cqi; width: 61cqi; padding: 1cqi;
+  background: #171618; box-shadow: var(--lift);
+}
+:is(.sc-audit, .sc-mac, .sc-room) .sc-views span {
+  min-height: max(32px, 8cqi); font-size: max(11px, 3.2cqi); color: white;
+}
+:is(.sc-audit, .sc-mac, .sc-room) .sc-views input:checked + span { color: #141412 }
+:is(.sc-audit, .sc-mac, .sc-room) .sc-views label:hover input:not(:checked) + span { background: #3a383c }
+
+/* Booking to contract. Reorder the same events when delivery changes. */
 .sc-contract { align-content: center; gap: 6.8cqi; background-position: 70% 50% }
-.sc-contract > * { grid-area: auto; width: 68cqi; border-radius: 4cqi; padding: 4cqi 4.6cqi }
-.sc-event { display: flex; align-items: center; justify-content: space-between; transform: translateX(-8%) }
-.sc-event > svg { width: 1.6em; height: 1.6em }
-.sc-template { transform: translateX(8%) }
+.sc-contract > * { grid-area: auto; border-radius: 4cqi }
+.sc-template { width: 68cqi; padding: 4cqi 4.6cqi 5.2cqi; transform: translateX(-7%); z-index: 1 }
 .sc-wire {
-  position: absolute; top: -9.05cqi; left: 34%; width: 11.3cqi; aspect-ratio: 1;
+  position: absolute; bottom: -9.05cqi; left: 49%; width: 11.3cqi; aspect-ratio: 1;
   background: #181715; color: white; border-radius: 50%; display: grid; place-items: center;
   box-shadow: 0 .6cqi 2cqi #26110930;
 }
@@ -98,9 +109,50 @@
 .sc-timing span::before { content: ''; width: 1.1em; height: 1.1em; border: 1px solid #aaa8a2; border-radius: 50% }
 .sc-timing input:checked + span { color: #36201b; background: #fff2df; border-color: #e46b21 }
 .sc-timing input:checked + span::before { border: .34em solid #bd4209; background: #fff }
+.sc-flow {
+  transform: translateX(4%); width: 81cqi; padding: 5cqi 2cqi 3.5cqi;
+  background: white; box-shadow: var(--lift);
+}
+.sc-flow > div { display: flex }
+.sc-flow span { position: relative; flex: 1; display: grid; justify-items: center; gap: .55em; font-weight: 570 }
+.sc-flow svg {
+  width: 2.65em; height: 2.65em; padding: .6em; border-radius: 50%; background: #f6f5f2;
+}
+.sc-flow .sc-signed svg { background: #d7f6de; color: #12663f }
+.sc-flow span + span::before {
+  content: ''; position: absolute; top: 1.3em; left: -21%; width: 42%; height: 1px; background: #cdcbc5;
+}
+
+/* Signing certificate with the matching history from the guide. */
+.sc-audit::before, .sc-record { grid-area: 1 / 1; width: 69cqi; height: 58cqi; margin-bottom: 12cqi; border-radius: 2.7cqi }
+.sc-audit::before {
+  content: ''; background: #fff6ea; box-shadow: var(--lift); transform: rotate(-7deg);
+}
+.sc-record { padding: 4.8cqi 5.6cqi }
+.sc-record strong { padding-bottom: .58em; border-bottom: 1px solid #e8e7e5 }
+.sc-events { display: grid; margin-top: .52em }
+.sc-events div { display: flex; align-items: center; gap: 1em; height: 2.5em }
+.sc-events span {
+  font-variant-numeric: tabular-nums; color: #625e59; display: flex; gap: 1em; align-items: center;
+}
+.sc-events span::before {
+  content: ''; width: .68em; height: .68em; border-radius: 50%; background: #f38e48;
+  box-shadow: 0 0 0 .23em #fff0e2;
+}
+.sc-events div:last-child span::before { background: #247658; box-shadow: 0 0 0 .23em #dff4e8 }
+.sc-certificate { font-size: .96em; display: grid; gap: .85em; margin-top: 1em }
+.sc-certificate .sc-lines { width: 52%; grid-template-columns: 2fr 1fr 1fr; margin-top: .48em }
+.sc-certificate .sc-lines i { height: .63em }
+.sc-certificate .sc-ink { position: absolute; bottom: 4.4cqi; width: 26cqi; right: 5cqi }
+.sc-seal {
+  position: absolute; top: -3cqi; right: -4cqi; width: 15cqi; aspect-ratio: 1; display: grid; place-items: center;
+  border-radius: 50%; background: linear-gradient(140deg, #fff4bf, #ffbe34 46%, #ffdf71 65%, #ef831b);
+  box-shadow: inset 0 0 0 .45cqi #fff1bb, 0 1.2cqi 1.5cqi #9a401942; transform: rotate(12deg);
+}
+.sc-seal svg { border-radius: 50%; border: .33cqi solid #603b12; width: 72%; height: 72%; padding: 1.5cqi; color: #57300b }
 
 /* The note taker and on-device transcription. */
-.sc-notes { background-color: #6731fc; background-image: linear-gradient(140deg, #00aaff75, transparent 70%), url(prism.svg) }
+.sc-notes, .sc-room { background-color: #6731fc; background-image: linear-gradient(140deg, #00aaff75, transparent 70%), url(prism.svg) }
 .sc-window { justify-content: space-between }
 .sc-window b { font-size: 1.15em; margin-right: 1.2em }
 .sc-window i { width: .68em; height: .68em; border-radius: 50%; background: #ff6258; box-shadow: 1.04em 0 #ffbc34, 2.08em 0 #26c842; margin-right: 2em }
@@ -114,9 +166,26 @@
 .sc-views:has(label:last-child input:checked) + .sc-copy .sc-lines { margin-left: 1.25em }
 .sc-views:has(label:last-child input:checked) + .sc-copy .sc-lines::before { left: -1.25em; width: .52em; background: #5138da }
 .sc-views:has(label:last-child input:checked) + .sc-copy i:last-child { display: none }
+.sc-exchange { margin-bottom: 12cqi; width: 82cqi; display: grid; gap: 1.7cqi }
+.sc-exchange .sc-card {
+  font-size: 3.8cqi; font-weight: 490; letter-spacing: -.036em; line-height: 1.25;
+  padding: 3.8cqi 4.5cqi; width: 68cqi; border-bottom-left-radius: 1cqi; text-wrap: pretty;
+}
+.sc-exchange .sc-card:last-child { justify-self: end; border-radius: 4.8cqi 4.8cqi 1cqi 4.8cqi }
+.sc-exchange b { display: flex; align-items: center; gap: .55em; font-size: .86em; margin-bottom: .48em }
+.sc-exchange b::before {
+  content: ''; width: 1.14em; height: 1.14em; border-radius: 50%; background: linear-gradient(150deg,#80e9ff,#1d67fc);
+}
+.sc-exchange .sc-card:last-child b::before { background: linear-gradient(150deg,#fa99d2,#7331fc) }
+.sc-mic {
+  display: flex; gap: .65em; align-items: center; justify-self: center; padding: 1.2cqi 3cqi;
+  background: #171618; border-radius: 99px; box-shadow: var(--lift); color: white; z-index: 1;
+}
+.sc-mic > svg:first-child { width: 5.2cqi }
+.sc-mic .sc-wave { width: 27cqi; margin: 0; filter: brightness(1.45) }
 .sc-mac { background-color: #5253ff; background-image: linear-gradient(145deg, #b961ff91, #490bd15e), url(tide.svg) }
 .sc-screen {
-  position: relative; display: grid; place-items: center;
+  position: relative; display: grid; place-items: center; margin-bottom: 15cqi;
   width: 76cqi; aspect-ratio: 1.55; border-radius: 3.8cqi 3.8cqi 0 0; border: 1.67cqi solid #10101b;
   box-shadow: 0 0 0 .25cqi #cbd0f1, 0 6cqi 10cqi #11003a66;
   background: radial-gradient(ellipse at 50% 70%, #6f46db, #282054 52%, #100e26 90%); color: white;
@@ -129,7 +198,10 @@
   box-shadow: inset 0 0 2cqi #e5e2ff60, 0 1cqi 6cqi #31107b;
 }
 .sc-screen span svg { width: 48%; height: 48% }
-.sc-screen b { align-self: end; margin-bottom: 6cqi }
+.sc-screen div { align-self: end; margin-bottom: 4.2cqi; text-align: center }
+.sc-mac:has(label:last-child input:checked) .sc-screen {
+  background: radial-gradient(ellipse at 50% 70%, #2061b6, #182954 52%, #100e26 90%);
+}
 .sc-screen::before { content: ''; position: absolute; top: 0; width: 12cqi; height: 1.4cqi; background: #10101b; border-radius: 0 0 1cqi 1cqi }
 .sc-screen::after {
   content: ''; position: absolute; bottom: -3.2cqi; width: 89cqi; height: 3.1cqi; border-radius: .2cqi .2cqi 4cqi 4cqi;
@@ -139,11 +211,16 @@
 @media (prefers-reduced-motion: no-preference) {
   .sc-options span { transition: background .16s, color .16s, transform .2s }
   .sc-options label:hover span { transform: translateY(-.1em) }
-  .sc-canvas path { animation: sc-draw 1.4s ease both }
+  .sc-canvas path, .sc-certificate .sc-ink path { animation: sc-draw 1.4s ease both }
   .sc-wave { animation: sc-speak 1.65s ease both }
   .sc-notes:has(.sc-views label:last-child input:checked) .sc-wave { animation: none }
   .sc-copy .sc-lines, .sc-copy .sc-lines::before { transition: .28s }
   .sc-contract:has(.sc-timing label:last-child input:checked) .sc-wire svg { animation: sc-slide .48s ease }
+  .sc-flow span, .sc-events div, .sc-exchange b, .sc-screen b { animation: sc-step .36s ease-out }
+  .sc-flow span:nth-child(2), .sc-events div:nth-child(2) { animation-delay: .12s }
+  .sc-flow span:nth-child(3), .sc-events div:nth-child(3) { animation-delay: .24s }
+  .sc-flow span:nth-child(4), .sc-events div:nth-child(4) { animation-delay: .36s }
+  @keyframes sc-step { 55% { transform: translateY(-.22em); color: #9250f6 } }
   @keyframes sc-draw { from { stroke-dasharray: 0 1 } to { stroke-dasharray: 1 1 } }
   @keyframes sc-speak { 0%, 45%, 70% { transform: scaleY(.65) } 22%, 58%, 100% { transform: scaleY(1) } }
   @keyframes sc-slide { 45% { opacity: 0; transform: translateY(28%) } 46% { opacity: 0; transform: translateY(-28%) } }
