@@ -11,6 +11,7 @@
 
 import { Hono, type Context } from 'hono'
 import { setCookie, getCookie } from 'hono/cookie'
+import { signedDownload } from './contract-download.js'
 import type { EnginePorts } from '../ports.js'
 import { readCapped } from './look-routes.js'
 import { rateLimitIp } from './abuse-limits.js'
@@ -183,6 +184,11 @@ export function buildSigningRoutes(ports: EnginePorts): Hono<{ Bindings: Env }> 
     return new Response(file.bytes as unknown as ArrayBuffer, {
       headers: { 'content-type': 'image/png', 'content-security-policy': "default-src 'none'; sandbox", 'x-content-type-options': 'nosniff', 'cache-control': 'private, no-store' },
     })
+  })
+
+  app.get('/s/:token/download.zip', async (c) => {
+    const v = await allowed(c)
+    return (v && await signedDownload(v.full, ports.blobStorage)) ?? lost(c)
   })
 
   app.get('/s/:token/certificate', async (c) => {

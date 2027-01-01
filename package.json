@@ -31,6 +31,7 @@
     "@simplewebauthn/server": "^14.2.1",
     "date-holidays": "4.0.1",
     "drizzle-orm": "^0.45.2",
+    "fflate": "0.7.5",
     "hono": "^4.13.27",
     "satori": "^0.29.0",
     "zod": "^4.6.7"

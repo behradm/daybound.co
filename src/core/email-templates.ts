@@ -113,7 +113,7 @@ export function sanitizeHeader(value: string): string {
 }
 
 /** Only http(s) links become anchors; anything else is rendered as inert text. */
-function safeUrl(url: string): string | null {
+export function safeUrl(url: string): string | null {
   return /^https?:\/\//i.test(url) ? url : null
 }
 
@@ -296,7 +296,7 @@ function shell(input: ShellInput): string {
  * practically unreadable; plenty of people (and every accessibility tool that
  * prefers text/plain) read this version and nothing else.
  */
-function plain(input: ShellInput): string {
+export function plain(input: ShellInput): string {
   const out: string[] = [input.heading, '', input.intro, '']
   for (const r of input.rows) {
     out.push(`${r.label}: ${r.strike ? `(was) ${r.value}` : r.value}`)

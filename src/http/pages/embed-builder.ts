@@ -13,6 +13,7 @@
  */
 
 import {
+  EMBED_INK,
   EMBED_STYLES,
   EMBED_STYLE_LABELS,
   EMBED_STYLE_OPTIONS,
@@ -22,6 +23,7 @@ import {
 } from '../embed-snippets.js'
 import { BRAND_COLOURS, PAGE_COLOURS, colourSwatches } from './colour-swatches.js'
 import { appIcon } from './dashboard-icons.js'
+import { APP_THEME_COLOR } from '../styles.js'
 import { escapeHtml } from './booking.js'
 import { dashboardShell, type DashboardChrome } from './dashboard.js'
 
@@ -90,13 +92,17 @@ const EMBED_INSTALL_ADVICE: Record<EmbedStyle, string> = {
 }
 
 function colour(name: string, label: string, value: string): string {
+  // The builder's Ink and Paper chips should be selected out of the box.
+  const colours = (name === 'bg' ? PAGE_COLOURS : BRAND_COLOURS).map(([key, hex]) =>
+    [key, key === 'Ink' ? EMBED_INK : key === 'Paper' ? APP_THEME_COLOR : hex] as const,
+  )
   const picker = `<input id="embed-${name}" name="${name}" type="color" value="${escapeHtml(value)}">`
   return `<div>
     <label for="embed-${name}">${label}</label>
     <div class="eb-colour">
       <input type="text" aria-label="${label} hex code" hidden value="${escapeHtml(value)}" maxlength="7" spellcheck="false" autocomplete="off">
     </div>
-    ${colourSwatches(picker, value, `${label} colours`, name === 'bg' ? PAGE_COLOURS : BRAND_COLOURS)}
+    ${colourSwatches(picker, value, `${label} colours`, colours)}
   </div>`
 }
 
@@ -178,7 +184,7 @@ export function embedBuilderPage(d: EmbedBuilderData): string {
           <input id="embed-text" name="text" maxlength="${TEXT_MAX}" placeholder=" " value="${escapeHtml(o.text)}">
         </div>
         <div class="eb-pair" ${showIn(forStyles('color'))}>
-          ${colour('color', 'Button colour', o.color ?? '#0e7c4c')}
+          ${colour('color', 'Button colour', o.color ?? EMBED_INK)}
           <div>
             <label for="embed-text-color"><span ${showIn('launcher')}>Icon colour</span><span ${showIn('button badge')}>Text colour</span></label>
             <select id="embed-text-color" name="text_color">
@@ -213,8 +219,8 @@ export function embedBuilderPage(d: EmbedBuilderData): string {
         <label class="eb-check"><input type="checkbox" name="colors" value="1"${o.accent || o.background ? ' checked' : ''}>
           <span>Use custom colours for this embed</span></label>
         <div class="eb-pair" id="eb-palette">
-          ${colour('accent', 'Buttons and links', o.accent ?? '#0e7c4c')}
-          ${colour('bg', 'Background', o.background ?? '#fafaf7')}
+          ${colour('accent', 'Buttons and links', o.accent ?? EMBED_INK)}
+          ${colour('bg', 'Background', o.background ?? APP_THEME_COLOR)}
         </div>
       </div>
       <button class="pu-btn pu-btn-ghost" type="submit" id="embed-update">Update preview</button>

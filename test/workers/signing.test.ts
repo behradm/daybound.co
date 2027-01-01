@@ -4,6 +4,7 @@
  */
 
 import { env } from 'cloudflare:test'
+import { unzipSync } from 'fflate'
 import { PDF } from '@libpdf/core'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
@@ -148,7 +149,12 @@ describe('from PDF to sealed copy', () => {
     const page = await get(ada)
     expect(page.headers.get('cache-control')).toContain('no-store')
     expect(page.headers.get('referrer-policy')).toBe('no-referrer')
-    expect(await page.text()).toContain('data-sign')
+    const reader = await page.text()
+    expect(reader).toContain('data-sign')
+    expect(reader).toContain('/daybound/signer.css')
+    expect(reader).toContain('class="sg-brand"')
+    expect(reader).toContain('data-meter')
+    expect(reader).not.toContain('download.zip')
     expect((await get(`${ada}/file/${full.documents[0]!.id}`)).status).toBe(200)
 
     expect((await finish(ada, full, 'ada@example.test', '', { consent: false })).status).toBe(400)
@@ -157,6 +163,7 @@ describe('from PDF to sealed copy', () => {
     expect((await finish(ada, full, 'ada@example.test')).status).toBe(409)
     expect(await (await get(ada)).text()).toContain('https://buy.stripe.com/test')
 
+    expect((await get(`${ada}/download.zip`)).status).toBe(404)
     const next = await drain()
     expect(next.map((m) => m.to)).toEqual(['juergen@example.test'])
     expect((await finish(linkIn(next[0]!), full, 'juergen@example.test')).body).toEqual({ ok: true })
@@ -172,7 +179,22 @@ describe('from PDF to sealed copy', () => {
     expect(await sha(theirs)).toBe(await sha(bytes))
     expect(await sha(bytes)).toBe(done.documents[0]!.sealedSha)
     expect(new TextDecoder('latin1').decode(bytes)).toContain('ETSI.CAdES.detached')
-    expect((await get(`${ada}/certificate`)).status).toBe(200)
+    const cert = await get(`${ada}/certificate`)
+    expect(cert.status).toBe(200)
+    const certificate = new Uint8Array(await cert.arrayBuffer())
+    const hostZip = `/dashboard/contracts/${id}/download.zip`
+    expect((await get(hostZip, sessions[OTHER]!.cookie)).status).toBe(404)
+    expect((await get(`${ada}x/download.zip`)).status).toBe(404)
+    for (const res of [await get(`${ada}/download.zip`), await get(hostZip, sessions[HOST]!.cookie)]) {
+      expect(res.status).toBe(200)
+      expect(res.headers.get('content-type')).toBe('application/zip')
+      expect(res.headers.get('content-disposition')).toMatch(/^attachment; filename="Mutual NDA signed.zip"/)
+      expect(res.headers.get('cache-control')).toContain('no-store')
+      const entries = unzipSync(new Uint8Array(await res.arrayBuffer()))
+      expect(Object.keys(entries)).toEqual(['1 - My NDA signed.pdf', 'Signing certificate.pdf'])
+      expect(await sha(entries['1 - My NDA signed.pdf']!)).toBe(await sha(bytes))
+      expect(await sha(entries['Signing certificate.pdf']!)).toBe(await sha(certificate))
+    }
 
     const check = async (hash: string) => (await app.fetch(new Request(`${BASE}/s/check`, { method: 'POST', body: hash }))).json<Record<string, unknown>>()
     const found = await check(await sha(bytes))
@@ -362,6 +384,7 @@ describe('extra checks', () => {
     const [m] = await drain()
     const link = linkIn(m!)
     expect(await (await get(link)).text()).not.toContain('sg-data')
+    expect((await get(`${link}/download.zip`)).status).toBe(404)
     expect((await get(`${link}/file/${full.documents[0]!.id}`)).status).toBe(404)
     expect((await finish(link, full, 'a@example.test')).status).toBe(403)
     const enter = (code: string) => app.fetch(new Request(`${link}/code`, { method: 'POST', body: new URLSearchParams({ code }), redirect: 'manual' }))
@@ -410,14 +433,24 @@ describe('files from the signer', () => {
     await finish(link, full, 'files@example.test')
     await drain()
     expect(await status(id)).toBe('completed')
-    expect(await (await get(link)).text()).toContain('Photo of your ID')
+    const pendingFiles = await (await get(link)).text()
+    expect(pendingFiles).toContain('Photo of your ID')
+    expect(pendingFiles).toContain('Upload 1 required file')
+    expect(pendingFiles).not.toContain('You can close this page.')
     shift = 3 * DAY + 60_000
     await runSigningTasks(ports, now())
     expect((await drain()).map((x) => x.to)).toContain('files@example.test')
 
     expect((await give(new File(['<html>'], 'id.png'))).status).toBe(400)
     expect((await give(new File([png() as unknown as ArrayBuffer], 'id"x.png'))).status).toBe(303)
+    const receipt = await (await get(link)).text()
+    expect(receipt).toContain('You can close this page.')
     const [upload] = await signing().uploads(id)
+    expect(receipt).toContain(`Received · ${upload!.fileName}`)
+    expect(receipt).toContain('Download all (.zip)')
+    expect(receipt).toContain('>Replace</summary>')
+    const bundle = await get(`${link}/download.zip`)
+    expect(Object.keys(unzipSync(new Uint8Array(await bundle.arrayBuffer())))).toEqual(['1 - My NDA signed.pdf', 'Signing certificate.pdf'])
     expect((await get(`/dashboard/contracts/${id}/uploads/${upload!.id}`, sessions[OTHER]!.cookie)).status).toBe(404)
     const file = await get(`/dashboard/contracts/${id}/uploads/${upload!.id}`, sessions[HOST]!.cookie)
     expect(file.status).toBe(200)

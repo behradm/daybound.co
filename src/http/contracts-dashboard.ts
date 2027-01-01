@@ -5,6 +5,7 @@
  */
 
 import type { Context, MiddlewareHandler } from 'hono'
+import { signedDownload } from './contract-download.js'
 import type { EnginePorts } from '../ports.js'
 import type { App, Vars } from './dashboard-routes.js'
 import {
@@ -245,6 +246,11 @@ export function mountContractDashboard(app: App, deps: ContractDashboardDeps): v
     const file = await ports.blobStorage.get(sealed || doc.sourceKey)
     return file ? pdf(file.bytes, c.req.query('download') ? fileName(sealed ? `${doc.name} signed` : doc.name, 'pdf') : null) : notFound(c)
   })
+  app.get('/dashboard/contracts/:id/download.zip', requireSession, async (c) => {
+    const full = await own(c)
+    return (full && await signedDownload(full, ports.blobStorage)) ?? notFound(c)
+  })
+
   app.get('/dashboard/contracts/:id/certificate', requireSession, async (c) => {
     const full = await own(c)
     const file = full?.contract.certificateKey ? await ports.blobStorage.get(full.contract.certificateKey) : null

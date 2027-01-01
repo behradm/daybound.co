@@ -8,7 +8,7 @@ import { appIcon } from './dashboard-icons.js'
 import type { DashboardChrome } from './dashboard.js'
 import type { TemplateLink } from '../../ports.js'
 import { csrfField, dashboardShell as frame } from './dashboard.js'
-import { avatarHtml, logoHtml, errorPage, escapeHtml, shellFoot, shellHead } from './booking.js'
+import { avatarHtml, logoHtml, escapeHtml } from './booking.js'
 import type { Team, User } from '../../core/domain/types.js'
 import { formatInZone } from '../../core/time/zone.js'
 import {
@@ -40,18 +40,63 @@ export interface SignPageData {
   error?: string
 }
 
-const guestHead = (title: string, brandName: string) => shellHead({ title, brandName }) + CSS
+// A small, isolated frame for a private document. No calendar scripts, guest
+// scheduling attribution, dashboard session assumptions or extra font loads.
+function guestHead(title: string, brandName: string, actions = '') {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#faf9f6" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#171715" media="(prefers-color-scheme:dark)">
+<title>${escapeHtml(title)} · ${escapeHtml(brandName)}</title>
+<link rel="icon" href="/daybound/mark.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
+${CSS}
+<link rel="stylesheet" href="/daybound/signer.css">
+</head>
+<body${actions ? ' data-sign' : ''}>
+<header class="sg-bar">
+  <div><a class="sg-brand" href="/" target="_blank" rel="noopener noreferrer"><img src="/daybound/mark.svg" width="28" height="26" alt="">${escapeHtml(brandName.toLowerCase())}</a>
+  ${actions || `<span class="sg-product">${appIcon('contracts', 19)} Contract signing</span>`}</div>
+</header>`
+}
+
+const guestFoot = `<footer><a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy</a><a href="/imprint" target="_blank" rel="noopener noreferrer">Imprint</a></footer>
+</body></html>`
+
+// The same folded ribbon as the Daybound homepage. The paper mark is decorative.
+function artwork(symbol: 'tick' | 'keys' | 'info' | 'admin' | 'edit') {
+  return `<div class="sg-art" aria-hidden="true"><div class="sg-sheet">
+    <svg viewBox="0 0 102 124" fill="none">
+      <path stroke="#181815" stroke-width="5" d="M16 20h29"/>
+      <path stroke="#e0dfdd" stroke-width="4" d="M16 37h70M16 47h64M16 57h48"/>
+      <path stroke="#cccac6" d="M16 102h70"/>
+      <path class="sg-flourish" pathLength="1" d="M14 95Q49 83 47 69C45 59 17 118 40 92S45 94 49 92s8-11 8-6 3 4 7 1 5-4 5-1 5 2 15-3" stroke="#181815" stroke-width="2.5" stroke-linecap="round"/>
+    </svg>
+    <span>${appIcon(symbol, 26)}</span></div></div>`
+}
 
 export function signMessagePage(d: { brandName: string; title: string; text: string }): string {
-  return guestHead(d.title, d.brandName) + errorPage(d.title, d.text) + shellFoot()
+  return guestHead(d.title, d.brandName) + `<main class="sg-gate">
+    ${artwork('info')}<section><h1>${escapeHtml(d.title)}</h1><p>${escapeHtml(d.text)}</p></section>
+  </main>` + guestFoot
 }
 
 const from = (d: SignPageData) => {
   const logo = d.sender.bookingLogoKey
   const ink = d.sender.bookingAccent
-  const colour = ink && /^#[0-9a-f]{6}$/i.test(ink) ? `<style>.sg-from{--sender-ink:${ink}}</style>` : ''
+  const colour = ink && /^#[0-9a-f]{6}$/i.test(ink) ? ` style="--sender-ink:${ink}"` : ''
   const name = d.sender.name.trim() || d.sender.email
-  return `${colour}<div class="sg-from">${logo ? logoHtml({ key: logo, name, size: 40, alt: '' }) : avatarHtml({ key: d.sender.avatarKey, name, size: 40, alt: '' })}<p><strong>${escapeHtml(name)}</strong><span>${escapeHtml(d.sender.company || d.sender.email)}</span></p></div>`
+  const subtitle = d.sender.company || (d.sender.name.trim() ? d.sender.email : '')
+  const avatar = { name, size: 42, alt: '' }
+  return `<div class="sg-from"${colour}>
+    ${logo ? logoHtml({ ...avatar, key: logo }) : avatarHtml({ ...avatar, key: d.sender.avatarKey })}
+    <div><strong>${escapeHtml(name)}</strong>${subtitle ? `<span>${escapeHtml(subtitle)}</span>` : ''}</div>
+  </div>`
 }
 
 export function signCodePage(d: SignPageData & { sent: boolean }): string {
@@ -61,23 +106,24 @@ export function signCodePage(d: SignPageData & { sent: boolean }): string {
     ? '<input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required autofocus>'
     : '<input id="code" name="code" type="password" autocomplete="off" maxlength="40" required autofocus>'
   const error = d.error ? `<p class="pu-err" role="alert">${escapeHtml(d.error)}</p>` : ''
-  return (
-    guestHead(d.full.contract.title, d.brandName) +
-    `<section class="pu-card sg-small">${from(d)}
-  <h1>${escapeHtml(d.full.contract.title)}</h1>
-  ${byEmail && !d.sent
-    ? `<p>To open this, get a one-time code at the address the email was sent to.</p>${error}
-  <form method="post" action="${path}"><input type="hidden" name="send" value="1"><button class="pu-btn" type="submit">Email me a code</button></form>`
-    : `<form method="post" action="${path}">
-    <label for="code">${byEmail ? 'Code from the email' : 'Access code'}</label>
-    ${input}
-    ${byEmail ? '' : '<p class="pu-help">The sender gave you this code, by phone or message.</p>'}
-    ${error}
-    <button class="pu-btn" type="submit">Open</button>
-  </form>${byEmail ? `<form method="post" action="${path}"><input type="hidden" name="send" value="1"><button class="sg-link" type="submit">Send a new code</button></form>` : ''}`}
-</section>` +
-    shellFoot()
-  )
+  const send = (again = false) => `<form method="post" action="${path}"><input type="hidden" name="send" value="1">
+    <button class="${again ? 'sg-link' : 'pu-btn'}" type="submit">${again ? 'Send a new code' : 'Email me a code'}</button></form>`
+  return guestHead(d.full.contract.title, d.brandName) + `<main class="sg-gate">
+    ${artwork('keys')}
+    <section>
+      ${from(d)}
+      <h1>${escapeHtml(d.full.contract.title)}</h1>
+      ${byEmail && !d.sent
+        ? `<p>We’ll send a one-time code to the email address that received this invitation.</p>${error}${send()}`
+        : `<form method="post" action="${path}">
+          <label for="code">${byEmail ? 'Code from the email' : 'Access code'}</label>
+          ${input}
+          <p class="pu-help">${byEmail ? 'Enter the six digits we sent you.' : 'The sender gave you this code, by phone or message.'}</p>
+          ${error}
+          <button class="pu-btn" type="submit">Open document ${appIcon('next', 16)}</button>
+        </form>${byEmail ? send(true) : ''}`}
+    </section>
+  </main>` + guestFoot
 }
 
 export function signPage(d: SignPageData): string {
@@ -97,26 +143,38 @@ export function signPage(d: SignPageData): string {
     }
   })
   const files = contract.uploads.filter((u) => u.recipientId === d.me.id).map((u) => u.label)
+  const progress = `<div class="sg-tracker">
+    <span class="sg-progress" role="status" data-progress></span>
+    <progress aria-label="Required fields" data-meter hidden></progress>
+    <button class="pu-btn" type="button" data-next>${mine.length ? 'Start' : 'Review'}</button>
+  </div>`
   return (
-    guestHead(contract.title, d.brandName) +
-    `<div class="sg" data-sign>
-<header class="sg-bar">${from(d)}
-  <p class="sg-progress" role="status" data-progress></p>
-  <button class="pu-btn" type="button" data-next>${mine.length ? 'Start' : 'Go to the end'}</button>
-</header>
-<div class="sg-intro">
-  <h1>${escapeHtml(contract.title)}</h1>
-  ${contract.message ? `<p class="sg-message">${escapeHtml(contract.message)}</p>` : ''}
-  ${contract.expiresAt ? `<p class="pu-muted">${approver ? 'Approve' : 'Sign'} by ${escapeHtml(formatInZone(contract.expiresAt, d.sender.tz, { day: 'numeric', month: 'long', year: 'numeric' }))}</p>` : ''}
+    guestHead(contract.title, d.brandName, progress) +
+    `<main class="sg">
+<aside class="sg-intro">
+  ${artwork('edit')}
+  <div class="sg-summary">
+    ${from(d)}
+    <h1>${escapeHtml(contract.title)}</h1>
+    ${contract.message ? `<p class="sg-message">${escapeHtml(contract.message)}</p>` : ''}
+    ${contract.expiresAt ? `<p class="sg-deadline">${appIcon('bookings', 17)}${approver ? 'Approve' : 'Sign'} by ${escapeHtml(formatInZone(contract.expiresAt, d.sender.tz, { day: 'numeric', month: 'long', year: 'numeric' }))}</p>` : ''}
+  </div>
+  ${documents.length > 1 ? `<nav aria-label="Documents" class="sg-index">${documents.map((x, i) =>
+    `<a href="#sg-doc-${i}">${appIcon('contracts')}<span>${escapeHtml(x.name)}<small>${pageCount(x)}</small></span>${appIcon('next', 15)}</a>`).join('')}</nav>` : ''}
+</aside>
+<div class="sg-reader">
+<div class="sg-tools">
+  <span>${appIcon('contracts')}${documents.length === 1 ? pageCount(documents[0]!) : `${documents.length} documents`}</span>
+  <button type="button" aria-pressed="false" data-zoom>${appIcon('expand', 16)}<span>Enlarge</span></button>
 </div>
 <div class="sg-docs" data-docs></div>
 <noscript><p class="pu-err">Turn on JavaScript to read and sign this document.</p></noscript>
-<section class="pu-card sg-end" data-end>
-  <h2>${approver ? 'Approve' : 'Finish'}</h2>
+<section class="sg-end" data-end>
+  <h2>${approver ? 'Review and approve' : 'Review and sign'}</h2>
   ${files.length ? `<p>Next, you will be asked for: ${escapeHtml(files.join(', '))}.</p>` : ''}
   <label class="pu-check"><input type="checkbox" data-consent> ${escapeHtml(consentText(d.full, d.me))}</label>
   <p class="pu-err" role="alert" data-error hidden></p>
-  <button class="pu-btn" type="button" data-finish>${approver ? 'Approve' : 'Sign'}</button>
+  <button class="pu-btn" type="button" data-finish>${appIcon(approver ? 'tick' : 'edit')}${approver ? 'Approve' : 'Sign'}</button>
   <details class="sg-decline"><summary>I do not want to ${approver ? 'approve' : 'sign'}</summary>
     <form method="post" action="/s/${d.token}/decline">
       <label for="reason">Reason (optional). ${escapeHtml(d.sender.name.trim() || 'The sender')} will see it.</label>
@@ -125,6 +183,7 @@ export function signPage(d: SignPageData): string {
     </form>
   </details>
 </section>
+</div>
 <dialog class="sg-pad" data-pad aria-labelledby="sg-pad-title">
   <form method="dialog">
     <h2 id="sg-pad-title">Your signature</h2>
@@ -136,9 +195,9 @@ export function signPage(d: SignPageData): string {
     <div data-panel="typed"><label for="sg-typed" data-typed-label>Your name</label><input id="sg-typed" maxlength="60" autocomplete="off"></div>
     <div data-panel="uploaded" hidden><label for="sg-image">A photo or scan of your signature</label><input id="sg-image" type="file" accept="image/png,image/jpeg,image/webp"></div>
     <canvas width="900" height="300" data-canvas aria-label="Preview"></canvas>
-    <p class="pu-help" data-pad-help></p>
+    <p class="pu-help" role="status" data-pad-help></p>
     <label class="pu-check"><input type="checkbox" data-remember> Remember on this device</label>
-    <div class="sg-actions"><button class="pu-btn pu-btn-ghost" type="button" data-clear>Clear</button><button class="pu-btn pu-btn-ghost" value="cancel">Cancel</button><button class="pu-btn" type="button" data-use>Use</button></div>
+    <div class="sg-actions"><button class="pu-btn pu-btn-ghost" type="button" data-clear>Clear</button><button class="pu-btn pu-btn-ghost" value="cancel">Cancel</button><button class="pu-btn" type="button" data-use>Use signature</button></div>
   </form>
 </dialog>
 ${island('sg-data', {
@@ -146,75 +205,104 @@ ${island('sg-data', {
   documents: documents.map((x) => ({ id: x.id, name: x.name, pages: x.pages, url: `/s/${d.token}/file/${x.id}` })),
 })}
 <script type="module" src="/daybound/contract-sign.js"></script>
-</div>` +
-    shellFoot()
+</main>` + guestFoot
   )
+}
+
+function requestedFiles(d: SignPageData, sender: string) {
+  const asked = d.full.contract.uploads.filter(u => u.recipientId === d.me.id)
+  const received = (id: string) => d.uploads.find(s => s.requestId === id && s.recipientId === d.me.id)
+  const missing = asked.filter(u => u.required && !received(u.id)).length
+  const html = asked.length ? `<section id="files-needed">
+    <h2>Files for ${escapeHtml(sender)}</h2>
+    ${d.notice ? `<p class="pu-notice" role="status">${escapeHtml(d.notice)}</p>` : ''}
+    ${d.error ? `<p class="pu-err" role="alert">${escapeHtml(d.error)}</p>` : ''}
+    ${asked.map(u => {
+      const got = received(u.id)
+      const id = escapeHtml(u.id)
+      const label = escapeHtml(u.label)
+      const form = `<form class="sg-ask" method="post" enctype="multipart/form-data" action="/s/${d.token}/upload">
+        <input type="hidden" name="request" value="${id}">
+        <input type="file" aria-label="${got ? 'Replace' : 'Choose file for'} ${label}" name="file" accept="application/pdf,image/jpeg,image/png" required>
+        <button type="submit" class="pu-btn${got || !u.required ? ' pu-btn-ghost' : ''}">Upload</button>
+      </form>`
+      return `<div class="sg-item">
+        <h3>${label}${u.required ? '' : ' (optional)'}</h3>
+        ${got ? `<div class="sg-received">${appIcon('tick')}<span>${got.deletedAt != null
+          ? 'Received, and deleted since as planned.'
+          : `Received · ${escapeHtml(got.fileName)} · ${bytesText(got.size)}`}</span></div>
+        <details><summary aria-label="Replace ${label}">Replace</summary>${form}</details>` : form}
+      </div>`
+    }).join('')}
+    <p class="pu-help">PDF, JPG or PNG, up to 10 MB. Only ${escapeHtml(sender)} can open it. It is deleted automatically after ${d.full.contract.uploadKeepDays} days.</p>
+  </section>` : ''
+  return { missing, html }
+}
+
+function signedCopies(d: SignPageData) {
+  const { documents } = d.full
+  const file = (route: string, label: string, info: string, certificate = false) =>
+    `<a class="sg-file" href="/s/${d.token}/${route}" download>
+      ${appIcon(certificate ? 'admin' : 'contracts', 21)}
+      <span>${escapeHtml(label)}<small>${info}</small></span>
+      <b>${appIcon('download', 16)} Download</b>
+    </a>`
+  return `<section class="sg-copies">
+    <h2>Your signed ${documents.length === 1 ? 'copy' : 'copies'}</h2>
+    <p id="sg-contents">${documents.length === 1 ? 'One signed PDF' : `${documents.length} signed PDFs`} and the signing certificate.${d.deletesAt
+      ? ` It is deleted here on ${escapeHtml(formatInZone(d.deletesAt, d.sender.tz, { day: 'numeric', month: 'long', year: 'numeric' }))}.` : ''}</p>
+    <a class="pu-btn" href="/s/${d.token}/download.zip" download aria-describedby="sg-contents">${appIcon('download', 20)} Download all (.zip)</a>
+    ${documents.map(x => file(`file/${x.id}`, x.name, `PDF · ${pageCount(x)}`)).join('')}
+    ${file('certificate', 'Signing certificate', 'PDF', true)}
+  </section>`
 }
 
 export function signDonePage(d: SignPageData): string {
-  const { contract, documents, recipients } = d.full
+  const { contract, recipients } = d.full
   const complete = contract.status === 'completed'
-  const asked = contract.uploads.filter((u) => u.recipientId === d.me.id)
-  const missing = asked.filter(u => u.required && !d.uploads.some(s => s.requestId === u.id && s.recipientId === d.me.id)).length
-  const sender = d.sender.name.trim() || 'The sender'
-  const left = recipients.filter((r) => acts(r) && r.status !== 'done')
-  const heading = complete ? 'Signed by everyone' : d.me.role === 'approver' ? 'Approved, thank you' : 'Signed, thank you'
-  const status = complete
-    ? `Download your copy and keep it.${d.deletesAt ? ` It is deleted here on ${formatInZone(d.deletesAt, d.sender.tz, { day: 'numeric', month: 'long', year: 'numeric' })}.` : ''}`
-    : left.length
-      ? `You will get the finished copy by email when ${left.length === 1 ? '1 more person has' : `${left.length} more people have`} acted.`
-      : 'The finished copy is being made. You will get it by email in a few minutes.'
-  return (
-    guestHead(contract.title, d.brandName) +
-    `<div class="sg-done">
-<section class="pu-card">${from(d)}
-  <h1>${heading}</h1>
-  ${missing ? `<p class="ct-note">Your signature is saved. <a href="#files-needed">Upload ${missing === 1 ? '1 required file' : `${missing} required files`}</a> to finish.</p>` : ''}
-  <p>${escapeHtml(contract.title)}. ${status}</p>
-  ${complete
-    ? `<ul class="sg-files">${documents.map((x) => `<li><a href="/s/${d.token}/file/${x.id}">${appIcon('contracts', 20)}<span>${escapeHtml(x.name)}</span><small>PDF</small></a></li>`).join('')}
-    <li><a href="/s/${d.token}/certificate">${appIcon('admin', 20)}<span>Signing certificate</span><small>PDF</small></a></li></ul>`
-    : ''}
-</section>
-${asked.length
-  ? `<section class="pu-card" id="files-needed"><h2>${sender === 'The sender' ? 'The sender' : escapeHtml(sender)} also needs</h2>
-  ${d.notice ? `<p class="pu-notice" role="status">${escapeHtml(d.notice)}</p>` : ''}${d.error ? `<p class="pu-err" role="alert">${escapeHtml(d.error)}</p>` : ''}
-  ${asked.map((u) => {
-    const got = d.uploads.find((s) => s.requestId === u.id && s.recipientId === d.me.id)
-    const gone = got?.deletedAt != null
-    return `<form class="sg-ask" method="post" enctype="multipart/form-data" action="/s/${d.token}/upload">
-    <input type="hidden" name="request" value="${escapeHtml(u.id)}">
-    <label for="f-${escapeHtml(u.id)}">${got ? appIcon('tick', 18) : ''}${escapeHtml(u.label)}${u.required ? '' : ' (optional)'}</label>
-    ${got ? `<p class="pu-help">${gone ? 'Received, and deleted since as planned.' : 'Received. Choose another file to replace it.'}</p>` : ''}
-    <input id="f-${escapeHtml(u.id)}" type="file" name="file" accept="application/pdf,image/jpeg,image/png" required>
-    <button class="pu-btn${got ? ' pu-btn-ghost' : ''}" type="submit">${got ? 'Replace' : 'Upload'}</button>
-  </form>`
-  }).join('')}
-  <p class="pu-help">PDF, JPG or PNG, up to 10 MB. Only ${escapeHtml(sender)} can open it. It is deleted automatically after ${contract.uploadKeepDays} days.</p></section>`
-  : ''}
-${contract.paymentUrl && d.me.role === 'signer'
-  ? `<section class="pu-card"><h2>Payment</h2><p>${escapeHtml(sender)} asks you to pay through ${/paypal/i.test(new URL(contract.paymentUrl).hostname) ? 'PayPal' : 'Stripe'}.</p>
-  <a class="pu-btn" href="${escapeHtml(contract.paymentUrl)}" target="_blank" rel="noopener noreferrer">Pay now</a></section>`
-  : ''}
-</div>` +
-    shellFoot()
-  )
+  const sender = d.sender.name.trim() || 'the sender'
+  const { missing, html: files } = requestedFiles(d, sender)
+  const left = recipients.filter(r => acts(r) && r.status !== 'done')
+  const approved = d.me.role === 'approver'
+  const heading = complete ? 'Signed by everyone' : approved ? 'Approved, thank you' : 'Signed, thank you'
+  const status = left.length
+    ? `You will get the finished copy by email when ${left.length === 1 ? '1 more person has' : `${left.length} more people have`} acted.`
+    : 'The finished copy is being made. You will get it by email in a few minutes.'
+  const pay = contract.paymentUrl && d.me.role === 'signer'
+    ? `<section><h2>Payment</h2><p>${escapeHtml(d.sender.name.trim() || 'The sender')} asks you to pay through ${/paypal/i.test(new URL(contract.paymentUrl).hostname) ? 'PayPal' : 'Stripe'}.</p>
+      <a class="pu-btn" href="${escapeHtml(contract.paymentUrl)}" target="_blank" rel="noopener noreferrer">Pay now ${appIcon('preview', 16)}</a></section>`
+    : ''
+  const next = missing
+    ? `Your ${approved ? 'approval' : 'signature'} is saved. <a href="#files-needed">Upload ${missing === 1 ? '1 required file' : `${missing} required files`}</a> to finish.`
+    : pay ? 'Your signature is saved. Payment is handled separately.' : 'You’re done. You can close this page.'
+  const copies = complete && contract.certificateKey && d.full.documents.length && d.full.documents.every(x => x.sealedKey) ? signedCopies(d) : ''
+  const filesFirst = missing || d.error
+  return guestHead(contract.title, d.brandName) + `<main class="sg-done">
+    <div class="sg-receipt">
+      ${artwork('tick')}
+      <h1>${heading}</h1>
+      <p class="sg-subject">${escapeHtml(contract.title)}</p>
+      ${from(d)}
+      ${d.error ? '' : `<p class="sg-next" role="status">${next}</p>`}
+      ${complete ? '' : `<p>${status}</p>`}
+    </div>
+    ${files || copies || pay ? `<div class="sg-extras">${filesFirst ? files : ''}${missing ? '' : pay}${copies}${missing ? pay : ''}${filesFirst ? '' : files}</div>` : ''}
+  </main>` + guestFoot
 }
 
 export function checkPage(d: { brandName: string }): string {
-  return (
-    guestHead('Check a signed PDF', d.brandName) +
-    `<section class="pu-card sg-small" data-check>
-  <h1>Check a signed PDF</h1>
-  <p>Choose a PDF signed with ${escapeHtml(d.brandName)} to see if it is the original, unchanged copy. The file stays on your device.</p>
-  <label for="check">Signed PDF or certificate</label>
-  <input id="check" type="file" accept="application/pdf">
-  <div role="status" data-result></div>
-  <noscript><p class="pu-err">Turn on JavaScript to check a file.</p></noscript>
-</section>
-<script type="module" src="/daybound/contract-check.js"></script>` +
-    shellFoot()
-  )
+  return guestHead('Check a signed PDF', d.brandName) + `<main class="sg-gate" data-check>
+    ${artwork('admin')}
+    <section>
+      <h1>Check a signed PDF</h1>
+      <p>Choose a PDF signed with ${escapeHtml(d.brandName)} to see if it is the original, unchanged copy. The file stays on your device.</p>
+      <label for="check">Signed PDF or certificate</label>
+      <input id="check" type="file" accept="application/pdf">
+      <div role="status" data-result></div>
+      <noscript><p class="pu-err">Turn on JavaScript to check a file.</p></noscript>
+    </section>
+  </main>
+  <script type="module" src="/daybound/contract-check.js"></script>` + guestFoot
 }
 
 // ---------------------------------------------------------------------------
@@ -560,6 +648,74 @@ const DID: Record<ContractEvent['kind'], string> = {
   upload_deleted: 'Uploaded file deleted', completed: 'Completed', voided: 'Cancelled by', expired: 'Deadline passed',
 }
 
+/** Render downloads as ordinary, named links. The viewer enhances these same private files. */
+function contractDocuments(d: ContractPageData, path: string) {
+  const { contract: c, documents } = d.full
+  const completed = c.status === 'completed'
+  const signatures = completed ? c.fields.filter(f => f.kind === 'signature' && documents.some(doc => doc.id === f.documentId && doc.sealedKey)) : []
+  const files = documents.map(doc => {
+    const marks = signatures.filter(f => f.documentId === doc.id).sort((a, b) => a.page - b.page || a.y - b.y)
+    return { id: doc.id, name: doc.name, url: `${path}/file/${doc.id}`, pages: doc.pages, start: marks[0]?.page ?? 0 }
+  })
+  const first = Math.max(0, files.findIndex(file => signatures.some(f => f.documentId === file.id)))
+  const preview = files[first]
+  const download = (href: string, label: string) => `<a class="pu-btn pu-btn-ghost" href="${href}" download aria-label="Download ${escapeHtml(label)}">${appIcon('download')} Download</a>`
+  const count = (doc: ContractDocument) => `${completed && doc.sealedKey ? 'Sealed copy' : c.status === 'sealing' ? 'Sealing in progress' : c.status === 'scheduled' ? 'Scheduled copy' : 'As sent, not signed yet'} · ${pageCount(doc)}`
+  const downloads = `<section class="cd-downloads">
+    <h2>Documents</h2>
+    <ul>${files.map((file, i) => `<li>
+      <a class="cd-file" href="${file.url}#page=${file.start + 1}" data-preview="${i}" aria-label="Preview ${escapeHtml(file.name)}">
+        ${appIcon('contracts', 22)}<span>${escapeHtml(file.name)}<small>${count(documents[i]!)}</small></span>
+      </a>
+      ${download(file.url + '?download=1', file.name + ' PDF')}
+    </li>`).join('')}
+    ${c.certificateKey ? `<li>
+      <div class="cd-file">${appIcon('admin', 22)}<span>Signing certificate<small>Who signed, when and how</small></span></div>
+      ${download(path + '/certificate', 'signing certificate')}
+    </li>` : ''}</ul>
+    ${completed ? '<a class="cd-check" href="/s/check">Check a sealed PDF' + appIcon('next', 14) + '</a>' : ''}
+  </section>`
+  const uploads = c.uploads.length ? `<section class="cd-uploads"><h2>Files from signers</h2><ul>${c.uploads.map(request => {
+    const who = d.full.recipients.find(r => r.id === request.recipientId)
+    const got = d.uploads.find(u => u.requestId === request.id && u.recipientId === request.recipientId)
+    const info = !got ? 'Not yet' : got.deletedAt ? `Deleted ${when(got.deletedAt, d.user.tz)}` : `${bytesText(got.size)} · Deletes ${when(got.deleteAt, d.user.tz)}`
+    return `<li><div class="cd-file">${appIcon(!got ? 'availability' : got.deletedAt ? 'trash' : 'tick', 20)}<span>${escapeHtml(request.label)}<small>${escapeHtml(who?.name ?? '')}</small><small>${escapeHtml(info)}</small></span></div>
+      ${got && !got.deletedAt ? download(`${path}/uploads/${got.id}`, request.label) : ''}</li>`
+  }).join('')}</ul></section>` : ''
+  const reader = preview ? `<section class="cd-reader" aria-label="Document preview" tabindex="-1">
+    <div class="cd-bar">
+      <span class="cd-name" data-name>${escapeHtml(preview.name)}</span>
+      <div class="cd-pager" hidden>
+        <button type="button" data-prev aria-label="Previous page">${appIcon('next')}</button>
+        <span data-page role="status" aria-atomic="true"></span>
+        <button type="button" data-next aria-label="Next page">${appIcon('next')}</button>
+      </div>
+      <a data-open href="${preview.url}#page=${preview.start + 1}" target="_blank" rel="noopener" title="Open PDF in a new tab" aria-label="Open PDF in a new tab">${appIcon('expand')}</a>
+    </div>
+    <div class="cd-stage">
+      <a class="pu-btn" href="${preview.url}#page=${preview.start + 1}" data-open-fallback>Open PDF ${appIcon('preview')}</a>
+      <div data-sheets hidden></div>
+    </div>
+    ${island('cd-data', { files, first })}
+    <script type="module" src="/daybound/contract-detail.js"></script>
+  </section>` : ''
+  return { reader, downloads, uploads, signatures }
+}
+
+function contractActivity(d: ContractPageData) {
+  const list = (events: ContractEvent[]) => `<ol>${events.map(e => {
+    const actor = ['created', 'sent', 'scheduled', 'completed', 'expired', 'upload_deleted'].includes(e.kind) ? '' : e.actor
+    return `<li data-event="${escapeHtml(e.kind)}"><span>${escapeHtml(DID[e.kind] ?? e.kind)} ${escapeHtml(actor)}</span>
+      ${e.detail ? `<small>${escapeHtml(e.detail)}</small>` : ''}
+      <time datetime="${new Date(e.at).toISOString()}">${escapeHtml(when(e.at, d.user.tz))}</time></li>`
+  }).join('')}</ol>`
+  const recent = [...d.events].reverse()
+  return `<section class="cd-activity">
+    <h2>Activity</h2>${list(recent.slice(0, 4))}
+    ${recent.length > 4 ? `<details><summary>Earlier activity (${recent.length - 4}) ${appIcon('next', 15)}</summary>${list(recent.slice(4))}</details>` : ''}
+  </section>`
+}
+
 export function contractPage(d: ContractPageData): string {
   const { contract: c, documents, recipients } = d.full
   const path = `/dashboard/contracts/${c.id}`
@@ -568,51 +724,72 @@ export function contractPage(d: ContractPageData): string {
   const post = (action: string, body: string) => `<form method="post" action="${path}/${action}">${csrfField(d.csrf)}<input type="hidden" name="revision" value="${c.revision}">${body}</form>`
   const state = (r: Recipient) =>
     r.role === 'copy' ? 'Gets a copy' : r.status === 'done' ? `${r.role === 'approver' ? 'Approved' : 'Signed'} ${when(r.doneAt!, tz)}` : r.status === 'declined' ? 'Declined'
-      : c.status !== 'sent' ? 'Did not act' : !turn.has(r.id) ? 'Waits for the others' : r.viewedAt ? `Opened ${when(r.viewedAt, tz)}` : r.notifiedAt ? `Emailed ${when(r.notifiedAt, tz)}` : 'Email on its way'
-  const asked = c.uploads.map((u) => ({ u, who: recipients.find((r) => r.id === u.recipientId), got: d.uploads.find((s) => s.requestId === u.id && s.recipientId === u.recipientId) }))
-  const mine = [...turn].map((id) => recipients.find((r) => r.id === id)!).find((r) => r.email === d.user.email.toLowerCase())
-  const waiting = c.status === 'sent' || (c.status === 'completed' && asked.some((a) => a.u.required && !a.got))
+      : c.status === 'scheduled' ? 'Scheduled' : c.status !== 'sent' ? 'Did not act' : !turn.has(r.id) ? 'Waits for the others' : r.viewedAt ? `Opened ${when(r.viewedAt, tz)}` : r.notifiedAt ? `Emailed ${when(r.notifiedAt, tz)}` : 'Email on its way'
+  const mine = recipients.find(r => turn.has(r.id) && r.email === d.user.email.toLowerCase())
+  const completed = c.status === 'completed'
+  const missing = completed && c.uploads.some(u => u.required && !d.uploads.some(s => s.requestId === u.id && s.recipientId === u.recipientId))
+  const { reader, downloads, uploads, signatures } = contractDocuments(d, path)
+  const hasBundle = completed && c.certificateKey && documents.length > 0 && documents.every(doc => doc.sealedKey)
+  const people = recipients.map(r => {
+    const mark = r.status === 'done' && signatures.find(f => f.recipientId === r.id)
+    const doc = mark ? documents.findIndex(doc => doc.id === mark.documentId) : -1
+    const initials = r.name.split(/\s+/).filter(Boolean).slice(0, 2).map(n => Array.from(n)[0]).join('')
+    return `<li>
+      <span class="cd-avatar" aria-hidden="true">${escapeHtml(initials)}${r.status === 'done' ? appIcon('tick', 16) : ''}</span>
+      <div><strong>${escapeHtml(r.name)}</strong><small>${escapeHtml(r.email)}</small>
+        <span class="cd-state">${escapeHtml(state(r))}</span>
+        ${mark && doc >= 0 ? `<a href="${path}/file/${mark.documentId}#page=${mark.page + 1}" data-preview="${doc}" data-mark="${[mark.page, mark.x, mark.y, mark.w, mark.h].join(',')}">Show signature${appIcon('preview', 14)}</a>` : ''}
+      </div>
+      ${c.status === 'sent' && r.status !== 'done'
+        ? `<details><summary>Correct</summary>${post('correct', `<input type="hidden" name="person" value="${r.id}"><label><span>Name</span><input name="name" maxlength="100" required value="${escapeHtml(r.name)}"></label><label><span>Email</span><input name="email" type="email" maxlength="254" required value="${escapeHtml(r.email)}"></label><p class="pu-help">The old link stops working and a new one is emailed.</p><button class="pu-btn">Save and send again</button>`)}</details>`
+        : ''}</li>`
+  }).join('')
   return dashboardShell(
     d, c.title,
-    `${CSS}<section class="ct-one">
-<p class="pu-muted"><a href="/dashboard/contracts">&larr; Contracts</a></p>
-<header><h1>${escapeHtml(c.title)}</h1>${contractStatus(c)}</header>
-${c.bookingId ? `<p><a href="/dashboard/bookings/${encodeURIComponent(c.bookingId)}#contract">View booking</a></p>` : ''}
-${c.status === 'completed' && waiting ? '<p class="ct-note">Signed by everyone. Required files are still outstanding.</p>' : ''}
-${d.notice ? `<p class="pu-notice" role="status">${escapeHtml(d.notice)}</p>` : ''}${d.error ? `<p class="pu-err" role="alert">${escapeHtml(d.error)}</p>` : ''}
-${c.reason ? `<p class="ct-note">${escapeHtml(c.reason)}</p>` : ''}
-${c.status === 'scheduled' ? `<div class="ct-note ct-line"><span>Goes out ${escapeHtml(when(c.sendAt!, tz))}</span>${post('unschedule', '<button class="pu-btn pu-btn-ghost">Back to draft</button>')}</div>` : ''}
-${mine ? `<div class="ct-note ct-line"><span>It is your turn to ${mine.role === 'approver' ? 'approve' : 'sign'}.</span><a class="pu-btn" href="${path}/mine">Open</a></div>` : ''}
-<div class="ct-cols"><div>
-  <section class="pu-card"><h2>People</h2><ul class="ct-people">${recipients.map((r) => `<li><div><strong>${escapeHtml(r.name)}</strong><small>${escapeHtml(r.email)}</small></div><span>${escapeHtml(state(r))}</span>
-    ${c.status === 'sent' && r.status !== 'done'
-      ? `<details><summary>Correct</summary>${post('correct', `<input type="hidden" name="person" value="${r.id}"><label>Name<input name="name" maxlength="100" required value="${escapeHtml(r.name)}"></label><label>Email<input name="email" type="email" maxlength="254" required value="${escapeHtml(r.email)}"></label><p class="pu-help">The old link stops working and a new one is emailed.</p><button class="pu-btn">Save and send again</button>`)}</details>`
-      : ''}</li>`).join('')}</ul>
-    ${waiting ? post('remind', '<button class="pu-btn pu-btn-ghost">Send a reminder now</button>') : ''}
-  </section>
-  ${asked.length
-    ? `<section class="pu-card"><h2>Files from signers</h2><ul class="sg-files">${asked.map(({ u, who, got }) => {
-        const label = `<span>${escapeHtml(u.label)}<small>${escapeHtml(who?.name ?? '')}</small></span>`
-        if (!got) return `<li><div>${appIcon('availability', 20)}${label}<small>Not yet</small></div></li>`
-        if (got.deletedAt) return `<li><div>${appIcon('trash', 20)}${label}<small>Deleted ${escapeHtml(when(got.deletedAt, tz))}</small></div></li>`
-        return `<li><a href="${path}/uploads/${got.id}">${appIcon('tick', 20)}${label}<small>${bytesText(got.size)}, deleted ${escapeHtml(when(got.deleteAt, tz))}</small></a></li>`
-      }).join('')}</ul></section>`
-    : ''}
-  <section class="pu-card"><h2>What happened</h2><ol class="ct-trail">${d.events.map((e) => `<li><time>${escapeHtml(when(e.at, tz))}</time><span>${DID[e.kind] ?? e.kind} ${escapeHtml(['created', 'sent', 'scheduled', 'completed', 'expired', 'upload_deleted'].includes(e.kind) ? '' : e.actor)}${e.detail ? `<small>${escapeHtml(e.detail)}</small>` : ''}</span></li>`).join('')}</ol></section>
-</div><div>
-  <section class="pu-card"><h2>Files</h2><ul class="sg-files">${documents.map((x) => `<li><a href="${path}/file/${x.id}?download=1">${appIcon('contracts', 20)}<span>${escapeHtml(x.name)}<small>${c.status === 'completed' ? 'Sealed copy' : c.status === 'sealing' ? 'The sealed copy is being made' : 'As sent, not signed yet'}, ${pageCount(x)}</small></span></a></li>`).join('')}
-    ${c.certificateKey ? `<li><a href="${path}/certificate">${appIcon('admin', 20)}<span>Signing certificate<small>Who signed, when and how</small></span></a></li>` : ''}</ul>
-    ${c.status === 'completed' ? '<p class="pu-help">Anyone can check a sealed file at <a href="/s/check">the check page</a>.</p>' : ''}
-  </section>
-  <section class="pu-card ct-actions"><h2>More</h2>
-    ${post('copy', '<input type="hidden" name="kind" value="contract"><button class="pu-btn pu-btn-ghost">Copy to a new draft</button>')}
-    ${post('copy', '<input type="hidden" name="kind" value="template"><button class="pu-btn pu-btn-ghost">Save as a template</button>')}
-    ${d.deletesAt ? `<p class="pu-help">Deletes itself on ${escapeHtml(formatInZone(d.deletesAt, tz, { day: 'numeric', month: 'long', year: 'numeric' }))}. <a href="/dashboard/contracts#deletion">Change</a></p>` : ''}
-    ${c.bookingId ? `<p><a href="/dashboard/bookings/${encodeURIComponent(c.bookingId)}">Open the meeting</a></p>` : ''}
-    ${c.status === 'sent' || c.status === 'scheduled' ? `<details><summary>Cancel this contract</summary>${post('void', '<label>Reason, for the people you sent it to<textarea name="reason" rows="2" maxlength="500"></textarea></label><button class="pu-btn pu-btn-danger">Cancel contract</button>')}</details>` : ''}
-    ${!['sent', 'sealing'].includes(c.status) ? `<details><summary>Delete</summary>${post('delete', `<p class="pu-help">This deletes the files too${c.status === 'completed' ? ', for everyone. Download the sealed copy and certificate first' : ''}. It cannot be undone.</p><button class="pu-btn pu-btn-danger">Delete</button>`)}</details>` : ''}
-  </section>
-</div></div></section>`,
+    `${CSS}<link rel="stylesheet" href="/daybound/contract-detail.css">
+<section class="cd-detail">
+  <div class="cd-top"><a href="/dashboard/contracts">${appIcon('back')} Contracts</a>
+  ${c.bookingId ? `<a href="/dashboard/bookings/${encodeURIComponent(c.bookingId)}#contract">${appIcon('bookings')} View booking</a>` : ''}</div>
+  <header>
+    <div>
+      <h1>${escapeHtml(c.title)}</h1>
+      <div class="cd-meta">
+        ${completed ? `<span class="cd-complete">${appIcon('tick', 20)} Signed by everyone</span>` : contractStatus(c)}
+        ${c.finishedAt ? `<time datetime="${new Date(c.finishedAt).toISOString()}">${escapeHtml(when(c.finishedAt, tz))}</time>` : ''}
+        ${c.status === 'sent' && c.expiresAt ? `<span>Deadline ${escapeHtml(when(c.expiresAt, tz))}</span>` : ''}
+      </div>
+    </div>
+    ${hasBundle ? `<div class="cd-bundle">
+      <a class="pu-btn" href="${path}/download.zip" download aria-describedby="cd-contents">${appIcon('download', 20)} Download all (.zip)</a>
+      <small id="cd-contents">${documents.length === 1 ? 'One signed PDF' : `${documents.length} signed PDFs`} and the signing certificate</small>
+    </div>` : ''}
+  </header>
+  ${d.notice ? `<p class="pu-notice" role="status">${escapeHtml(d.notice)}</p>` : ''}${d.error ? `<p class="pu-err" role="alert">${escapeHtml(d.error)}</p>` : ''}
+  ${missing ? '<p class="ct-note">Required files are still outstanding.</p>' : ''}
+  ${c.reason ? `<p class="ct-note">${escapeHtml(c.reason)}</p>` : ''}
+  ${c.status === 'scheduled' ? `<div class="ct-note ct-line"><span>Goes out ${escapeHtml(when(c.sendAt!, tz))}</span>${post('unschedule', '<button class="pu-btn pu-btn-ghost">Back to draft</button>')}</div>` : ''}
+  ${mine ? `<div class="ct-note ct-line"><span>It is your turn to ${mine.role === 'approver' ? 'approve' : 'sign'}.</span><a class="pu-btn" href="${path}/mine">Open</a></div>` : ''}
+  <div class="cd-layout">
+    ${reader}
+    <div class="cd-info">
+      ${downloads}
+      <section class="cd-people"><h2>People</h2><ul>${people}</ul>
+        ${c.status === 'sent' || missing ? post('remind', '<button class="pu-btn pu-btn-ghost">Send a reminder now</button>') : ''}
+      </section>
+      ${uploads}
+      ${contractActivity(d)}
+      <section class="cd-manage">
+        ${d.deletesAt ? `<p class="pu-help">Deletes itself on ${escapeHtml(formatInZone(d.deletesAt, tz, { day: 'numeric', month: 'long', year: 'numeric' }))}. <a href="/dashboard/contracts#deletion">Change</a></p>` : ''}
+        <details><summary>Manage contract ${appIcon('next')}</summary>
+          ${post('copy', '<input type="hidden" name="kind" value="contract"><button class="pu-btn pu-btn-ghost">Copy to a new draft</button>')}
+          ${post('copy', '<input type="hidden" name="kind" value="template"><button class="pu-btn pu-btn-ghost">Save as a template</button>')}
+          ${c.status === 'sent' || c.status === 'scheduled' ? `<details><summary>Cancel this contract</summary>${post('void', '<label><span>Reason, for the people you sent it to</span><textarea name="reason" rows="2" maxlength="500"></textarea></label><button class="pu-btn pu-btn-danger">Cancel contract</button>')}</details>` : ''}
+          ${!['sent', 'sealing'].includes(c.status) ? `<details><summary>Delete</summary>${post('delete', `<p class="pu-help">This deletes the files too${completed ? ', for everyone. Download the sealed copy and certificate first' : ''}. It cannot be undone.</p><button class="pu-btn pu-btn-danger">Delete</button>`)}</details>` : ''}
+        </details>
+      </section>
+    </div>
+  </div>
+</section>`,
   )
 }
 

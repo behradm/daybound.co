@@ -175,3 +175,36 @@ body[data-embedded] { padding: 12px; min-height: 0 }
 @media (prefers-reduced-motion: reduce) { .db-meetings .pu-home-item { transition: none } }
 .db-meetings .pu-home-item:focus-visible { outline: 2px solid var(--pu-border-focus); outline-offset: 3px }
 @media (max-width: 675px) { .pu-look-video[data-src$="video-04.mp4"] { object-position: 22% center } }
+
+/* A picked day updates the times, a month slides the calendar itself, and
+   returning to all meetings brings the list back from the opposite side. */
+.pu-wrap [data-waiting] { cursor: progress }
+.pu-grid:has([data-waiting]) > :last-child { opacity: .56 }
+.pu-cal a.pu-day[data-waiting] { background: var(--pu-green-fill); color: var(--pu-text-on-accent) }
+.pu-cal:has([data-waiting]) .pu-day[aria-selected]:not([data-waiting]) {
+  color: var(--pu-green-700); background: var(--pu-green-tint);
+}
+.pu-wrap :is(h1,h2)[tabindex="-1"] { outline: none }
+@media (prefers-reduced-motion: no-preference) {
+  body[data-booking] .pu-wrap {
+    transition: max-width .33s cubic-bezier(.2,.75,.25,1), grid-template-columns .33s cubic-bezier(.2,.75,.25,1);
+  }
+  .pu-wrap .db-meetings, .pu-wrap .pu-grid:not([data-day]) > :first-child,
+  .pu-wrap .pu-grid > :last-child, .pu-wrap .db-all-meetings {
+    animation: booking-in .32s cubic-bezier(.2,.75,.25,1) backwards;
+  }
+  .pu-wrap .pu-grid > :last-child { animation-delay: .045s; transition: opacity .16s }
+  .pu-wrap .db-meetings, .pu-grid[data-direction=back] { --entry: -13px }
+  .pu-wrap .pu-grid[data-day] > :last-child { --entry: 0; --rise: 9px; animation-delay: 0s }
+  .pu-wrap .db-go svg, .pu-wrap .db-all-meetings span { transition: translate .2s }
+  .pu-home-item:hover .db-go svg { translate: 2px 0 }
+  .db-all-meetings:hover span { translate: -3px 0 }
+  .pu-grid .pu-cal .pu-day[data-waiting] { transition: background .14s, color .14s }
+  .pu-wrap .pu-grid[data-day] .pu-day[aria-selected=true] { animation: day-picked .26s ease-out }
+}
+@keyframes booking-in { from { opacity: .32; translate: var(--entry, 13px) var(--rise, 0) } }
+@keyframes day-picked { 40% { scale: .92 } }
+@media (prefers-reduced-motion: reduce) {
+  .pu-grid .pu-day, .pu-grid .pu-slot { transition: none }
+  .pu-grid .pu-day[data-has-slots]:hover, .pu-grid .pu-slot:hover { transform: none }
+}
