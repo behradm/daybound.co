@@ -25,6 +25,7 @@ import { createAccountRepository } from './account.js'
 import { createOAuthRepository } from './oauth.js'
 import { createPasskeyRepository } from './passkeys.js'
 import { createHolidaySettingsRepository } from './holidays.js'
+import { createSignupSourceRepository } from './signup-sources.js'
 import type {
   ApiKey,
   Booking,
@@ -138,6 +139,9 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
         id,
       ).run()
       return (res.meta.changes ?? 0) > 0
+    },
+    async setAnalyticsAccess(id, allowed) {
+      await run('UPDATE users SET can_view_analytics = ? WHERE id = ?', allowed ? 1 : 0, id)
     },
     async create(user) {
       const row = { ...PROFILE_DEFAULTS, ...user, createdAt: Date.now() }
@@ -1598,8 +1602,8 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
     },
     async createMagicLink(t) {
       await run(
-        'INSERT INTO magic_link_tokens (token_hash,email,expires_at,created_at,timezone) VALUES (?,?,?,?,?)',
-        t.tokenHash, t.email.toLowerCase(), t.expiresAt, t.createdAt, t.timezone ?? null,
+        'INSERT INTO magic_link_tokens (token_hash,email,expires_at,created_at,timezone,first_page,source) VALUES (?,?,?,?,?,?,?)',
+        t.tokenHash, t.email.toLowerCase(), t.expiresAt, t.createdAt, t.timezone ?? null, t.firstPage ?? null, t.source ?? null,
       )
     },
     /**
@@ -1621,6 +1625,12 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
         tokenHash, now,
       )
       return row ? magicLinkFromRow(row) : null
+    },
+    async forgetExpiredLinkSources(now) {
+      await run(
+        'UPDATE magic_link_tokens SET first_page = NULL, source = NULL WHERE expires_at <= ? AND (first_page IS NOT NULL OR source IS NOT NULL)',
+        now,
+      )
     },
   }
 
@@ -1803,6 +1813,7 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
     oauth: createOAuthRepository(session),
     passkeys: createPasskeyRepository(session),
     holidays: createHolidaySettingsRepository(session),
+    signupSources: createSignupSourceRepository(session),
     async telemetryCounts() {
       const row = await first<{ users: number; event_types: number; bookings: number }>(
         `SELECT
@@ -1882,6 +1893,7 @@ function mapUser(row: Record<string, unknown> | null): User | null {
     digestHour: row['digest_hour'] == null ? null : Number(row['digest_hour']),
     digestSentOn: row['digest_sent_on'] == null ? null : String(row['digest_sent_on']),
     onboardedAt: row['onboarded_at'] == null ? null : Number(row['onboarded_at']),
+    canViewAnalytics: Number(row['can_view_analytics'] ?? 0) === 1,
     bookingAccent: row['booking_accent'] == null ? null : String(row['booking_accent']),
     bookingBackground: row['booking_bg_color'] == null ? null : String(row['booking_bg_color']),
     bookingBackgroundImageKey: row['booking_bg_image_key'] == null ? null : String(row['booking_bg_image_key']),
@@ -2064,5 +2076,7 @@ function magicLinkFromRow(row: Record<string, unknown>): MagicLinkToken {
     expiresAt: Number(row['expires_at']),
     createdAt: Number(row['created_at']),
     timezone: row['timezone'] == null ? null : String(row['timezone']),
+    firstPage: row['first_page'] == null ? null : String(row['first_page']),
+    source: row['source'] == null ? null : String(row['source']),
   }
 }

@@ -302,6 +302,8 @@ describe('insights', () => {
       expect(mine).toContain('Showing my event types · whole instance')
       expect(mine).toContain('Admin only 1 1 1 100%')
       expect(mine).not.toContain('Intro call')
+      // Visits to the public pages (pt25) are no part of any host's numbers, the whole instance included.
+      for (let i = 0; i < 50; i++) insights.recordSiteVisit({ firstPage: '/pricing', source: 'linkedin.com' })
       const all = await (await get('/dashboard/insights?days=7&scope=instance', cookie)).text()
       expect(text(all)).toContain('Intro call · Ins Host 20 2 1 10%')
       expect(text(all)).toContain('Admin only · Ins Admin 1 1 1 100%')

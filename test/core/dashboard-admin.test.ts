@@ -51,7 +51,7 @@ describe('adminPage', () => {
 
   it('gives the users table a width floor and keeps slugs and actions on one line', () => {
     const html = page()
-    expect(html).toContain('<table class="pu-dash-table" style="width:100%;min-width:30rem">')
+    expect(html).toContain('<table class="pu-dash-table" style="width:100%;min-width:38rem">')
     expect(html).toContain('<td class="pu-time" style="white-space:nowrap">/bob-the-builder</td>')
     const button = html.slice(html.indexOf('Make admin') - 200, html.indexOf('Make admin'))
     expect(button).toContain('white-space:nowrap')

@@ -74,6 +74,8 @@ import { eventThumb, type EventThumb } from '../../core/domain/event-thumb.js'
 import { lookTilesCss } from '../look-render.js'
 import { APP_THEME_COLOR } from '../styles.js'
 import { DEFAULT_INSIGHT_DAYS } from '../../core/domain/insights.js'
+import { FIRST_PAGE_PARAM, SOURCE_PARAM, canSeeAnalytics, type SignupSource } from '../../core/domain/site-analytics.js'
+import { visitScriptTag } from '../site-visits.js'
 import { insightsSection, type InsightsSectionData } from './insights.js'
 
 // ---------------------------------------------------------------------------
@@ -83,7 +85,7 @@ import { insightsSection, type InsightsSectionData } from './insights.js'
 /** Form field carrying the double-submit token. Routes read the same name. */
 export const CSRF_FIELD = 'csrf'
 
-export type NavKey = 'events' | 'polls' | 'insights' | 'availability' | 'teams' | 'connections' | 'keys' | 'settings' | 'admin'
+export type NavKey = 'events' | 'polls' | 'insights' | 'availability' | 'teams' | 'connections' | 'keys' | 'settings' | 'analytics' | 'admin'
 
 type NavLink = { key: NavKey; href: string; label: string }
 
@@ -101,6 +103,7 @@ const ACCOUNT_NAV: ReadonlyArray<NavLink & { key: Exclude<NavKey, 'events' | 'in
   { key: 'teams', href: '/dashboard/teams', label: 'Teams' },
   { key: 'keys', href: '/dashboard/api-keys', label: 'API keys' },
   { key: 'settings', href: '/dashboard/settings', label: 'Settings' },
+  { key: 'analytics', href: '/dashboard/analytics', label: 'Analytics' },
   { key: 'admin', href: '/dashboard/admin', label: 'Admin' },
 ]
 
@@ -179,7 +182,7 @@ function shellTop(
   const { user, brandName } = chrome
   const current = (key: NavKey) => (key === active ? ' aria-current="page"' : '')
   const links = NAV.map(({ key, href, label, print }) => `<a class="db-dock-link" href="${href}"${current(key)}>${featurePrint(print, 'dock')}${label}</a>`).join('\n  ')
-  const account = ACCOUNT_NAV.filter((item) => item.key !== 'admin' || user.role === 'admin')
+  const account = ACCOUNT_NAV.filter((item) => (item.key !== 'admin' || user.role === 'admin') && (item.key !== 'analytics' || canSeeAnalytics(user)))
   const accountLinks = account
     .map(({ key, href, label }) => `<a href="${href}"${current(key)}>${appIcon(key, 18)}${label}</a>`)
     .join('\n        ')
@@ -287,6 +290,8 @@ export interface LoginPageData {
    * States the instance's policy, never anything about a given address.
    */
   signupsOpen?: boolean
+  /** The visit that led here (pt25): its first public page and source, kept in hidden fields, also when the form comes back with an error. */
+  signupSource?: SignupSource
   /**
    * A sensitive action sent the person here because their sign-in is too
    * old (the 15-minute rule): say why, and that they come straight back.
@@ -363,12 +368,15 @@ export function loginPage(d: LoginPageData): string {
     <input id="email" name="email" type="email" required aria-required="true" autocomplete="email webauthn"
            inputmode="email" placeholder="you@example.com" value="${escapeHtml(d.email ?? '')}"${d.error ? ' aria-invalid="true" aria-describedby="err-email"' : ''}>
     ${d.error ? `<p class="pu-err" role="alert" id="err-email">${escapeHtml(d.error)}</p>` : ''}
-    <input type="hidden" name="tz" id="login-tz" value="">
+    <input type="hidden" name="tz" id="login-tz" value="">${d.signupSource ? `
+    <input type="hidden" name="${FIRST_PAGE_PARAM}" value="${escapeHtml(d.signupSource.firstPage)}">
+    <input type="hidden" name="${SOURCE_PARAM}" value="${escapeHtml(d.signupSource.source)}">` : ''}
     <script>try{document.getElementById('login-tz').value=Intl.DateTimeFormat().resolvedOptions().timeZone||''}catch(e){}</script>
     <button class="primary" type="submit">Email me a link</button>
   </form>
   ${passkeySignInSection(d.passkeyError)}
-  <p class="legal">By continuing, you agree to the <a href="/terms">terms of service</a> and the <a href="/dpa">data processing agreement</a>. See our <a href="/privacy">privacy policy</a> and <a href="/imprint">imprint</a>.</p>`)
+  <p class="legal">By continuing, you agree to the <a href="/terms">terms of service</a> and the <a href="/dpa">data processing agreement</a>. See our <a href="/privacy">privacy policy</a> and <a href="/imprint">imprint</a>.</p>
+  ${visitScriptTag()}`)
 }
 
 export interface ConfirmSignInPageData {
@@ -4218,11 +4226,23 @@ export function adminPage(d: AdminPageData): string {
             <button class="pu-btn pu-btn-ghost" type="submit" style="padding:.3rem .6rem;font-size:.8125rem;white-space:nowrap">
               ${u.role === 'admin' ? 'Remove admin' : 'Make admin'}</button>
           </form>`
+      // Admins always see Analytics; for a member it is a switch (pt25).
+      const analytics = u.role === 'admin'
+        ? '<span class="pu-muted">Included</span>'
+        : `<form method="post" action="/dashboard/admin/users/${encodeURIComponent(u.id)}/analytics" style="margin:0;display:flex;align-items:center;gap:.5rem">
+            ${csrfField(d.csrf)}
+            <label class="pu-switch" title="${u.canViewAnalytics ? 'On: can open Analytics' : 'Off: cannot open Analytics'}">
+              <input class="pu-switch-input" name="analytics" type="checkbox" role="switch" value="1" data-autosubmit aria-label="${escapeHtml(u.name || u.email)}: can see analytics"${u.canViewAnalytics ? ' checked' : ''}>
+              <span class="pu-switch-track" aria-hidden="true"><span class="pu-switch-thumb"></span></span>
+            </label>
+            <noscript><button class="pu-btn pu-btn-ghost" type="submit" style="padding:.3rem .6rem;font-size:.8125rem">Save</button></noscript>
+          </form>`
       return `<tr>
         <td>${escapeHtml(u.name || u.slug)}${isSelf ? ' <span class="pu-muted">(you)</span>' : ''}<br>
           <span class="pu-muted" style="font-size:.8125rem">${escapeHtml(u.email)}</span></td>
         <td class="pu-time" style="white-space:nowrap">/${escapeHtml(u.slug)}</td>
         <td>${u.role === 'admin' ? '<span class="pu-badge">Admin</span>' : '<span class="pu-muted">Member</span>'}</td>
+        <td>${analytics}</td>
         <td>${action}</td>
       </tr>`
     })
@@ -4259,7 +4279,10 @@ export function adminPage(d: AdminPageData): string {
     // API keys — an <h1> inside the sign-ups card made it read as that
     // card's heading. The table keeps an inline width floor as a fallback
     // for the shared .pu-dash-table rule: on a phone the wrapper scrolls
-    // rather than squeezing four columns into one-word-per-line cells.
+    // rather than squeezing its columns into one-word-per-line cells. The
+    // wrapper is positioned so the visually hidden parts inside the table
+    // (the switch's checkbox, the "Actions" heading) scroll with it instead
+    // of widening the whole page.
     `<section aria-label="Admin">
   <h1>Admin</h1>
   <p class="pu-muted">Who may join this instance, and who runs it.</p>
@@ -4285,9 +4308,9 @@ export function adminPage(d: AdminPageData): string {
 <section class="pu-card" aria-label="Users">
   <h2>Users</h2>
   ${fieldError('role', errors)}
-  <div class="pu-docs-table-wrap"><table class="pu-dash-table" style="width:100%;min-width:30rem">
+  <div class="pu-docs-table-wrap" style="position:relative"><table class="pu-dash-table" style="width:100%;min-width:38rem">
     <thead><tr><th scope="col" style="text-align:left">User</th><th scope="col" style="text-align:left">Booking page</th>
-      <th scope="col" style="text-align:left">Role</th><th scope="col" style="text-align:left"><span class="pu-sr">Actions</span></th></tr></thead>
+      <th scope="col" style="text-align:left">Role</th><th scope="col" style="text-align:left;white-space:nowrap">Can see analytics</th><th scope="col" style="text-align:left"><span class="pu-sr">Actions</span></th></tr></thead>
     <tbody>${rows}</tbody>
   </table></div>
 </section>

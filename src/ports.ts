@@ -18,6 +18,7 @@ import type { GroupMeeting } from './core/domain/types.js'
 import type { HomeOwner } from './core/domain/home.js'
 import type { HolidaySettings } from './core/holidays/holidays.js'
 import type { BookingDayStats, InsightEvent, InsightsPeriod, InsightsViews } from './core/domain/insights.js'
+import type { SignupCount, SignupSource, SiteVisitCount } from './core/domain/site-analytics.js'
 import type { ChannelOwnerKind, NotificationChannel } from './core/domain/chat-notify.js'
 import type { WebhookEvent,
   ApiKey,
@@ -72,6 +73,7 @@ export interface Repositories {
   oauth: OAuthRepository
   passkeys: PasskeyRepository
   holidays: HolidaySettingsRepository
+  signupSources: SignupSourceRepository
 
   /** Counts for the opt-in telemetry ping (ADR-0006 §5). Nothing identifying. */
   telemetryCounts(): Promise<{ users: number; eventTypes: number; bookings: number }>
@@ -325,6 +327,12 @@ export interface UserRepository {
    * @returns false when refused: the target is not an admin, or is the last one.
    */
   demoteAdmin(id: string): Promise<boolean>
+  /**
+   * Who may open the Analytics page without being an admin (pt25). Its own
+   * method, and deliberately not part of `update`'s patch: only the admin
+   * page's switch may change it.
+   */
+  setAnalyticsAccess(id: string, allowed: boolean): Promise<void>
   /**
    * @returns false if `patch.slug` collided with another row's unique slug —
    * the caller's own read-then-write check (against users AND teams) closes
@@ -846,6 +854,8 @@ export interface SessionRepository {
   consumeMagicLink(tokenHash: string, now: number): Promise<MagicLinkToken | null>
   /** Read an unexpired link WITHOUT consuming it — the confirm page a GET of the link shows. */
   peekMagicLink(tokenHash: string, now: number): Promise<MagicLinkToken | null>
+  /** pt25: a link nobody used loses its first page and source once it has expired. */
+  forgetExpiredLinkSources(now: number): Promise<void>
 }
 
 export interface ApiKeyRepository {
@@ -1406,4 +1416,21 @@ export interface InsightsPort {
   record(event: InsightEvent): void
   /** Null when views cannot be read: not configured, or the read failed. */
   query(eventTypeIds: string[], period: InsightsPeriod): Promise<InsightsViews | null>
+  /** One arrival on a public page (core/domain/site-analytics.ts). Fire-and-forget, like `record`. */
+  recordSiteVisit(visit: SignupSource): void
+  /** Visits per first page and source over the period. Null when they cannot be read. */
+  siteVisits(period: InsightsPeriod): Promise<SiteVisitCount[] | null>
+}
+
+/**
+ * Where each new account came from (migration 0034, pt25): the first public
+ * page of the visit and its source, one row per account, written once when
+ * the account is created.
+ */
+export interface SignupSourceRepository {
+  /** Insert-if-absent: a second write for the same account changes nothing. */
+  record(userId: string, source: SignupSource, now: number): Promise<void>
+  forUser(userId: string): Promise<SignupSource | null>
+  /** Accounts created in [since, until), per first page and source, with their subscriptions. */
+  counts(since: number, until: number): Promise<SignupCount[]>
 }

@@ -206,6 +206,31 @@ describe('sources', () => {
     expect(views.sources).toEqual([{ source: '', count: 2 }, { source: 'linkedin.com', count: 1 }])
     expect(sourceRows(views.sources, 3).map((r) => [r.kind, r.count])).toEqual([['site', 1], ['direct', 2]])
   })
+
+  it('never takes a public-page visit (pt25) for a booking-page view, and leaves the visit queries alone', async () => {
+    const bodies: string[] = []
+    const fetchImpl = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const body = String(init?.body)
+      bodies.push(body)
+      // Even a visit row that came back would not be counted: only page and confirm views are.
+      const data = body.includes('GROUP BY kind') ? [{ kind: 'page_view', event_type_id: 'et_1', day: '2026-12-10 00:00:00', n: 3 }, { kind: 'site_visit', event_type_id: '/pricing', day: '2026-12-10 00:00:00', n: 99 }] : []
+      return new Response(JSON.stringify({ data }), { status: 200 })
+    }) as typeof globalThis.fetch
+    const port = createAnalyticsEngineInsights({ datasetName: 'punctual_insights', accountId: 'acc_1', apiToken: 'tok', fetch: fetchImpl })
+    const views = (await port.query(['et_1', 'et_2'], { days: 30, until: now })) as InsightsViews
+    expect(views.daily).toEqual([{ eventTypeId: 'et_1', day: '2026-12-10', kind: 'page_view', count: 3 }])
+    // Both booking queries read only rows indexed by one of the event types; visits are indexed 'site'.
+    expect(bodies).toHaveLength(2)
+    for (const body of bodies) expect(body).toContain("index1 IN ('et_1','et_2')")
+    expect(bodies[1]).toContain("blob1 = 'page_view'")
+    await port.siteVisits({ days: 30, until: now })
+    expect(bodies).toHaveLength(4)
+    for (const body of bodies.slice(2)) {
+      expect(body).toContain("index1 = 'site' AND blob1 = 'site_visit'")
+      expect(body).not.toContain('index1 IN')
+    }
+    expect(bodies[2]).toContain('GROUP BY page, source ORDER BY n DESC LIMIT 5000')
+  })
 })
 
 describe('the page', () => {

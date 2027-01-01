@@ -53,6 +53,7 @@ import { alertOutsideEnd, requestDeclaration } from '../adapters/contract-servic
 import { PAYMENT_PAGE_POLICY_REPORT_ONLY } from './security-headers.js'
 import { DECLARATION_EMAIL_LIMIT } from './contract-routes.js'
 import { limitFor } from './abuse-limits.js'
+import { carriedSource, noteVisit, sourceQuery } from './site-visits.js'
 
 type Env = Record<string, unknown>
 // The dashboard app's types, loosely: this file must not import
@@ -96,7 +97,11 @@ export function buildBillingPublicRoutes(ports: EnginePorts): Hono<{ Bindings: E
     // Through the sign-in page in its trial form (pt14): a signed-out
     // visitor sees "Start your 14-day trial", not a bare "Sign in"; a
     // signed-in one is sent straight on to the plan page from there.
-    return c.redirect(`/login?trial=1${isBillingPeriod(plan) ? `&plan=${plan}` : ''}`, 302)
+    // pt25: the visit's first page and source go on to the sign-in form. A
+    // click on one of our pages carries them in the address; someone who
+    // arrives here from outside starts a visit on this page.
+    const source = carriedSource((name) => c.req.query(name)) ?? noteVisit(ports, c.req.raw)
+    return c.redirect(`/login?trial=1${isBillingPeriod(plan) ? `&plan=${plan}` : ''}${sourceQuery(source)}`, 302)
   })
 
   app.post('/webhooks/stripe', async (c) => {
@@ -181,7 +186,8 @@ export interface BillingRouteDeps {
 }
 
 /** What an account without a plan may still open: billing, Settings (incl. delete account and export), team invitations. */
-const OPEN_WITHOUT_PLAN = [/^\/dashboard\/billing(\/|$)/, /^\/dashboard\/settings(\/|$)/, /^\/dashboard\/invite(\/|$)/]
+// Analytics (pt25) is for whoever was given the right, with or without a plan of their own; the route checks the right.
+const OPEN_WITHOUT_PLAN = [/^\/dashboard\/billing(\/|$)/, /^\/dashboard\/settings(\/|$)/, /^\/dashboard\/invite(\/|$)/, /^\/dashboard\/analytics$/]
 
 /**
  * Onboarding comes BEFORE the plan for a new account (pt14, Behrad

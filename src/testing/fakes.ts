@@ -22,6 +22,7 @@ import type { Interval,
   User,
 } from '../core/domain/types.js'
 import { periodStart, type InsightEvent, type InsightKind } from '../core/domain/insights.js'
+import type { SignupSource } from '../core/domain/site-analytics.js'
 import type { NotificationChannel } from '../core/domain/chat-notify.js'
 import { PROFILE_DEFAULTS } from '../core/domain/profile-card.js'
 import type { InsightsPort,
@@ -76,6 +77,8 @@ export interface FakeRepositories extends Repositories {
     teamMembers: TeamMember[]
     /** Keyed by invitation id. */
     teamInvites: Map<string, TeamInvite>
+    /** Keyed by user id: where each new account came from. */
+    signupSources: Map<string, SignupSource & { createdAt: number }>
   }
   seedUser(user: Partial<User> & Pick<User, 'id' | 'email'>): User
   seedTeam(team: Partial<Team> & Pick<Team, 'id' | 'slug'>): Team
@@ -88,6 +91,7 @@ export function createFakeRepositories(): FakeRepositories {
   const users = new Map<string, User>()
   const sessions = new Map<string, Session>()
   const magicLinks = new Map<string, MagicLinkToken>()
+  const signupSources = new Map<string, SignupSource & { createdAt: number }>()
   const apiKeys = new Map<string, ApiKey>()
   const bookings = new Map<string, Booking>()
   /** Booking id → when its confirmation was claimed; see `claimConfirmation`. */
@@ -183,6 +187,10 @@ export function createFakeRepositories(): FakeRepositories {
     async count() {
       return users.size
     },
+    async setAnalyticsAccess(id, allowed) {
+      const target = users.get(id)
+      if (target) users.set(id, { ...target, canViewAnalytics: allowed })
+    },
     async demoteAdmin(id) {
       const target = users.get(id)
       if (!target || target.role !== 'admin') return false
@@ -236,6 +244,9 @@ export function createFakeRepositories(): FakeRepositories {
     async peekMagicLink(tokenHash, now) {
       const found = magicLinks.get(tokenHash)
       return found && found.expiresAt > now ? found : null
+    },
+    async forgetExpiredLinkSources(now) {
+      for (const [hash, { firstPage: _page, source: _source, ...rest }] of magicLinks) if (rest.expiresAt <= now) magicLinks.set(hash, rest)
     },
   }
 
@@ -418,6 +429,20 @@ export function createFakeRepositories(): FakeRepositories {
     },
     oauth: unimplemented('oauth'),
     passkeys: unimplemented('passkeys'),
+    signupSources: {
+      async record(userId, source, now) {
+        if (!signupSources.has(userId)) signupSources.set(userId, { ...source, createdAt: now })
+      },
+      async forUser(userId) {
+        const row = signupSources.get(userId)
+        return row ? { firstPage: row.firstPage, source: row.source } : null
+      },
+      async counts(since, until) {
+        return [...signupSources.values()]
+          .filter((row) => row.createdAt >= since && row.createdAt < until)
+          .map((row) => ({ firstPage: row.firstPage, source: row.source, signups: 1, trials: 0, paying: 0 }))
+      },
+    },
     // No holiday rows in the core fakes: every host has the defaults.
     holidays: unimplemented<HolidaySettingsRepository>('holidays', {
       async forUser() {
@@ -542,7 +567,7 @@ export function createFakeRepositories(): FakeRepositories {
     bookmark() {
       return lastBookmark
     },
-    state: { users, sessions, magicLinks, apiKeys, bookings, connections, teamMembers, teamInvites },
+    state: { users, sessions, magicLinks, apiKeys, bookings, connections, teamMembers, teamInvites, signupSources },
     seedUser(user) {
       const full: User = {
         name: 'Seed User',
@@ -695,6 +720,8 @@ export function createFakeSettings(): SettingsRepository {
  */
 export interface FakeInsights extends InsightsPort {
   recorded: InsightEvent[]
+  /** Every public-page visit recorded, in order. */
+  visits: SignupSource[]
   /** Forget every recorded view. */
   reset(): void
   /** Flip to simulate a deployment without a token: `query` returns null. */
@@ -705,15 +732,36 @@ export interface FakeInsights extends InsightsPort {
 
 export function createFakeInsights(): FakeInsights {
   const stamped: Array<{ event: InsightEvent; at: number }> = []
+  const visited: Array<{ visit: SignupSource; at: number }> = []
   const self: FakeInsights = {
     enabled: true,
     canRead: true,
     readable: true,
     at: null,
     recorded: [],
+    visits: [],
     reset() {
       self.recorded.length = 0
+      self.visits.length = 0
       stamped.length = 0
+      visited.length = 0
+    },
+    recordSiteVisit(visit) {
+      self.visits.push(visit)
+      visited.push({ visit, at: self.at ?? Date.now() })
+    },
+    async siteVisits(period) {
+      if (!self.readable) return null
+      const start = periodStart(period)
+      const counts = new Map<string, { page: string; source: string; count: number }>()
+      for (const { visit, at } of visited) {
+        if (at < start || at >= period.until) continue
+        const key = `${visit.firstPage}|${visit.source}`
+        const row = counts.get(key) ?? { page: visit.firstPage, source: visit.source, count: 0 }
+        row.count += 1
+        counts.set(key, row)
+      }
+      return [...counts.values()]
     },
     record(event) {
       self.recorded.push(event)

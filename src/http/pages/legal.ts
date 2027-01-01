@@ -40,7 +40,7 @@ export interface LegalPageOptions {
 }
 
 const LAST_UPDATED = '2026-12-17'
-const PRIVACY_UPDATED = '2026-12-28'
+const PRIVACY_UPDATED = '2027-01-01'
 const DPA_UPDATED = '2026-12-28'
 
 /** The legal page options from the deployment's config: /terms, /privacy and the order confirmation email use the same. */
@@ -105,6 +105,7 @@ ${operatorBlock(o)}
   <li><strong>Calendar connection tokens</strong> — encrypted at rest with AES-GCM, used only to read your busy times and write bookings you receive.</li>
   <li><strong>Apps you connect</strong> — if you create an API key or connect an AI assistant, that app can read and change your bookings and settings within the access you approve. API keys are stored only as hashes, and you can revoke access at any time under API keys.</li>
   <li><strong>Your plan, if you pay for one</strong> — you enter your card and billing address on a payment page run by Stripe, not on ${b}. We never see or store your card number. ${b} itself stores only your Stripe customer and subscription ids, your plan's status (for example trial, active or cancelled), monthly or yearly billing, the number of people on the plan, and when the trial or the current period ends. To open the payment page we send Stripe your email address and your ${b} account id.</li>
+  <li><strong>How you found us</strong> — when you create an account, we keep the first public page of your visit and where that visit came from (a referring website or a campaign tag) with the account, until the account is deleted.</li>
 </ul>
 
 <h3>If you are a guest (you booked a meeting)</h3>
@@ -122,6 +123,7 @@ the host. If you write to us, we forward them.</p>
 <ul>
   <li><strong>Technical data</strong> — your IP address and browser details are processed by our hosting provider to deliver pages and to block abuse and attacks.</li>
   <li><strong>Booking page views</strong> — we count views of booking pages so hosts can see how their pages perform. A view records the page, the referring website, any campaign tags in the link, and whether the page was embedded. It records no IP address and sets no cookie, and it is deleted automatically after 3 months.</li>
+  <li><strong>Visits to our public pages</strong> — we count visits to our public pages (the homepage and the product, pricing, guide, documentation and legal pages) to see which pages and sources bring new customers. A visit records the page and the referring website or the campaign tag in the link. It records no IP address and sets no cookie, and it is deleted automatically after 3 months. While you browse these pages, the first page of your visit and its source travel in the link you click, not in a cookie or in your browser's storage. If you ask for a sign-in link, we keep them with that link. If you don't use it, we remove them shortly after the link expires.</li>
 </ul>
 
 <p>We do not use cookies for advertising or analytics. The booking page sets no
@@ -183,7 +185,7 @@ disconnect it at any time under API keys.</p>
 <h2>Why we are allowed to use it</h2>
 <ul>
   <li><strong>To provide the service you asked for</strong> (GDPR Article 6(1)(b)) — your account, your booking page, the bookings you make or receive, calendar connections and the related emails, and, if you pay for a plan, taking payment, the trial reminder email and the plan's status.</li>
-  <li><strong>Our legitimate interest</strong> (GDPR Article 6(1)(f)) — keeping the service secure, preventing abuse, counting booking page views for hosts, and answering support requests.</li>
+  <li><strong>Our legitimate interest</strong> (GDPR Article 6(1)(f)) — keeping the service secure, preventing abuse, counting booking page views for hosts, counting visits to our public pages and learning which pages and sources bring new accounts, and answering support requests.</li>
   <li><strong>Legal obligations</strong> (GDPR Article 6(1)(c)) — for example issuing invoices and keeping invoices, payment and other business records for as long as German commercial and tax law requires.</li>
 </ul>
 <p>Your name and email address are required to book a meeting or hold an
