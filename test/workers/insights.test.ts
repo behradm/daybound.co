@@ -147,7 +147,8 @@ describe('insights', () => {
       db.prepare(insertEt).bind(ET_TEAM, null, 'team_ins', 'round_robin', 'crew', 'Crew call', '', 30, 1, NOW),
       db.prepare(insertEt).bind(ET_OTHER, ADMIN, null, 'personal', 'admin-only', 'Admin only', '', 30, 1, NOW),
       // Two bookings two days ago, one of them cancelled yesterday; one reschedule replacement yesterday; one far outside the period.
-      db.prepare(insertBooking).bind('bk_ins_1', ET, HOST_ID, '[]', 'A', 'a@x.test', 'UTC', t + DAY, t + DAY + 1800000, '', 'confirmed', 'h1', null, null, t),
+      db.prepare(insertBooking).bind('bk_ins_1', ET, HOST_ID, '[]', 'A', 'a@x.test', 'UTC', t + DAY, t + DAY + 1800000, '', 'rescheduled', 'h1', null, null, t),
+      db.prepare("UPDATE bookings SET rescheduled_to = 'bk_ins_3' WHERE id = 'bk_ins_1'"),
       db.prepare(insertBooking).bind('bk_ins_2', ET, HOST_ID, '[]', 'B', 'b@x.test', 'UTC', t + DAY, t + DAY + 1800000, '', 'cancelled', 'h2', null, NOW - DAY, t),
       db.prepare(insertBooking).bind('bk_ins_3', ET, HOST_ID, '[]', 'A', 'a@x.test', 'UTC', t + 2 * DAY, t + 2 * DAY + 1800000, '', 'confirmed', 'h3', 'bk_ins_1', null, NOW - DAY),
       db.prepare(insertBooking).bind('bk_ins_4', ET_TEAM, HOST_ID, '[]', 'C', 'c@x.test', 'UTC', t + DAY, t + DAY + 1800000, '', 'confirmed', 'h4', null, null, NOW - DAY),
@@ -178,12 +179,15 @@ describe('insights', () => {
     ])
   })
 
-  it("shows a host's funnel: their own and their teams' event types, bookings from D1, views joined in", async () => {
+  it("the overview keeps a host's three numbers for the period and links to the page", async () => {
     insights.reset()
     insights.at = NOW - DAY
-    for (let i = 0; i < 20; i++) insights.record({ kind: 'page_view', eventTypeId: ET, ownerUserId: HOST_ID, ownerTeamId: null, referer: i < 5 ? 'linkedin.com' : '', utmSource: '', utmMedium: '', utmCampaign: '', embed: false })
+    for (let i = 0; i < 20; i++) insights.record({ kind: 'page_view', eventTypeId: ET, ownerUserId: HOST_ID, ownerTeamId: null, referer: i < 5 ? 'linkedin.com' : '', utmSource: i === 5 ? 'newsletter' : '', utmMedium: '', utmCampaign: '', embed: false })
     for (let i = 0; i < 4; i++) insights.record({ kind: 'confirm_view', eventTypeId: ET, ownerUserId: HOST_ID, ownerTeamId: null, referer: '', utmSource: '', utmMedium: '', utmCampaign: '', embed: false })
     insights.record({ kind: 'page_view', eventTypeId: ET_OTHER, ownerUserId: ADMIN, ownerTeamId: null, referer: '', utmSource: '', utmMedium: '', utmCampaign: '', embed: false })
+    // The period before (7 days): 8 to 14 days ago.
+    insights.at = NOW - 9 * DAY
+    for (let i = 0; i < 10; i++) insights.record({ kind: 'page_view', eventTypeId: ET, ownerUserId: HOST_ID, ownerTeamId: null, referer: '', utmSource: '', utmMedium: '', utmCampaign: '', embed: false })
     insights.at = null
 
     const cookie = await seedSession(HOST_ID)
@@ -192,64 +196,228 @@ describe('insights', () => {
     const html = await res.text()
     expect(html).toContain('<h2 id="insights-h">Insights</h2>')
     expect(html).toContain('aria-current="page">7 days</a>')
-    // Two event types to choose from: all of them by default, each one a link that keeps the period.
-    expect(html).toContain('<span class="pu-sr">Event type: All events</span>')
-    expect(html).toContain(`<a href="/dashboard?days=7#insights" aria-current="true">All events</a>`)
-    expect(html).toContain(`<a href="/dashboard?days=7&amp;event=${ET}#insights">Intro call</a>`)
-    // The team's event type is in, named after the team; the admin's own is not; the 200-day-old booking is not.
-    expect(html).toContain('Crew call <span class="pu-muted">· Ins Crew</span>')
-    expect(html).not.toContain('Admin only')
-    expect(html).toContain('<span class="pu-ins-kpi-value">3</span><span class="pu-ins-kpi-label">Booked</span>')
-    expect(html).toContain('<td>linkedin.com</td><td class="pu-num">5</td>')
-    // A number to a row, no chart.
-    expect(html).toContain('<ul class="db-ins-rows">')
-    expect(html).not.toContain('pu-ins-chart')
-    // A member sees no instance switch.
-    expect(html).not.toContain('whole instance')
-
-    // Intro alone: 20 views, 4 picked a time, 2 booked (the cancelled one still counts as booked that day), 1 rescheduled, 1 cancelled → 10% conversion.
-    const intro = await (await app.fetch(new Request(`${BASE}/dashboard?days=7&event=${ET}`, { headers: { cookie } }))).text()
-    expect(intro).toContain('<span class="pu-sr">Event type: Intro call</span>')
-    expect(intro).toContain('<details class="db-more db-pick db-pick-on">')
-    expect(intro).toContain(`<a href="/dashboard?days=7&amp;event=${ET}#insights" aria-current="true">Intro call</a>`)
-    for (const [value, label] of [['20', 'Page views'], ['2', 'Booked'], ['10%', 'Conversion']]) {
-      expect(intro).toContain(`<span class="pu-ins-kpi-value">${value}</span><span class="pu-ins-kpi-label">${label}</span>`)
+    // Own and team event types together: 20 views, 3 booked (2 Intro, 1 Crew), 1 moved, 1 cancelled.
+    for (const [value, label] of [['20', 'Page views'], ['3', 'Booked'], ['15%', 'Conversion']]) {
+      expect(html).toContain(`<span class="pu-ins-kpi-value">${value}</span><span class="pu-ins-kpi-label">${label}</span>`)
     }
-    expect(intro).toContain('<span class="db-ins-also">1 rescheduled · 1 cancelled</span>')
-    expect(intro).not.toContain('Picked a time')
-    expect(intro).toContain('<td>linkedin.com</td><td class="pu-num">5</td>')
-    expect(intro).toContain(`href="/dashboard?days=90&amp;event=${ET}#insights">90 days</a>`)
-    // An event type outside the signed-in host's reach is no choice: the numbers stay on all of theirs.
-    const elsewhere = await (await app.fetch(new Request(`${BASE}/dashboard?days=7&event=${ET_OTHER}`, { headers: { cookie } }))).text()
-    expect(elsewhere).toContain('<span class="pu-sr">Event type: All events</span>')
-    expect(elsewhere).toContain('<span class="pu-ins-kpi-value">3</span><span class="pu-ins-kpi-label">Booked</span>')
+    expect(html).toContain('<span class="db-ins-also">1 rescheduled · 1 cancelled</span>')
+    expect(html).toContain('<a href="/dashboard/insights?days=7">See all insights')
+    expect(html).toContain('href="/dashboard?days=90#insights">90 days</a>')
+    // The meeting filter, the scope choice and the sources are on the page now; an old address is not an error.
+    const section = html.slice(html.indexOf('id="insights"'), html.indexOf('See all insights'))
+    expect(section).not.toContain('db-pick')
+    expect(section).not.toContain('linkedin.com')
+    expect(html).not.toContain('whole instance')
+    expect(html).not.toContain('Admin only')
+    const old = await (await app.fetch(new Request(`${BASE}/dashboard?days=7&event=${ET}&scope=instance`, { headers: { cookie } }))).text()
+    expect(old).toContain('<span class="pu-ins-kpi-value">3</span><span class="pu-ins-kpi-label">Booked</span>')
+    // The default period stays out of the link.
+    expect(await (await app.fetch(new Request(`${BASE}/dashboard`, { headers: { cookie } }))).text()).toContain('<a href="/dashboard/insights">See all insights')
   })
 
-  it('an admin can widen to the whole instance; without a readable view store the page stands on bookings', async () => {
+  it('without a readable view store the overview stands on bookings', async () => {
     const cookie = await seedSession(ADMIN)
-    const mine = await (await app.fetch(new Request(`${BASE}/dashboard`, { headers: { cookie } }))).text()
-    expect(mine).toContain('Admin only')
-    expect(mine).not.toContain('Intro call')
-    expect(mine).toContain('whole instance')
-    // One event type of their own: nothing to choose between.
-    expect(mine).not.toContain('db-pick')
-    const all = await (await app.fetch(new Request(`${BASE}/dashboard?scope=instance&days=30`, { headers: { cookie } }))).text()
-    expect(all).toContain('Intro call <span class="pu-muted">· Ins Host</span>')
-    expect(all).toContain('Crew call <span class="pu-muted">· Ins Crew</span>')
-    expect(all).toContain('Admin only <span class="pu-muted">· ')
-
     insights.readable = false
     try {
-      const noViews = await (await app.fetch(new Request(`${BASE}/dashboard?scope=instance`, { headers: { cookie } }))).text()
+      const noViews = await (await app.fetch(new Request(`${BASE}/dashboard`, { headers: { cookie } }))).text()
       expect(noViews).toContain('cannot be read back yet')
       expect(noViews).toContain('INSIGHTS_API_TOKEN')
       expect(noViews).not.toContain('Conversion')
-      expect(noViews).toContain('<span class="pu-ins-kpi-value">4</span><span class="pu-ins-kpi-label">Booked</span>')
+      expect(noViews).toContain('<span class="pu-ins-kpi-value">1</span><span class="pu-ins-kpi-label">Booked</span>')
       // Without views the three numbers are the bookings: booked, moved and cancelled.
       for (const label of ['Rescheduled', 'Cancelled']) expect(noViews).toContain(`<span class="pu-ins-kpi-label">${label}</span>`)
       expect(noViews).not.toContain('db-ins-also')
     } finally {
       insights.readable = true
     }
+  })
+
+  describe('the Insights page', () => {
+    const text = (html: string) => html.slice(html.indexOf('<div class="in-page">')).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+    const get = async (path: string, cookie?: string) => app.fetch(new Request(`${BASE}${path}`, { redirect: 'manual', ...(cookie ? { headers: { cookie } } : {}) }))
+    const kpi = (html: string, label: string) => html.match(new RegExp(`<span class="pu-ins-kpi-value">([^<]+)</span><span class="pu-ins-kpi-label">${label}</span>`))?.[1]
+
+    it('sends a signed-out visitor to sign-in', async () => {
+      const res = await get('/dashboard/insights?days=7')
+      expect(res.status).toBe(302)
+      expect(res.headers.get('location')).toMatch(/^\/login/)
+    })
+
+    it("shows a host their own and their teams' event types, with totals equal to the overview's", async () => {
+      const cookie = await seedSession(HOST_ID)
+      const res = await get('/dashboard/insights?days=7', cookie)
+      expect(res.status).toBe(200)
+      const html = await res.text()
+      const t = text(html)
+      expect(html).toContain('<a class="db-dock-link" href="/dashboard/insights" aria-current="page">')
+      expect(t).toContain('Crew call · Ins Crew')
+      expect(t).not.toContain('Admin only')
+      expect(t).not.toContain('whole instance')
+      // Steps: 20 opened, 4 picked a time (20%), 3 booked (75%).
+      expect(t).toContain('Opened the page 20 Picked a time 4 20% of those who opened the page Booked 3 75% of those who picked a time')
+      // Kept: bk_ins_1 was moved and its latest version stands; bk_ins_2 is cancelled; the team's one stands.
+      expect(t).toContain('Intro call 20 2 1 10%')
+      expect(t).toContain('Crew call · Ins Crew 0 1 1 —')
+      expect(t).toContain('All 2 20 3 2 15%')
+      // Before: 10 views and no bookings 8 to 14 days ago. Counts, not a percentage, where the earlier value is 0.
+      expect(t).toContain('Page views 20 Up 100% · 10 before')
+      expect(t).toContain('Booked 3 0 before')
+      expect(t).toContain('Kept 2 0 before')
+      // Sources add up to the 20 views: 5 from a site, 1 tagged, 14 with neither.
+      expect(t).toContain('linkedin.com 5 25%')
+      expect(t).toContain('newsletter · tagged link 1 5%')
+      expect(t).toContain('Direct or unknown 14 70%')
+      expect(t).toContain('20 page views in all.')
+
+      // The same period on the overview: the same views, booked and conversion.
+      const overview = await (await get('/dashboard?days=7', cookie)).text()
+      expect(kpi(overview, 'Page views')).toBe('20')
+      expect(kpi(overview, 'Booked')).toBe('3')
+      expect(kpi(overview, 'Conversion')).toBe('15%')
+    })
+
+    it('narrows to one event type, and ignores one that is out of scope', async () => {
+      const cookie = await seedSession(HOST_ID)
+      const one = await (await get(`/dashboard/insights?days=7&event=${ET_TEAM}`, cookie)).text()
+      expect(text(one)).toMatch(/90 days Crew call · \d+ \w+ \d{4} – /)
+      expect(text(one)).toContain('Opened the page 0 Picked a time 0 — Booked 1 —')
+      expect(text(one)).not.toContain('Intro call 20')
+      expect(one).toContain(`href="/dashboard/insights?days=90&amp;event=${ET_TEAM}">90 days</a>`)
+      expect(one).toContain('<details class="db-more db-pick db-pick-on">')
+      // Another host's event type in the address: all of the host's own, nothing of the other's.
+      const other = await (await get(`/dashboard/insights?days=7&event=${ET_OTHER}`, cookie)).text()
+      expect(text(other)).toContain('All 2 20 3 2 15%')
+      expect(text(other)).not.toContain('Admin only')
+      expect(other).not.toContain(ET_OTHER)
+    })
+
+    it('a member cannot widen the scope; an admin can', async () => {
+      const member = await (await get('/dashboard/insights?days=7&scope=instance', await seedSession(HOST_ID))).text()
+      expect(text(member)).not.toContain('Admin only')
+      expect(text(member)).toContain('All 2 20 3 2 15%')
+      expect(member).not.toContain('scope=instance')
+
+      const cookie = await seedSession(ADMIN)
+      const mine = text(await (await get('/dashboard/insights?days=7', cookie)).text())
+      expect(mine).toContain('Showing my event types · whole instance')
+      expect(mine).toContain('Admin only 1 1 1 100%')
+      expect(mine).not.toContain('Intro call')
+      const all = await (await get('/dashboard/insights?days=7&scope=instance', cookie)).text()
+      expect(text(all)).toContain('Intro call · Ins Host 20 2 1 10%')
+      expect(text(all)).toContain('Admin only · Ins Admin 1 1 1 100%')
+      expect(text(all)).toContain('All 3 21 4 3 19%')
+      expect(all).toContain('href="/dashboard/insights?days=90&amp;scope=instance">90 days</a>')
+    })
+
+    it('shows a dash for views that cannot be read, and the bookings all the same', async () => {
+      insights.readable = false
+      try {
+        const t = text(await (await get('/dashboard/insights?days=7', await seedSession(HOST_ID))).text())
+        expect(t).toContain('Page views can’t be read right now.')
+        expect(t).toContain('Opened the page — Picked a time — Booked 3')
+        expect(t).toContain('Intro call — 2 1 —')
+        expect(t).toContain('Booked 3 0 before')
+        expect(t).not.toContain('%')
+      } finally {
+        insights.readable = true
+      }
+    })
+
+    it('at 90 days compares bookings but not views', async () => {
+      const t = text(await (await get('/dashboard/insights?days=90', await seedSession(HOST_ID))).text())
+      expect(t).toContain('Page views 30 Page views are kept for about 3 months, so there is nothing earlier to compare with.')
+      // The 200-day-old booking is older than the 90 days before.
+      expect(t).toContain('Booked 3 0 before')
+    })
+
+    it('has an empty state for a host without event types', async () => {
+      await db.prepare('INSERT INTO users (id,email,name,tz,slug,created_at) VALUES (?,?,?,?,?,?)').bind('usr_ins_new', 'ins-new@example.test', 'New Host', 'UTC', 'ins-new', NOW).run()
+      const html = await (await get('/dashboard/insights', await seedSession('usr_ins_new'))).text()
+      expect(html).toContain('No event types yet.')
+      expect(html).not.toContain('id="in-steps"')
+    })
+  })
+
+  describe('kept and popular times, from D1', () => {
+    const KEPT_HOST = 'usr_ins_kept'
+    const ET_K = 'et_ins_kept'
+    // Fixed instants: a Berlin host, a period ending on 1 January 2027 at 14:00 UTC.
+    const at = (iso: string) => Date.parse(`${iso}Z`)
+    const until = at('2027-01-01T14:00:00')
+    const range = { start: at('2026-12-03T00:00:00'), end: until }
+    const before = { start: at('2026-11-03T00:00:00'), end: at('2026-12-02T14:00:00') }
+
+    beforeAll(async () => {
+      const insertBooking = `INSERT INTO bookings (id,event_type_id,host_user_id,host_user_ids_json,guest_name,guest_email,guest_timezone,start_utc,end_utc,local_date,status,manage_token_hash,reschedule_of,rescheduled_to,cancelled_at,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+      const b = (id: string, created: string, start: string, status: string, of: string | null = null, to: string | null = null, cancelled: string | null = null) =>
+        db.prepare(insertBooking).bind(id, ET_K, KEPT_HOST, '[]', 'G', 'g@x.test', 'UTC', at(start), at(start) + 1800000, '', status, `hk_${id}`, of, to, cancelled ? at(cancelled) : null, at(created))
+      await db.batch([
+        db.prepare('INSERT INTO users (id,email,name,tz,slug,created_at) VALUES (?,?,?,?,?,?)').bind(KEPT_HOST, 'ins-kept@example.test', 'Kept Host', 'Europe/Berlin', 'ins-kept', NOW),
+        db.prepare(`INSERT INTO event_types (id,owner_user_id,owner_team_id,scheduling_type,slug,title,description,duration_minutes,active,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)`).bind(ET_K, KEPT_HOST, null, 'personal', 'kept', 'Kept call', '', 30, 1, NOW),
+        // Stands as booked.
+        b('bk_k_1', '2026-12-05T10:00:00', '2026-12-08T09:00:00', 'confirmed'),
+        // Moved twice, then cancelled: booked, not kept.
+        b('bk_k_2', '2026-12-09T10:00:00', '2026-12-15T09:00:00', 'rescheduled', null, 'bk_k_2b'),
+        b('bk_k_2b', '2026-12-11T10:00:00', '2026-12-16T14:00:00', 'rescheduled', 'bk_k_2', 'bk_k_2c'),
+        b('bk_k_2c', '2026-12-12T10:00:00', '2026-12-17T09:00:00', 'cancelled', 'bk_k_2b', null, '2026-12-14T08:00:00'),
+        // Moved once and standing: kept, at the new start.
+        b('bk_k_3', '2026-12-12T11:00:00', '2026-12-18T08:00:00', 'rescheduled', null, 'bk_k_3b'),
+        b('bk_k_3b', '2026-12-15T11:00:00', '2026-12-22T10:00:00', 'confirmed', 'bk_k_3'),
+        // Cancelled outright.
+        b('bk_k_4', '2026-12-20T10:00:00', '2026-12-23T15:00:00', 'cancelled', null, null, '2026-12-21T09:00:00'),
+        // Either side of Berlin's clock change on 28 March 2027: both at 10:00 there.
+        b('bk_k_5', '2026-12-28T10:00:00', '2027-03-27T09:00:00', 'confirmed'),
+        b('bk_k_6', '2026-12-29T10:00:00', '2027-03-29T08:00:00', 'confirmed'),
+        // Made before the period, moved inside it: not a new booking of the period, and its replacement neither.
+        b('bk_k_7', '2026-11-10T10:00:00', '2026-12-10T09:00:00', 'rescheduled', null, 'bk_k_7b'),
+        b('bk_k_7b', '2026-12-06T10:00:00', '2026-12-11T09:00:00', 'confirmed', 'bk_k_7'),
+        // Cancelled inside the period, made before it: the old "booked − cancelled" would have taken it off.
+        b('bk_k_8', '2026-11-20T10:00:00', '2026-12-24T09:00:00', 'cancelled', null, null, '2026-12-22T09:00:00'),
+        // In the gap after the earlier window's time of day: in neither window.
+        b('bk_k_9', '2026-12-02T23:00:00', '2026-12-04T09:00:00', 'confirmed'),
+      ])
+    })
+
+    it('follows each new booking to its latest version', async () => {
+      const repos = createD1Repositories(db, { consistency: 'unconstrained' })
+      const now = await repos.bookings.outcomesForEventTypes([ET_K], range)
+      const sorted = [...now].sort((a, b) => a.startUtc - b.startUtc).map((o) => [new Date(o.startUtc).toISOString().slice(0, 16), o.kept, o.count])
+      expect(sorted).toEqual([
+        ['2026-12-08T09:00', true, 1],
+        ['2026-12-17T09:00', false, 1],
+        ['2026-12-22T10:00', true, 1],
+        ['2026-12-23T15:00', false, 1],
+        ['2027-03-27T09:00', true, 1],
+        ['2027-03-29T08:00', true, 1],
+      ])
+      // Booked is the same set the overview counts.
+      const stats = await repos.bookings.statsForEventTypes([ET_K], range)
+      expect(stats.reduce((n, s) => n + s.booked, 0)).toBe(now.reduce((n, o) => n + o.count, 0))
+      expect(stats.reduce((n, s) => n + s.cancelled, 0)).toBe(3)
+      // The period before: two made, one of them cancelled later, the other moved later and standing.
+      const earlier = await repos.bookings.outcomesForEventTypes([ET_K], before)
+      expect(earlier.map((o) => [new Date(o.startUtc).toISOString().slice(0, 16), o.kept]).sort()).toEqual([['2026-12-11T09:00', true], ['2026-12-24T09:00', false]])
+      expect(await repos.bookings.outcomesForEventTypes([], range)).toEqual([])
+      expect(await repos.bookings.outcomesForEventTypes(['et_ins_nobody'], range)).toEqual([])
+    })
+
+    it('shows the page in the host zone, and an instance with more event types than D1 binds in one statement', async () => {
+      // The fixed dates above age out of the page's period; this one is always inside it.
+      await db
+        .prepare(`INSERT INTO bookings (id,event_type_id,host_user_id,host_user_ids_json,guest_name,guest_email,guest_timezone,start_utc,end_utc,local_date,status,manage_token_hash,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+        .bind('bk_k_now', ET_K, KEPT_HOST, '[]', 'G', 'g@x.test', 'UTC', NOW + DAY, NOW + DAY + 1800000, '', 'confirmed', 'hk_now', NOW - 3600000)
+        .run()
+      const page = await app.fetch(new Request(`${BASE}/dashboard/insights?days=90`, { headers: { cookie: await seedSession(KEPT_HOST) } }))
+      expect(page.status).toBe(200)
+      expect(await page.text()).toContain('in your time zone: Europe/Berlin')
+
+      const insertEt = `INSERT INTO event_types (id,owner_user_id,owner_team_id,scheduling_type,slug,title,description,duration_minutes,active,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)`
+      await db.batch(Array.from({ length: 120 }, (_, i) => db.prepare(insertEt).bind(`et_ins_many_${i}`, KEPT_HOST, null, 'personal', `many-${i}`, `Many ${i}`, '', 30, 1, NOW)))
+      const all = await app.fetch(new Request(`${BASE}/dashboard/insights?days=7&scope=instance`, { headers: { cookie: await seedSession(ADMIN) } }))
+      expect(all.status).toBe(200)
+      const html = await all.text()
+      expect(html).toContain('Many 119')
+      expect(html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain('All 124 21 ')
+    })
   })
 })

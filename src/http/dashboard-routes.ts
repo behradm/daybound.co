@@ -111,6 +111,7 @@ import { CHANNEL_EVENTS, channelAad, parseChannelEvents, parseDestination, type 
 import { postChatMessage } from '../adapters/chat.js'
 import { parseDigestHour } from '../core/domain/digest.js'
 import { buildInsightsReport, periodFrom, periodStart, type InsightsReport } from '../core/domain/insights.js'
+import { mountInsightsPage } from './insights-routes.js'
 import { BOOKINGS_PER_PAGE, pageNumber, pageWindow } from '../core/domain/paging.js'
 import { HOME_CONTACT, HOME_EVENT_TYPES, HOME_FEATURED, HOME_INTRO, HOME_INTRO_MAX, HOME_KEYS, HOME_MODE, HOME_TITLE, HOME_TITLE_MAX, HOME_WEBSITE, isEmailAddress, parseHomeSettings } from '../core/domain/home.js'
 import { notifyNewHosts as notifyNewHostsShared } from './host-notifications.js'
@@ -3542,38 +3543,22 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   mountHolidayDashboard(app, { ports, requireSession, csrfOk, csrfRejected, advanceBookmark })
 
   /**
-   * The overview's numbers, for the period, scope and event type in its
-   * address. Only an admin may widen them to every event type on the
-   * instance. `mine` is the signed-in user's own and their teams' event
-   * types, as the home already read them.
+   * The overview's numbers, for the period in its address. `mine` is the
+   * signed-in user's own and their teams' event types, as the home already
+   * read them. One event type, or the whole instance for an admin, is on
+   * the Insights page (insights-routes.ts).
    */
-  async function overviewInsights(
-    c: Ctx,
-    now: number,
-    mine: EventTypeListItem[],
-  ): Promise<{ report: InsightsReport; focus?: { eventTypeId: string; report: InsightsReport }; scope: 'mine' | 'instance'; viewsEnabled: boolean }> {
+  async function overviewInsights(c: Ctx, now: number, mine: EventTypeListItem[]): Promise<{ report: InsightsReport; viewsEnabled: boolean }> {
     const repos = c.get('repos')
     const user = c.get('user')
     const period = periodFrom(c.req.query('days'), now)
-    const scope: 'mine' | 'instance' = user.role === 'admin' && c.req.query('scope') === 'instance' ? 'instance' : 'mine'
-    const eventTypes: Array<{ eventType: EventType; ownerName: string }> =
-      scope === 'instance'
-        ? (await repos.eventTypes.listActiveWithOwners()).map((item) => ({ eventType: item.eventType, ownerName: item.owner.name }))
-        : mine.map(({ eventType, teamName }) => ({ eventType, ownerName: teamName ?? (user.name || user.slug) }))
+    const eventTypes = mine.map(({ eventType, teamName }) => ({ eventType, ownerName: teamName ?? (user.name || user.slug) }))
     const ids = eventTypes.map((e) => e.eventType.id)
-    const picked = eventTypes.find((e) => e.eventType.id === c.req.query('event'))
-    // With one event type picked, the report for all of them only lists the
-    // event types and counts bookings for the cards: its views go unread.
     const [bookings, views] = await Promise.all([
       repos.bookings.statsForEventTypes(ids, { start: periodStart(period), end: period.until }),
-      ports.insights?.canRead ? ports.insights.query(picked ? [picked.eventType.id] : ids, period).catch(() => null) : Promise.resolve(null),
+      ports.insights?.canRead ? ports.insights.query(ids, period).catch(() => null) : Promise.resolve(null),
     ])
-    return {
-      report: buildInsightsReport({ period, eventTypes, bookings, views: picked ? null : views }),
-      ...(picked ? { focus: { eventTypeId: picked.eventType.id, report: buildInsightsReport({ period, eventTypes: [picked], bookings, views }) } } : {}),
-      scope,
-      viewsEnabled: ports.insights?.enabled ?? false,
-    }
+    return { report: buildInsightsReport({ period, eventTypes, bookings, views }), viewsEnabled: ports.insights?.enabled ?? false }
   }
 
   /**
@@ -3601,15 +3586,9 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     }))
   }
 
-  // Bookings and insights were pages of their own; old links land on the overview.
-  app.get('/dashboard/insights', requireSession, (c) => {
-    const query = new URLSearchParams()
-    for (const key of ['days', 'scope']) {
-      const value = c.req.query(key)
-      if (value) query.set(key, value)
-    }
-    return c.redirect(`/dashboard${query.size ? `?${query}` : ''}#insights`, 302)
-  })
+  mountInsightsPage(app, { ports, requireSession })
+
+  // Bookings were a page of their own; old links land on the overview.
 
   app.get('/dashboard/bookings', requireSession, (c) => {
     const view = bookingView(c.req.query('view'))

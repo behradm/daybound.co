@@ -1,0 +1,82 @@
+/* The Insights page (pt26). Loaded by that page only, after dashboard.css. */
+.in-page { container-type: inline-size }
+.in-top { display: flex; align-items: center; flex-wrap: wrap; gap: 14px 20px; margin-bottom: 12px }
+.in-title { display: flex; align-items: center; gap: 14px; min-width: 0 }
+.in-title .ft-print { flex: none; width: 40px; height: 40px }
+.in-title h1 { margin: 0 }
+.in-top .db-ins-filters { flex-wrap: wrap; min-width: 0 }
+.in-page .db-ins-scope { margin: 0 0 6px }
+.in-sub { margin: 0 0 24px; font-size: .875rem; color: var(--pu-text-secondary) }
+.in-page > .pu-notice { margin-bottom: 20px }
+
+/* The event picker with its choice in words. */
+.in-top .db-pick summary { width: auto; max-width: min(260px, 60vw); gap: 7px; padding: 0 14px 0 11px; border-radius: 99px; background: color-mix(in srgb, var(--pu-ink-950) 6%, transparent); font-size: .875rem; font-weight: 520 }
+.in-top .db-pick-on summary { background: var(--pu-ink-950) }
+.db-pick-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+
+.in-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px }
+.in-grid > :is(.in-wide, :only-child) { grid-column: 1 / -1 }
+.in-block { min-width: 0; margin: 0 }
+.in-block h2 { margin: 0 }
+.in-block h3 { margin: 0 0 10px; font-size: .875rem; font-weight: 560; color: var(--pu-text-secondary); letter-spacing: -.02em }
+.in-block > .in-q { margin: 2px 0 20px; font-size: .9375rem; color: var(--pu-text-secondary) }
+.in-block > .in-note { margin: 18px 0 0; font-size: .8125rem; line-height: 1.45; color: var(--pu-text-secondary); text-wrap: pretty }
+.in-block > .in-none { margin: 0; padding: 18px 20px; border-radius: 18px; background: var(--selected); font-size: .9375rem; color: var(--pu-text-secondary) }
+.in-dash { margin-right: 4px; font-weight: 600; color: var(--pu-text-primary) }
+.in-empty { margin-bottom: 20px; justify-content: space-between; flex-wrap: wrap; background: var(--box) }
+.in-empty > div { flex: 1 1 15rem; min-width: 0 }
+.in-empty .pu-btn { flex: none }
+
+/* A bar is a track with a fill; its number is always beside it as text. */
+.in-bar { display: block; height: 10px; min-width: 0; border-radius: 99px; background: color-mix(in srgb, var(--pu-ink-950) 8%, transparent); overflow: hidden }
+.in-bar > span { display: block; height: 100%; border-radius: 99px; background: var(--pu-ink-950) }
+
+.in-steps, .in-cmp, .in-bars { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none }
+.in-steps li, .in-cmp li { display: grid; align-items: center; padding: 14px 18px; border-radius: 18px; background: var(--selected) }
+.in-steps li { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 14px }
+.in-step-label, .in-cmp-label { font-weight: 520 }
+.in-step-count, .in-cmp-now { font: 600 1.75rem/1 var(--pu-font-ui); letter-spacing: -.05em; font-variant-numeric: tabular-nums; text-align: right }
+.in-steps .in-bar, .in-step-share { grid-column: 1 / -1 }
+.in-step-share, .in-cmp-change { font-size: .8125rem; line-height: 1.4; color: var(--pu-text-secondary) }
+
+.in-cmp li { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px }
+.in-cmp-change { grid-column: 1 / -1 }
+
+.in-table { width: 100%; border-collapse: collapse; font-size: .9375rem }
+.in-table th, .in-table td { padding: 12px 10px; border-bottom: 1px solid var(--pu-line); text-align: right; font-variant-numeric: tabular-nums; vertical-align: baseline }
+.in-table th:first-child { padding-left: 0; text-align: left }
+.in-table :is(th, td):last-child { padding-right: 0 }
+.in-table thead th { padding-top: 0; font-size: .8125rem; font-weight: 520; color: var(--pu-text-secondary); white-space: nowrap }
+.in-table tbody th { font-weight: 560 }
+.in-table tbody th .pu-muted { font-weight: 440 }
+.in-table tfoot :is(th, td) { border-bottom: 0; font-weight: 600 }
+
+.in-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 40px }
+.in-bars li { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) 2.5rem; align-items: center; gap: 12px; min-height: 28px; font-size: .875rem }
+.in-bars-label { min-width: 0 }
+.in-bars-count { text-align: right; font-weight: 560; font-variant-numeric: tabular-nums; white-space: nowrap }
+.in-sources li { grid-template-columns: minmax(0, 15rem) minmax(0, 1fr) 5.5rem }
+.in-share { display: inline-block; min-width: 2.6rem; font-weight: 440; color: var(--pu-text-secondary) }
+
+@media (max-width: 860px) {
+  .in-grid { grid-template-columns: minmax(0, 1fr) }
+}
+@media (max-width: 650px) {
+  .in-title .ft-print { width: 32px; height: 32px }
+  .in-top .db-pick > div { left: 0; right: auto }
+  .in-times { grid-template-columns: minmax(0, 1fr) }
+  .in-empty { align-items: center }
+  .in-bars li { grid-template-columns: 5.5rem minmax(0, 1fr) 2rem; gap: 10px }
+  .in-sources li { grid-template-columns: minmax(0, 1fr) 5.5rem; gap: 4px 10px; padding: 6px 0 }
+  .in-sources .in-bars-label { grid-column: 1 }
+  .in-sources .in-bars-count { grid-column: 2; grid-row: 1 }
+  .in-sources .in-bar { grid-column: 1 / -1 }
+  /* One event type to a block: its name, then the four numbers, each under its own label. */
+  .in-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+  .in-table, .in-table :is(tbody, tfoot) { display: block }
+  .in-table tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px 8px; padding: 12px 0; border-bottom: 1px solid var(--pu-line) }
+  .in-table tfoot tr { border-bottom: 0; padding-bottom: 0 }
+  .in-table :is(tbody, tfoot) :is(th, td) { display: block; padding: 0; border: 0; text-align: left }
+  .in-table :is(tbody, tfoot) th { grid-column: 1 / -1; margin-bottom: 4px }
+  .in-table td::before { content: attr(data-label); display: block; font-size: .6875rem; font-weight: 440; color: var(--pu-text-secondary); white-space: nowrap }
+}

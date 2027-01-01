@@ -854,6 +854,31 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
       )
       return rows.map((r) => ({ eventTypeId: r.event_type_id, day: r.day, booked: Number(r.booked), rescheduled: Number(r.rescheduled), cancelled: Number(r.cancelled) }))
     },
+    async outcomesForEventTypes(eventTypeIds, range) {
+      if (eventTypeIds.length === 0) return []
+      const marks = eventTypeIds.map(() => '?').join(',')
+      // Each new booking of the range walks its own chain: a moved booking
+      // is 'rescheduled' and points at its replacement, as often as it was
+      // moved. The row that ends a chain says how the booking stands now
+      // and when the meeting is. `hops` only guards against a loop.
+      const rows = await all<{ event_type_id: string; start_utc: number; kept: number; n: number }>(
+        `WITH RECURSIVE chain(event_type_id, status, start_utc, rescheduled_to, hops) AS (
+           SELECT event_type_id, status, start_utc, rescheduled_to, 0
+           FROM bookings WHERE event_type_id IN (${marks}) AND reschedule_of IS NULL AND created_at >= ? AND created_at < ?
+           UNION ALL
+           SELECT c.event_type_id, b.status, b.start_utc, b.rescheduled_to, c.hops + 1
+           FROM chain c JOIN bookings b ON b.id = c.rescheduled_to
+           WHERE c.status = 'rescheduled' AND c.hops < 50
+         )
+         SELECT event_type_id, start_utc, CASE WHEN status = 'cancelled' THEN 0 ELSE 1 END AS kept, COUNT(*) AS n
+         FROM chain c
+         WHERE c.status <> 'rescheduled' OR c.rescheduled_to IS NULL OR c.hops >= 50
+            OR NOT EXISTS (SELECT 1 FROM bookings b WHERE b.id = c.rescheduled_to)
+         GROUP BY event_type_id, start_utc, kept`,
+        ...eventTypeIds, range.start, range.end,
+      )
+      return rows.map((r) => ({ eventTypeId: r.event_type_id, startUtc: Number(r.start_utc), kept: Number(r.kept) === 1, count: Number(r.n) }))
+    },
     async countForHostOnDate(hostUserId, range) {
       // Matched against `start_utc` in the caller's resolved range, NOT the
       // stored `local_date` column. `local_date` is stamped once, in a
