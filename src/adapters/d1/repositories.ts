@@ -1601,6 +1601,12 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
       )
       return row ? magicLinkFromRow(row) : null
     },
+    async forgetExpiredLinkSources(now) {
+      await run(
+        'UPDATE magic_link_tokens SET first_page = NULL, source = NULL WHERE expires_at <= ? AND (first_page IS NOT NULL OR source IS NOT NULL)',
+        now,
+      )
+    },
   }
 
   // -------------------------------------------------------------------------

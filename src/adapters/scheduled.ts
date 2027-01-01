@@ -21,6 +21,8 @@ export async function runScheduledTasks(ports: EnginePorts, now: number): Promis
   const tasks: Array<[string, Promise<unknown>]> = [
     ['expire-holds', expireHolds(ports, now)],
     ['prune-locks', pruneLocks(ports, now)],
+    // pt25: where a visit came from isn't kept with an address that never signed up.
+    ['link-sources', ports.repositories({ consistency: 'bookmark' }).sessions.forgetExpiredLinkSources(now)],
     ['reminders', sendReminders(ports, now)],
     ['digests', sendDigests(ports, now)],
     // pt14: the holiday country of hosts who connected a calendar before it.

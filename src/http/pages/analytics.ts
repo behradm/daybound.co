@@ -53,7 +53,7 @@ export function analyticsPage(d: AnalyticsPageData): string {
     .join('')
   const empty = report.byPage.length === 0 && report.bySource.length === 0
   const tables = empty
-    ? `<section class="pu-card" style="margin-bottom:1.25rem"><p class="pu-muted" style="margin:0">No visits or sign-ups in the last ${days} days.</p></section>`
+    ? `<section class="pu-card" style="margin-bottom:1.25rem"><p class="pu-muted" style="margin:0">${report.hasVisits ? 'No visits or sign-ups' : 'No sign-ups'} in the last ${days} days.</p></section>`
     : `${table('an-pages', 'By first page', 'First page', report.byPage)}
 ${table('an-sources', 'By source', 'Source', report.bySource)}`
 

@@ -245,6 +245,9 @@ export function createFakeRepositories(): FakeRepositories {
       const found = magicLinks.get(tokenHash)
       return found && found.expiresAt > now ? found : null
     },
+    async forgetExpiredLinkSources(now) {
+      for (const [hash, { firstPage: _page, source: _source, ...rest }] of magicLinks) if (rest.expiresAt <= now) magicLinks.set(hash, rest)
+    },
   }
 
   const apiKeyRepo: ApiKeyRepository = {

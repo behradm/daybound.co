@@ -13,6 +13,7 @@ import { createD1Repositories } from '../../src/adapters/d1/repositories.js'
 import { createD1BillingStore } from '../../src/adapters/d1/billing.js'
 import { createD1ContractStore } from '../../src/adapters/d1/contracts.js'
 import { createR2BlobStorage } from '../../src/adapters/storage/r2-blob.js'
+import { runScheduledTasks } from '../../src/adapters/scheduled.js'
 import { createWebCrypto } from '../../src/adapters/crypto/webcrypto.js'
 import { createSlotService } from '../../src/engine.js'
 import { SESSION_ABSOLUTE_TTL_MS, SESSION_COOKIE_NAME, SESSION_TTL_MS } from '../../src/core/domain/auth-service.js'
@@ -287,6 +288,19 @@ describe('the source kept with a new account', () => {
     // ...and signing in with it writes nothing: the account already existed.
     await redeemLink(app, BASE, lastToken())
     expect((await sourceOf(known.email)).results).toEqual([])
+  })
+
+  it('forgets the note of a link nobody used once it expires, and keeps it on a link that still works', async () => {
+    const sessions = createD1Repositories(db, { consistency: 'bookmark' }).sessions
+    const note = { firstPage: '/pricing', source: 'google.com', createdAt: NOW }
+    await sessions.createMagicLink({ tokenHash: 'h-old', email: 'old@example.test', expiresAt: NOW - 1, ...note })
+    await sessions.createMagicLink({ tokenHash: 'h-new', email: 'new@example.test', expiresAt: NOW + 600_000, ...note })
+    await runScheduledTasks(ports, NOW)
+    const { results } = await db.prepare("SELECT token_hash, email, first_page, source FROM magic_link_tokens WHERE token_hash IN ('h-old','h-new') ORDER BY token_hash").all()
+    expect(results).toEqual([
+      { token_hash: 'h-new', email: 'new@example.test', first_page: '/pricing', source: 'google.com' },
+      { token_hash: 'h-old', email: 'old@example.test', first_page: null, source: null },
+    ])
   })
 
   it('leaves an existing customer’s row as it is', async () => {

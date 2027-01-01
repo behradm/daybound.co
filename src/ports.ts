@@ -847,6 +847,8 @@ export interface SessionRepository {
   consumeMagicLink(tokenHash: string, now: number): Promise<MagicLinkToken | null>
   /** Read an unexpired link WITHOUT consuming it — the confirm page a GET of the link shows. */
   peekMagicLink(tokenHash: string, now: number): Promise<MagicLinkToken | null>
+  /** pt25: a link nobody used loses its first page and source once it has expired. */
+  forgetExpiredLinkSources(now: number): Promise<void>
 }
 
 export interface ApiKeyRepository {
