@@ -202,7 +202,7 @@ td:last-child .sx-chart i::before {
   }
   .sx-receipt .st-table tbody tr:has(> :nth-child(4)) { grid-template-rows: auto 1fr auto auto }
   .sx-receipt .st-table tbody tr + tr { border-left: 1px dashed #cfcdc6 }
-  .sx-receipt .st-table tbody tr:last-child { border-left: 0; border-radius: 0 clamp(17px,2.2vw,34px) clamp(17px,2.2vw,34px) 0 }
+  .sx-receipt .st-table tbody tr:last-child { margin-inline: 0; border-left: 0; border-radius: 0 clamp(17px,2.2vw,34px) clamp(17px,2.2vw,34px) 0 }
   .sx-receipt .st-table tbody td:nth-child(n+3) { text-align: left }
   .sx-receipt .st-table tbody td:last-child { font-size: clamp(18px,2cqi,27px) }
   .sx-receipt .st-table tbody th::before {
