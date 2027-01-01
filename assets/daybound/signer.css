@@ -93,7 +93,7 @@ footer a:hover { color:var(--ink); text-decoration:underline }
 .sg-from[style]::before { content:''; background:var(--sender-ink); width:4px; height:34px; border-radius:10px; flex:none }
 .sg-from strong { font-weight:590 }
 .sg-from span { display:block; color:var(--second); font-size:.875rem }
-.sg-gate,.sg-extras,.sg-end,.sg-intro,.sg-done:has(.sg-receipt:only-child) {
+.sg-gate,.sg-extras,.sg-end,.sg-intro,.sg-task,.sg-done:has(.sg-receipt:only-child) {
   background:var(--sheet); border:1px solid var(--line); border-radius:var(--radius);
   box-shadow:0 2px 5px #1f1c1620,0 20px 50px -20px #211e160d
 }
@@ -194,18 +194,80 @@ summary:hover { text-decoration:underline }
   font-weight:530; border-radius:99px; border:1px solid var(--line)
 }
 .sg-file:hover b { background:var(--wash) }
-.sg-item { margin-top:18px; padding-top:18px; position:relative }
-.sg-item:has(.sg-received) h3 { padding-right:72px }
-.sg-received { display:flex; align-items:center; gap:8px; font-size:.875rem; color:var(--second); margin-top:6px }
-.sg-received svg { background:var(--pu-green-tint); color:var(--pu-green-700); padding:3px; border-radius:50% }
-.sg-item summary { position:absolute; top:10px; right:0; padding-block:10px; list-style:none; font-size:.875rem; text-decoration:underline }
+/* When files are requested, the next action comes first in reading order. */
+.sg-handoff {
+  display:grid; grid-template-columns:minmax(0,36%) minmax(0,1fr); grid-template-areas:"context task";
+  gap:clamp(30px,5vw,72px); align-items:start
+}
+.sg-context { grid-area:context }
+.sg-context .sg-art { height:clamp(124px,12vw,168px); margin-bottom:24px; border-radius:18px }
+.sg-context .sg-sheet { width:66px }
+.sg-context .sg-from { margin-top:18px }
+.sg-context .sg-copies,.sg-waiting,.sg-task section { border-top:1px solid var(--line); padding-top:22px; margin-top:24px }
+.sg-context .sg-copies h2,.sg-task section h2 { font-size:1.2rem }
+.sg-context .sg-copies p,.sg-waiting { font-size:.91rem; line-height:1.55 }
+.sg-context .sg-copies .pu-btn,.sg-task section .pu-btn { margin-top:16px }
+.sg-handoff:has([aria-current=step]) .sg-copies .pu-btn { color:var(--ink); border-color:var(--line); background:transparent }
+.sg-context .sg-file { font-size:.91rem; gap:8px; padding-top:14px }
+.sg-context .sg-file b { padding:8px 10px; font-size:.81rem }
+.sg-task { grid-area:task; padding:clamp(26px,3vw,44px) }
+.sg-task h1 { font-size:clamp(2.1rem,3.35vw,3rem); text-wrap:balance }
+.sg-instruction { font-size:1.055rem; margin-top:12px }
+.sg-steps,.sg-steps li,.sg-steps span { display:flex; align-items:center; gap:9px }
+.sg-steps { font-size:.91rem; font-weight:550; list-style:none; padding:0; margin:0 0 28px; color:var(--second) }
+.sg-steps li:first-child { flex:1 }
+.sg-steps li:first-child::after { content:""; flex:1; height:2px; margin-inline:4px; background:var(--line) }
+.sg-steps span { flex:none; justify-content:center; width:28px; height:28px; border-radius:50%; background:var(--wash) }
+.sg-steps .is-saved { color:var(--pu-green-700) }
+.sg-steps .is-saved span,.sg-steps li.is-saved::after { background:var(--pu-green-tint) }
+.sg-steps [aria-current] { color:var(--ink) }
+.sg-steps [aria-current] span { color:var(--sheet); background:var(--focus) }
+.sg-summary .sg-steps { margin:18px 0; font-size:.82rem; gap:6px }
+.sg-summary .sg-steps li { gap:6px }
+.sg-summary .sg-steps span { height:23px; width:23px }
+.sg-after { padding:16px 18px; margin-top:18px; border-radius:14px; font-size:.93rem; background:var(--wash) }
+.sg-after strong { font-weight:590 }
+.sg-after p { margin-top:3px }
+.sg-after ul { margin:6px 0 0; padding-left:20px }
+.sg-item { margin-top:24px; padding-top:22px; position:relative }
+.sg-item h2 { line-height:1.28; font-size:1.3rem; letter-spacing:-.035em }
+.sg-item h2 small { color:var(--second); font-weight:450; font-size:.875rem; letter-spacing:-.02em; margin-left:4px }
+.sg-description { margin:6px 0 0; font-size:.96rem; white-space:pre-line }
+.sg-drop { margin-top:16px }
+.is-ready .sg-drop {
+  position:relative; background:color-mix(in srgb,var(--pu-green-tint) 30%,var(--sheet));
+  border:1.5px dashed color-mix(in srgb,var(--focus) 56%,var(--line)); border-radius:16px
+}
+.is-ready .sg-drop:is(:hover,:focus-within,.is-over) { background:var(--pu-green-tint); border-color:var(--focus) }
+.is-ready .sg-drop:focus-within { outline:3px solid var(--focus); outline-offset:3px }
+.is-ready .sg-drop input { position:absolute; inset:0; margin:0; height:100%; width:100%; opacity:0 }
+.sg-pick { display:grid; justify-items:center; gap:6px; padding:25px 12px; font-size:1rem; font-weight:430; text-align:center }
+.sg-pick svg { color:var(--pu-green-700); margin-bottom:4px }
+.sg-pick b,.sg-selection u { font-weight:580; color:var(--pu-green-700); text-decoration:underline; text-underline-offset:3px }
+.sg-drop small { display:block; font-size:.84rem; color:var(--second); font-weight:420 }
+.sg-selection { display:flex; align-items:center; gap:12px; padding:18px 16px }
+.sg-selection b { font-weight:560 }
+.sg-selection u { margin-left:auto; font-size:.875rem; flex:none }
+.sg-submit { display:flex; justify-content:flex-end; align-items:center; margin-top:14px; gap:14px }
+.sg-submit button[type=reset] { min-height:44px; padding:0 4px; color:var(--second); text-decoration:underline; text-underline-offset:3px; font-size:.9rem }
+.sg-item:has(.sg-received) h2 { padding-right:76px }
+.sg-received,.sg-privacy { display:flex; align-items:flex-start; gap:9px; color:var(--second); margin-top:9px; font-size:.91rem }
+.sg-received svg { background:var(--pu-green-tint); color:var(--pu-green-700); padding:3px; border-radius:50%; margin-top:1px }
+.sg-item summary { position:absolute; top:12px; right:0; padding-block:12px; list-style:none; font-size:.91rem; text-decoration:underline }
 .sg-item summary::-webkit-details-marker { display:none }
-.sg-ask { display:flex; gap:12px; margin-top:12px; align-items:center }
-.sg-ask input { flex:1; margin:0 }
-.sg-ask .pu-btn { min-height:43px; padding:10px 18px; flex:none; font-size:.875rem }
-.sg-item + .pu-help { margin-top:22px }
+.sg-privacy { font-size:.86rem; margin-top:22px }
+.sg-privacy svg { margin-top:2px }
+@media(pointer:coarse) { .sg-drag { display:none } }
 
 @media(max-width:820px) {
+  .sg-handoff { display:block; max-width:570px }
+  .sg-context { display:grid; grid-template-columns:70px minmax(0,1fr); column-gap:16px; margin:28px 6px 0 }
+  .sg-context .sg-art { grid-row:1/3; height:70px; margin:0; border-radius:14px }
+  .sg-context .sg-sheet { width:32px }
+  .sg-context h2 { font-size:1.18rem }
+  .sg-context .sg-from { font-size:.9rem; margin-top:8px }
+  .sg-context .sg-from span { font-size:.813rem }
+  .sg-waiting,.sg-context .sg-copies { grid-column:1/-1; margin-top:20px; padding-top:18px }
   .sg { grid-template-columns:minmax(0,1fr); gap:16px }
   .sg-intro { position:static; max-height:none; overflow:visible }
   .sg-intro .sg-art { display:none }
@@ -240,8 +302,18 @@ summary:hover { text-decoration:underline }
   .sg-extras { padding-inline:18px }
   .sg-file { gap:9px; font-size:.938rem }
   .sg-file b { font-size:.81rem; padding:10px; gap:4px }
-  .sg-ask { flex-wrap:wrap }
-  .sg-ask input { flex:1 0 min(100%,200px) }
+  .sg-task { padding:24px clamp(15px,5vw,24px) }
+  .sg-task h1 { font-size:clamp(1.875rem,8.2vw,2.2rem) }
+  .sg-instruction { font-size:.98rem }
+  .sg-steps { margin-bottom:22px; font-size:.8rem }
+  .sg-steps,.sg-steps li { gap:6px }
+  .sg-steps span { width:23px; height:23px }
+  .sg-item { margin-top:20px; padding-top:18px }
+  .sg-item h2 { font-size:1.18rem }
+  .sg-item summary { top:7px }
+  .sg-pick { padding:20px 8px }
+  .sg-submit .pu-btn { flex:1; padding-inline:12px }
+  .sg-selection { gap:8px; padding:14px 10px }
   .sg-tracker { gap:10px }
   .sg-progress { font-size:.8rem }
   .sg-docs .sf > button { font-size:max(11px, calc(var(--size) * var(--pt))) }

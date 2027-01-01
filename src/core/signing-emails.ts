@@ -50,21 +50,34 @@ export function signCodeEmail(d: Base & { code: string }): EmailContent {
   )
 }
 
+// The copy link can start a ZIP download when attachments aren't available.
+// A return to the upload step must never trigger that download.
+function uploadStep(url: string, count: number) {
+  return {
+    heading: count === 1 ? 'One file left to upload' : `${count} files left to upload`,
+    action: { label: count === 1 ? 'Upload file' : 'Upload files', url: url.replace(/\?download=1$/, ''), primary: true },
+  }
+}
+
 /** To everyone when it is complete. */
 export function completedEmail(d: Base & { url: string; host: boolean; people: string[]; files: string[]; paymentUrl: string; deleteAfterDays: number | null }): EmailContent {
   const kept = d.deleteAfterDays ? deleteAfterText(d.deleteAfterDays) : ''
+  const step = !d.host && d.files.length ? uploadStep(d.url, d.files.length) : null
   return renderSigning(
     {
       brandName: d.brandName,
-      preheader: `${d.title} is signed by everyone`,
-      heading: 'Signed by everyone',
-      intro: `"${d.title}" is complete. Download the sealed copy and the signing certificate, and keep them.`,
+      preheader: step?.heading ?? `${d.title} is signed by everyone`,
+      heading: step?.heading ?? 'Signed by everyone',
+      intro: step
+        ? `Your sealed copy of "${d.title}" and the signing certificate are ready. Please upload ${d.files.length === 1 ? 'the requested file' : 'the requested files'} to finish your part.`
+        : `"${d.title}" is complete. Download the sealed copy and the signing certificate, and keep them.`,
       rows: [
         { label: 'Signed by', value: d.people.join(', ') },
         ...(d.files.length ? [{ label: d.host ? 'Still to come' : 'Still needed from you', value: d.files.join(', ') }] : []),
       ],
       ctas: [
-        { label: d.host ? 'Open the contract' : 'Get your copy', url: d.url, primary: true },
+        ...(step ? [step.action] : []),
+        { label: d.host ? 'Open the contract' : 'Get your copy', url: d.url, primary: !step },
         ...(d.paymentUrl ? [{ label: 'Pay now', url: d.paymentUrl }] : []),
       ],
       notes: [
@@ -78,16 +91,17 @@ export function completedEmail(d: Base & { url: string; host: boolean; people: s
   )
 }
 
-/** To someone who has signed but not sent a file asked for. */
+/** To a signer or approver with outstanding required files. */
 export function filesReminderEmail(d: Base & { sender: string; url: string; files: string[] }): EmailContent {
+  const step = uploadStep(d.url, d.files.length)
   return renderSigning(
     {
       brandName: d.brandName,
       preheader: `${d.sender} still needs ${d.files.join(', ')}`,
-      heading: 'One thing left',
-      intro: `You signed "${d.title}". ${d.sender} still needs a file from you.`,
+      heading: step.heading,
+      intro: `${d.sender} still needs ${d.files.length === 1 ? 'this file' : 'these files'} for "${d.title}".`,
       rows: [{ label: 'Please send', value: d.files.join(', ') }],
-      ctas: [{ label: 'Upload', url: d.url, primary: true }],
+      ctas: [step.action],
       notes: ['Only the sender can open what you upload. It is deleted automatically.', ...help(d)],
     },
     `Still needed for "${d.title}": ${d.files.join(', ')}`,

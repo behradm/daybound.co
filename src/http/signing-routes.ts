@@ -112,7 +112,7 @@ export function buildSigningRoutes(ports: EnginePorts): Hono<{ Bindings: Env }> 
     if (contract.status === 'declined') return message(c, 'Closed', me.status === 'declined' ? `You declined "${contract.title}". ${sender} has been told.` : `"${contract.title}" was declined, so it is closed for everyone.`)
     if (contract.status === 'expired') return message(c, 'The deadline has passed', `"${contract.title}" can no longer be signed. Ask ${sender} to send it again.`)
     if (!(await passed(c, me))) return c.html(signCodePage({ ...data, sent: c.req.query('sent') === '1' }))
-    if (contract.status === 'completed' || me.status === 'done') return c.html(signDonePage({ ...data, ...(c.req.query('up') ? { notice: 'Uploaded. The sender has been told.' } : {}) }))
+    if (contract.status === 'completed' || me.status === 'done') return c.html(signDonePage(data))
     if (me.role === 'copy') return message(c, 'Nothing to do yet', `You will get a copy of "${contract.title}" by email when everyone has signed.`)
     if (!currentTurn(contract, full.recipients).some((r) => r.id === me.id)) return message(c, 'Not your turn yet', 'Someone else signs first. You will get an email when it is your turn.')
     return c.html(signPage(data))
@@ -281,7 +281,7 @@ export function buildSigningRoutes(ports: EnginePorts): Hono<{ Bindings: Env }> 
     const v = await allowed(c)
     if (!v) return lost(c)
     const { full, me, token, data } = v
-    const refuse = (error: string, status: 400 | 413 | 429 = 400) => c.html(signDonePage({ ...data, error }), status)
+    const refuse = (error: string, status: 400 | 413 | 429 = 400, uploadErrorId?: string) => c.html(signDonePage({ ...data, error, uploadErrorId }), status)
     if (me.status !== 'done' || !['sent', 'sealing', 'completed'].includes(full.contract.status)) return c.redirect(`/s/${token}`, 303)
     const limit = await ports.rateLimiter.check('sign_upload:recipient', me.id, 20, 3600)
     if (!limit.allowed) return refuse('Too many uploads. Try again in an hour.', 429)
@@ -291,11 +291,11 @@ export function buildSigningRoutes(ports: EnginePorts): Hono<{ Bindings: Env }> 
     const form = await new Response(body, { headers: { 'content-type': type } }).formData().catch(() => null)
     const file = form?.get('file') as unknown
     const request = full.contract.uploads.find((u) => u.recipientId === me.id && u.id === form?.get('request'))
-    if (!request || !(file instanceof File) || file.size === 0) return refuse('Choose a file first.')
-    if (file.size > MAX_SIGNER_FILE_BYTES) return refuse('That file is too large. The limit is 10 MB.', 413)
+    if (!request || !(file instanceof File) || file.size === 0) return refuse('Choose a file first.', 400, request?.id)
+    if (file.size > MAX_SIGNER_FILE_BYTES) return refuse('That file is too large. The limit is 10 MB.', 413, request.id)
     const bytes = new Uint8Array(await file.arrayBuffer())
     const kind = signerFileType(bytes)
-    if (!kind) return refuse('Send a PDF, JPG or PNG file.')
+    if (!kind) return refuse('Send a PDF, JPG or PNG file.', 400, request.id)
 
     const repos = ports.repositories({ consistency: 'bookmark' })
     const now = ports.clock.now()
@@ -321,7 +321,7 @@ export function buildSigningRoutes(ports: EnginePorts): Hono<{ Bindings: Env }> 
     await ports.queue
       .send({ kind: 'email', message: { to: data.sender.email, toName: data.sender.name, subject: mail.subject, html: mail.html, text: mail.text } })
       .catch((err) => console.error('[daybound] upload notice failed to queue', err))
-    return c.redirect(`/s/${token}?up=1`, 303)
+    return c.redirect(`/s/${token}`, 303)
   })
 
   return app

@@ -195,12 +195,16 @@ describe('contract editor', () => {
     expect(get('request-summary').textContent).toBe('1 file requested')
     expect(get('retention').hidden).toBe(false)
     const row = get('uploads').children[0]!
-    const required = row.children.find(n => n.className === 'pu-check')!.children[0]!
+    const description = row.children.find(n => n.textContent === 'Description (optional)')!.children[0]!
+    description.value = 'Include the cover page.'
+    description.listeners.input!({})
+    const actions = row.children.find(n => n.className === 'ce-request-actions')!
+    const required = actions.children.find(n => n.className === 'pu-check')!.children[0]!
     expect(required.checked).toBe(true)
     required.checked = false
     required.listeners.change!({})
-    expect(api.snapshot().uploads[0]).toMatchObject({ recipientId: 'person', required: false })
-    row.children.find(n => n.textContent === 'Remove')!.onclick()
+    expect(api.snapshot().uploads[0]).toMatchObject({ recipientId: 'person', required: false, description: description.value })
+    actions.children.find(n => n.textContent === 'Remove')!.onclick()
     expect(get('retention').hidden).toBe(true)
     expect(api.snapshot().uploads).toHaveLength(0)
   })

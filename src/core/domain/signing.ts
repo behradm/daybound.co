@@ -44,6 +44,7 @@ export interface UploadRequest {
   id: string
   recipientId: string
   label: string
+  description?: string
   required: boolean
 }
 
@@ -383,9 +384,14 @@ export function readDraft(raw: unknown, current: FullContract): DraftResult {
   for (const u of list(o['uploads']).slice(0, MAX_UPLOAD_REQUESTS)) {
     const recipientId = ids[String(u['recipientId'] ?? '')] ?? ''
     const label = cleanLine(u['label'], 80)
-    if (!label || !roleOf.has(recipientId) || roleOf.get(recipientId) === 'copy') continue
+    const description = typeof u['description'] === 'string' ? u['description'].replace(/\r\n?/g, '\n').trim().slice(0, 500) : ''
+    // Autosave may run while the sender is still writing the description, before naming the file.
+    if ((!label && !description) || !roleOf.has(recipientId) || roleOf.get(recipientId) === 'copy') continue
     const givenId = String(u['id'] ?? '')
-    uploads.push({ id: /^[a-z0-9]{8,32}$/.test(givenId) && !uploads.some((x) => x.id === givenId) ? givenId : newId(), recipientId, label, required: u['required'] !== false })
+    uploads.push({
+      id: /^[a-z0-9]{8,32}$/.test(givenId) && !uploads.some((x) => x.id === givenId) ? givenId : newId(),
+      recipientId, label, ...(description ? { description } : {}), required: u['required'] !== false,
+    })
   }
 
   const payment = String(o['paymentUrl'] ?? '').trim()
@@ -416,6 +422,7 @@ export function problems(full: FullContract, opts: { template?: boolean } = {}):
   const { contract: c, documents, recipients } = full
   const out: string[] = []
   if (documents.length === 0) out.push('Add a PDF.')
+  if (c.uploads.some(u => !u.label)) out.push('Name each requested file.')
   const acting = recipients.filter(acts)
   if (!acting.some((r) => r.role === 'signer')) out.push('Add at least 1 person who signs.')
   recipients.forEach((r, i) => {

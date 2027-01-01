@@ -693,16 +693,25 @@ function uploads() {
   $('add-upload').disabled = !acting().length || state.uploads.length >= 10
   $('uploads').replaceChildren(...state.uploads.map((u, i) => {
     const row = make('div', 'ce-request')
+    row.setAttribute('role', 'group')
+    row.setAttribute('aria-label', `File request ${i + 1}`)
+    const description = Object.assign(make('textarea'), {
+      value: u.description ?? '', rows: 2, maxLength: 500,
+      placeholder: 'Explain what to send and why you need it.',
+    })
+    description.addEventListener('input', () => { u.description = description.value; touch() })
     row.style.setProperty('--ink', inkOf(u.recipientId))
     const required = make('label', 'pu-check')
     const box = Object.assign(make('input'), { type: 'checkbox', checked: u.required })
     box.addEventListener('change', () => { u.required = box.checked; touch() })
     required.append(box, ' Required')
+    const actions = make('div', 'ce-request-actions')
+    actions.append(required, button('Remove', () => { state.uploads.splice(i, 1); uploads(); touch() }))
     row.append(
       field('File requested', input(u.label, (v) => { u.label = v }, { maxLength: 80, placeholder: 'Proof of address' })),
       field('From', select(acting().map((r) => [r.id, assignment(r)]), u.recipientId, (v) => { u.recipientId = v; row.style.setProperty('--ink', inkOf(v)) })),
-      button('Remove', () => { state.uploads.splice(i, 1); uploads(); touch() }),
-      required,
+      field('Description (optional)', description),
+      actions,
     )
     return row
   }))
@@ -756,7 +765,7 @@ function issues() {
     if (r.auth === 'code' && !r.hasCode && !(r.accessCode?.trim().length >= 4)) issue(`Set an access code for ${titleOf(r)}.`, 'prepare', r)
     if (r.role === 'signer' && !signature(r)) issue(`Place a signature for ${titleOf(r)}.`, 'place', r)
   }
-  if (state.uploads.some((u) => !u.label.trim())) issue('Describe each requested file.', 'prepare')
+  if (state.uploads.some((u) => !u.label.trim())) issue('Name each requested file.', 'prepare')
   for (const f of state.fields) {
     if (f.kind === 'dropdown' && new Set(f.options).size < 2) issue(`Add two dropdown choices on page ${f.page + 1}.`, 'place', null, f)
     if (f.kind === 'radio' && (!f.group.trim() || !state.fields.some((g) => g !== f && g.kind === f.kind && g.recipientId === f.recipientId && g.group === f.group))) issue(`Group at least two single-choice buttons on page ${f.page + 1}.`, 'place', null, f)
@@ -768,9 +777,10 @@ const canConnect = () => dynamic().length === 1
 function fix({ stage, person, f }) {
   go(stage)
   if (stage === 'prepare') {
-    if (!person && state.uploads.some((u) => !u.label.trim())) {
+    const missing = state.uploads.findIndex((u) => !u.label.trim())
+    if (!person && missing >= 0) {
       $('request-settings').open = true
-      $('uploads').querySelector('input')?.focus()
+      $('uploads').children[missing].querySelector('input').focus()
     } else if (person) root.querySelector(`[data-recipient="${person.id}"]`)?.scrollIntoView({ block: 'center' })
     else root.querySelector('#ce-title').focus()
   } else if (f) {
@@ -812,7 +822,12 @@ function refresh() {
       const details = [r.mode === 'guest' && canConnect() ? 'Details from the booking' : r.mode !== 'fixed' ? 'Entered when used' : r.email, r.auth === 'code' ? 'Access code' : r.auth === 'email' ? 'Email verification' : '']
       name.append(make('strong', '', titleOf(r)), make('small', '', details.filter(Boolean).join(' · ')))
       const requests = state.uploads.filter((u) => u.recipientId === r.id)
-      if (requests.length) name.append(make('small', '', `Requested files · ${requests.map((u) => u.required ? u.label : u.label + ' (optional)').join(', ')}`))
+      for (const u of requests) {
+        const file = make('small', 'ce-review-request')
+        file.append(make('b', '', u.label), u.required ? ' · Required file' : ' · Optional file')
+        if (u.description?.trim()) file.append(make('span', '', u.description.trim()))
+        name.append(file)
+      }
       row.append(badge(r), name, make('span', '', roleOf(r) + (r.role === 'copy' ? '' : ` · ${fieldCount(r)}`)))
       return row
     }))

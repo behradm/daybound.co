@@ -50,6 +50,31 @@ describe('what a draft may hold', () => {
     if (!foreign.ok) throw new Error(foreign.message)
     expect(foreign.draft.recipients[0]!.id).not.toBe(ID(77))
   })
+  it('saves plain-text guidance with each request in contracts and templates', () => {
+    const request = { id: ID(7), recipientId: ID(2), label: 'Proof of address', required: true }
+    const uploads = [
+      { ...request, description: '  Include the front page.\r\nWe use it to check your address.  ' },
+      { ...request, id: ID(8), description: 'x'.repeat(501), required: false },
+      { ...request, id: ID(9), description: '  ' },
+      { ...request, id: ID(10) },
+    ]
+    for (const kind of ['contract', 'template'] as const) {
+      const result = readDraft(draft({ uploads }), contract([person(2)], [], { kind }))
+      if (!result.ok) throw new Error(result.message)
+      expect(result.draft.uploads).toEqual([
+        { ...request, description: 'Include the front page.\nWe use it to check your address.' },
+        { ...request, id: ID(8), description: 'x'.repeat(500), required: false },
+        { ...request, id: ID(9) },
+        { ...request, id: ID(10) },
+      ])
+    }
+  })
+  it('keeps a description typed first but requires a file name before sending', () => {
+    const result = readDraft(draft({ uploads: [{ id: ID(7), recipientId: ID(2), description: 'Include the front page.' }] }), full)
+    if (!result.ok) throw new Error(result.message)
+    expect(result.draft.uploads[0]?.description).toBe('Include the front page.')
+    expect(problems(contract(full.recipients, result.draft.fields, { uploads: result.draft.uploads }))).toEqual(['Name each requested file.'])
+  })
   it('refuses fields for nobody, on no page, or outside it', () => {
     const inside = (r: ReturnType<typeof readDraft>) => !r.ok || r.draft.fields.every((f) => f.page === 0 && f.x >= 0 && f.x + f.w <= 1.0001 && f.y + f.h <= 1.0001 && f.recipientId === ID(2) && f.documentId === DOC)
     for (const bad of [{ page: 7 }, { x: 5 }, { x: -1 }, { w: 9 }, { recipientId: 'x' }, { documentId: 'x' }, { x: 'NaN' }]) {

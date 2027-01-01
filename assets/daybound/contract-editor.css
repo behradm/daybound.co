@@ -101,10 +101,19 @@
 .ce-more summary { min-height: 24px }
 .ce-more:first-of-type { margin-top: 18px; border-top: 1px solid var(--pu-line) }
 .ce-delete { color: var(--muted); border: 0 }
-.ce-request { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 4px 10px; align-items: end; padding-left: 14px; border-left: 3px solid var(--ink); margin-block: 10px }
+.ce-request {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
+  padding: 16px 18px 6px; border: 1px solid var(--pu-line); border-left: 4px solid var(--ink);
+  border-radius: 18px; margin: 12px 0 8px;
+}
 .ce-request label { margin: 0 }
-.ce-request .pu-check { grid-column: 1 / -1; padding-block: 5px }
-.ce-request button { min-height: 44px }
+.ce-request input:not([type=checkbox]), .ce-request select { height: 46px }
+.ce-request label:has(textarea), .ce-request-actions { grid-column: 1 / -1 }
+.ce-request textarea { margin-top: 5px }
+.ce-request-actions { display: flex; align-items: center; justify-content: space-between; margin-top: -8px }
+.ce-request-actions :is(label, button) { min-height: 44px; display: flex; align-items: center; cursor: pointer }
+.ce-request-actions input[type=checkbox] { margin: 0 }
+.ce-request-actions button:hover { color: var(--pu-status-danger) }
 .ce-summary { background: var(--box); border-radius: 26px; padding: var(--pad); position: sticky; top: calc(var(--bar) + 22px); max-height: calc(100dvh - var(--bar) - 48px); overflow: auto }
 .ce-summary .pu-btn { width: 100%; margin-top: 12px }
 .ce-summary .pu-help, .ce-more + .pu-help { margin-top: 14px; line-height: 1.5 }
@@ -118,7 +127,10 @@
 .ce-review-docs span { margin-right: auto }
 .ce-review-docs small, .ce-recipients small, .ce-pick small { color: var(--muted); font-size: .8125rem }
 .ce-recipients li { padding: 14px 0; border-bottom: 1px solid var(--pu-line) }
-.ce-recipients div { margin-right: auto }
+.ce-recipients div { min-width: 0; margin-right: auto; overflow-wrap: anywhere }
+.ce-review-request { margin-top: 9px; padding-left: 10px; border-left: 2px solid var(--pu-line) }
+.ce-review-request b { font-weight: 540; color: var(--pu-text-primary) }
+.ce-review-request span { display: block; white-space: pre-line; line-height: 1.5 }
 .ce-recipients strong { font-weight: 560; font-size: 1rem }
 .ce-recipients small { display: block }
 .ce-recipients li > span:last-child, .ce-review-docs small { white-space: nowrap; font-size: .8125rem }
@@ -221,8 +233,7 @@
   .ce-recipients li { gap: 8px; align-items: start; flex-wrap: wrap }
   .ce-recipients li div { flex: 1 1 48% }
   .ce-docs li { gap: 2px 8px; padding: 10px }
-  .ce-request { grid-template-columns: minmax(0,1fr); gap: 2px }
-  .ce-request button { justify-self: start; grid-row: 4 }
+  .ce-request { grid-template-columns: minmax(0, 1fr); padding: 12px 12px 4px; gap: 10px }
 }
 @media (max-width: 500px) {
   .ce-pair { grid-template-columns: minmax(0, 1fr); gap: 0 }

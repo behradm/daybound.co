@@ -13,7 +13,7 @@ import type { Team, User } from '../../core/domain/types.js'
 import { formatInZone } from '../../core/time/zone.js'
 import {
   DELETE_AFTER_CHOICES, FIELD_KINDS, MAX_DOCUMENTS, MAX_FIELDS, MAX_RECIPIENTS, UPLOAD_KEEP_CHOICES, acts, consentText, currentTurn, deleteAfterText, maxChars,
-  type Contract, type ContractDocument, type ContractEvent, type ContractRule, type ContractStatus, type DeletionRule, type FullContract, type Recipient, type SignerUpload,
+  type Contract, type ContractDocument, type ContractEvent, type ContractRule, type ContractStatus, type DeletionRule, type FullContract, type Recipient, type SignerUpload, type UploadRequest,
 } from '../../core/domain/signing.js'
 
 /** Data for a page's script. `<` escaped, so no text can close the tag. */
@@ -41,7 +41,7 @@ export interface SignPageData {
   deletesAt?: number | null
   /** Opened from the "signed by everyone" email. */
   download?: boolean
-  notice?: string
+  uploadErrorId?: string
   error?: string
 }
 
@@ -147,7 +147,8 @@ export function signPage(d: SignPageData): string {
       ...(who.status !== 'done' ? {} : mark ? { image: `/s/${d.token}/mark/${who.id}/${f.kind}` } : { value: who.values[f.id] ?? '' }),
     }
   })
-  const files = contract.uploads.filter((u) => u.recipientId === d.me.id).map((u) => u.label)
+  const files = contract.uploads.filter(u => u.recipientId === d.me.id)
+  const required = files.filter(u => u.required)
   const progress = `<div class="sg-tracker">
     <span class="sg-progress" role="status" data-progress></span>
     <progress aria-label="Required fields" data-meter hidden></progress>
@@ -161,6 +162,7 @@ export function signPage(d: SignPageData): string {
   <div class="sg-summary">
     ${from(d)}
     <h1>${escapeHtml(contract.title)}</h1>
+    ${required.length ? fileSteps(approver, 'sign', required.length) : ''}
     ${contract.message ? `<p class="sg-message">${escapeHtml(contract.message)}</p>` : ''}
     ${contract.expiresAt ? `<p class="sg-deadline">${appIcon('bookings', 17)}${approver ? 'Approve' : 'Sign'} by ${escapeHtml(formatInZone(contract.expiresAt, d.sender.tz, { day: 'numeric', month: 'long', year: 'numeric' }))}</p>` : ''}
   </div>
@@ -176,7 +178,9 @@ export function signPage(d: SignPageData): string {
 <noscript><p class="pu-err">Turn on JavaScript to read and sign this document.</p></noscript>
 <section class="sg-end" data-end>
   <h2>${approver ? 'Review and approve' : 'Review and sign'}</h2>
-  ${files.length ? `<p>Next, you will be asked for: ${escapeHtml(files.join(', '))}.</p>` : ''}
+  ${files.length ? `<div class="sg-after"><strong>After ${approver ? 'approval' : 'signing'}</strong>
+    <p>${escapeHtml(d.sender.name.trim() || 'The sender')} requested ${files.length === 1 ? 'this file' : 'these files'}.</p>
+    <ul>${files.map(u => `<li>${escapeHtml(u.label)}${u.required ? '' : ' (optional)'}</li>`).join('')}</ul></div>` : ''}
   <label class="pu-check"><input type="checkbox" data-consent> ${escapeHtml(consentText(d.full, d.me))}</label>
   <p class="pu-err" role="alert" data-error hidden></p>
   <button class="pu-btn" type="button" data-finish>${appIcon(approver ? 'tick' : 'edit')}${approver ? 'Approve' : 'Sign'}</button>
@@ -214,34 +218,79 @@ ${island('sg-data', {
   )
 }
 
-function requestedFiles(d: SignPageData, sender: string) {
-  const asked = d.full.contract.uploads.filter(u => u.recipientId === d.me.id)
-  const received = (id: string) => d.uploads.find(s => s.requestId === id && s.recipientId === d.me.id)
-  const missing = asked.filter(u => u.required && !received(u.id)).length
-  const html = asked.length ? `<section id="files-needed">
-    <h2>Files for ${escapeHtml(sender)}</h2>
-    ${d.notice ? `<p class="pu-notice" role="status">${escapeHtml(d.notice)}</p>` : ''}
-    ${d.error ? `<p class="pu-err" role="alert">${escapeHtml(d.error)}</p>` : ''}
-    ${asked.map(u => {
-      const got = received(u.id)
-      const id = escapeHtml(u.id)
-      const label = escapeHtml(u.label)
-      const form = `<form class="sg-ask" method="post" enctype="multipart/form-data" action="/s/${d.token}/upload">
-        <input type="hidden" name="request" value="${id}">
-        <input type="file" aria-label="${got ? 'Replace' : 'Choose file for'} ${label}" name="file" accept="application/pdf,image/jpeg,image/png" required>
-        <button type="submit" class="pu-btn${got || !u.required ? ' pu-btn-ghost' : ''}">Upload</button>
-      </form>`
-      return `<div class="sg-item">
-        <h3>${label}${u.required ? '' : ' (optional)'}</h3>
-        ${got ? `<div class="sg-received">${appIcon('tick')}<span>${got.deletedAt != null
-          ? 'Received, and deleted since as planned.'
-          : `Received · ${escapeHtml(got.fileName)} · ${bytesText(got.size)}`}</span></div>
-        <details><summary aria-label="Replace ${label}">Replace</summary>${form}</details>` : form}
-      </div>`
-    }).join('')}
-    <p class="pu-help">PDF, JPG or PNG, up to 10 MB. Only ${escapeHtml(sender)} can open it. It is deleted automatically after ${d.full.contract.uploadKeepDays} days.</p>
-  </section>` : ''
-  return { missing, html }
+/** Show only steps assigned to this person. The document can be sealed while
+ * their file is still missing, or others can still be signing after they finish. */
+function fileSteps(approver: boolean, stage: 'sign' | 'upload' | 'sent', count: number) {
+  const first = approver ? 'Approve' : 'Sign'
+  const noun = count === 1 ? 'file' : 'files'
+  const tick = appIcon('tick', 15)
+  return `<ol class="sg-steps" aria-label="Your progress">
+    <li${stage === 'sign' ? ' aria-current="step"' : ' class="is-saved"'}><span>${stage === 'sign' ? '1' : tick}</span>${stage === 'sign' ? first : approver ? 'Approval saved' : 'Signature saved'}</li>
+    <li${stage === 'upload' ? ' aria-current="step"' : stage === 'sent' ? ' class="is-saved"' : ''}><span>${stage === 'sent' ? tick : '2'}</span>${stage === 'sent' ? count === 1 ? 'File sent' : 'Files sent' : `Send ${noun}`}</li>
+  </ol>`
+}
+
+function requestRow(d: SignPageData, request: UploadRequest, received: SignerUpload | undefined, last: boolean) {
+  const label = escapeHtml(request.label)
+  const id = escapeHtml(request.id)
+  const retry = d.uploadErrorId === request.id
+  const button = received ? 'Replace file' : last ? 'Send file &amp; finish' : 'Send file'
+  const description = request.description
+    ? `<p class="sg-description" id="why-${id}">${escapeHtml(request.description)}</p>` : ''
+  const form = `<form class="sg-ask" method="post" enctype="multipart/form-data" action="/s/${d.token}/upload">
+    ${description}
+    <input type="hidden" name="request" value="${id}">
+    <label class="sg-drop">
+      <input type="file" aria-label="${received ? 'Replace' : 'Choose file for'} ${label}"${description ? ` aria-describedby="why-${id}"` : ''} name="file" accept="application/pdf,image/jpeg,image/png" required>
+      <span class="sg-pick" hidden>${appIcon('upload', 23)}<span><b>Choose a file</b><span class="sg-drag"> or drop it here</span></span><small>PDF, JPG or PNG · Up to 10 MB</small></span>
+      <span class="sg-selection" hidden>${appIcon('contracts', 24)}<span><b data-filename></b><small data-size></small></span><u>Change</u></span>
+    </label>
+    <p class="pu-err" role="alert"${retry ? '' : ' hidden'}>${retry ? escapeHtml(d.error ?? '') : ''}</p>
+    <div class="sg-submit"><button type="reset" hidden>Remove</button><button type="submit" class="pu-btn">${button}${appIcon('upload', 17)}</button></div>
+  </form>`
+  return `<div class="sg-item">
+    <h2>${label}${request.required ? '' : ' <small>Optional</small>'}</h2>
+    ${received ? `<div class="sg-received">${appIcon('tick')}<span>${received.deletedAt != null
+      ? 'Received and deleted as scheduled.'
+      : `Received · ${escapeHtml(received.fileName)} · ${bytesText(received.size)}`}</span></div>
+      <details${retry ? ' open' : ''}><summary aria-label="Replace ${label}">Replace</summary>${form}</details>` : form}
+  </div>`
+}
+
+function fileHandoff(d: SignPageData, requests: UploadRequest[], copies: string, pay: string, status: string) {
+  const name = escapeHtml(d.sender.name.trim() || 'the sender')
+  const received = new Map(d.uploads.filter(u => u.recipientId === d.me.id).map(u => [u.requestId, u]))
+  const sent = requests.filter(u => received.has(u.id))
+  const pending = requests.filter(u => !received.has(u.id))
+  const required = pending.filter(u => u.required)
+  const optional = pending.filter(u => !u.required)
+  const total = requests.filter(u => u.required).length
+  const missing = required.length
+  const heading = d.error && !missing ? 'Try uploading again'
+    : missing ? `Upload ${missing} required ${missing === 1 ? 'file' : 'files'}`
+    : 'You can close this page now.'
+  const summary = missing
+    ? `Send ${missing === 1 ? 'this file' : 'these files, one at a time,'} to ${name} to finish your part.`
+    : sent.length ? `${name} received your ${sent.length === 1 ? 'file' : 'files'}.`
+    : `Your ${d.me.role === 'approver' ? 'approval' : 'signature'} is saved. The ${optional.length === 1 ? 'file below is' : 'files below are'} optional.`
+  return `<main class="sg-handoff">
+    <div class="sg-task">
+      ${total ? fileSteps(d.me.role === 'approver', missing ? 'upload' : 'sent', total) : ''}
+      <h1>${heading}</h1>
+      ${!d.error ? `<p class="sg-instruction" role="status">${summary}</p>` : !d.uploadErrorId ? `<p role="alert" class="pu-err">${escapeHtml(d.error)}</p>` : ''}
+      ${required.map(u => requestRow(d, u, undefined, missing === 1)).join('')}
+      ${sent.map(u => requestRow(d, u, received.get(u.id), false)).join('')}
+      ${optional.map(u => requestRow(d, u, undefined, false)).join('')}
+      <p class="sg-privacy">${appIcon('admin', 17)}<span>Only ${name} can open ${requests.length === 1 ? 'your file' : 'your files'}. Daybound deletes ${requests.length === 1 ? 'it' : 'them'} after ${d.full.contract.uploadKeepDays} days.</span></p>
+      ${pay}
+    </div>
+    <aside class="sg-context" aria-label="About the document">
+      ${artwork('tick')}
+      <h2>${escapeHtml(d.full.contract.title)}</h2>
+      ${from(d)}
+      ${copies || `<p class="sg-waiting">${status}</p>`}
+    </aside>
+  </main><script type="module" src="/daybound/contract-upload.js"></script>`
 }
 
 function signedCopies(d: SignPageData) {
@@ -266,33 +315,30 @@ function signedCopies(d: SignPageData) {
 export function signDonePage(d: SignPageData): string {
   const { contract, recipients } = d.full
   const complete = contract.status === 'completed'
-  const sender = d.sender.name.trim() || 'the sender'
-  const { missing, html: files } = requestedFiles(d, sender)
+  const requests = contract.uploads.filter(u => u.recipientId === d.me.id)
   const left = recipients.filter(r => acts(r) && r.status !== 'done')
   const approved = d.me.role === 'approver'
   const heading = complete ? 'Signed by everyone' : approved ? 'Approved, thank you' : 'Signed, thank you'
   const status = left.length
-    ? `You will get the finished copy by email when ${left.length === 1 ? '1 more person has' : `${left.length} more people have`} acted.`
-    : 'The finished copy is being made. You will get it by email in a few minutes.'
+    ? 'We’ll email you the signed copy once everyone has finished.'
+    : 'We’re preparing the signed copy. You’ll get it by email in a few minutes.'
   const pay = contract.paymentUrl && d.me.role === 'signer'
     ? `<section><h2>Payment</h2><p>${escapeHtml(d.sender.name.trim() || 'The sender')} asks you to pay through ${/paypal/i.test(new URL(contract.paymentUrl).hostname) ? 'PayPal' : 'Stripe'}.</p>
       <a class="pu-btn" href="${escapeHtml(contract.paymentUrl)}" target="_blank" rel="noopener noreferrer">Pay now ${appIcon('preview', 16)}</a></section>`
     : ''
-  const next = missing
-    ? `Your ${approved ? 'approval' : 'signature'} is saved. <a href="#files-needed">Upload ${missing === 1 ? '1 required file' : `${missing} required files`}</a> to finish.`
-    : pay ? 'Your signature is saved. Payment is handled separately.' : 'You’re done. You can close this page.'
+  const next = pay ? 'Your signature is saved. Payment is handled separately.' : 'You’re done. You can close this page.'
   const copies = complete && contract.certificateKey && d.full.documents.length && d.full.documents.every(x => x.sealedKey) ? signedCopies(d) : ''
-  const filesFirst = missing || d.error
+  if (requests.length) return guestHead(contract.title, d.brandName) + fileHandoff(d, requests, copies, pay, complete ? 'Signed by everyone' : status) + guestFoot
   return guestHead(contract.title, d.brandName) + `<main class="sg-done">
     <div class="sg-receipt">
       ${artwork('tick')}
       <h1>${heading}</h1>
       <p class="sg-subject">${escapeHtml(contract.title)}</p>
       ${from(d)}
-      ${d.error ? '' : `<p class="sg-next" role="status">${next}</p>`}
+      <p class="sg-next" role="status">${next}</p>
       ${complete ? '' : `<p>${status}</p>`}
     </div>
-    ${files || copies || pay ? `<div class="sg-extras">${filesFirst ? files : ''}${missing ? '' : pay}${copies}${missing ? pay : ''}${filesFirst ? '' : files}</div>` : ''}
+    ${copies || pay ? `<div class="sg-extras">${pay}${copies}</div>` : ''}
   </main>` + guestFoot
 }
 
@@ -686,7 +732,7 @@ function contractDocuments(d: ContractPageData, path: string) {
     const who = d.full.recipients.find(r => r.id === request.recipientId)
     const got = d.uploads.find(u => u.requestId === request.id && u.recipientId === request.recipientId)
     const info = !got ? 'Not yet' : got.deletedAt ? `Deleted ${when(got.deletedAt, d.user.tz)}` : `${bytesText(got.size)} · Deletes ${when(got.deleteAt, d.user.tz)}`
-    return `<li><div class="cd-file">${appIcon(!got ? 'availability' : got.deletedAt ? 'trash' : 'tick', 20)}<span>${escapeHtml(request.label)}<small>${escapeHtml(who?.name ?? '')}</small><small>${escapeHtml(info)}</small></span></div>
+    return `<li><div class="cd-file">${appIcon(!got ? 'availability' : got.deletedAt ? 'trash' : 'tick', 20)}<span>${escapeHtml(request.label)}<small>${escapeHtml(who?.name ?? '')}</small>${request.description ? `<small>${escapeHtml(request.description)}</small>` : ''}<small>${escapeHtml(info)}</small></span></div>
       ${got && !got.deletedAt ? download(`${path}/uploads/${got.id}`, request.label) : ''}</li>`
   }).join('')}</ul></section>` : ''
   const reader = preview ? `<section class="cd-reader" aria-label="Document preview" tabindex="-1">

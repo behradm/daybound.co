@@ -76,7 +76,7 @@ const image = `data:image/png;base64,${btoa(String.fromCharCode(...png()))}`
 interface Setup {
   people: Array<{ name: string; email: string; role?: string; auth?: string; accessCode?: string }>
   ordered?: boolean
-  uploads?: Array<{ person: number; label: string }>
+  uploads?: Array<{ person: number; label: string; description?: string; required?: boolean }>
   paymentUrl?: string
   kind?: 'contract' | 'template'
 }
@@ -91,7 +91,7 @@ async function make(o: Setup, who = HOST): Promise<FullContract> {
   const data = {
     title: 'Mutual NDA', message: 'Hello', ordered: !!o.ordered, remindDays: '3', deadlineDays: '30', paymentUrl: o.paymentUrl ?? '', uploadKeepDays: '30', recipients: people,
     fields: people.filter((p) => p.role === 'signer').flatMap((p, i) => [{ ...at(i), id: `s${i}`, kind: 'signature', recipientId: p.id }, { ...at(i), x: 0.5, id: `t${i}`, kind: 'text', recipientId: p.id }]),
-    uploads: (o.uploads ?? []).map((u, i) => ({ id: `u${i}`, recipientId: people[u.person]!.id, label: u.label, required: true })),
+    uploads: (o.uploads ?? []).map((u, i) => ({ id: `u${i}`, recipientId: people[u.person]!.id, label: u.label, description: u.description, required: u.required ?? true })),
   }
   const saved = await (await post(`/dashboard/contracts/${id}/save`, { revision: String(full.contract.revision), data: JSON.stringify(data) }, who)).json<Record<string, unknown>>()
   expect(saved).toMatchObject({ ok: true })
@@ -648,6 +648,52 @@ describe('extra checks', () => {
 })
 
 describe('files from the signer', () => {
+  function sendFile(link: string, request: string, file: File) {
+    const form = new FormData()
+    form.append('request', request)
+    form.append('file', file)
+    return app.fetch(new Request(`${link}/upload`, { method: 'POST', body: form, redirect: 'manual' }))
+  }
+
+  it('finishes each person’s steps once their required files are in, even if others still need to act', async () => {
+    const full = await make({
+      people: [{ name: 'A', email: 'a@example.test' }, { name: 'B', email: 'b@example.test', role: 'approver' }],
+      uploads: [
+        { person: 0, label: 'Project brief', description: 'Include <scope> & goals.' },
+        { person: 0, label: 'NDA' },
+        { person: 0, label: 'Reference', required: false },
+        { person: 1, label: 'Supporting notes', description: 'For approval only', required: false },
+      ],
+    })
+    await send(full.contract.id)
+    const mails = await drain()
+    const signer = linkIn(mails.find(m => m.to === 'a@example.test')!)
+    const approver = linkIn(mails.find(m => m.to === 'b@example.test')!)
+    const page = async () => (await get(signer)).text()
+    expect(await page()).toContain('After signing')
+    expect((await finish(signer, full, 'a@example.test')).body).toEqual({ ok: true })
+    const pending = await page()
+    expect(pending).toContain('Signature saved')
+    expect(pending).toContain('<h1>Upload 2 required files</h1>')
+    expect(pending).toContain('Include &lt;scope&gt; &amp; goals.')
+    expect(pending).not.toContain('For approval only')
+    expect((await sendFile(signer, full.contract.uploads[0]!.id, samplePdf)).status).toBe(303)
+    const partial = await page()
+    expect(partial).toContain('<h1>Upload 1 required file</h1>')
+    expect(partial).not.toContain('You can close this page')
+    expect((await sendFile(signer, full.contract.uploads[1]!.id, samplePdf)).status).toBe(303)
+    const receipt = await page()
+    expect(receipt).toContain('<h1>You can close this page now.</h1>')
+    expect(receipt).toContain('Reference <small>Optional</small>')
+
+    expect((await finish(approver, full, 'b@example.test', '', { signature: null })).body).toEqual({ ok: true })
+    const optional = await (await get(approver)).text()
+    expect(optional).toContain('<h1>You can close this page now.</h1>')
+    expect(optional).toContain('For approval only')
+    expect(optional).not.toContain('Project brief')
+    expect(optional).not.toContain('Include &lt;scope&gt;')
+  })
+
   it('are asked after signing, private to the host, and deleted in time', async () => {
     const full = await make({ people: [{ name: 'A', email: 'files@example.test' }], uploads: [{ person: 0, label: 'Photo of your ID' }] })
     const id = full.contract.id
@@ -655,12 +701,7 @@ describe('files from the signer', () => {
     const [m] = await drain()
     const link = linkIn(m!)
     const request = full.contract.uploads[0]!.id
-    const give = (file: File) => {
-      const form = new FormData()
-      form.append('request', request)
-      form.append('file', file)
-      return app.fetch(new Request(`${link}/upload`, { method: 'POST', body: form, redirect: 'manual' }))
-    }
+    const give = (file: File) => sendFile(link, request, file)
     await give(new File([png() as unknown as ArrayBuffer], 'id.png'))
     expect(await signing().uploads(id)).toEqual([])
     await finish(link, full, 'files@example.test')
@@ -668,8 +709,8 @@ describe('files from the signer', () => {
     expect(await status(id)).toBe('completed')
     const pendingFiles = await (await get(link)).text()
     expect(pendingFiles).toContain('Photo of your ID')
-    expect(pendingFiles).toContain('Upload 1 required file')
-    expect(pendingFiles).not.toContain('You can close this page.')
+    expect(pendingFiles).toContain('<h1>Upload 1 required file</h1>')
+    expect(pendingFiles).not.toContain('You can close this page')
     shift = 3 * DAY + 60_000
     await runSigningTasks(ports, now())
     expect((await drain()).map((x) => x.to)).toContain('files@example.test')
@@ -677,11 +718,18 @@ describe('files from the signer', () => {
     expect((await give(new File(['<html>'], 'id.png'))).status).toBe(400)
     expect((await give(new File([png() as unknown as ArrayBuffer], 'id"x.png'))).status).toBe(303)
     const receipt = await (await get(link)).text()
-    expect(receipt).toContain('You can close this page.')
+    expect(receipt).toContain('<h1>You can close this page now.</h1>')
     const [upload] = await signing().uploads(id)
     expect(receipt).toContain(`Received · ${upload!.fileName}`)
     expect(receipt).toContain('Download all (.zip)')
     expect(receipt).toContain('>Replace</summary>')
+    const retry = await give(new File(['invalid'], 'id.png'))
+    expect(retry.status).toBe(400)
+    const refused = await retry.text()
+    expect(refused).toContain('<details open>')
+    expect(refused).toContain('Send a PDF, JPG or PNG file.')
+    expect(refused).toContain(`Received · ${upload!.fileName}`)
+    expect(refused).not.toContain('You can close this page')
     const bundle = await get(`${link}/download.zip`)
     expect(Object.keys(unzipSync(new Uint8Array(await bundle.arrayBuffer())))).toEqual(['1 - My NDA signed.pdf', 'Signing certificate.pdf'])
     expect((await get(`/dashboard/contracts/${id}/uploads/${upload!.id}`, sessions[OTHER]!.cookie)).status).toBe(404)

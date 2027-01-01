@@ -60,7 +60,7 @@ function action(cta: Letter['ctas'][number]): string {
   const href = escapeHtml(url)
   const label = escapeHtml(cta.label)
   if (!cta.primary) {
-    return `<a href="${href}" class="db-ink" style="display:inline-block;padding-top:16px;font-size:15px;line-height:22px;font-weight:600;color:${ink};text-decoration:underline">${label}</a>`
+    return `<a href="${href}" class="db-ink" style="display:inline-block;padding:16px 20px 0 0;font-size:15px;line-height:22px;font-weight:600;color:${ink};text-decoration:underline">${label}</a>`
   }
   return `<table ${table}><tr><td style="padding-top:26px">
     <table ${table}><tr><td class="db-fill" bgcolor="${ink}" style="border-radius:50px;mso-padding-alt:14px 24px">

@@ -63,15 +63,38 @@ describe('Daybound signing correspondence', () => {
     expect(code.text).toContain('15 minutes')
   })
 
+  it.each([
+    { files: ['ID'], heading: 'One file left to upload', action: 'Upload file' },
+    { files: ['ID', 'Signed NDA'], heading: '2 files left to upload', action: 'Upload files' },
+  ])('prioritises required uploads for signers and approvers without starting a ZIP download ($heading)', ({ files, heading, action }) => {
+    const download = `${url}?download=1`
+    const copy = completedEmail({ ...complete, files, url: download })
+    const reminder = filesReminderEmail({ ...request, files })
+    for (const mail of [copy, reminder]) {
+      expect(mail.html).toContain(`${heading}</h1>`)
+      expect(mail.html).toContain(`class="db-button" href="${url}"`)
+      expect(mail.text.split('\n')).toContain(`${action}: ${url}`)
+      expect(mail.text).toContain(files.join(', '))
+      expect(mail.text).not.toContain('You signed')
+    }
+    expect(copy.text).toContain(`Get your copy: ${download}`)
+    expect(copy.html).toContain(`href="${download}" class="db-ink"`)
+    expect(copy.text).toContain(`Pay now: ${complete.paymentUrl}`)
+    expect(reminder.text).not.toContain('download=1')
+  })
+
   it('preserves both completed-copy actions and the retention notice', () => {
-    const mail = completedEmail(complete)
-    expect(mail.html).toContain(`href="${url}"`)
+    const mail = completedEmail({ ...complete, files: [] })
+    expect(mail.html).toContain(`class="db-button" href="${url}"`)
+    expect(mail.text).not.toContain('Upload file')
     expect(mail.html).toContain(`href="${complete.paymentUrl}"`)
     expect(mail.text).toContain(`Get your copy: ${url}`)
     expect(mail.text).toContain(`Pay now: ${complete.paymentUrl}`)
     expect(mail.text).toContain('the contract is deleted here after')
     const host = completedEmail({ ...complete, host: true, paymentUrl: '' })
     expect(host.html).toContain('Open the contract')
+    expect(host.text).toContain('Still to come: ID')
+    expect(host.text).not.toContain('Upload file')
     expect(host.text).toContain('Your rule deletes finished contracts')
     expect(host.html).not.toContain('Pay now')
   })

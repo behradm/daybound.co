@@ -322,7 +322,9 @@ $('finish').onclick = async (e) => {
     const body = await res.json()
     if (body.ok) {
       leaving = true
-      location.reload()
+      // Open the next step at the top, even after a long document.
+      history.scrollRestoration = 'manual'
+      location.replace(location.pathname + location.search)
       return
     }
     say(body.message, body.fieldId)
