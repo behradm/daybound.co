@@ -2,11 +2,15 @@
  * The Insights page (pt26): five blocks on top of the overview's report,
  * each answering one question for a host.
  *
- *   Steps                 where people drop off
+ *   Steps                 how many page views turn into bookings
  *   Compared with before  whether it is getting better
  *   Meetings              which event type works best
- *   Popular times         when people want to meet
- *   Sources               where visitors come from
+ *   Popular times         which times get booked
+ *   Sources               where page views come from
+ *
+ * Views are counted, not visitors: no view carries an id, so one person
+ * opening the page twice is two views, and no number here says who went
+ * from one step to the next.
  *
  * Everything here is arithmetic on what Daybound already stores: the
  * overview's report (`buildInsightsReport`) gives views, picks and booked,
@@ -17,7 +21,6 @@
 import { dayOfWeek, localDateString, toWallClock } from '../time/zone.js'
 import {
   buildInsightsReport,
-  periodStart,
   type BookingDayStats,
   type InsightsPeriod,
   type InsightsReport,
@@ -63,7 +66,8 @@ export interface InsightsStep {
   /** Null when views cannot be read. */
   count: number | null
   /**
-   * Share of the step before, 0..1, never above 1: a booking made through
+   * This count divided by the count of the step before, 0..1, never above 1
+   * (a ratio of recorded actions, not of people who went on): a booking made through
    * an AI assistant, the API or a poll has no page view, so a later step
    * can be the larger one. Null for the first step, and when there is
    * nothing to divide by.
@@ -233,9 +237,4 @@ export function buildInsightsPage(input: {
     sources: input.views ? sourceRows(input.views.sources, t.views) : null,
     empty: t.booked === 0 && (!hasViews || (t.views === 0 && t.confirms === 0)),
   }
-}
-
-/** The period's first and last UTC day, for naming it on the page. */
-export function periodDays(p: InsightsPeriod): { first: number; last: number } {
-  return { first: periodStart(p), last: p.until }
 }

@@ -253,8 +253,8 @@ describe('insights', () => {
       expect(t).toContain('Crew call · Ins Crew')
       expect(t).not.toContain('Admin only')
       expect(t).not.toContain('whole instance')
-      // Steps: 20 opened, 4 picked a time (20%), 3 booked (75%).
-      expect(t).toContain('Opened the page 20 Picked a time 4 20% of those who opened the page Booked 3 75% of those who picked a time')
+      // Steps: 20 page views, 4 times picked (20% of them), 3 booked (75% of the picks).
+      expect(t).toContain('Page views 20 Times picked 4 20% of page views Booked 3 75% of times picked')
       // Kept: bk_ins_1 was moved and its latest version stands; bk_ins_2 is cancelled; the team's one stands.
       expect(t).toContain('Intro call 20 2 1 10%')
       expect(t).toContain('Crew call · Ins Crew 0 1 1 —')
@@ -280,7 +280,7 @@ describe('insights', () => {
       const cookie = await seedSession(HOST_ID)
       const one = await (await get(`/dashboard/insights?days=7&event=${ET_TEAM}`, cookie)).text()
       expect(text(one)).toMatch(/90 days Crew call · \d+ \w+ \d{4} – /)
-      expect(text(one)).toContain('Opened the page 0 Picked a time 0 — Booked 1 —')
+      expect(text(one)).toContain('Page views 0 Times picked 0 — Booked 1 —')
       expect(text(one)).not.toContain('Intro call 20')
       expect(one).toContain(`href="/dashboard/insights?days=90&amp;event=${ET_TEAM}">90 days</a>`)
       expect(one).toContain('<details class="db-more db-pick db-pick-on">')
@@ -314,7 +314,7 @@ describe('insights', () => {
       try {
         const t = text(await (await get('/dashboard/insights?days=7', await seedSession(HOST_ID))).text())
         expect(t).toContain('Page views can’t be read right now.')
-        expect(t).toContain('Opened the page — Picked a time — Booked 3')
+        expect(t).toContain('Page views — Times picked — Booked 3')
         expect(t).toContain('Intro call — 2 1 —')
         expect(t).toContain('Booked 3 0 before')
         expect(t).not.toContain('%')

@@ -220,11 +220,11 @@ describe('the page', () => {
     const html = insightsPage(data())
     const headings = [...html.matchAll(/<h2 id="in-[a-z]+">([^<]+)<\/h2>\s*<p class="in-q">([^<]+)<\/p>/g)].map((m) => [m[1], m[2]])
     expect(headings).toEqual([
-      ['Steps', 'Where do I lose people?'],
+      ['Steps', 'How many page views turn into bookings?'],
       ['Compared with before', 'Is it getting better?'],
       ['Meetings', 'Which meeting works best?'],
-      ['Popular times', 'When do people want to meet?'],
-      ['Sources', 'Where do visitors come from?'],
+      ['Popular times', 'Which times get booked?'],
+      ['Sources', 'Where do page views come from?'],
     ])
     expect(text(html)).not.toMatch(/utm|funnel/i)
     // No script of its own, no chart library: links and plain bars.
@@ -234,8 +234,8 @@ describe('the page', () => {
 
   it('puts the count beside every percentage, and names the time zone', () => {
     const t = text(insightsPage(data()))
-    expect(t).toContain('Picked a time 10 20% of those who opened the page')
-    expect(t).toContain('Booked 5 50% of those who picked a time')
+    expect(t).toContain('Page views 50 Times picked 10 20% of page views')
+    expect(t).toContain('Booked 5 50% of times picked')
     expect(t).toContain('Page views 50 Up 100% · 25 before')
     expect(t).toContain('Booked 5 Up 150% · 2 before')
     expect(t).toContain('Kept 4 Up 300% · 1 before')
@@ -246,6 +246,9 @@ describe('the page', () => {
     expect(t).toContain('in your time zone: Europe/Berlin (GMT+1)')
     expect(t).toContain('Tuesday 2 meetings')
     expect(t).toContain('Some bookings don’t come through the page')
+    // Views are counted, not visitors: nothing claims to know who went from one step to the next.
+    expect(t).toContain('These count views and bookings, not people: 1 person can open the page more than once.')
+    expect(t).not.toMatch(/of those|who opened|who picked|lose people|visitor|drop/i)
     // No advice and no "best" label: the word is in the question only.
     expect(t.replace('Which meeting works best?', '')).not.toMatch(/\bbest\b|should|try /i)
   })
@@ -264,12 +267,11 @@ describe('the page', () => {
     const html = insightsPage(data({ report: report({ views: null, before: { outcomes: [], views: null } }), views: 'failed' }))
     const t = text(html)
     expect(t).toContain('Page views can’t be read right now. Blocks that need them show a dash. Booking numbers are complete.')
-    expect(t).toContain('Opened the page —')
-    expect(t).toContain('Picked a time —')
+    expect(t).toContain('Page views — Times picked — Booked 5')
     expect(t).toContain('Booked 5')
     expect(t).toContain('Intro call — 4 3 —')
     expect(t).toContain('— Page views can’t be read right now.')
-    expect(t).not.toContain('Opened the page 0')
+    expect(t).not.toContain('Page views 0')
     expect(t).not.toContain('%')
     // How to switch views on is shown to an admin only.
     expect(html).not.toContain('INSIGHTS_API_TOKEN')

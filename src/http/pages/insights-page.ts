@@ -78,8 +78,9 @@ function block(id: string, title: string, question: string, body: string, wide =
 const VIEWS_MISSING = 'Page views can’t be read right now.'
 
 function stepsBlock(r: InsightsPageReport): string {
-  const label = { views: 'Opened the page', confirms: 'Picked a time', booked: 'Booked' }
-  const of = { views: '', confirms: 'of those who opened the page', booked: 'of those who picked a time' }
+  // Counts of recorded views and bookings. No view carries a visitor, so nothing here says who went on to the next step.
+  const label = { views: 'Page views', confirms: 'Times picked', booked: 'Booked' }
+  const of = { views: '', confirms: 'of page views', booked: 'of times picked' }
   const max = Math.max(0, ...r.steps.map((s) => s.count ?? 0))
   const rows = r.steps
     .map((s) => {
@@ -89,9 +90,9 @@ function stepsBlock(r: InsightsPageReport): string {
     })
     .join('')
   const note = r.hasViews
-    ? 'Some bookings don’t come through the page (AI assistant, API, polls), so a step can be bigger than the one before it. A share never shows more than 100%.'
+    ? 'These count views and bookings, not people: 1 person can open the page more than once. Some bookings don’t come through the page (AI assistant, API, polls), so a count can be bigger than the one before it. A share never shows more than 100%.'
     : `${VIEWS_MISSING} Bookings are complete.`
-  return block('steps', 'Steps', 'Where do I lose people?', `<ol class="in-steps">${rows}</ol>\n  <p class="in-note">${note}</p>`)
+  return block('steps', 'Steps', 'How many page views turn into bookings?', `<ol class="in-steps">${rows}</ol>\n  <p class="in-note">${note}</p>`)
 }
 
 function changeText(c: InsightsChange): string {
@@ -165,7 +166,7 @@ function timesBlock(d: InsightsPageData, now: number): string {
   const { weekdays, hours, timeZone } = d.report.times
   const zone = `${escapeHtml(timeZone)} (${escapeHtml(offsetLabel(now, timeZone))})`
   if (d.report.kept === 0) {
-    return block('times', 'Popular times', 'When do people want to meet?', `<p class="in-none">No kept bookings in this period.</p>`, true)
+    return block('times', 'Popular times', 'Which times get booked?', `<p class="in-none">No kept bookings in this period.</p>`, true)
   }
   // From the first hour with a meeting to the last: the empty hours between them are part of the picture.
   const first = hours.findIndex((v) => v > 0)
@@ -174,7 +175,7 @@ function timesBlock(d: InsightsPageData, now: number): string {
   return block(
     'times',
     'Popular times',
-    'When do people want to meet?',
+    'Which times get booked?',
     `<div class="in-times">
     <div><h3>By weekday</h3>${bars(weekdays.map((value, i) => ({ label: WEEKDAYS[i]!, value })), 'meeting')}</div>
     <div><h3>By hour</h3>${bars(byHour, 'meeting')}</div>
@@ -192,7 +193,7 @@ function sourceLabel(s: InsightsSourceRow): string {
 
 function sourcesBlock(r: InsightsPageReport): string {
   const title = 'Sources'
-  const question = 'Where do visitors come from?'
+  const question = 'Where do page views come from?'
   if (r.sources === null) return block('sources', title, question, `<p class="in-none"><span class="in-dash">${DASH}</span> ${VIEWS_MISSING}</p>`, true)
   if (r.sources.length === 0) return block('sources', title, question, `<p class="in-none">No page views in this period.</p>`, true)
   const max = Math.max(...r.sources.map((s) => s.count))
@@ -204,7 +205,7 @@ function sourcesBlock(r: InsightsPageReport): string {
     title,
     question,
     `<ul class="in-bars in-sources">${rows}</ul>
-  <p class="in-note">${plural(r.base.totals.views, 'page view')} in all. A source is the site a visitor came from, or the tag on the link they followed. Without either, the visit is direct or unknown.</p>`,
+  <p class="in-note">${plural(r.base.totals.views, 'page view')} in all. A source is the site a page view came from, or the tag on the link that led to it. Without either, the page view is direct or unknown.</p>`,
     true,
   )
 }
@@ -244,7 +245,7 @@ export function insightsPage(d: InsightsPageData): string {
   if (d.eventTypes.length === 0) {
     body = `<div class="db-clear in-empty">
     <div><strong>No event types yet.</strong><p>${
-      d.scope === 'instance' ? 'Numbers appear here once someone on this instance has an event type.' : 'Numbers appear here once you have an event type and people open its page.'
+      d.scope === 'instance' ? 'Numbers appear here once someone on this instance has an event type.' : 'Numbers appear here once you have an event type and its page gets views.'
     }</p></div>
     ${d.scope === 'instance' ? '' : `<a class="pu-btn db-add" href="/dashboard/event-types/new">${appIcon('plus')}<span>New event type</span></a>`}
   </div>`
@@ -253,7 +254,7 @@ export function insightsPage(d: InsightsPageData): string {
     const viewsBefore = r.compare.views.before ?? 0
     body = `<div class="db-clear in-empty">
     <div><strong>Nothing in the last ${r.period.days} days.</strong><p>${
-      r.hasViews ? 'No one opened a booking page or booked in this period.' : `No one booked in this period. ${VIEWS_MISSING}`
+      r.hasViews ? 'No page views and no bookings in this period.' : `No bookings in this period. ${VIEWS_MISSING}`
     } Try a longer period, or share your booking link.</p></div>
   </div>
   ${before > 0 || viewsBefore > 0 ? `<div class="in-grid">${compareBlock(r)}</div>` : ''}`
