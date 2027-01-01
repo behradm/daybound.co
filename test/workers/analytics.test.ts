@@ -123,6 +123,7 @@ const sourceOf = (email: string) =>
 beforeEach(async () => {
   insights.reset()
   await db.prepare('DELETE FROM site_visitors').run()
+  await db.prepare('DELETE FROM site_counting').run()
 })
 
 describe('counting visits', () => {
@@ -261,7 +262,12 @@ describe('counting visits', () => {
 describe('page views and unique visitors', () => {
   const PHONE_AGENT = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
   const DAY = 86_400_000
-  const NOON = Date.UTC(2027, 0, 5, 12)
+  // The days here start tomorrow: the KV namespace runs on the real clock and
+  // takes no expiry that is already over.
+  const DAY0 = Math.floor(Date.now() / DAY) * DAY + DAY
+  /** The UTC day `n` days after the first one, as `YYYY-MM-DD`. */
+  const d = (n: number) => new Date(DAY0 + n * DAY).toISOString().slice(0, 10)
+  const NOON = DAY0 + DAY / 2
   let at = NOON
   // Two servers of one deployment: they share the database and the KV namespace, nothing else.
   const timedPorts = portsWith({ clock: { now: () => at } })
@@ -310,71 +316,126 @@ describe('page views and unique visitors', () => {
     await get('/', {}, timed)
     expect(insights.views.map((v) => v.newVisitor)).toEqual([true, true, false])
     const both = await codes()
-    expect(both.map((r) => r.day)).toEqual(['2027-01-05', '2027-01-06'])
+    expect(both.map((r) => r.day)).toEqual([d(0), d(1)])
     expect(both[1]!.code).not.toBe(first[0]!.code)
-    expect(await salt('2027-01-06')).not.toBe(await salt('2027-01-05'))
+    expect(await salt(d(1))).not.toBe(await salt(d(0)))
     // A period's unique visitors are its days added up: 1 + 1.
     insights.at = null
     expect(await insights.siteTraffic({ days: 7, until: Date.now() + 1000 })).toMatchObject({ viewsByDay: [{ views: 3, visitors: 2, coded: 3 }] })
   })
 
   it('makes the salt at random in the 5-minute job, a day ahead, and keeps the one that is there', async () => {
-    const today = await salt('2027-01-05')
-    const tomorrow = await salt('2027-01-06')
+    const today = await salt(d(0))
+    const tomorrow = await salt(d(1))
     expect(today).toMatch(/^[A-Za-z0-9_-]{40,}$/)
     expect(tomorrow).toMatch(/^[A-Za-z0-9_-]{40,}$/)
     expect(tomorrow).not.toBe(today)
-    expect(await salt('2027-01-07')).toBeNull()
+    expect(await salt(d(2))).toBeNull()
     // Every later run of the day finds them and changes nothing.
     await tick(NOON + 5 * 60_000)
     await runScheduledTasks(timedPorts, NOON + 10 * 60_000)
-    expect([await salt('2027-01-05'), await salt('2027-01-06')]).toEqual([today, tomorrow])
+    expect([await salt(d(0)), await salt(d(1))]).toEqual([today, tomorrow])
     // It is in the KV namespace only: the database has no table for it.
     const tables = (await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE '%salt%'").all()).results
     expect(tables).toEqual([])
     // And it is not made from any lasting secret: the same day on a fresh namespace gets another value.
-    await env.CACHE.delete('visitor-salt:2027-01-05')
+    await env.CACHE.delete(`visitor-salt:${d(0)}`)
     await tick()
-    expect(await salt('2027-01-05')).not.toBe(today)
+    expect(await salt(d(0))).not.toBe(today)
   })
 
   it('gives two servers that start the day at the same moment the same salt: it has been waiting since the day before', async () => {
-    const waiting = await salt('2027-01-06')
-    at = Date.UTC(2027, 0, 6, 0, 0, 0, 0)
+    const waiting = await salt(d(1))
+    at = DAY0 + DAY
     // The very first moment of the day, before any job has run on it, on both servers at once.
     await Promise.all([get('/pricing', {}, timed), get('/pricing', {}, other)])
-    expect(await salt('2027-01-06')).toBe(waiting)
+    expect(await salt(d(1))).toBe(waiting)
     expect(insights.views.map((v) => v.coded)).toEqual([true, true])
     // The same visitor on both servers is one visitor: one code, counted once.
     expect(insights.views.filter((v) => v.newVisitor)).toHaveLength(1)
-    expect((await codes()).filter((r) => r.day === '2027-01-06')).toHaveLength(1)
+    expect((await codes()).filter((r) => r.day === d(1))).toHaveLength(1)
     // A page view never makes a salt: with none in place it goes without a code.
-    at = Date.UTC(2027, 0, 9, 0, 0, 0, 0)
+    at = DAY0 + 4 * DAY
     await get('/pricing', {}, timed)
-    expect(await salt('2027-01-09')).toBeNull()
+    expect(await salt(d(4))).toBeNull()
     expect(insights.views.at(-1)).toMatchObject({ coded: false, newVisitor: false })
   })
 
   it('deletes the salt and the codes when their day is over, in the first run after midnight UTC', async () => {
     await get('/pricing', {}, timed)
     expect(await codes()).toHaveLength(1)
-    const old = await salt('2027-01-05')
+    const old = await salt(d(0))
     // Still the same day: the job leaves them.
-    await runScheduledTasks(timedPorts, Date.UTC(2027, 0, 5, 23, 59))
-    expect(await salt('2027-01-05')).toBe(old)
+    await runScheduledTasks(timedPorts, DAY0 + DAY - 60_000)
+    expect(await salt(d(0))).toBe(old)
     expect(await codes()).toHaveLength(1)
     // The first run of the next day: both gone, and the day after tomorrow's salt is in place.
-    await runScheduledTasks(timedPorts, Date.UTC(2027, 0, 6, 0, 0))
-    expect(await salt('2027-01-05')).toBeNull()
+    await runScheduledTasks(timedPorts, DAY0 + DAY)
+    expect(await salt(d(0))).toBeNull()
     expect(await codes()).toEqual([])
-    expect(await salt('2027-01-06')).not.toBeNull()
-    expect(await salt('2027-01-07')).not.toBeNull()
+    expect(await salt(d(1))).not.toBeNull()
+    expect(await salt(d(2))).not.toBeNull()
     // KV drops a salt by itself when its day ends, job or no job: it is stored with that expiry.
     const listed = (await env.CACHE.list({ prefix: 'visitor-salt:' })).keys
     expect(listed.map((k) => [k.name, k.expiration])).toEqual([
-      ['visitor-salt:2027-01-06', expect.any(Number)],
-      ['visitor-salt:2027-01-07', expect.any(Number)],
+      [`visitor-salt:${d(1)}`, expect.any(Number)],
+      [`visitor-salt:${d(2)}`, expect.any(Number)],
     ])
+  })
+
+  it('stores a salt to be gone at the end of its UTC day, whenever the job really runs', async () => {
+    const expiries = async () => Object.fromEntries((await env.CACHE.list({ prefix: 'visitor-salt:' })).keys.map((k) => [k.name.slice(-10), k.expiration]))
+    const ends = (n: number) => (DAY0 + (n + 1) * DAY) / 1000
+    // The job above was "scheduled" for a time that is not the real one: the expiry is the day's end all the same, not a lifetime counted from the write.
+    expect(await expiries()).toEqual({ [d(0)]: ends(0), [d(1)]: ends(1) })
+    // A run scheduled for the first minute of the real today that only gets to write now, hours late.
+    for (const key of (await env.CACHE.list({ prefix: 'visitor-salt:' })).keys) await env.CACHE.delete(key.name)
+    await tick(DAY0 - DAY)
+    const late = await expiries()
+    expect(late[d(0)]).toBe(ends(0))
+    // Today's ends at midnight, not a day after the write. (In the day's last minutes it is not stored at all.)
+    if (DAY0 - Date.now() > 120_000) expect(late[d(-1)]).toBe(ends(-1))
+    else expect(late[d(-1)]).toBeUndefined()
+    // A run that was scheduled yesterday and only runs today: yesterday is over, so its salt is never stored.
+    for (const key of (await env.CACHE.list({ prefix: 'visitor-salt:' })).keys) await env.CACHE.delete(key.name)
+    await tick(DAY0 - DAY - 60_000)
+    expect(await salt(d(-2))).toBeNull()
+    expect(Object.keys(await expiries())).not.toContain(d(-2))
+  })
+
+  it('deletes the codes of a day that is over even when the KV namespace does not answer', async () => {
+    await get('/pricing', {}, timed)
+    expect(await codes()).toHaveLength(1)
+    const lostPorts = portsWith({ clock: { now: () => at }, cache: { async get() { throw new Error('kv is down') }, async put() {}, async putUntil() {}, async delete() {} } })
+    await expect(keepVisitorSalts(lostPorts, DAY0 + DAY)).rejects.toThrow('kv is down')
+    expect(await codes()).toEqual([])
+    // And the other way round: the database is down, the salts are still kept.
+    for (const key of (await env.CACHE.list({ prefix: 'visitor-salt:' })).keys) await env.CACHE.delete(key.name)
+    const downPorts = portsWith({
+      repositories: (scope) => {
+        const repos = createD1Repositories(db, scope)
+        return { ...repos, siteVisitors: { ...repos.siteVisitors, forgetBefore: async () => { throw new Error('database is down') } } }
+      },
+    })
+    await expect(keepVisitorSalts(downPorts, NOON)).rejects.toThrow('database is down')
+    expect(await salt(d(0))).not.toBeNull()
+    expect(await salt(d(1))).not.toBeNull()
+  })
+
+  it('notes once the day counting began, and only where visits are counted', async () => {
+    const since = async () => (await db.prepare('SELECT what, since FROM site_counting').all()).results
+    // The job above ran on the first day.
+    expect(await since()).toEqual([{ what: 'page_views', since: d(0) }])
+    await tick(NOON + 3 * DAY)
+    await runScheduledTasks(timedPorts, NOON + 40 * DAY)
+    expect(await since()).toEqual([{ what: 'page_views', since: d(0) }])
+    expect(await timedPorts.repositories({ consistency: 'bookmark' }).siteVisitors.countingSince()).toBe(d(0))
+    // A deployment that counts nothing notes nothing.
+    await db.prepare('DELETE FROM site_counting').run()
+    const { insights: _none, ...uncounted } = portsWith()
+    await keepVisitorSalts(uncounted, NOON)
+    expect(await since()).toEqual([])
+    expect(await timedPorts.repositories({ consistency: 'bookmark' }).siteVisitors.countingSince()).toBeNull()
   })
 
   it('stores no IP address and no user agent anywhere: not in the database, not in what is recorded', async () => {
@@ -435,7 +496,7 @@ describe('page views and unique visitors', () => {
     expect(insights.views).toEqual([{ page: '/pricing', country: '', device: 'computer', coded: false, newVisitor: false }])
     // The KV namespace does not answer.
     insights.reset()
-    const lostPorts = portsWith({ clock: { now: () => at }, cache: { async get() { throw new Error('kv is down') }, async put() {}, async delete() {} } })
+    const lostPorts = portsWith({ clock: { now: () => at }, cache: { async get() { throw new Error('kv is down') }, async put() {}, async putUntil() {}, async delete() {} } })
     expect((await get('/pricing', {}, buildRouter(lostPorts, createSlotService(lostPorts)))).status).toBe(200)
     expect(insights.views).toEqual([{ page: '/pricing', country: '', device: 'computer', coded: false, newVisitor: false }])
     // The stream refuses the page view: the page is served all the same.
@@ -492,6 +553,12 @@ describe('page views and unique visitors', () => {
     for (const text of ['Visits per day', 'Unique visitors per day', 'Most viewed pages', 'Germany', 'United States', 'Phone or computer', 'No comparison with the 7 days before']) expect(html, text).toContain(text)
     expect(html).toContain('<span class="pu-ins-kpi-value">2</span><span class="pu-ins-kpi-label">Visits</span>')
     expect(html).toContain('<span class="pu-ins-kpi-value">2</span><span class="pu-ins-kpi-label">Unique visitors</span>')
+    // Counting began today: the 6 days before are not counted, which the page says, and today's visitors are not the whole day's.
+    const today = new Date(now).toISOString().slice(0, 10).split('-').reverse().join('.')
+    expect(html).toContain(`Visits are counted since ${today}. Earlier days are not counted, which is not the same as none.`)
+    expect(html).toContain(`Unique visitors are counted since ${today}.`)
+    expect(html).toContain(`${today} is incomplete: unique visitors could not be counted for the whole day`)
+    expect(html.match(/<td class="pu-num">Not counted<\/td>/g)).toHaveLength(12)
     expect(html).toMatch(/<th scope="row">Search<\/th>\s*<td class="an-bar-cell"[^>]*><span class="an-bar" style="width:100.00%"><\/span><\/td>\s*<td class="pu-num">1<\/td><td class="pu-num">0<\/td>/)
     expect(html).toMatch(/<th scope="row">AI assistants<\/th>\s*<td[^>]*><span[^>]*><\/span><\/td>\s*<td class="pu-num">1<\/td>/)
     // A visit from 10 days ago: counting reaches back before the 7 days before, so they are compared.
@@ -503,6 +570,9 @@ describe('page views and unique visitors', () => {
     const compared = await (await get('/dashboard/analytics?days=7', { cookie: admin.cookie })).text()
     expect(compared).toContain('100% more than in the 7 days before')
     expect(compared).not.toContain('No comparison')
+    // Visits now reach back before these 7 days: each of them is counted, and the quiet ones are 0.
+    expect(compared).not.toContain('Visits are counted since')
+    expect(compared).toContain(`Unique visitors are counted since ${today}.`)
   })
 })
 

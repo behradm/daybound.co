@@ -1,6 +1,7 @@
 /**
  * Unique visitors without cookies (migration 0035, `SiteVisitorRepository`
- * in ports.ts): the visitor codes seen on a UTC day.
+ * in ports.ts): the visitor codes seen on a UTC day, and the day counting
+ * began.
  */
 
 import type { SiteVisitorRepository } from '../../ports.js'
@@ -14,6 +15,13 @@ export function createSiteVisitorRepository(session: D1DatabaseSession): SiteVis
     },
     async forgetBefore(day) {
       await session.prepare('DELETE FROM site_visitors WHERE day < ?').bind(day).run()
+    },
+    async startCounting(day) {
+      await session.prepare("INSERT OR IGNORE INTO site_counting (what, since) VALUES ('page_views', ?)").bind(day).run()
+    },
+    async countingSince() {
+      const row = await session.prepare("SELECT since FROM site_counting WHERE what = 'page_views'").first<{ since: string }>()
+      return row?.since ?? null
     },
   }
 }

@@ -46,7 +46,7 @@ const calendars: CalendarProviders = {
   },
   available: () => [],
 }
-const cache: CachePort = { async get() { return null }, async put() {}, async delete() {} }
+const cache: CachePort = { async get() { return null }, async put() {}, async putUntil() {}, async delete() {} }
 const blobCache: BlobCache = { async get() { return null }, async put() {} }
 const queue: QueuePort = { async send() {}, async sendBatch() {} }
 const coordinator = new Proxy({} as HostCoordinator, {

@@ -312,10 +312,17 @@ visits back.
 Unique visitors are counted per UTC day without a cookie: a visitor's code
 is a hash of the IP address, the user agent and a random value for the day.
 The 5-minute cron job puts that value in the `CACHE` KV namespace a day
-ahead and removes it when its day is over, with the day's codes
-(`site_visitors` in D1). The IP address and the user agent are never
-stored. Until the job has run once after a deploy, page views are counted
-without visitors.
+ahead, stored to expire at the end of its UTC day, and deletes the day's
+codes (`site_visitors` in D1) in its first run after midnight. Analytics
+does not store the IP address or the user agent. Workers Logs, which
+`[observability]` in `wrangler.toml` turns on, is separate: Cloudflare keeps
+request headers there, the IP address and the user agent among them, for up
+to 7 days, and `/privacy` says so. If you turn it off, change that sentence.
+
+Until the job has run once after a deploy, page views are counted without
+visitors. Its first run also notes the day counting began (`site_counting`
+in D1): Analytics shows earlier days as "Not counted", not as 0, and marks
+that first day's unique visitors as incomplete.
 
 ## Upgrading
 

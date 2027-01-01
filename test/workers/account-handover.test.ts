@@ -75,7 +75,7 @@ const google: CalendarProvider = {
 }
 const calendars: CalendarProviders = { get: () => google, available: () => ['google'] }
 
-const cache: CachePort = { async get() { return null }, async put() {}, async delete() {} }
+const cache: CachePort = { async get() { return null }, async put() {}, async putUntil() {}, async delete() {} }
 const blobCache: BlobCache = { async get() { return null }, async put() {} }
 const sent: QueueMessage[] = []
 const queue: QueuePort = {

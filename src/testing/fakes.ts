@@ -93,6 +93,7 @@ export function createFakeRepositories(): FakeRepositories {
   const magicLinks = new Map<string, MagicLinkToken>()
   const signupSources = new Map<string, SignupSource & { createdAt: number }>()
   const visitorCodes = new Set<string>()
+  let countingSince: string | null = null
   const apiKeys = new Map<string, ApiKey>()
   const bookings = new Map<string, Booking>()
   /** Booking id → when its confirmation was claimed; see `claimConfirmation`. */
@@ -438,6 +439,12 @@ export function createFakeRepositories(): FakeRepositories {
       },
       async forgetBefore(day) {
         for (const key of visitorCodes) if (key.slice(0, 10) < day) visitorCodes.delete(key)
+      },
+      async startCounting(day) {
+        countingSince ??= day
+      },
+      async countingSince() {
+        return countingSince
       },
     },
     signupSources: {

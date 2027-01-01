@@ -44,7 +44,7 @@ const ports = {
   oauth: { forProvider: () => null, redirectUri: () => BASE },
   email,
   crypto: crypto_,
-  cache: { async get() { return null }, async put() {}, async delete() {} },
+  cache: { async get() { return null }, async put() {}, async putUntil() {}, async delete() {} },
   blobCache: { async get() { return null }, async put() {} },
   blobStorage: createR2BlobStorage(env.AVATARS),
   clock: { now: () => Date.now() },

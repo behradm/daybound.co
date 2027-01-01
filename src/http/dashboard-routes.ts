@@ -3525,9 +3525,10 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     if (!canSeeAnalytics(user)) return c.redirect('/dashboard', 302)
     const period = periodFrom(c.req.query('days'), ports.clock.now())
     const { since, until } = analyticsRange(period)
-    const [visits, traffic, signups] = await Promise.all([
+    const [visits, traffic, countingSince, signups] = await Promise.all([
       ports.insights?.canRead ? ports.insights.siteVisits(period).catch(() => null) : Promise.resolve(null),
       ports.insights?.canRead ? ports.insights.siteTraffic(period).catch(() => null) : Promise.resolve(null),
+      c.get('repos').siteVisitors.countingSince().catch(() => null),
       c.get('repos').signupSources.counts(since, until),
     ])
     return c.html(
@@ -3538,7 +3539,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         emailDelivery,
         ...(emailProblem ? { emailProblem } : {}),
         report: buildAnalyticsReport({ period, pages: PUBLIC_PAGES, visits, signups }),
-        traffic: traffic ? buildTrafficReport({ period, pages: PUBLIC_PAGES, traffic }) : null,
+        traffic: traffic ? buildTrafficReport({ period, pages: PUBLIC_PAGES, traffic, countingSince }) : null,
       }),
     )
   })

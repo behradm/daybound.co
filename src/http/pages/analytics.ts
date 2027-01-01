@@ -102,6 +102,8 @@ interface Line {
   /** The day each point belongs to, when it is not the column's own. */
   days?: string[]
   context?: boolean
+  /** The points that are too low: said beside the number, never by colour alone. */
+  partial?: boolean[]
 }
 
 /** A round number at or above the largest value, whose half is a whole number too. */
@@ -141,7 +143,7 @@ function lineChart(label: string, days: string[], lines: Line[]): string {
         .map((l) => {
           const v = l.values[i] ?? null
           const when = l.days ? ` on ${date(l.days[i]!)}` : ''
-          return `<span><i class="an-key${l.context ? ' an-key-context' : ''}"></i><strong>${v === null ? 'Not counted' : n(v)}</strong>${v === null ? '' : ` ${l.unit}${when}`}</span>`
+          return `<span><i class="an-key${l.context ? ' an-key-context' : ''}"></i><strong>${v === null ? 'Not counted' : n(v)}</strong>${v === null ? '' : ` ${l.unit}${when}${l.partial?.[i] ? ', incomplete' : ''}`}</span>`
         })
         .join('')
       return `<li class="${i < count / 2 ? 'an-col-left' : 'an-col-right'}"${value === null ? '' : ` style="--y:${y(value).toFixed(2)}%"`}><span class="an-tip"><b>${date(day)}</b>${readout}</span></li>`
@@ -152,7 +154,7 @@ function lineChart(label: string, days: string[], lines: Line[]): string {
   const ticks = [top, top / 2, 0]
   const middle = days[Math.floor((count - 1) / 2)]!
   const rows = days
-    .map((day, i) => `<tr><th scope="row">${date(day)}</th>${lines.map((l) => `<td class="pu-num">${(l.values[i] ?? null) === null ? 'Not counted' : n(l.values[i]!)}</td>`).join('')}</tr>`)
+    .map((day, i) => `<tr><th scope="row">${date(day)}</th>${lines.map((l) => `<td class="pu-num">${(l.values[i] ?? null) === null ? 'Not counted' : n(l.values[i]!) + (l.partial?.[i] ? ' <span class="pu-muted">incomplete</span>' : '')}</td>`).join('')}</tr>`)
     .join('')
 
   return `<figure class="an-chart">
@@ -206,10 +208,18 @@ export function analyticsPage(d: AnalyticsPageData): string {
     (p) => `<a href="/dashboard/analytics?days=${p}"${p === days ? ' aria-current="page"' : ''}>${p} days</a>`,
   ).join('')
 
-  const visitorsNote = !traffic ? '' : traffic.visitorsSince ? `Counted since ${date(traffic.visitorsSince)}` : traffic.visitors === null ? 'Not counted yet in these days' : 'Each day&rsquo;s visitors, added up'
+  const partial = traffic?.visitorsPartial ?? []
+  const incomplete = partial.length === 1 ? `${date(partial[0]!)} is incomplete` : `${partial.length} days are incomplete`
+  const visitorsNote = !traffic
+    ? ''
+    : traffic.visitors === null
+      ? 'Not counted yet in these days'
+      : [traffic.visitorsSince ? `Counted since ${date(traffic.visitorsSince)}` : 'Each day&rsquo;s visitors, added up', ...(partial.length ? [incomplete] : [])].join('. ')
+  const visitsNote = !traffic || !report.hasVisits ? '' : traffic.visitsSince ? `Counted since ${date(traffic.visitsSince)}` : change(traffic.visits, traffic.before, days)
+  const notCounted = 'Earlier days are not counted, which is not the same as none.'
   type Kpi = { orb: string; icon: Parameters<typeof appIcon>[0]; label: string; value: string; also?: string }
   const kpis: Kpi[] = [
-    { orb: 'views', icon: 'analytics', label: 'Visits', value: n(t.visits), also: traffic && report.hasVisits ? change(traffic.visits, traffic.before, days) : '' },
+    { orb: 'views', icon: 'analytics', label: 'Visits', value: n(t.visits), also: visitsNote },
     { orb: 'cancelled', icon: 'views', label: 'Unique visitors', value: n(traffic ? traffic.visitors : null), also: visitorsNote },
     { orb: 'conversion', icon: 'person', label: 'Sign-ups', value: n(t.signups) },
     { orb: 'rescheduled', icon: 'availability', label: 'Trials', value: n(t.trials) },
@@ -236,13 +246,17 @@ export function analyticsPage(d: AnalyticsPageData): string {
       const visitorChart =
         traffic.visitors === null
           ? '<p class="pu-muted an-none">Unique visitors weren&rsquo;t counted yet in these days. They show here from the first day they are.</p>'
-          : lineChart(`Unique visitors per day, last ${days} days`, dayList, [{ unit: 'visitors', name: 'Unique visitors', values: traffic.days.map((day) => day.visitors) }]) +
-            (traffic.visitorsSince ? `<p class="pu-muted an-foot">Counted since ${date(traffic.visitorsSince)}. Earlier days are not known, which is not the same as none.</p>` : '')
+          : lineChart(`Unique visitors per day, last ${days} days`, dayList, [{ unit: 'visitors', name: 'Unique visitors', values: traffic.days.map((day) => day.visitors), partial: traffic.days.map((day) => day.partial) }]) +
+            (traffic.visitorsSince ? `<p class="pu-muted an-foot">Unique visitors are counted since ${date(traffic.visitorsSince)}. ${notCounted}</p>` : '') +
+            (partial.length
+              ? `<p class="pu-muted an-foot">${incomplete}${partial.length === 1 ? '' : ', marked in the numbers below'}: unique visitors could not be counted for the whole day, so the real number is higher.</p>`
+              : '')
       sections.push(`<div class="an-pair">
 ${card(
   'an-visits',
   'Visits per day',
   lineChart(`Visits per day, last ${days} days${compared ? `, against the ${days} days before` : ''}`, dayList, visitLines) +
+    (traffic.visitsSince ? `<p class="pu-muted an-foot">Visits are counted since ${date(traffic.visitsSince)}. ${notCounted}</p>` : '') +
     (compared ? '' : `<p class="pu-muted an-foot">No comparison with the ${days} days before: visits weren&rsquo;t counted for all of them${days === 90 ? ', and they are kept for 3 months' : ''}.</p>`),
 )}
 ${card('an-visitors', 'Unique visitors per day', visitorChart)}
@@ -294,8 +308,8 @@ ${card('an-visitors', 'Unique visitors per day', visitorChart)}
           'Most viewed pages',
           traffic.pages === null
             ? '<p class="pu-muted an-none">Page views weren&rsquo;t counted yet in these days.</p>'
-            : bars('Page', ['Page views'], trafficRows(traffic.pages)) +
-                (traffic.viewsSince ? `<p class="pu-muted an-foot">Counted since ${date(traffic.viewsSince)}.</p>` : ''),
+            : (traffic.pages.length ? bars('Page', ['Page views'], trafficRows(traffic.pages)) : '<p class="pu-muted an-none">No page views in these days.</p>') +
+                (traffic.viewsSince ? `<p class="pu-muted an-foot">Page views are counted since ${date(traffic.viewsSince)}.</p>` : ''),
         )
     sections.push(`<div class="an-pair">
 ${card('an-pages', 'First pages and the sign-ups they bring', firstPages)}
@@ -329,9 +343,9 @@ ${card('an-devices', 'Phone or computer', devices(traffic.devices) + '<p class="
   ${sections.join('\n')}
   <ul class="pu-muted an-notes">
     <li>A visit is one arrival on a public page from outside. The first page is where it started; the source is the site it came from, or the campaign tag in the link.</li>
-    <li>Unique visitors are counted per day. The same person counts once on a day and again on another day, so a period shows its days added up. No cookie is used: a visitor is told apart by a code made from the IP address, the browser and a random value that is deleted when the day is over. The IP address is not stored.</li>
+    <li>Unique visitors are counted per day. The same person counts once on a day and again on another day, so a period shows its days added up. No cookie is used: a visitor is told apart by a code made from the IP address, the browser and a random value that is deleted when the day is over. The IP address is not stored in these counts.</li>
     <li>A page view is one public page opened by someone who isn&rsquo;t signed in. Crawlers and pages a browser loads ahead are left out, as for visits.</li>
-    <li>Channels. Search: a search engine. AI assistants: ChatGPT, Claude, Perplexity and the like. Tagged links: a link with a campaign tag. Direct: no referring site and no tag. Other sites: everything else.</li>
+    <li>Channels. Search: a search engine&rsquo;s address, as the referring site or as the tag in the link (google.com). AI assistants: ChatGPT, Claude, Perplexity and the like, by their address or their name. Tagged links: a campaign tag that is a word and not an address, such as newsletter or google, unless it names an AI assistant. Direct: no referring site and no tag. Other sites: everything else, including a tag that is another site&rsquo;s address.</li>
     <li>Trials and Paying belong to the sign-ups of this period: a trial is a sign-up that started a plan, paying is one whose plan is active now.</li>
     <li>Unknown: a sign-up that came without a first page or source, or a visit from before countries and devices were counted.</li>
     <li>Days are UTC days, and today is still running. Sign-ups from before this page went live aren&rsquo;t included.</li>

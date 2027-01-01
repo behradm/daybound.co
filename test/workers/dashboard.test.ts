@@ -82,6 +82,7 @@ const cache: CachePort = {
     return null
   },
   async put() {},
+  async putUntil() {},
   async delete() {},
 }
 

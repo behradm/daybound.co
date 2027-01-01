@@ -452,11 +452,14 @@ export interface SiteTraffic {
 
 export interface TrafficDay {
   day: string
-  visits: number
+  /** Null on a day from before visits were counted: not counted is not the same as none. */
+  visits: number | null
   /** The same day of the period before; null when that period is not compared. */
   before: number | null
-  /** Null on a day from before unique visitors were counted. */
+  /** Null on a day from before unique visitors were counted, and on a day none of whose page views got a visitor code. */
   visitors: number | null
+  /** The day's unique visitors are too low: it is the day counting began, or some of its page views went without a visitor code. */
+  partial: boolean
 }
 
 export interface TrafficBar {
@@ -471,13 +474,17 @@ export interface TrafficReport {
   visits: number
   /** Visits of the period before; null when the data does not reach back that far. */
   before: number | null
+  /** The day visits are counted from, when it is after the period's first day; else null. */
+  visitsSince: string | null
   /** The sum of each day's unique visitors; null when none of the period's days has them. */
   visitors: number | null
-  /** The first day with unique visitors, when the period had visits before it; else null. */
+  /** The same as `visitsSince`, for unique visitors. */
   visitorsSince: string | null
-  /** The same for page views. */
+  /** The days whose unique visitors are too low (`TrafficDay.partial`). */
+  visitorsPartial: string[]
+  /** The same as `visitsSince`, for page views. */
   viewsSince: string | null
-  /** Null when no page view was recorded in the period. */
+  /** Null when page views were not counted in the period. */
   pages: TrafficBar[] | null
   countries: TrafficBar[]
   devices: TrafficBar[]
@@ -524,23 +531,41 @@ function ranked(rows: TrafficBar[], other = 0): TrafficBar[] {
 /**
  * The charts' numbers for one period.
  *
- * The period before is compared only when visits were already counted
- * before it began: a period that is partly or wholly missing would read as
- * growth. Unique visitors exist from the first day that has a page view
- * with a visitor code; a day before it, and a later day whose page views
- * all went without a code, is unknown (null), never 0. A visit without a
- * country or a device class is from before they were recorded, and is
- * shown as Unknown.
+ * A day from before counting began is not counted (null), never 0; a day
+ * since then without a visit is 0. Counting began on the earlier of two
+ * days: the first day that has a row, and the day the 5-minute job first
+ * ran (`countingSince`, kept in the database). The rows alone are not
+ * enough: they are deleted after 3 months, and on a quiet site the first
+ * row left is later than the day counting began. Visits were counted by the
+ * first version already, so their rows can start before `countingSince`;
+ * page views and unique visitors start with it.
+ *
+ * The period before is compared only when a visit was counted before it
+ * began: a period that is partly or wholly missing would read as growth.
+ * A day whose page views all went without a visitor code has no unique
+ * visitors (null); a day with some such page views, and the day counting
+ * began, has too few (`partial`). A visit without a country or a device
+ * class is from before they were recorded, and is shown as Unknown.
  */
-export function buildTrafficReport(input: { period: InsightsPeriod; pages: PublicPages; traffic: SiteTraffic }): TrafficReport {
+export function buildTrafficReport(input: { period: InsightsPeriod; pages: PublicPages; traffic: SiteTraffic; countingSince?: string | null }): TrafficReport {
   const { period, traffic } = input
   const start = periodStart(period)
   const visits = new Map(traffic.visitsByDay.map((r) => [r.day, r.count]))
   const views = new Map(traffic.viewsByDay.map((r) => [r.day, r]))
-  const firstViewDay = [...views.values()].filter((r) => r.views > 0).map((r) => r.day).sort()[0] ?? null
-  const firstCodedDay = [...views.values()].filter((r) => r.coded > 0).map((r) => r.day).sort()[0] ?? null
+  const firstOf = (days: string[]): string | null => days.sort()[0] ?? null
+  const earlier = (...days: Array<string | null>): string | null => firstOf(days.filter((d): d is string => d !== null))
+  const marked = input.countingSince ?? null
+  // '' is before every day: a visit was counted before the period before began.
+  const firstVisitDay = traffic.reachesBack ? '' : firstOf(traffic.visitsByDay.filter((r) => r.count > 0).map((r) => r.day))
+  const firstViewDay = firstOf(traffic.viewsByDay.filter((r) => r.views > 0).map((r) => r.day))
+  const firstCodedDay = firstOf(traffic.viewsByDay.filter((r) => r.coded > 0).map((r) => r.day))
+  const lastDay = utcDay(start + (period.days - 1) * DAY_MS)
+  // With nothing to go by, counting is known to run today: this page reads it.
+  const visitsFrom = earlier(firstVisitDay, marked) ?? lastDay
+  const viewsFrom = earlier(firstViewDay, marked)
+  const visitorsFrom = earlier(firstCodedDay, marked)
   const visitorsOn = (day: string): number | null => {
-    if (firstCodedDay === null || day < firstCodedDay) return null
+    if (visitorsFrom === null || day < visitorsFrom) return null
     const row = views.get(day)
     return row && row.views > 0 && !(row.coded > 0) ? null : (row?.visitors ?? 0)
   }
@@ -548,15 +573,19 @@ export function buildTrafficReport(input: { period: InsightsPeriod; pages: Publi
   const days: TrafficDay[] = []
   for (let i = 0; i < period.days; i += 1) {
     const day = utcDay(start + i * DAY_MS)
+    const row = views.get(day)
+    const visitors = visitorsOn(day)
     days.push({
       day,
-      visits: visits.get(day) ?? 0,
+      visits: day < visitsFrom ? null : (visits.get(day) ?? 0),
       before: traffic.reachesBack ? (visits.get(utcDay(start + (i - period.days) * DAY_MS)) ?? 0) : null,
-      visitors: visitorsOn(day),
+      visitors,
+      partial: visitors !== null && (day === visitorsFrom || (row !== undefined && row.coded < row.views)),
     })
   }
-  const total = days.reduce((n, d) => n + d.visits, 0)
-  const visitsBeforeFirstCode = firstCodedDay !== null && days.some((d) => d.day < firstCodedDay && d.visits > 0)
+  const total = days.reduce((n, d) => n + (d.visits ?? 0), 0)
+  const firstDay = days[0]!.day
+  const since = (from: string | null): string | null => (from !== null && from > firstDay && from <= lastDay ? from : null)
 
   const pageViews = traffic.viewsByPage.filter((r) => r.views > 0)
   const allViews = traffic.viewsByDay.reduce((n, r) => n + r.views, 0)
@@ -577,11 +606,13 @@ export function buildTrafficReport(input: { period: InsightsPeriod; pages: Publi
     days,
     visits: total,
     before: traffic.reachesBack ? days.reduce((n, d) => n + (d.before ?? 0), 0) : null,
-    visitors: firstCodedDay === null ? (total > 0 || firstViewDay !== null ? null : 0) : days.reduce((n, d) => n + (d.visitors ?? 0), 0),
-    visitorsSince: visitsBeforeFirstCode ? firstCodedDay : null,
-    viewsSince: firstViewDay !== null && days.some((d) => d.day < firstViewDay && d.visits > 0) ? firstViewDay : null,
+    visitsSince: since(visitsFrom),
+    visitors: days.some((d) => d.visitors !== null) ? days.reduce((n, d) => n + (d.visitors ?? 0), 0) : null,
+    visitorsSince: since(visitorsFrom),
+    visitorsPartial: days.filter((d) => d.partial).map((d) => d.day),
+    viewsSince: since(viewsFrom),
     pages:
-      firstViewDay === null
+      viewsFrom === null || viewsFrom > lastDay
         ? null
         : ranked(
             pageViews.map((r) => ({ key: r.page, label: input.pages.label(r.page), ...(input.pages.label(r.page) !== r.page ? { path: r.page } : {}), count: r.views })),

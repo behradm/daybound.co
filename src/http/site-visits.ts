@@ -117,8 +117,9 @@ async function notePageView(ports: EnginePorts, request: Request, page: string, 
 /**
  * Whether this is the visitor's first page view of the UTC day; null when
  * no code can be made. The IP address and the user agent are read here,
- * hashed with the day's random value, and dropped: they are not stored,
- * logged or passed on.
+ * hashed with the day's random value, and dropped: this code does not
+ * store them, write them to a log or pass them on. (The hosting provider's
+ * own request log is another matter: /privacy, "Technical data".)
  *
  * The day's random value is only read here, never made: the 5-minute job
  * (adapters/scheduled.ts) puts it in place a day ahead, so every server

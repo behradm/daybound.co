@@ -415,6 +415,13 @@ export const siteVisitors = sqliteTable(
   (t) => [primaryKey({ columns: [t.day, t.code] })],
 )
 
+// The day page views and unique visitors are counted from (migration 0035):
+// one row, written once by the 5-minute job.
+export const siteCounting = sqliteTable('site_counting', {
+  what: text('what').primaryKey(),
+  since: text('since').notNull(),
+})
+
 // Passkeys (migration 0023). Only the public key is stored.
 export const passkeys = sqliteTable(
   'passkeys',
@@ -545,6 +552,7 @@ export const schema = {
   magicLinkTokens,
   signupSources,
   siteVisitors,
+  siteCounting,
   passkeys,
   webauthnChallenges,
   apiKeys,

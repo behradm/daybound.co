@@ -77,7 +77,7 @@ function portsWith(billing: BillingPort | undefined): EnginePorts {
     oauth: { forProvider: () => null, redirectUri: (name, purpose) => `${BASE}/auth/${name}/callback?purpose=${purpose}` },
     email: emails,
     crypto: crypto_,
-    cache: { async get() { return null }, async put() {}, async delete() {} },
+    cache: { async get() { return null }, async put() {}, async putUntil() {}, async delete() {} },
     blobCache,
     blobStorage: createR2BlobStorage(env.AVATARS),
     clock: { now: () => clock },

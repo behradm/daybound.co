@@ -1065,6 +1065,12 @@ export interface Crypto {
 export interface Cache {
   get<T>(key: string): Promise<T | null>
   put<T>(key: string, value: T, ttlSeconds: number): Promise<void>
+  /**
+   * Stores a value that is gone at `expiresAt` (ms since epoch) whenever it
+   * is written, unlike `put`, whose lifetime runs from the write. A value
+   * that would live under a minute is not stored: KV refuses it.
+   */
+  putUntil<T>(key: string, value: T, expiresAt: number): Promise<void>
   delete(key: string): Promise<void>
 }
 
@@ -1437,6 +1443,10 @@ export interface SiteVisitorRepository {
   firstToday(day: string, code: string): Promise<boolean>
   /** Deletes the codes of every day before `day`. */
   forgetBefore(day: string): Promise<void>
+  /** Notes `day` as the day page views and unique visitors are counted from. The first note stays. */
+  startCounting(day: string): Promise<void>
+  /** That day; null when it was never noted. */
+  countingSince(): Promise<string | null>
 }
 
 /**

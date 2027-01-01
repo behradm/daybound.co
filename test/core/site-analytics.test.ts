@@ -327,7 +327,85 @@ describe('the charts’ numbers', () => {
     // No page view in the period at all: unknown when there were visits, 0 when there was nothing to count.
     expect(build({ visitsByDay: [{ day: '2027-01-02', count: 9 }] }).visitors).toBeNull()
     expect(build({ visitsByDay: [{ day: '2027-01-02', count: 9 }] }).pages).toBeNull()
-    expect(build({}).visitors).toBe(0)
+    // Nothing at all, and no note of when counting began: unknown. With the note, a quiet period is 0.
+    expect(build({}).visitors).toBeNull()
+    expect(buildTrafficReport({ period, pages, traffic: none, countingSince: '2026-12-01' }).visitors).toBe(0)
+  })
+
+  it('shows a day from before counting began as not counted, for 7, 30 and 90 days, and a quiet day since then as 0', () => {
+    for (const days of [7, 30, 90] as const) {
+      const report = buildTrafficReport({
+        period: { days, until: Date.UTC(2027, 0, 7, 15) },
+        pages,
+        // The first version counted visits from the 1st; the second version's job first ran on the 3rd.
+        traffic: { ...none, visitsByDay: [{ day: '2027-01-01', count: 9 }, { day: '2027-01-04', count: 1 }], visitsByPlace: [{ country: '', device: '', count: 10 }] },
+        countingSince: '2027-01-03',
+      })
+      expect(report.days).toHaveLength(days)
+      expect(report.days.slice(-7).map((d) => d.visits), `${days}`).toEqual([9, 0, 0, 1, 0, 0, 0])
+      expect(report.days.slice(0, -7).every((d) => d.visits === null), `${days}`).toBe(true)
+      expect(report.visits).toBe(10)
+      // Said only when some of the period's days are not counted.
+      expect(report.visitsSince).toBe(days === 7 ? null : '2027-01-01')
+      // Page views and unique visitors began with the job: unknown before, 0 on the quiet days since.
+      expect(report.days.slice(-7).map((d) => d.visitors), `${days}`).toEqual([null, null, 0, 0, 0, 0, 0])
+      expect(report.days.slice(0, -7).every((d) => d.visitors === null)).toBe(true)
+      expect(report.visitors).toBe(0)
+      expect(report.visitorsSince).toBe('2027-01-03')
+      expect(report.viewsSince).toBe('2027-01-03')
+      expect(report.pages).toEqual([])
+      expect(report.before).toBeNull()
+    }
+  })
+
+  it('goes by the noted day once old rows are gone: the first row left is not the day counting began', () => {
+    const quarter = { days: 90 as const, until: Date.UTC(2027, 0, 7, 15) }
+    const rows = { ...none, visitsByDay: [{ day: '2026-12-20', count: 3 }], viewsByDay: [{ day: '2026-12-20', views: 3, visitors: 2, coded: 3 }], viewsByPage: [{ page: '/', views: 3 }] }
+    // Counting began half a year ago; the site was quiet, and everything older than 3 months is deleted.
+    const kept = buildTrafficReport({ period: quarter, pages, traffic: rows, countingSince: '2026-06-01' })
+    expect(kept.days.every((d) => d.visits !== null && d.visitors !== null)).toBe(true)
+    expect(kept.days.filter((d) => d.visits !== 0).map((d) => [d.day, d.visits, d.visitors])).toEqual([['2026-12-20', 3, 2]])
+    expect([kept.visitsSince, kept.visitorsSince, kept.viewsSince, kept.visitorsPartial]).toEqual([null, null, null, []])
+    // With no note there are only the rows to go by.
+    const bare = buildTrafficReport({ period: quarter, pages, traffic: rows })
+    expect(bare.days.filter((d) => d.visits === null).length).toBe(bare.days.findIndex((d) => d.day === '2026-12-20'))
+    expect([bare.visitsSince, bare.visitorsSince, bare.viewsSince]).toEqual(['2026-12-20', '2026-12-20', '2026-12-20'])
+    // A row older than the note wins: the first version counted visits before the job first ran.
+    const older = build({ visitsByDay: [{ day: '2027-01-02', count: 4 }] })
+    expect(older.days.map((d) => d.visits)).toEqual([null, 4, 0, 0, 0, 0, 0])
+    expect(buildTrafficReport({ period, pages, traffic: { ...none, visitsByDay: [{ day: '2027-01-02', count: 4 }] }, countingSince: '2027-01-05' }).days.map((d) => d.visits)).toEqual([null, 4, 0, 0, 0, 0, 0])
+    // A visit from before the period before: every day of the period is counted.
+    expect(build({ visitsByDay: [{ day: '2027-01-02', count: 4 }], reachesBack: true }).days.map((d) => d.visits)).toEqual([0, 4, 0, 0, 0, 0, 0])
+    // Nothing to go by at all: today is counted, the days before are not known.
+    expect(build({}).days.map((d) => d.visits)).toEqual([null, null, null, null, null, null, 0])
+  })
+
+  it('marks a day whose unique visitors are too low: the day counting began, and a day with page views that got no code', () => {
+    const report = buildTrafficReport({
+      period,
+      pages,
+      traffic: {
+        ...none,
+        viewsByDay: [
+          // The job first ran during the 3rd: the page views before it have no code.
+          { day: '2027-01-03', views: 10, visitors: 4, coded: 6 },
+          { day: '2027-01-04', views: 5, visitors: 5, coded: 5 },
+          // One page view came without an address.
+          { day: '2027-01-06', views: 8, visitors: 3, coded: 7 },
+        ],
+      },
+      countingSince: '2027-01-03',
+    })
+    expect(report.days.map((d) => d.partial)).toEqual([false, false, true, false, false, true, false])
+    expect(report.visitorsPartial).toEqual(['2027-01-03', '2027-01-06'])
+    expect(report.visitors).toBe(12)
+    // The first day is never a whole day, even when every page view on it has a code.
+    const first = buildTrafficReport({ period, pages, traffic: { ...none, viewsByDay: [{ day: '2027-01-03', views: 6, visitors: 4, coded: 6 }] }, countingSince: '2027-01-03' })
+    expect(first.visitorsPartial).toEqual(['2027-01-03'])
+    // Counting began before the period and every page view has a code: nothing is marked.
+    const whole = buildTrafficReport({ period, pages, traffic: { ...none, viewsByDay: [{ day: '2027-01-03', views: 6, visitors: 4, coded: 6 }] }, countingSince: '2026-12-01' })
+    expect(whole.visitorsPartial).toEqual([])
+    expect(whole.days.map((d) => d.visitors)).toEqual([0, 0, 4, 0, 0, 0, 0])
   })
 
   it('leaves a day unknown when none of its page views could be given a visitor code', () => {
@@ -346,7 +424,7 @@ describe('the charts’ numbers', () => {
     expect(report.visitorsSince).toBe('2027-01-04')
     // Page views themselves are known from the 3rd.
     expect(report.pages).toEqual([{ key: '/', label: 'Homepage', path: '/', count: 18 }])
-    expect(report.viewsSince).toBeNull()
+    expect(report.viewsSince).toBe('2027-01-03')
     // Page views but never a code: unknown, not 0.
     expect(build({ viewsByDay: [{ day: '2027-01-03', views: 5, visitors: 0, coded: 0 }] }).visitors).toBeNull()
   })
@@ -650,17 +728,30 @@ describe('the pages', () => {
     ]) expect(html, text).toContain(text)
     expect(html).toContain('<a href="/dashboard/analytics?days=30" aria-current="page">30 days</a>')
     expect(html).toContain('<span class="pu-ins-kpi-value">1,234</span><span class="pu-ins-kpi-label">Visits</span><span class="db-ins-also">1,271% more than in the 30 days before</span>')
-    expect(html).toContain('<span class="pu-ins-kpi-value">12</span><span class="pu-ins-kpi-label">Unique visitors</span><span class="db-ins-also">Counted since 01.01.2027</span>')
+    expect(html).toContain('<span class="pu-ins-kpi-value">12</span><span class="pu-ins-kpi-label">Unique visitors</span><span class="db-ins-also">Counted since 01.01.2027. 01.01.2027 is incomplete</span>')
     // Each line chart's days are in a table under it; a day before unique visitors were counted says so.
     expect(html).toContain('<tr><th scope="row">30.12.2026</th><td class="pu-num">90</td><td class="pu-num">700</td></tr>')
     expect(html).toContain('<tr><th scope="row">30.12.2026</th><td class="pu-num">Not counted</td></tr>')
-    expect(html).toContain('<tr><th scope="row">01.01.2027</th><td class="pu-num">12</td></tr>')
+    // The day unique visitors began is not a whole day: the number says so, in the table, the read-out and under the chart.
+    expect(html).toContain('<tr><th scope="row">01.01.2027</th><td class="pu-num">12 <span class="pu-muted">incomplete</span></td></tr>')
+    expect(html).toContain('<strong>12</strong> visitors, incomplete</span>')
+    expect(html).toContain('Unique visitors are counted since 01.01.2027. Earlier days are not counted, which is not the same as none.')
+    expect(html).toContain('01.01.2027 is incomplete: unique visitors could not be counted for the whole day, so the real number is higher.')
+    // Visits reach back before the period before: every day is counted, so nothing is said about a start.
+    expect(html).not.toContain('Visits are counted since')
+    // The channel text says what the code does with a tag that is an address or an assistant's name.
+    expect(html).toContain('Tagged links: a campaign tag that is a word and not an address, such as newsletter or google, unless it names an AI assistant.')
+    expect(channelOf('google.com')).toBe('search')
+    expect(channelOf('google')).toBe('tagged')
+    expect(channelOf('chatgpt')).toBe('ai')
+    expect(channelOf('chatgpt.com')).toBe('ai')
+    expect(channelOf('example.com')).toBe('sites')
     // Counts, not people followed: the wording says so, and nothing claims a rate or a drop-off.
     expect(html).toContain('Each step is a count for these 30 days, not the same people followed from one step to the next.')
     expect(html).toContain('The same person counts once on a day and again on another day, so a period shows its days added up.')
     const body = html.slice(html.indexOf('<section class="db-insights'), html.indexOf('</main>'))
     expect(body.length).toBeGreaterThan(1000)
-    expect(body).not.toMatch(/drop|conversion rate|funnel|complete/i)
+    expect(body).not.toMatch(/drop|conversion rate|funnel|completion|completed/i)
     expect(html).not.toContain('can&rsquo;t be loaded')
     expect(html).not.toContain('admin@example.test</td>')
     // No chart library and no script of the page's own.
@@ -718,6 +809,37 @@ describe('the pages', () => {
     expect(html).not.toContain('than in the 30 days before')
     expect(html).not.toContain('an-legend')
     expect(html).toContain('<span class="pu-ins-kpi-value">1,234</span><span class="pu-ins-kpi-label">Visits</span></li>')
+  })
+
+  it('Analytics shows the days before counting began as not counted, never 0, and says from which day visits count', () => {
+    for (const days of [7, 30, 90] as const) {
+      const p = { days, until: Date.UTC(2027, 0, 3, 15) }
+      const report = buildAnalyticsReport({ period: p, pages, visits: [{ page: '/pricing', source: 'google.com', count: 10 }], signups: [] })
+      // Counting began on 01.01.2027; the 2nd had no visit.
+      const charts = buildTrafficReport({
+        period: p,
+        pages,
+        traffic: { visitsByDay: [{ day: '2027-01-01', count: 9 }, { day: '2027-01-03', count: 1 }], viewsByDay: [{ day: '2027-01-02', views: 4, visitors: 2, coded: 3 }, { day: '2027-01-03', views: 2, visitors: 1, coded: 1 }], viewsByPage: [{ page: '/pricing', views: 6 }], visitsByPlace: [{ country: 'DE', device: 'phone', count: 10 }], reachesBack: false },
+        countingSince: '2027-01-02',
+      })
+      const html = analyticsPage({ ...chrome, report, traffic: charts })
+      expect(html, `${days}`).toContain('Visits are counted since 01.01.2027. Earlier days are not counted, which is not the same as none.')
+      expect(html).toContain('<span class="pu-ins-kpi-label">Visits</span><span class="db-ins-also">Counted since 01.01.2027</span>')
+      // 31.12.2026 was not counted; 02.01.2027 was, and had none.
+      expect(html).toContain('<tr><th scope="row">31.12.2026</th><td class="pu-num">Not counted</td></tr>')
+      expect(html).toContain('<tr><th scope="row">01.01.2027</th><td class="pu-num">9</td></tr>')
+      expect(html).toContain('<tr><th scope="row">02.01.2027</th><td class="pu-num">0</td></tr>')
+      expect(html).toContain('<strong>Not counted</strong></span>')
+      // Every day before the 1st is "Not counted" in the visits table, and every day before the 2nd in the visitors table.
+      expect(html.match(/<td class="pu-num">Not counted<\/td>/g)).toHaveLength(2 * (days - 3) + 1)
+      // The line is drawn only over the counted days.
+      const line = html.match(/<polyline class="an-line" points="([^"]+)"/)
+      expect(line?.[1]?.split(' ')).toHaveLength(3)
+      // Two days are too low: the first one, and one with a page view that got no code.
+      expect(html).toContain('2 days are incomplete, marked in the numbers below: unique visitors could not be counted for the whole day, so the real number is higher.')
+      expect(html).toContain('<tr><th scope="row">02.01.2027</th><td class="pu-num">2 <span class="pu-muted">incomplete</span></td></tr>')
+      expect(html).toContain('Page views are counted since 02.01.2027.')
+    }
   })
 
   it('Analytics shows unique visitors and page views as not counted, never 0, for days before the second version', () => {

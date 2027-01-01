@@ -55,7 +55,7 @@ function portsFor(baseUrl: string, config: Partial<EngineConfig> = {}): EnginePo
     oauth: { forProvider: () => null, redirectUri: () => '' },
     email: createFakeEmailSender(),
     crypto: crypto_,
-    cache: { async get() { return null }, async put() {}, async delete() {} },
+    cache: { async get() { return null }, async put() {}, async putUntil() {}, async delete() {} },
     blobCache: { async get() { return null }, async put() {} },
     blobStorage: createFakeBlobStorage(),
     clock: { now: () => Date.now() },

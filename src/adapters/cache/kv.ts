@@ -37,6 +37,14 @@ export function createKvCache(kv: KVNamespace): Cache {
       })
     },
 
+    async putUntil<T>(key: string, value: T, expiresAt: number): Promise<void> {
+      const expiration = Math.floor(expiresAt / 1000)
+      // KV's own clock decides, so ours is read here, at the write. A few
+      // seconds are kept spare for the way there.
+      if (expiration - Date.now() / 1000 < MIN_TTL_SECONDS + 5) return
+      await kv.put(key, JSON.stringify(value), { expiration })
+    },
+
     async delete(key: string): Promise<void> {
       // Best-effort by design: a delete that has not propagated is harmless
       // (ADR-0006 §1), so callers never need to await consistency here.

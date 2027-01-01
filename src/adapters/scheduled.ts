@@ -48,29 +48,42 @@ export async function runScheduledTasks(ports: EnginePorts, now: number): Promis
 
 /**
  * The random value behind a day's visitor codes (pt25,
- * core/domain/site-analytics.ts).
+ * core/domain/site-analytics.ts), the codes of the days that are over, and
+ * the day counting began.
  *
- * It is made here, at random, for today and for tomorrow, and nowhere else:
- * a page view only reads it. Tomorrow's is therefore in place a day before
- * it is first used, so every server starts the day with the same one, and
- * none has to be agreed on in the first second of a day.
+ * The value is made here, at random, for today and for tomorrow, and
+ * nowhere else: a page view only reads it. Tomorrow's is therefore in place
+ * a day before it is first used, so every server starts the day with the
+ * same one, and none has to be agreed on in the first second of a day.
  *
  * It lives in the KV namespace, not the database: a database row that is
  * deleted can be restored for 30 days, and a value that comes back would
- * make the old codes workable again. KV drops it by itself when its day is
- * over (the expiry below), and the first run after midnight UTC deletes it
- * as well, together with the day's visitor codes.
+ * make the old codes workable again. It is stored to be gone at the end of
+ * its UTC day, as a point in time: a run that is late, or slow, cannot
+ * leave it past midnight. The first run after midnight deletes it as well.
+ *
+ * The three steps do not wait for each other: the codes of a day that is
+ * over are deleted whether or not the KV namespace answers.
  */
 export async function keepVisitorSalts(ports: EnginePorts, now: number): Promise<void> {
-  for (const at of [now, now + DAY]) {
-    const day = utcDay(at)
-    if ((await ports.cache.get<string>(visitorSaltKey(day))) !== null) continue
-    const dayEnds = Date.parse(`${day}T00:00:00Z`) + DAY
-    await ports.cache.put(visitorSaltKey(day), ports.crypto.randomToken(32), (dayEnds - now) / 1000)
+  const today = utcDay(now)
+  const repos = ports.repositories({ consistency: 'bookmark' })
+  const salts = async (): Promise<void> => {
+    for (const at of [now, now + DAY]) {
+      const day = utcDay(at)
+      if ((await ports.cache.get<string>(visitorSaltKey(day))) !== null) continue
+      await ports.cache.putUntil(visitorSaltKey(day), ports.crypto.randomToken(32), Date.parse(`${day}T00:00:00Z`) + DAY)
+    }
+    const yesterday = visitorSaltKey(utcDay(now - DAY))
+    if ((await ports.cache.get<string>(yesterday)) !== null) await ports.cache.delete(yesterday)
   }
-  const yesterday = visitorSaltKey(utcDay(now - DAY))
-  if ((await ports.cache.get<string>(yesterday)) !== null) await ports.cache.delete(yesterday)
-  await ports.repositories({ consistency: 'bookmark' }).siteVisitors.forgetBefore(utcDay(now))
+  const steps = await Promise.allSettled([
+    repos.siteVisitors.forgetBefore(today),
+    // The day page views are counted from: only where they are counted.
+    ports.insights?.enabled ? repos.siteVisitors.startCounting(today) : Promise.resolve(),
+    salts(),
+  ])
+  for (const step of steps) if (step.status === 'rejected') throw step.reason
 }
 
 /**
