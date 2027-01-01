@@ -47,6 +47,7 @@
   width: 168px; background: url(tide.svg) center / cover; border-radius: 17px;
   min-height: 152px; display: grid; place-items: center; position: relative; isolation: isolate;
 }
+.st-menu-solutions .st-sleeve { background-image: url(grove.svg) }
 .st-menu-resources .st-sleeve { background-image: url(solar.svg) }
 .st-sleeve::before, .st-sleeve::after {
   content: ""; grid-area: 1/1; width: 74px; aspect-ratio: .81; background: white;
@@ -71,6 +72,7 @@
   .st-header .actions .button { padding-inline: 15px; gap: 7px }
   .st-menu summary, .st-header #sections > a:not(.phone-login) { font-size: 14px; padding-inline: 10px; gap: 4px }
   .st-library { gap: 10px }
+  .st-header #sections { gap: 0 }
   .st-sleeve { width: 134px }
 }
 @media (max-width: 860px) {
@@ -129,6 +131,8 @@
 }
 .st-about h2 { max-width: 8em }
 .st-about > p { align-self: center; max-width: 62ch; font-size: clamp(17px, 1.45vw, 22px) }
+.st-about .st-for { grid-column: 2; max-width: 62ch }
+.st-for a { text-decoration: underline; text-underline-offset: .2em; text-decoration-thickness: 1px }
 .st-about ul {
   grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: clamp(18px, 2.1vw, 34px); margin: 0; padding: 0; list-style: none;
@@ -160,6 +164,7 @@
 @media (max-width: 965px) {
   .st-about { grid-template-columns: 1fr; gap: 20px }
   .st-about h2 { max-width: none }
+  .st-about .st-for { grid-column: auto }
   .st-about > p { max-width: 70ch }
   .st-about ul { margin-top: 14px; grid-template-columns: 1fr; gap: 24px }
   .st-about li { display: grid; grid-template-columns: 35% 1fr; column-gap: 24px; align-content: center }
@@ -203,7 +208,7 @@
 .st-footer nav a::after { display: none }
 .st-footer :focus-visible { outline-color: #dfcdfd }
 .st-footer nav a:hover, .st-colophon a:hover { color: #cfbcff }
-.st-map { display: grid; grid-template-columns: 1.28fr 1.1fr 1.18fr 1fr auto; gap: 30px 22px }
+.st-map { display: grid; grid-template-columns: 1.2fr 1.1fr 1.15fr 1.2fr 1fr auto; gap: 30px 22px }
 .st-map strong { display: block; color: #afaea7; font-weight: 460; margin-bottom: 12px }
 .st-map .st-tag { background: #42321c; color: #ffd99c; font-size: 11px; margin-left: .2em }
 .st-map .st-tag::before { background: currentColor }
@@ -242,8 +247,7 @@
   .st-map { grid-template-columns: 1.3fr 1fr 1fr }
 }
 @media (max-width: 740px) {
-  .st-map { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto auto 1fr }
-  .st-map > div:nth-child(3) { grid-row: span 2 }
+  .st-map { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .st-map .st-tag { margin: 5px 0 0; display: flex; width: fit-content }
   .st-map strong { margin-bottom: 6px }
   .st-footer nav a { padding-block: 9px }

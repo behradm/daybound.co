@@ -2,6 +2,7 @@ import { brandMark, escapeHtml } from '../booking.js'
 import type { LandingPageOptions } from '../landing.js'
 import { LIVE_PRODUCTS, publishedPages } from '../site/catalog.js'
 import type { LiveProducts, Product, SitePage } from '../site/types.js'
+import { SOLUTION_GROUPS } from '../site/pages-solutions.js'
 import { icon } from './art.js'
 
 export function productStatus(page: SitePage, live = LIVE_PRODUCTS): string {
@@ -59,6 +60,16 @@ function library(pages: SitePage[], compare: boolean) {
   </div>`
 }
 
+/** Who it's for, split by whether you work alone or with others. */
+function solutions(pages: SitePage[]) {
+  return `<div class="st-library">
+    <span class="st-sleeve" aria-hidden="true">${icon('calendar', 38)}</span>
+    ${SOLUTION_GROUPS.map(({ title, paths }) => `<div class="st-sublinks"><strong>${title}</strong>${
+      links(paths.flatMap(path => pages.filter(p => p.path === path)))}</div>`).join('')}
+  </div>
+  <a class="st-all" href="/solutions">All solutions ${icon('arrow', 17)}</a>`
+}
+
 export function marketingHeader(opts: LandingPageOptions, live = LIVE_PRODUCTS) {
   const brand = escapeHtml(opts.brandName)
   const pages = publishedPages(live)
@@ -67,6 +78,7 @@ export function marketingHeader(opts: LandingPageOptions, live = LIVE_PRODUCTS) 
     <a class="wordmark" href="/" aria-label="${brand} home"><img src="/daybound/mark.svg" alt="" width="34" height="32">${escapeHtml(opts.brandName.toLowerCase())}</a>
     <nav id="sections" aria-label="Main">
       ${disclosure('products', 'Products', products(pages, live))}
+      ${disclosure('solutions', 'Solutions', solutions(pages))}
       ${disclosure('compare', 'Compare', library(pages, true))}
       ${disclosure('resources', 'Resources', library(pages, false))}
       <a href="/pricing">Pricing</a>
@@ -92,6 +104,7 @@ export function marketingFooter(opts: LandingPageOptions, home = false, live = L
           `<a href="${p.path}">${p.label}${productStatus(p, live)}</a>`).join('')}
           <a href="/pricing">Pricing</a>`)}
         ${group('Features', `<a href="/products/booking#features">All features</a>${links(children)}`)}
+        ${group('Solutions', links(pages.filter(p => p.kind === 'solution')))}
         ${group('Compare', links(pages.filter(p => p.kind === 'compare')))}
         ${group('Guides', links(pages.filter(p => p.kind === 'guide')))}
         ${group('Documentation', docs.map(([url, label]) => `<a href="${url}">${label}</a>`).join(''))}

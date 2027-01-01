@@ -81,7 +81,7 @@ export const signingPage: SitePage = {
       ['NDA', 'A template with 1 open spot, sent after a booking'],
       ['Client agreement', 'You sign last, once the client has signed'],
       ['Coaching agreement', 'A checkbox for your cancellation terms, and a payment link after signing'],
-      ['Freelance contract', 'A file request for the tax form you need'],
+      ['Freelance or contractor agreement', 'A file request for the tax form you need'],
       ['Photo permission', 'Signed on a phone at the shoot'],
     ]), p('These are examples written by us. Ask a lawyer which terms you need.')),
   ].join('\n'),

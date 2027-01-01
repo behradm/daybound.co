@@ -41,7 +41,7 @@ function features(page: SitePage, live: LiveProducts): string {
 
 /** The trail above the heading: the page it belongs under, when there is one. */
 function parentOf(page: SitePage): SitePage | undefined {
-  if (page.path === '/products' || !page.path.startsWith('/products/')) return undefined
+  if (!/^\/(products|solutions)\//.test(page.path)) return undefined
   return sitePage(page.path.slice(0, page.path.lastIndexOf('/')))
 }
 
@@ -49,7 +49,7 @@ export function renderSitePage(page: SitePage, opts: SitePageOptions): string {
   const live = opts.live ?? LIVE_PRODUCTS
   const upcoming = !live[page.product]
   const origin = opts.baseUrl.replace(/\/$/, '')
-  const long = page.kind === 'capability' || page.kind === 'product'
+  const long = page.kind === 'capability' || page.kind === 'product' || page.kind === 'solution'
   const banner = (title: string, text: string, closing = false) => `<section class="st-callout${closing ? ' st-final' : ''}">
     ${productPrint(page.product)}
     <div><h2>${title}</h2><p>${text}</p></div>
@@ -63,6 +63,7 @@ export function renderSitePage(page: SitePage, opts: SitePageOptions): string {
     banner,
   }
   const parent = parentOf(page)
+  const featuresAt = page.directory ? '' : page.kind === 'solution' ? '/products/booking' : parent?.path
   const trail = [{ label: 'Home', path: '/' }, ...(parent ? [parent] : []), page]
   const related = page.related
     .map((path) => sitePage(path))
@@ -109,7 +110,7 @@ export function renderSitePage(page: SitePage, opts: SitePageOptions): string {
         ${long ? `</article></div>
           <nav class="st-rail" aria-label="On this page" hidden>
             <details><summary>${icon('menu')}<span>On this page</span>${icon('right', 16)}</summary><div></div></details>
-            ${page.directory || parent ? `<a href="${page.directory ? '' : parent?.path}#features">All features${icon(page.directory ? 'down' : 'arrow', 16)}</a>` : ''}
+            ${featuresAt !== undefined ? `<a href="${featuresAt}#features">All features${icon(page.directory ? 'down' : 'arrow', 16)}</a>` : ''}
             <a href="#top" aria-label="Back to top">${icon('down', 18)}</a>
             <i aria-hidden="true"></i>
           </nav>

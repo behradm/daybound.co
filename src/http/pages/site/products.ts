@@ -26,7 +26,7 @@ export const productPages: SitePage[] = [
     faq: [
       ['Which products can I use today?', 'Booking. Contract signing and the note taker are marked “Upcoming” wherever they’re not available yet.'],
       ['Do I need all 3?', 'No. Each one works by itself.'],
-      ['Who is Daybound for?', 'One-person businesses and small teams that meet clients. It isn’t built for large companies with purchasing and admin rules.'],
+      ['Who is Daybound for?', 'One-person businesses and small teams that meet people outside their company: freelancers, consultants, coaches, studios, recruiters, photographers and early startups. It isn’t built for large companies with purchasing and admin rules.'],
       ['Does everything work with Google and Microsoft?', 'Booking connects to Google Calendar and Outlook. The note taker reads the calendars on your Mac.'],
       ['Is it open source?', 'The booking app is, under the MIT licence.'],
     ],
@@ -38,7 +38,7 @@ export const productPages: SitePage[] = [
         [a('/products/note-taker', 'Note taker'), 'A Mac app that records and transcribes your calls on your own computer, with no bot in the meeting.', a('/products/note-taker#features', `All ${total(notesFeatures)}`), status(c.live, 'notes')],
       ]),
       section('Who it’s for', p(
-        `${c.brand} is for people who sell their time: consultants, coaches, designers, therapists and studios of a few people. If you book a call, send an agreement and write up what was said, these 3 products cover those 3 steps.`,
+        `${c.brand} is for one-person businesses and small teams whose work starts with a call: ${a('/solutions/consultants', 'freelancers and consultants')}, ${a('/solutions/agencies', 'studios and agencies')}, ${a('/solutions/startups', 'early startups')}, ${a('/solutions/coaches', 'coaches')}, ${a('/solutions/recruiters', 'recruiting firms')} and ${a('/solutions/photographers', 'photographers and other creatives')}. If you book a call, send an agreement and write up what was said, these 3 products cover those 3 steps.`,
       )),
       section('One client, from first call to follow-up', steps(
         '<strong>Leo finds your website and books a call.</strong> He sees your free times in his own time zone. You both get an invite.',
