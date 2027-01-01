@@ -53,7 +53,7 @@ import { alertOutsideEnd, requestDeclaration } from '../adapters/contract-servic
 import { PAYMENT_PAGE_POLICY_REPORT_ONLY } from './security-headers.js'
 import { DECLARATION_EMAIL_LIMIT } from './contract-routes.js'
 import { limitFor } from './abuse-limits.js'
-import { carriedSource, noteVisit, sourceQuery } from './site-visits.js'
+import { carriedSource, deferOn, noteVisit, sourceQuery } from './site-visits.js'
 
 type Env = Record<string, unknown>
 // The dashboard app's types, loosely: this file must not import
@@ -99,8 +99,10 @@ export function buildBillingPublicRoutes(ports: EnginePorts): Hono<{ Bindings: E
     // signed-in one is sent straight on to the plan page from there.
     // pt25: the visit's first page and source go on to the sign-in form. A
     // click on one of our pages carries them in the address; someone who
-    // arrives here from outside starts a visit on this page.
-    const source = carriedSource((name) => c.req.query(name)) ?? noteVisit(ports, c.req.raw)
+    // arrives here from outside starts a visit on this page. Either way it
+    // is a page view.
+    const arrival = noteVisit(ports, c.req.raw, deferOn(c))
+    const source = carriedSource((name) => c.req.query(name)) ?? arrival
     return c.redirect(`/login?trial=1${isBillingPeriod(plan) ? `&plan=${plan}` : ''}${sourceQuery(source)}`, 302)
   })
 

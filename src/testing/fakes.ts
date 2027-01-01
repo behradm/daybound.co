@@ -22,7 +22,7 @@ import type { Interval,
   User,
 } from '../core/domain/types.js'
 import { periodStart, type InsightEvent, type InsightKind } from '../core/domain/insights.js'
-import type { SignupSource } from '../core/domain/site-analytics.js'
+import { previousPeriodStart, utcDay, type SignupSource, type SiteView, type VisitDetail } from '../core/domain/site-analytics.js'
 import type { NotificationChannel } from '../core/domain/chat-notify.js'
 import { PROFILE_DEFAULTS } from '../core/domain/profile-card.js'
 import type { InsightsPort,
@@ -92,6 +92,7 @@ export function createFakeRepositories(): FakeRepositories {
   const sessions = new Map<string, Session>()
   const magicLinks = new Map<string, MagicLinkToken>()
   const signupSources = new Map<string, SignupSource & { createdAt: number }>()
+  const visitorCodes = new Set<string>()
   const apiKeys = new Map<string, ApiKey>()
   const bookings = new Map<string, Booking>()
   /** Booking id → when its confirmation was claimed; see `claimConfirmation`. */
@@ -411,6 +412,16 @@ export function createFakeRepositories(): FakeRepositories {
     },
     oauth: unimplemented('oauth'),
     passkeys: unimplemented('passkeys'),
+    siteVisitors: {
+      async firstToday(day, code) {
+        const seen = visitorCodes.has(`${day}|${code}`)
+        visitorCodes.add(`${day}|${code}`)
+        return !seen
+      },
+      async forgetBefore(day) {
+        for (const key of visitorCodes) if (key.slice(0, 10) < day) visitorCodes.delete(key)
+      },
+    },
     signupSources: {
       async record(userId, source, now) {
         if (!signupSources.has(userId)) signupSources.set(userId, { ...source, createdAt: now })
@@ -704,6 +715,10 @@ export interface FakeInsights extends InsightsPort {
   recorded: InsightEvent[]
   /** Every public-page visit recorded, in order. */
   visits: SignupSource[]
+  /** The country and device class recorded with each visit, in the same order. */
+  visitDetails: Array<VisitDetail | undefined>
+  /** Every public-page view recorded, in order. */
+  views: SiteView[]
   /** Forget every recorded view. */
   reset(): void
   /** Flip to simulate a deployment without a token: `query` returns null. */
@@ -714,7 +729,8 @@ export interface FakeInsights extends InsightsPort {
 
 export function createFakeInsights(): FakeInsights {
   const stamped: Array<{ event: InsightEvent; at: number }> = []
-  const visited: Array<{ visit: SignupSource; at: number }> = []
+  const visited: Array<{ visit: SignupSource; detail?: VisitDetail; at: number }> = []
+  const viewed: Array<{ view: SiteView; at: number }> = []
   const self: FakeInsights = {
     enabled: true,
     canRead: true,
@@ -722,15 +738,64 @@ export function createFakeInsights(): FakeInsights {
     at: null,
     recorded: [],
     visits: [],
+    visitDetails: [],
+    views: [],
     reset() {
       self.recorded.length = 0
       self.visits.length = 0
+      self.visitDetails.length = 0
+      self.views.length = 0
       stamped.length = 0
       visited.length = 0
+      viewed.length = 0
     },
-    recordSiteVisit(visit) {
+    recordSiteVisit(visit, detail) {
       self.visits.push(visit)
-      visited.push({ visit, at: self.at ?? Date.now() })
+      self.visitDetails.push(detail)
+      visited.push({ visit, ...(detail ? { detail } : {}), at: self.at ?? Date.now() })
+    },
+    recordSiteView(view) {
+      self.views.push(view)
+      viewed.push({ view, at: self.at ?? Date.now() })
+    },
+    async siteTraffic(period) {
+      if (!self.readable) return null
+      const start = periodStart(period)
+      const before = previousPeriodStart(period)
+      const add = <T extends { count: number }>(rows: Map<string, T>, key: string, fresh: T): T => {
+        const row = rows.get(key) ?? fresh
+        rows.set(key, row)
+        return row
+      }
+      const visitsByDay = new Map<string, { day: string; count: number }>()
+      const visitsByPlace = new Map<string, { country: string; device: string; count: number }>()
+      for (const { visit: _visit, detail, at } of visited) {
+        if (at < before || at >= period.until) continue
+        add(visitsByDay, utcDay(at), { day: utcDay(at), count: 0 }).count += 1
+        if (at < start) continue
+        const place = { country: detail?.country ?? '', device: detail?.device ?? '' }
+        add(visitsByPlace, `${place.country}|${place.device}`, { ...place, count: 0 }).count += 1
+      }
+      const viewsByDay = new Map<string, { day: string; views: number; visitors: number; coded: number }>()
+      const viewsByPage = new Map<string, { page: string; views: number }>()
+      for (const { view, at } of viewed) {
+        if (at < start || at >= period.until) continue
+        const day = viewsByDay.get(utcDay(at)) ?? { day: utcDay(at), views: 0, visitors: 0, coded: 0 }
+        day.views += 1
+        if (view.newVisitor) day.visitors += 1
+        if (view.coded) day.coded += 1
+        viewsByDay.set(day.day, day)
+        const page = viewsByPage.get(view.page) ?? { page: view.page, views: 0 }
+        page.views += 1
+        viewsByPage.set(view.page, page)
+      }
+      return {
+        visitsByDay: [...visitsByDay.values()],
+        viewsByDay: [...viewsByDay.values()],
+        viewsByPage: [...viewsByPage.values()].sort((a, b) => b.views - a.views),
+        visitsByPlace: [...visitsByPlace.values()],
+        reachesBack: visited.some(({ at }) => at < before),
+      }
     },
     async siteVisits(period) {
       if (!self.readable) return null

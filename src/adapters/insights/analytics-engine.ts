@@ -18,10 +18,19 @@
  * page's path · blob5 the source · the rest empty · index1 'site'. Every
  * booking query filters on `index1 IN (<event type ids>)`, so it can never
  * pick one up.
+ *
+ * The second version adds, on the same index: blob10 the visit's country
+ * code · blob11 'phone' | 'computer' (both empty on visits from before it),
+ * and a row per page view: blob1 'site_view' · blob2 the page's path ·
+ * blob10, blob11 as above · double2 1 when it is the visitor's first page
+ * view of the UTC day · double3 1 when a visitor code could be made for it
+ * at all. Unique visitors are the sum of double2, weighted
+ * like every count here: a COUNT(DISTINCT) over a code would be wrong as
+ * soon as the rows are sampled, and all of these share one index.
  */
 
 import { periodStart, type InsightEvent, type InsightKind, type InsightsViews } from '../../core/domain/insights.js'
-import { OTHER, SITE_VISIT_INDEX, SITE_VISIT_KIND, type SiteVisitCount } from '../../core/domain/site-analytics.js'
+import { OTHER, SITE_VIEW_KIND, SITE_VISIT_INDEX, SITE_VISIT_KIND, previousPeriodStart, type SiteTraffic, type SiteVisitCount } from '../../core/domain/site-analytics.js'
 import type { InsightsPort } from '../../ports.js'
 
 export interface AnalyticsEngineInsightsOptions {
@@ -37,6 +46,10 @@ const SQL_API = 'https://api.cloudflare.com/client/v4/accounts'
 const QUERY_TIMEOUT_MS = 3000
 /** Pages times sources. Far above what a real site produces; junk campaign tags are what could reach it. */
 const SITE_VISIT_ROW_LIMIT = 5000
+/** Pages, and countries times device classes: both lists are short by nature. */
+const SITE_CHART_ROW_LIMIT = 1000
+/** Rows are kept 3 months; nothing older can answer "were visits counted before?". */
+const RETENTION_DAYS = 92
 
 /** AE's SQL dialect has no parameters; the ids are ours (`et_…`), but quoted defensively all the same. */
 function sqlString(value: string): string {
@@ -115,11 +128,11 @@ export function createAnalyticsEngineInsights(opts: AnalyticsEngineInsightsOptio
       }
       return views
     },
-    recordSiteVisit(visit) {
+    recordSiteVisit(visit, detail) {
       if (!opts.dataset) return
       try {
         opts.dataset.writeDataPoint({
-          blobs: [SITE_VISIT_KIND, visit.firstPage, '', '', visit.source, '', '', '', '0'],
+          blobs: [SITE_VISIT_KIND, visit.firstPage, '', '', visit.source, '', '', '', '0', detail?.country ?? '', detail?.device ?? ''],
           doubles: [1],
           indexes: [SITE_VISIT_INDEX],
         })
@@ -149,6 +162,67 @@ export function createAnalyticsEngineInsights(opts: AnalyticsEngineInsightsOptio
       const rest = Number(total[0]?.n ?? 0) - visits.reduce((n, v) => n + v.count, 0)
       if (rest > 0) visits.push({ page: OTHER, source: OTHER, count: rest })
       return visits
+    },
+    recordSiteView(view) {
+      if (!opts.dataset) return
+      try {
+        opts.dataset.writeDataPoint({
+          blobs: [SITE_VIEW_KIND, view.page, '', '', '', '', '', '', '0', view.country, view.device],
+          doubles: [1, view.newVisitor ? 1 : 0, view.coded ? 1 : 0],
+          indexes: [SITE_VISIT_INDEX],
+        })
+      } catch (err) {
+        console.error('[punctual] insights write failed', err)
+      }
+    },
+    async siteTraffic(period) {
+      if (!canRead) return null
+      const at = (ms: number) => `toDateTime(${Math.floor(ms / 1000)})`
+      const before = previousPeriodStart(period)
+      const site = `index1 = ${sqlString(SITE_VISIT_INDEX)}`
+      const visit = `${site} AND blob1 = ${sqlString(SITE_VISIT_KIND)}`
+      const view = `${site} AND blob1 = ${sqlString(SITE_VIEW_KIND)}`
+      const inPeriod = `timestamp >= ${at(periodStart(period))} AND timestamp < ${at(period.until)}`
+      const day = `toStartOfInterval(timestamp, INTERVAL '1' DAY) AS day`
+      const table = opts.datasetName
+      const signal = AbortSignal.timeout(QUERY_TIMEOUT_MS)
+      type N = string | number
+      const [visitsByDay, viewsByDay, viewsByPage, visitsByPlace, earlier] = await Promise.all([
+        sql<{ day: string; n: N }>(
+          `SELECT ${day}, SUM(_sample_interval) AS n FROM ${table}
+           WHERE timestamp >= ${at(before)} AND timestamp < ${at(period.until)} AND ${visit} GROUP BY day`,
+          signal,
+        ),
+        sql<{ day: string; views: N; visitors: N; coded: N }>(
+          `SELECT ${day}, SUM(_sample_interval) AS views, SUM(_sample_interval * double2) AS visitors, SUM(_sample_interval * double3) AS coded FROM ${table}
+           WHERE ${inPeriod} AND ${view} GROUP BY day`,
+          signal,
+        ),
+        sql<{ page: string; n: N }>(
+          `SELECT blob2 AS page, SUM(_sample_interval) AS n FROM ${table}
+           WHERE ${inPeriod} AND ${view} GROUP BY page ORDER BY n DESC LIMIT ${SITE_CHART_ROW_LIMIT}`,
+          signal,
+        ),
+        sql<{ country: string; device: string; n: N }>(
+          `SELECT blob10 AS country, blob11 AS device, SUM(_sample_interval) AS n FROM ${table}
+           WHERE ${inPeriod} AND ${visit} GROUP BY country, device ORDER BY n DESC LIMIT ${SITE_CHART_ROW_LIMIT}`,
+          signal,
+        ),
+        sql<{ n: N }>(
+          `SELECT SUM(_sample_interval) AS n FROM ${table}
+           WHERE timestamp >= ${at(before - RETENTION_DAYS * 86_400_000)} AND timestamp < ${at(before)} AND ${visit}`,
+          signal,
+        ),
+      ])
+      if (visitsByDay === null || viewsByDay === null || viewsByPage === null || visitsByPlace === null || earlier === null) return null
+      const traffic: SiteTraffic = {
+        visitsByDay: visitsByDay.map((r) => ({ day: String(r.day).slice(0, 10), count: Number(r.n) })),
+        viewsByDay: viewsByDay.map((r) => ({ day: String(r.day).slice(0, 10), views: Number(r.views), visitors: Math.round(Number(r.visitors)), coded: Math.round(Number(r.coded)) })),
+        viewsByPage: viewsByPage.map((r) => ({ page: String(r.page), views: Number(r.n) })),
+        visitsByPlace: visitsByPlace.map((r) => ({ country: String(r.country ?? ''), device: String(r.device ?? ''), count: Number(r.n) })),
+        reachesBack: Number(earlier[0]?.n ?? 0) > 0,
+      }
+      return traffic
     },
   }
 }

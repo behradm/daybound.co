@@ -9,14 +9,24 @@
  * at the moment of the click) up to the sign-up form, and are kept with the
  * new account (`signup_sources`). The Analytics page joins the two.
  *
- * No cookie, no browser storage, no IP address, no identifier: a visit is a
- * page and a source, nothing about the person.
+ * The second version adds PAGE VIEWS (every public page a signed-out person
+ * opens), the visit's country and device class, and UNIQUE VISITORS: the
+ * first page view of a visitor on a UTC day. A visitor is told apart by a
+ * code, the hash of a random value that lives for that day only, the site,
+ * the IP address and the browser's user agent. The code is checked against
+ * the day's codes and never leaves that list; the IP address and the user
+ * agent are never stored.
+ *
+ * No cookie, no browser storage, no stored IP address, nothing kept with an
+ * account: a visit is a page, a source, a country and "phone or computer".
  */
 
 import { periodStart, type InsightsPeriod } from './insights.js'
 
 /** The stream's kind and index for a visit. Booking views use their event type's id as the index, so their queries never see these rows. */
 export const SITE_VISIT_KIND = 'site_visit'
+/** One public page opened by a signed-out person: the arrival's page and every page after it. */
+export const SITE_VIEW_KIND = 'site_view'
 export const SITE_VISIT_INDEX = 'site'
 
 /** The two address parameters that carry the first page and the source between public pages. */
@@ -141,6 +151,59 @@ export function countsAsVisit(request: { method: string; userAgent: string | nul
   return !request.hasSession
 }
 
+/** What is kept about the visitor with a visit or a page view: a country code and a device class, '' when unknown. */
+export interface VisitDetail {
+  country: string
+  device: string
+}
+
+/**
+ * One page view. `coded`: a visitor code could be made for it. `newVisitor`:
+ * it is that visitor's first page view of the UTC day. A page view without
+ * a code counts as a page view and as nobody's first.
+ */
+export interface SiteView extends VisitDetail {
+  page: string
+  coded: boolean
+  newVisitor: boolean
+}
+
+/** Where a day's random value is kept (the KV namespace, never the database). */
+export function visitorSaltKey(day: string): string {
+  return `visitor-salt:${day}`
+}
+
+export const PHONE = 'phone'
+export const COMPUTER = 'computer'
+
+/** Phone (tablets included) or computer, from the user agent. Only this word is kept, never the user agent. */
+export function deviceClass(userAgent: string | null | undefined): string {
+  if (!userAgent || userAgent.trim() === '') return ''
+  return /Mobi|Android|iPhone|iPad|iPod/i.test(userAgent) ? PHONE : COMPUTER
+}
+
+/** A two-letter country code as Cloudflare reports it; '' for none, `XX` (unknown) and `T1` (Tor). */
+export function cleanCountry(raw: string | null | undefined): string {
+  const value = (raw ?? '').trim().toUpperCase()
+  return /^[A-Z]{2}$/.test(value) && value !== 'XX' ? value : ''
+}
+
+/** The UTC day of a moment, `YYYY-MM-DD`: the day a visitor is unique within. */
+export function utcDay(at: number): string {
+  return new Date(at).toISOString().slice(0, 10)
+}
+
+/**
+ * A visitor's code for one day: SHA-256 of the day's random value, the
+ * site, the IP address and the user agent. Without the day's value, which
+ * is deleted when the day is over, the code cannot be worked out again.
+ */
+export async function visitorCode(salt: string, site: string, ip: string, userAgent: string): Promise<string> {
+  const bytes = new TextEncoder().encode([salt, site, ip, userAgent].join('\n'))
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+  return [...digest].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
 /** Who may open the Analytics page: an admin, or someone an admin switched it on for. */
 export function canSeeAnalytics(user: { role: 'admin' | 'member'; canViewAnalytics?: boolean }): boolean {
   return user.role === 'admin' || user.canViewAnalytics === true
@@ -185,23 +248,81 @@ export interface AnalyticsReport {
   totals: Omit<AnalyticsRow, 'key' | 'label' | 'path'>
   byPage: AnalyticsRow[]
   bySource: AnalyticsRow[]
+  /** The five channels, always all of them, in their fixed order. */
+  byChannel: AnalyticsRow[]
 }
 
-/** Known sites under one name. Whole hosts only: `notgoogle.com` is not Google, and Gemini is not Google. */
-const SOURCE_GROUPS: ReadonlyArray<readonly [label: string, match: RegExp]> = [
-  ['Gemini', /^gemini(\.google\.com)?$/],
-  ['Google', /^(?:(?:[a-z0-9-]+\.)*google\.(?:[a-z]{2,3}|com?\.[a-z]{2})|google)$/],
-  ['Bing', /^(?:(?:[a-z0-9-]+\.)*bing\.com|bing)$/],
-  ['DuckDuckGo', /^(?:(?:[a-z0-9-]+\.)*duckduckgo\.com|duckduckgo)$/],
-  ['ChatGPT', /^(?:chatgpt\.com|chat\.openai\.com|chatgpt)$/],
-  ['Claude', /^(?:claude\.ai|claude)$/],
-  ['Perplexity', /^(?:perplexity\.ai|perplexity)$/],
-  ['Copilot', /^(?:copilot\.microsoft\.com|copilot\.com|copilot)$/],
-  ['LinkedIn', /^(?:(?:[a-z0-9-]+\.)*linkedin\.com|lnkd\.in|linkedin)$/],
-  ['Reddit', /^(?:(?:[a-z0-9-]+\.)*reddit\.com|reddit)$/],
-  ['X', /^(?:(?:[a-z0-9-]+\.)*twitter\.com|(?:[a-z0-9-]+\.)*x\.com|t\.co|twitter|x)$/],
-  ['YouTube', /^(?:(?:[a-z0-9-]+\.)*youtube\.com|youtu\.be|youtube)$/],
+/** The five channels a visit's source belongs to, in the order they are shown. */
+export type Channel = 'search' | 'ai' | 'sites' | 'tagged' | 'direct'
+export const CHANNELS: ReadonlyArray<readonly [key: Channel, label: string]> = [
+  ['search', 'Search'],
+  ['ai', 'AI assistants'],
+  ['sites', 'Other sites'],
+  ['tagged', 'Tagged links'],
+  ['direct', 'Direct'],
 ]
+
+const sub = '(?:[a-z0-9-]+\\.)*'
+const site = (hosts: string, bare?: string): RegExp => new RegExp(`^(?:${hosts}${bare ? `|${bare}` : ''})$`)
+
+/**
+ * The one list of known sites: the name each is shown under, and the
+ * channel of the search engines and AI assistants. Whole hosts only:
+ * `notgoogle.com` is not Google, and Gemini, listed first, is not Google.
+ * A name without a dot is a campaign tag (`utm_source=google`), matched so
+ * the source table shows one row.
+ */
+const SOURCE_GROUPS: ReadonlyArray<readonly [label: string, match: RegExp, channel?: Channel]> = [
+  ['Gemini', site('gemini\\.google\\.com|bard\\.google\\.com', 'gemini'), 'ai'],
+  ['ChatGPT', site('chatgpt\\.com|chat\\.openai\\.com', 'chatgpt'), 'ai'],
+  ['Claude', site('claude\\.ai', 'claude'), 'ai'],
+  ['Perplexity', site('perplexity\\.ai', 'perplexity'), 'ai'],
+  ['Copilot', site('copilot\\.microsoft\\.com|copilot\\.com', 'copilot'), 'ai'],
+  ['Mistral', site('chat\\.mistral\\.ai', 'mistral'), 'ai'],
+  ['DeepSeek', site(`${sub}deepseek\\.com`, 'deepseek'), 'ai'],
+  ['Grok', site('grok\\.com|x\\.ai', 'grok'), 'ai'],
+  ['Meta AI', site('meta\\.ai'), 'ai'],
+  ['You.com', site('you\\.com'), 'ai'],
+  ['Phind', site('phind\\.com', 'phind'), 'ai'],
+  ['Poe', site('poe\\.com'), 'ai'],
+  ['Duck.ai', site('duck\\.ai'), 'ai'],
+  ['Google', site(`${sub}google\\.(?:[a-z]{2,3}|com?\\.[a-z]{2})`, 'google'), 'search'],
+  ['Bing', site(`${sub}bing\\.com`, 'bing'), 'search'],
+  ['DuckDuckGo', site(`${sub}duckduckgo\\.com`, 'duckduckgo'), 'search'],
+  ['Yahoo', site(`${sub}search\\.yahoo\\.(?:com|co\\.jp)`, 'yahoo'), 'search'],
+  ['Ecosia', site('ecosia\\.org', 'ecosia'), 'search'],
+  ['Brave', site('search\\.brave\\.com', 'brave'), 'search'],
+  ['Startpage', site('startpage\\.com', 'startpage'), 'search'],
+  ['Yandex', site('yandex\\.(?:[a-z]{2,3}|com\\.[a-z]{2})|ya\\.ru', 'yandex'), 'search'],
+  ['Baidu', site(`${sub}baidu\\.com`, 'baidu'), 'search'],
+  ['Qwant', site('qwant\\.com', 'qwant'), 'search'],
+  ['Kagi', site('kagi\\.com', 'kagi'), 'search'],
+  ['Naver', site('search\\.naver\\.com', 'naver'), 'search'],
+  ['Seznam', site('search\\.seznam\\.cz', 'seznam'), 'search'],
+  ['Mojeek', site('mojeek\\.com', 'mojeek'), 'search'],
+  ['LinkedIn', site(`${sub}linkedin\\.com|lnkd\\.in`, 'linkedin')],
+  ['Reddit', site(`${sub}reddit\\.com`, 'reddit')],
+  ['X', site(`${sub}twitter\\.com|${sub}x\\.com|t\\.co`, 'twitter|x')],
+  ['YouTube', site(`${sub}youtube\\.com|youtu\\.be`, 'youtube')],
+]
+
+/**
+ * The channel of a stored source. Direct: no referring site and no tag. AI
+ * assistants: a listed assistant, also by its tag, because assistants tag
+ * their own links (`utm_source=chatgpt.com`). Search: a listed search
+ * engine's site. Tagged links: any other source without a dot, which only a
+ * campaign tag can be (a site's name always has one), so `utm_source=google`
+ * on an advert is a tagged link, not a search. Everything else, booking
+ * pages included, is another site.
+ */
+export function channelOf(source: string): Channel {
+  if (source === DIRECT) return 'direct'
+  if (source === BOOKING_PAGE || source === OTHER || source === UNKNOWN) return 'sites'
+  const group = SOURCE_GROUPS.find(([, match]) => match.test(source))
+  if (group?.[2] === 'ai') return 'ai'
+  if (!source.includes('.')) return 'tagged'
+  return group?.[2] ?? 'sites'
+}
 
 /** The name a stored source is shown under, and the key its rows are grouped by. */
 export function sourceGroup(source: string): { key: string; label: string } {
@@ -251,6 +372,10 @@ export function buildAnalyticsReport(input: {
   const byPage = new Map<string, AnalyticsRow>()
   const bySource = new Map<string, AnalyticsRow>()
   const totals = { visits: hasVisits ? 0 : null, signups: 0, trials: 0, paying: 0 } as AnalyticsReport['totals']
+  const byChannel = new Map<Channel, AnalyticsRow>(
+    CHANNELS.map(([key, label]) => [key, { key, label, visits: hasVisits ? 0 : null, signups: 0, trials: 0, paying: 0 }]),
+  )
+  const channelRow = (source: string): AnalyticsRow => byChannel.get(channelOf(source))!
 
   const pageRow = (path: string): AnalyticsRow => {
     let row = byPage.get(path)
@@ -273,20 +398,180 @@ export function buildAnalyticsReport(input: {
 
   for (const v of input.visits ?? []) {
     if (!(v.count > 0)) continue
-    for (const row of [pageRow(v.page || UNKNOWN), sourceRow(v.source || UNKNOWN)]) row.visits = (row.visits ?? 0) + v.count
+    for (const row of [pageRow(v.page || UNKNOWN), sourceRow(v.source || UNKNOWN), channelRow(v.source || UNKNOWN)]) row.visits = (row.visits ?? 0) + v.count
     totals.visits = (totals.visits ?? 0) + v.count
   }
   for (const s of input.signups) {
-    for (const row of [pageRow(s.firstPage || UNKNOWN), sourceRow(s.source || UNKNOWN), totals]) {
+    for (const row of [pageRow(s.firstPage || UNKNOWN), sourceRow(s.source || UNKNOWN), channelRow(s.source || UNKNOWN), totals]) {
       row.signups += s.signups
       row.trials += s.trials
       row.paying += s.paying
     }
   }
-  return { period: input.period, hasVisits, totals, byPage: table(byPage.values(), hasVisits), bySource: table(bySource.values(), hasVisits) }
+  return {
+    period: input.period,
+    hasVisits,
+    totals,
+    byPage: table(byPage.values(), hasVisits),
+    bySource: table(bySource.values(), hasVisits),
+    byChannel: [...byChannel.values()],
+  }
 }
 
 /** The period's bounds for the sign-up query: the same days the visits cover. */
 export function analyticsRange(period: InsightsPeriod): { since: number; until: number } {
   return { since: periodStart(period), until: period.until }
+}
+
+// ---------------------------------------------------------------------------
+// Charts (second version): days, unique visitors, pages, countries, devices
+// ---------------------------------------------------------------------------
+
+const DAY_MS = 86_400_000
+
+/** Where the period before starts: as many days again, straight before the period. */
+export function previousPeriodStart(period: InsightsPeriod): number {
+  return periodStart(period) - period.days * DAY_MS
+}
+
+/** What the stream gives back for the charts. Days are UTC, `YYYY-MM-DD`. */
+export interface SiteTraffic {
+  /** Visits per day, from the start of the period before. */
+  visitsByDay: Array<{ day: string; count: number }>
+  /** Page views per day of the period: all of them, those that were a visitor's first of the day, and those a visitor code was made for. */
+  viewsByDay: Array<{ day: string; views: number; visitors: number; coded: number }>
+  /** Page views of the period per page, most viewed first; may be cut. */
+  viewsByPage: Array<{ page: string; views: number }>
+  /** Visits of the period per country and device class; '' is a visit from before these were recorded. */
+  visitsByPlace: Array<{ country: string; device: string; count: number }>
+  /** Visits were already being counted before the period before began. */
+  reachesBack: boolean
+}
+
+export interface TrafficDay {
+  day: string
+  visits: number
+  /** The same day of the period before; null when that period is not compared. */
+  before: number | null
+  /** Null on a day from before unique visitors were counted. */
+  visitors: number | null
+}
+
+export interface TrafficBar {
+  key: string
+  label: string
+  path?: string
+  count: number
+}
+
+export interface TrafficReport {
+  days: TrafficDay[]
+  visits: number
+  /** Visits of the period before; null when the data does not reach back that far. */
+  before: number | null
+  /** The sum of each day's unique visitors; null when none of the period's days has them. */
+  visitors: number | null
+  /** The first day with unique visitors, when the period had visits before it; else null. */
+  visitorsSince: string | null
+  /** The same for page views. */
+  viewsSince: string | null
+  /** Null when no page view was recorded in the period. */
+  pages: TrafficBar[] | null
+  countries: TrafficBar[]
+  devices: TrafficBar[]
+}
+
+/** The most bars a chart shows; the rest are summed into "Other". */
+export const TRAFFIC_BAR_LIMIT = 8
+
+function countryName(code: string): string {
+  try {
+    return new Intl.DisplayNames(['en'], { type: 'region' }).of(code) ?? code
+  } catch {
+    return code
+  }
+}
+
+/** Biggest first, at most `TRAFFIC_BAR_LIMIT`, then Other (the cut rows), then Unknown: the bars add up to the total. */
+function ranked(rows: TrafficBar[], other = 0): TrafficBar[] {
+  const named = rows.filter((r) => r.key !== UNKNOWN && r.count > 0).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+  const unknown = rows.filter((r) => r.key === UNKNOWN).reduce((n, r) => n + r.count, 0)
+  const rest = named.slice(TRAFFIC_BAR_LIMIT).reduce((n, r) => n + r.count, 0) + other
+  return [
+    ...named.slice(0, TRAFFIC_BAR_LIMIT),
+    ...(rest > 0 ? [{ key: OTHER, label: 'Other', count: rest }] : []),
+    ...(unknown > 0 ? [{ key: UNKNOWN, label: 'Unknown', count: unknown }] : []),
+  ]
+}
+
+/**
+ * The charts' numbers for one period.
+ *
+ * The period before is compared only when visits were already counted
+ * before it began: a period that is partly or wholly missing would read as
+ * growth. Unique visitors exist from the first day that has a page view
+ * with a visitor code; a day before it, and a later day whose page views
+ * all went without a code, is unknown (null), never 0. A visit without a
+ * country or a device class is from before they were recorded, and is
+ * shown as Unknown.
+ */
+export function buildTrafficReport(input: { period: InsightsPeriod; pages: PublicPages; traffic: SiteTraffic }): TrafficReport {
+  const { period, traffic } = input
+  const start = periodStart(period)
+  const visits = new Map(traffic.visitsByDay.map((r) => [r.day, r.count]))
+  const views = new Map(traffic.viewsByDay.map((r) => [r.day, r]))
+  const firstViewDay = [...views.values()].filter((r) => r.views > 0).map((r) => r.day).sort()[0] ?? null
+  const firstCodedDay = [...views.values()].filter((r) => r.coded > 0).map((r) => r.day).sort()[0] ?? null
+  const visitorsOn = (day: string): number | null => {
+    if (firstCodedDay === null || day < firstCodedDay) return null
+    const row = views.get(day)
+    return row && row.views > 0 && !(row.coded > 0) ? null : (row?.visitors ?? 0)
+  }
+
+  const days: TrafficDay[] = []
+  for (let i = 0; i < period.days; i += 1) {
+    const day = utcDay(start + i * DAY_MS)
+    days.push({
+      day,
+      visits: visits.get(day) ?? 0,
+      before: traffic.reachesBack ? (visits.get(utcDay(start + (i - period.days) * DAY_MS)) ?? 0) : null,
+      visitors: visitorsOn(day),
+    })
+  }
+  const total = days.reduce((n, d) => n + d.visits, 0)
+  const visitsBeforeFirstCode = firstCodedDay !== null && days.some((d) => d.day < firstCodedDay && d.visits > 0)
+
+  const pageViews = traffic.viewsByPage.filter((r) => r.views > 0)
+  const allViews = traffic.viewsByDay.reduce((n, r) => n + r.views, 0)
+  const cut = Math.max(0, allViews - pageViews.reduce((n, r) => n + r.views, 0))
+
+  const countries = new Map<string, number>()
+  const devices = new Map<string, number>()
+  for (const row of traffic.visitsByPlace) {
+    if (!(row.count > 0)) continue
+    const country = cleanCountry(row.country) || UNKNOWN
+    const device = row.device === PHONE || row.device === COMPUTER ? row.device : UNKNOWN
+    countries.set(country, (countries.get(country) ?? 0) + row.count)
+    devices.set(device, (devices.get(device) ?? 0) + row.count)
+  }
+  const deviceBar = (key: string, label: string): TrafficBar[] => (devices.get(key) ? [{ key, label, count: devices.get(key)! }] : [])
+
+  return {
+    days,
+    visits: total,
+    before: traffic.reachesBack ? days.reduce((n, d) => n + (d.before ?? 0), 0) : null,
+    visitors: firstCodedDay === null ? (total > 0 || firstViewDay !== null ? null : 0) : days.reduce((n, d) => n + (d.visitors ?? 0), 0),
+    visitorsSince: visitsBeforeFirstCode ? firstCodedDay : null,
+    viewsSince: firstViewDay !== null && days.some((d) => d.day < firstViewDay && d.visits > 0) ? firstViewDay : null,
+    pages:
+      firstViewDay === null
+        ? null
+        : ranked(
+            pageViews.map((r) => ({ key: r.page, label: input.pages.label(r.page), ...(input.pages.label(r.page) !== r.page ? { path: r.page } : {}), count: r.views })),
+            cut,
+          ),
+    countries: ranked([...countries].map(([key, count]) => ({ key, label: key === UNKNOWN ? 'Unknown' : countryName(key), count }))),
+    // A fixed order, so a part keeps its colour whatever its size.
+    devices: [...deviceBar(PHONE, 'Phone'), ...deviceBar(COMPUTER, 'Computer'), ...deviceBar(UNKNOWN, 'Unknown')],
+  }
 }

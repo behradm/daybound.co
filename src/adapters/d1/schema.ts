@@ -404,6 +404,17 @@ export const signupSources = sqliteTable(
   (t) => [index('signup_sources_created_idx').on(t.createdAt)],
 )
 
+// Unique visitors without cookies (migration 0035): the visitor codes seen
+// on a UTC day, deleted when the day is over.
+export const siteVisitors = sqliteTable(
+  'site_visitors',
+  {
+    day: text('day').notNull(),
+    code: text('code').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.code] })],
+)
+
 // Passkeys (migration 0023). Only the public key is stored.
 export const passkeys = sqliteTable(
   'passkeys',
@@ -533,6 +544,7 @@ export const schema = {
   sessions,
   magicLinkTokens,
   signupSources,
+  siteVisitors,
   passkeys,
   webauthnChallenges,
   apiKeys,

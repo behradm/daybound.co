@@ -30,7 +30,7 @@ import { hostGate } from '../adapters/billing-service.js'
 import { buildContractRoutes, consumerLinks } from './contract-routes.js'
 import { landingPage } from './pages/landing.js'
 import { SITE_PAGES, sitemapXml } from './pages/site/catalog.js'
-import { VISIT_SCRIPT_PATH, noteVisit, visitScript, withVisitScript } from './site-visits.js'
+import { VISIT_SCRIPT_PATH, deferOn, noteVisit, visitScript, withVisitScript } from './site-visits.js'
 import { renderSitePage, type SitePageOptions } from './pages/site/layout.js'
 import { parseSignupPolicy } from '../core/domain/auth-flows.js'
 import { instanceHomePage } from './pages/home.js'
@@ -179,7 +179,7 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
   // source on to the sign-up form. `private`, because an arrival's page
   // names its source: it must never sit in a shared cache.
   const publicPage = (c: Context, html: string): Response => {
-    const arrival = noteVisit(ports, c.req.raw)
+    const arrival = noteVisit(ports, c.req.raw, deferOn(c))
     return c.html(withVisitScript(html, arrival), 200, { 'cache-control': 'private, no-cache' })
   }
   app.get(VISIT_SCRIPT_PATH, (c) =>

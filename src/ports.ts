@@ -18,7 +18,7 @@ import type { GroupMeeting } from './core/domain/types.js'
 import type { HomeOwner } from './core/domain/home.js'
 import type { HolidaySettings } from './core/holidays/holidays.js'
 import type { BookingDayStats, InsightEvent, InsightsPeriod, InsightsViews } from './core/domain/insights.js'
-import type { SignupCount, SignupSource, SiteVisitCount } from './core/domain/site-analytics.js'
+import type { SignupCount, SignupSource, SiteTraffic, SiteView, SiteVisitCount, VisitDetail } from './core/domain/site-analytics.js'
 import type { ChannelOwnerKind, NotificationChannel } from './core/domain/chat-notify.js'
 import type { WebhookEvent,
   ApiKey,
@@ -74,6 +74,7 @@ export interface Repositories {
   passkeys: PasskeyRepository
   holidays: HolidaySettingsRepository
   signupSources: SignupSourceRepository
+  siteVisitors: SiteVisitorRepository
 
   /** Counts for the opt-in telemetry ping (ADR-0006 §5). Nothing identifying. */
   telemetryCounts(): Promise<{ users: number; eventTypes: number; bookings: number }>
@@ -1410,9 +1411,25 @@ export interface InsightsPort {
   /** Null when views cannot be read: not configured, or the read failed. */
   query(eventTypeIds: string[], period: InsightsPeriod): Promise<InsightsViews | null>
   /** One arrival on a public page (core/domain/site-analytics.ts). Fire-and-forget, like `record`. */
-  recordSiteVisit(visit: SignupSource): void
+  recordSiteVisit(visit: SignupSource, detail?: VisitDetail): void
   /** Visits per first page and source over the period. Null when they cannot be read. */
   siteVisits(period: InsightsPeriod): Promise<SiteVisitCount[] | null>
+  /** One public page opened by a signed-out person. Fire-and-forget, like `record`. */
+  recordSiteView(view: SiteView): void
+  /** The charts' numbers: visits and page views per day, pages, countries and devices. Null when they cannot be read. */
+  siteTraffic(period: InsightsPeriod): Promise<SiteTraffic | null>
+}
+
+/**
+ * Unique visitors without cookies (migration 0035, pt25): the visitor codes
+ * seen on a UTC day (core/domain/site-analytics.ts). Nothing here outlives
+ * its day.
+ */
+export interface SiteVisitorRepository {
+  /** Remembers the code for the day; true when it was not there yet. */
+  firstToday(day: string, code: string): Promise<boolean>
+  /** Deletes the codes of every day before `day`. */
+  forgetBefore(day: string): Promise<void>
 }
 
 /**

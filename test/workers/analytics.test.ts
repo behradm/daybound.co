@@ -13,7 +13,8 @@ import { createD1Repositories } from '../../src/adapters/d1/repositories.js'
 import { createD1BillingStore } from '../../src/adapters/d1/billing.js'
 import { createD1ContractStore } from '../../src/adapters/d1/contracts.js'
 import { createR2BlobStorage } from '../../src/adapters/storage/r2-blob.js'
-import { runScheduledTasks } from '../../src/adapters/scheduled.js'
+import { keepVisitorSalts, runScheduledTasks } from '../../src/adapters/scheduled.js'
+import { createKvCache } from '../../src/adapters/cache/kv.js'
 import { createWebCrypto } from '../../src/adapters/crypto/webcrypto.js'
 import { createSlotService } from '../../src/engine.js'
 import { SESSION_ABSOLUTE_TTL_MS, SESSION_COOKIE_NAME, SESSION_TTL_MS } from '../../src/core/domain/auth-service.js'
@@ -50,7 +51,8 @@ function portsWith(extra: Partial<EnginePorts> = {}): EnginePorts {
     oauth: { forProvider: () => null, redirectUri: (name, purpose) => `${BASE}/auth/${name}/callback?purpose=${purpose}` },
     email: emails,
     crypto: crypto_,
-    cache: { async get() { return null }, async put() {}, async delete() {} },
+    // The real KV namespace: the day's salt for unique visitors lives there.
+    cache: createKvCache(env.CACHE),
     blobCache,
     blobStorage: createR2BlobStorage(env.AVATARS),
     clock: { now: () => Date.now() },
@@ -76,8 +78,16 @@ const paid = buildRouter(paidPorts, createSlotService(paidPorts))
 const bare = (() => { const { insights: _none, ...rest } = portsWith(); return buildRouter(rest, createSlotService(rest)) })()
 type App = typeof app
 
-function get(path: string, headers: Record<string, string> = {}, target: App = app, method = 'GET'): Promise<Response> | Response {
-  return target.fetch(new Request(`${BASE}${path}`, { method, headers: { 'user-agent': BROWSER, ...headers } }))
+// What a page hands to `waitUntil`: the page view is counted after the
+// response. `get` waits for it, so a test reads what was recorded.
+const later: Promise<unknown>[] = []
+const ctx = { waitUntil: (work: Promise<unknown>) => void later.push(work), passThroughOnException() {}, props: {} } as unknown as ExecutionContext
+const IP = '203.0.113.7'
+
+async function get(path: string, headers: Record<string, string> = {}, target: App = app, method = 'GET'): Promise<Response> {
+  const res = await target.fetch(new Request(`${BASE}${path}`, { method, headers: { 'user-agent': BROWSER, 'cf-connecting-ip': IP, ...headers } }), undefined, ctx)
+  await Promise.all(later.splice(0))
+  return res
 }
 function post(path: string, body: Record<string, string>, cookie?: string, target: App = app): Promise<Response> | Response {
   const form = new FormData()
@@ -109,7 +119,10 @@ function lastToken(): string {
 const sourceOf = (email: string) =>
   db.prepare('SELECT s.first_page, s.source FROM signup_sources s JOIN users u ON u.id = s.user_id WHERE u.email = ?').bind(email).all<{ first_page: string; source: string }>()
 
-beforeEach(() => insights.reset())
+beforeEach(async () => {
+  insights.reset()
+  await db.prepare('DELETE FROM site_visitors').run()
+})
 
 describe('counting visits', () => {
   it('counts an arrival from outside once, with the page and the source', async () => {
@@ -215,6 +228,254 @@ describe('counting visits', () => {
     const js = await res.text()
     expect(js).toContain('"/pricing"')
     expect(js).not.toMatch(/localStorage|sessionStorage|indexedDB|document\.cookie/)
+  })
+})
+
+describe('page views and unique visitors', () => {
+  const PHONE_AGENT = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
+  const DAY = 86_400_000
+  const NOON = Date.UTC(2027, 0, 5, 12)
+  let at = NOON
+  // Two servers of one deployment: they share the database and the KV namespace, nothing else.
+  const timedPorts = portsWith({ clock: { now: () => at } })
+  const timed = buildRouter(timedPorts, createSlotService(timedPorts))
+  const otherPorts = portsWith({ clock: { now: () => at } })
+  const other = buildRouter(otherPorts, createSlotService(otherPorts))
+  const salt = (day: string) => env.CACHE.get(`visitor-salt:${day}`, 'json') as Promise<string | null>
+  const codes = async () => (await db.prepare('SELECT day, code FROM site_visitors ORDER BY day, code').all<{ day: string; code: string }>()).results
+  /** The 5-minute job, as far as this part goes. */
+  const tick = (now = at) => keepVisitorSalts(timedPorts, now)
+  beforeEach(async () => {
+    at = NOON
+    for (const key of (await env.CACHE.list({ prefix: 'visitor-salt:' })).keys) await env.CACHE.delete(key.name)
+    await tick()
+  })
+
+  it('counts every public page a signed-out person opens, the arrival and the pages after it', async () => {
+    await get('/pricing', { referer: GOOGLE, 'cf-ipcountry': 'DE' }, timed)
+    await get('/products/booking?fp=%2Fpricing&fs=google.com', { referer: `${BASE}/pricing`, 'cf-ipcountry': 'DE' }, timed)
+    await get('/', { referer: `${BASE}/products/booking`, 'cf-ipcountry': 'DE' }, timed)
+    // One visit, three page views, one visitor.
+    expect(insights.visits).toEqual([{ firstPage: '/pricing', source: 'google.com' }])
+    expect(insights.visitDetails).toEqual([{ country: 'DE', device: 'computer' }])
+    expect(insights.views).toEqual([
+      { page: '/pricing', country: 'DE', device: 'computer', coded: true, newVisitor: true },
+      { page: '/products/booking', country: 'DE', device: 'computer', coded: true, newVisitor: false },
+      { page: '/', country: 'DE', device: 'computer', coded: true, newVisitor: false },
+    ])
+  })
+
+  it('counts the same person once in a day, and another address or another browser as another visitor', async () => {
+    await get('/pricing', {}, timed)
+    at += 6 * 3_600_000
+    await get('/', {}, timed)
+    await get('/pricing', { 'cf-connecting-ip': '203.0.113.8' }, timed)
+    await get('/pricing', { 'user-agent': PHONE_AGENT }, timed)
+    expect(insights.views.map((v) => [v.device, v.newVisitor])).toEqual([['computer', true], ['computer', false], ['computer', true], ['phone', true]])
+    expect(await codes()).toHaveLength(3)
+  })
+
+  it('counts the same person again on another day: the day’s salt has changed', async () => {
+    await get('/pricing', {}, timed)
+    const first = await codes()
+    at += DAY
+    await get('/pricing', {}, timed)
+    await get('/', {}, timed)
+    expect(insights.views.map((v) => v.newVisitor)).toEqual([true, true, false])
+    const both = await codes()
+    expect(both.map((r) => r.day)).toEqual(['2027-01-05', '2027-01-06'])
+    expect(both[1]!.code).not.toBe(first[0]!.code)
+    expect(await salt('2027-01-06')).not.toBe(await salt('2027-01-05'))
+    // A period's unique visitors are its days added up: 1 + 1.
+    insights.at = null
+    expect(await insights.siteTraffic({ days: 7, until: Date.now() + 1000 })).toMatchObject({ viewsByDay: [{ views: 3, visitors: 2, coded: 3 }] })
+  })
+
+  it('makes the salt at random in the 5-minute job, a day ahead, and keeps the one that is there', async () => {
+    const today = await salt('2027-01-05')
+    const tomorrow = await salt('2027-01-06')
+    expect(today).toMatch(/^[A-Za-z0-9_-]{40,}$/)
+    expect(tomorrow).toMatch(/^[A-Za-z0-9_-]{40,}$/)
+    expect(tomorrow).not.toBe(today)
+    expect(await salt('2027-01-07')).toBeNull()
+    // Every later run of the day finds them and changes nothing.
+    await tick(NOON + 5 * 60_000)
+    await runScheduledTasks(timedPorts, NOON + 10 * 60_000)
+    expect([await salt('2027-01-05'), await salt('2027-01-06')]).toEqual([today, tomorrow])
+    // It is in the KV namespace only: the database has no table for it.
+    const tables = (await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE '%salt%'").all()).results
+    expect(tables).toEqual([])
+    // And it is not made from any lasting secret: the same day on a fresh namespace gets another value.
+    await env.CACHE.delete('visitor-salt:2027-01-05')
+    await tick()
+    expect(await salt('2027-01-05')).not.toBe(today)
+  })
+
+  it('gives two servers that start the day at the same moment the same salt: it has been waiting since the day before', async () => {
+    const waiting = await salt('2027-01-06')
+    at = Date.UTC(2027, 0, 6, 0, 0, 0, 0)
+    // The very first moment of the day, before any job has run on it, on both servers at once.
+    await Promise.all([get('/pricing', {}, timed), get('/pricing', {}, other)])
+    expect(await salt('2027-01-06')).toBe(waiting)
+    expect(insights.views.map((v) => v.coded)).toEqual([true, true])
+    // The same visitor on both servers is one visitor: one code, counted once.
+    expect(insights.views.filter((v) => v.newVisitor)).toHaveLength(1)
+    expect((await codes()).filter((r) => r.day === '2027-01-06')).toHaveLength(1)
+    // A page view never makes a salt: with none in place it goes without a code.
+    at = Date.UTC(2027, 0, 9, 0, 0, 0, 0)
+    await get('/pricing', {}, timed)
+    expect(await salt('2027-01-09')).toBeNull()
+    expect(insights.views.at(-1)).toMatchObject({ coded: false, newVisitor: false })
+  })
+
+  it('deletes the salt and the codes when their day is over, in the first run after midnight UTC', async () => {
+    await get('/pricing', {}, timed)
+    expect(await codes()).toHaveLength(1)
+    const old = await salt('2027-01-05')
+    // Still the same day: the job leaves them.
+    await runScheduledTasks(timedPorts, Date.UTC(2027, 0, 5, 23, 59))
+    expect(await salt('2027-01-05')).toBe(old)
+    expect(await codes()).toHaveLength(1)
+    // The first run of the next day: both gone, and the day after tomorrow's salt is in place.
+    await runScheduledTasks(timedPorts, Date.UTC(2027, 0, 6, 0, 0))
+    expect(await salt('2027-01-05')).toBeNull()
+    expect(await codes()).toEqual([])
+    expect(await salt('2027-01-06')).not.toBeNull()
+    expect(await salt('2027-01-07')).not.toBeNull()
+    // KV drops a salt by itself when its day ends, job or no job: it is stored with that expiry.
+    const listed = (await env.CACHE.list({ prefix: 'visitor-salt:' })).keys
+    expect(listed.map((k) => [k.name, k.expiration])).toEqual([
+      ['visitor-salt:2027-01-06', expect.any(Number)],
+      ['visitor-salt:2027-01-07', expect.any(Number)],
+    ])
+  })
+
+  it('stores no IP address and no user agent anywhere: not in the database, not in what is recorded', async () => {
+    const admin = await person('admin')
+    await get('/pricing?utm_source=newsletter', { referer: GOOGLE, 'cf-ipcountry': 'DE', 'user-agent': PHONE_AGENT }, timed)
+    const tables = (await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name NOT LIKE 'd1_%'").all<{ name: string }>()).results
+    expect(tables.map((t) => t.name)).toContain('site_visitors')
+    let dump = JSON.stringify([insights.visits, insights.visitDetails, insights.views])
+    for (const { name } of tables) dump += JSON.stringify((await db.prepare(`SELECT * FROM "${name}"`).all()).results)
+    expect(dump).toContain('newsletter')
+    for (const secret of [IP, '203.0.113', 'iPhone', 'AppleWebKit', PHONE_AGENT]) expect(dump, secret).not.toContain(secret)
+    // What is kept: the day and a hash.
+    const kept = await codes()
+    expect(kept).toHaveLength(1)
+    // The code sits beside nothing else: no account, no email address, no page.
+    expect(Object.keys(kept[0]!)).toEqual(['day', 'code'])
+    expect(kept[0]!.code).toMatch(/^[0-9a-f]{64}$/)
+    expect(dump).toContain(admin.id)
+    // Nor in the KV namespace, where the salt is.
+    for (const key of (await env.CACHE.list()).keys) dump += key.name + (await env.CACHE.get(key.name))
+    for (const secret of [IP, '203.0.113', 'iPhone', 'AppleWebKit']) expect(dump, secret).not.toContain(secret)
+  })
+
+  it('skips crawlers, HEAD requests, prefetches and signed-in people, as for visits', async () => {
+    await get('/pricing', { 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' })
+    await get('/pricing', {}, app, 'HEAD')
+    await get('/pricing', { 'sec-purpose': 'prefetch;prerender' })
+    await get('/pricing', { purpose: 'prefetch' })
+    await get('/pricing', { cookie: `${SESSION_COOKIE_NAME}=whatever` })
+    // Not a public page, so not a page view: sign-in, a booking page's address, the script itself.
+    await get('/login')
+    await get('/visit.js')
+    await get('/no-such-page-here')
+    expect(insights.views).toEqual([])
+    expect(await codes()).toEqual([])
+  })
+
+  it('still counts the page view, as nobody’s first, when the visitor’s code cannot be made', async () => {
+    // No address on the request.
+    const res = await get('/pricing', { 'cf-connecting-ip': '' }, timed)
+    expect(res.status).toBe(200)
+    expect(insights.views).toEqual([{ page: '/pricing', country: '', device: 'computer', coded: false, newVisitor: false }])
+    expect(await codes()).toEqual([])
+    // The database does not answer.
+    insights.reset()
+    const downPorts = portsWith({
+      clock: { now: () => at },
+      repositories: (scope) => {
+        const repos = createD1Repositories(db, scope)
+        return { ...repos, siteVisitors: { ...repos.siteVisitors, firstToday: async () => { throw new Error('database is down') } } }
+      },
+    })
+    const down = buildRouter(downPorts, createSlotService(downPorts))
+    const page = await get('/pricing', { referer: GOOGLE }, down)
+    expect(page.status).toBe(200)
+    expect(await page.text()).toContain('</html>')
+    expect(insights.visits).toEqual([{ firstPage: '/pricing', source: 'google.com' }])
+    expect(insights.views).toEqual([{ page: '/pricing', country: '', device: 'computer', coded: false, newVisitor: false }])
+    // The KV namespace does not answer.
+    insights.reset()
+    const lostPorts = portsWith({ clock: { now: () => at }, cache: { async get() { throw new Error('kv is down') }, async put() {}, async delete() {} } })
+    expect((await get('/pricing', {}, buildRouter(lostPorts, createSlotService(lostPorts)))).status).toBe(200)
+    expect(insights.views).toEqual([{ page: '/pricing', country: '', device: 'computer', coded: false, newVisitor: false }])
+    // The stream refuses the page view: the page is served all the same.
+    const record = insights.recordSiteView
+    insights.recordSiteView = () => {
+      throw new Error('stream is down')
+    }
+    try {
+      expect((await get('/pricing', {}, timed)).status).toBe(200)
+    } finally {
+      insights.recordSiteView = record
+    }
+  })
+
+  it('does not wait for the page view: the page is answered first', async () => {
+    let release = () => {}
+    const slowPorts = portsWith({
+      clock: { now: () => at },
+      repositories: (scope) => {
+        const repos = createD1Repositories(db, scope)
+        return { ...repos, siteVisitors: { ...repos.siteVisitors, firstToday: () => new Promise<boolean>((resolve) => { release = () => resolve(true) }) } }
+      },
+    })
+    const slow = buildRouter(slowPorts, createSlotService(slowPorts))
+    const res = await slow.fetch(new Request(`${BASE}/pricing`, { headers: { 'user-agent': BROWSER, 'cf-connecting-ip': IP } }), undefined, ctx)
+    expect(res.status).toBe(200)
+    expect(insights.views).toEqual([])
+    expect(later).toHaveLength(1)
+    // Let the salt be read; the page view is then waiting on the database, long after the answer.
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    release()
+    await Promise.all(later.splice(0))
+    expect(insights.views).toHaveLength(1)
+  })
+
+  it('counts /signup as a page view each time, and as a visit only from outside', async () => {
+    // This server's clock is the real one: its day needs a salt too.
+    await keepVisitorSalts(paidPorts, Date.now())
+    await get('/signup?fp=%2Fpricing&fs=google.com', { referer: `${BASE}/pricing` }, paid)
+    await get('/signup', { referer: 'https://www.linkedin.com/feed/' }, paid)
+    expect(insights.views.map((v) => [v.page, v.newVisitor])).toEqual([['/signup', true], ['/signup', false]])
+    expect(insights.visits).toEqual([{ firstPage: '/signup', source: 'linkedin.com' }])
+  })
+
+  it('shows the charts on the Analytics page, with the period before only when visits reach back that far', async () => {
+    const admin = await person('admin')
+    const now = Date.now()
+    await keepVisitorSalts(ports, now)
+    insights.at = now - 1000
+    await get('/pricing', { referer: GOOGLE, 'cf-ipcountry': 'DE' })
+    await get('/', { referer: 'https://chatgpt.com/', 'cf-ipcountry': 'US', 'user-agent': PHONE_AGENT })
+    insights.at = null
+    const html = await (await get('/dashboard/analytics?days=7', { cookie: admin.cookie })).text()
+    for (const text of ['Visits per day', 'Unique visitors per day', 'Most viewed pages', 'Germany', 'United States', 'Phone or computer', 'No comparison with the 7 days before']) expect(html, text).toContain(text)
+    expect(html).toContain('<span class="pu-ins-kpi-value">2</span><span class="pu-ins-kpi-label">Visits</span>')
+    expect(html).toContain('<span class="pu-ins-kpi-value">2</span><span class="pu-ins-kpi-label">Unique visitors</span>')
+    expect(html).toMatch(/<th scope="row">Search<\/th>\s*<td class="an-bar-cell"[^>]*><span class="an-bar" style="width:100.00%"><\/span><\/td>\s*<td class="pu-num">1<\/td><td class="pu-num">0<\/td>/)
+    expect(html).toMatch(/<th scope="row">AI assistants<\/th>\s*<td[^>]*><span[^>]*><\/span><\/td>\s*<td class="pu-num">1<\/td>/)
+    // A visit from 10 days ago: counting reaches back before the 7 days before, so they are compared.
+    insights.at = now - 15 * DAY
+    insights.recordSiteVisit({ firstPage: '/', source: 'direct' })
+    insights.at = now - 8 * DAY
+    insights.recordSiteVisit({ firstPage: '/', source: 'direct' })
+    insights.at = null
+    const compared = await (await get('/dashboard/analytics?days=7', { cookie: admin.cookie })).text()
+    expect(compared).toContain('100% more than in the 7 days before')
+    expect(compared).not.toContain('No comparison')
   })
 })
 

@@ -302,11 +302,20 @@ and `CLOUDFLARE_ACCOUNT_ID` in `[vars]` (the id on your dashboard's
 Workers page). Until both are set, Insights shows the bookings half and says
 so. Days are counted in UTC.
 
-The same dataset counts visits to the public pages. **Analytics**
-(`/dashboard/analytics`) shows them by first page and source next to
-sign-ups, trials and paying customers, for admins and for anyone an admin
-switches "Can see analytics" on for. It uses no cookie and needs the same
-token to read visits back.
+The same dataset counts visits to the public pages and the pages viewed.
+**Analytics** (`/dashboard/analytics`) charts them per day, by channel,
+first page, country and phone or computer, next to sign-ups, trials and
+paying customers, for admins and for anyone an admin switches "Can see
+analytics" on for. It uses no cookie and needs the same token to read
+visits back.
+
+Unique visitors are counted per UTC day without a cookie: a visitor's code
+is a hash of the IP address, the user agent and a random value for the day.
+The 5-minute cron job puts that value in the `CACHE` KV namespace a day
+ahead and removes it when its day is over, with the day's codes
+(`site_visitors` in D1). The IP address and the user agent are never
+stored. Until the job has run once after a deploy, page views are counted
+without visitors.
 
 ## Upgrading
 

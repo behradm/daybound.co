@@ -11,7 +11,21 @@
 
 import { sessionCookieNamesToRead } from '../core/domain/auth-service.js'
 import { isLikelyBot } from '../core/domain/insights.js'
-import { FIRST_PAGE_PARAM, SOURCE_PARAM, countsAsVisit, publicPages, siteArrival, signupSourceFrom, type SignupSource } from '../core/domain/site-analytics.js'
+import {
+  FIRST_PAGE_PARAM,
+  SOURCE_PARAM,
+  cleanCountry,
+  countsAsVisit,
+  deviceClass,
+  publicPages,
+  siteArrival,
+  signupSourceFrom,
+  utcDay,
+  visitorCode,
+  visitorSaltKey,
+  type SignupSource,
+  type VisitDetail,
+} from '../core/domain/site-analytics.js'
 import type { EnginePorts } from '../ports.js'
 import { escapeHtml } from './pages/booking.js'
 import { SITE_PAGES } from './pages/site/catalog.js'
@@ -21,15 +35,32 @@ export const PUBLIC_PAGES = publicPages(SITE_PAGES)
 
 export const VISIT_SCRIPT_PATH = '/visit.js'
 
+/** Runs work after the response has gone out, where the runtime can; the work must not reject. */
+export type Defer = (work: Promise<unknown>) => void
+
+/** `waitUntil` of a request's context. Outside a Worker (a test calling the router directly) the work simply runs on. */
+export function deferOn(c: { executionCtx: { waitUntil(work: Promise<unknown>): void } }): Defer {
+  return (work) => {
+    try {
+      c.executionCtx.waitUntil(work)
+    } catch {
+      void work
+    }
+  }
+}
+
 /**
  * The arrival this request is (null when it is not one), counted as a visit
- * when a signed-out person made it. Call it only for a page that is about
- * to be served. Never throws: a metric must not cost anyone the page.
+ * when a signed-out person made it; the page itself is counted as a page
+ * view. Call it only for a page that is about to be served. Never throws,
+ * and the page view is counted through `defer`, after the response: a
+ * metric must not cost anyone the page or slow it down.
  */
-export function noteVisit(ports: EnginePorts, request: Request): SignupSource | null {
+export function noteVisit(ports: EnginePorts, request: Request, defer: Defer = (work) => void work): SignupSource | null {
   try {
-    const arrival = siteArrival(PUBLIC_PAGES, { url: new URL(request.url), referer: request.headers.get('referer') }, ports.config.baseUrl)
-    if (!arrival || !ports.insights?.enabled) return arrival
+    const url = new URL(request.url)
+    const arrival = siteArrival(PUBLIC_PAGES, { url, referer: request.headers.get('referer') }, ports.config.baseUrl)
+    if (!ports.insights?.enabled || !PUBLIC_PAGES.has(url.pathname)) return arrival
     // Presence only: a signed-in person's own browsing is not a visit, and
     // nothing is looked up to find out who they are.
     const cookies = (request.headers.get('cookie') ?? '').split(';').map((part) => part.trim())
@@ -44,12 +75,64 @@ export function noteVisit(ports: EnginePorts, request: Request): SignupSource | 
       },
       isLikelyBot,
     )
-    if (counts) ports.insights.recordSiteVisit(arrival)
+    if (!counts) return arrival
+    // Kept about the visitor: the country Cloudflare names and "phone" or
+    // "computer". The IP address and the user agent themselves are not.
+    const cf = (request as { cf?: { country?: unknown } }).cf?.country
+    const detail: VisitDetail = {
+      country: cleanCountry(typeof cf === 'string' ? cf : request.headers.get('cf-ipcountry')),
+      device: deviceClass(request.headers.get('user-agent')),
+    }
+    if (arrival) ports.insights.recordSiteVisit(arrival, detail)
+    defer(notePageView(ports, request, url.pathname, detail))
     return arrival
   } catch (err) {
     console.error('[punctual] visit not counted', err)
     return null
   }
+}
+
+/**
+ * Counts one page view, and whether it is this visitor's first of the UTC
+ * day. Never rejects. When the visitor's code cannot be made (no address,
+ * no random value for the day, or the database did not answer) the page
+ * view still counts, marked as one without a code: unique visitors come
+ * out lower or unknown, never wrong the other way.
+ */
+async function notePageView(ports: EnginePorts, request: Request, page: string, detail: VisitDetail): Promise<void> {
+  let first: boolean | null = null
+  try {
+    first = await firstViewToday(ports, request)
+  } catch (err) {
+    // The message only: it names a table or a timeout, never the request.
+    console.error('[punctual] visitor not counted:', err instanceof Error ? err.message : 'unknown error')
+  }
+  try {
+    ports.insights?.recordSiteView({ page, ...detail, coded: first !== null, newVisitor: first === true })
+  } catch (err) {
+    console.error('[punctual] page view not counted', err)
+  }
+}
+
+/**
+ * Whether this is the visitor's first page view of the UTC day; null when
+ * no code can be made. The IP address and the user agent are read here,
+ * hashed with the day's random value, and dropped: they are not stored,
+ * logged or passed on.
+ *
+ * The day's random value is only read here, never made: the 5-minute job
+ * (adapters/scheduled.ts) puts it in place a day ahead, so every server
+ * finds the same one from the day's first moment.
+ */
+async function firstViewToday(ports: EnginePorts, request: Request): Promise<boolean | null> {
+  const ip = request.headers.get('cf-connecting-ip')
+  const agent = request.headers.get('user-agent')
+  if (!ip || !agent) return null
+  const day = utcDay(ports.clock.now())
+  const salt = await ports.cache.get<string>(visitorSaltKey(day))
+  if (typeof salt !== 'string' || salt === '') return null
+  const code = await visitorCode(salt, new URL(ports.config.baseUrl).host, ip, agent)
+  return await ports.repositories({ consistency: 'bookmark' }).siteVisitors.firstToday(day, code)
 }
 
 /** The first page and source a request's address carries, made safe; null when it carries neither. */

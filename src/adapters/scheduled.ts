@@ -7,6 +7,7 @@
  */
 
 import { guestsOf, meetingFor, seenBy } from '../core/domain/group-meeting.js'
+import { utcDay, visitorSaltKey } from '../core/domain/site-analytics.js'
 import type { EnginePorts } from '../ports.js'
 import { reconcileBilling } from './billing-service.js'
 import { alertUnfinished } from './contract-service.js'
@@ -23,6 +24,8 @@ export async function runScheduledTasks(ports: EnginePorts, now: number): Promis
     ['prune-locks', pruneLocks(ports, now)],
     // pt25: where a visit came from isn't kept with an address that never signed up.
     ['link-sources', ports.repositories({ consistency: 'bookmark' }).sessions.forgetExpiredLinkSources(now)],
+    // pt25: today's and tomorrow's random value for unique visitors are in place; yesterday's is gone, with its visitor codes.
+    ['visitor-salts', keepVisitorSalts(ports, now)],
     ['reminders', sendReminders(ports, now)],
     ['digests', sendDigests(ports, now)],
     // pt14: the holiday country of hosts who connected a calendar before it.
@@ -41,6 +44,33 @@ export async function runScheduledTasks(ports: EnginePorts, now: number): Promis
       console.error(`[punctual] scheduled task ${name} failed`, err)
     }
   }
+}
+
+/**
+ * The random value behind a day's visitor codes (pt25,
+ * core/domain/site-analytics.ts).
+ *
+ * It is made here, at random, for today and for tomorrow, and nowhere else:
+ * a page view only reads it. Tomorrow's is therefore in place a day before
+ * it is first used, so every server starts the day with the same one, and
+ * none has to be agreed on in the first second of a day.
+ *
+ * It lives in the KV namespace, not the database: a database row that is
+ * deleted can be restored for 30 days, and a value that comes back would
+ * make the old codes workable again. KV drops it by itself when its day is
+ * over (the expiry below), and the first run after midnight UTC deletes it
+ * as well, together with the day's visitor codes.
+ */
+export async function keepVisitorSalts(ports: EnginePorts, now: number): Promise<void> {
+  for (const at of [now, now + DAY]) {
+    const day = utcDay(at)
+    if ((await ports.cache.get<string>(visitorSaltKey(day))) !== null) continue
+    const dayEnds = Date.parse(`${day}T00:00:00Z`) + DAY
+    await ports.cache.put(visitorSaltKey(day), ports.crypto.randomToken(32), (dayEnds - now) / 1000)
+  }
+  const yesterday = visitorSaltKey(utcDay(now - DAY))
+  if ((await ports.cache.get<string>(yesterday)) !== null) await ports.cache.delete(yesterday)
+  await ports.repositories({ consistency: 'bookmark' }).siteVisitors.forgetBefore(utcDay(now))
 }
 
 /**

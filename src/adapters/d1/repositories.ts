@@ -26,6 +26,7 @@ import { createOAuthRepository } from './oauth.js'
 import { createPasskeyRepository } from './passkeys.js'
 import { createHolidaySettingsRepository } from './holidays.js'
 import { createSignupSourceRepository } from './signup-sources.js'
+import { createSiteVisitorRepository } from './site-visitors.js'
 import type {
   ApiKey,
   Booking,
@@ -1789,6 +1790,7 @@ export function createD1Repositories(db: D1Database, scope: RequestScope): Repos
     passkeys: createPasskeyRepository(session),
     holidays: createHolidaySettingsRepository(session),
     signupSources: createSignupSourceRepository(session),
+    siteVisitors: createSiteVisitorRepository(session),
     async telemetryCounts() {
       const row = await first<{ users: number; event_types: number; bookings: number }>(
         `SELECT
