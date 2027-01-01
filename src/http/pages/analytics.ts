@@ -9,7 +9,7 @@
  */
 
 import { INSIGHT_PERIODS } from '../../core/domain/insights.js'
-import { OTHER, UNKNOWN, type AnalyticsReport, type AnalyticsRow, type TrafficBar, type TrafficReport } from '../../core/domain/site-analytics.js'
+import { OTHER, UNKNOWN, topRows, type AnalyticsReport, type AnalyticsRow, type TrafficBar, type TrafficReport } from '../../core/domain/site-analytics.js'
 import { escapeHtml } from './booking.js'
 import { dashboardShell, type DashboardChrome } from './dashboard.js'
 import { appIcon } from './dashboard-icons.js'
@@ -284,7 +284,7 @@ ${card('an-visitors', 'Unique visitors per day', visitorChart)}
       ? bars(
           'First page',
           ['Visits', 'Sign-ups'],
-          report.byPage.slice(0, 8).map((r) => ({ label: r.label, ...(r.path && r.path !== r.label ? { path: r.path } : {}), bar: r.visits, values: [r.visits, r.signups], rest: r.key === OTHER || r.key === UNKNOWN })),
+          topRows(report.byPage).map((r) => ({ label: r.label, ...(r.path && r.path !== r.label ? { path: r.path } : {}), bar: r.visits, values: [r.visits, r.signups], rest: r.key === OTHER || r.key === UNKNOWN })),
         ) + `<details class="an-data"><summary>All first pages, with trials and paying</summary>${table('First page', report.byPage)}</details>`
       : table('First page', report.byPage)
     const viewed = !charts

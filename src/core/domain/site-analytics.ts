@@ -338,8 +338,10 @@ export function sourceGroup(source: string): { key: string; label: string } {
 export const ANALYTICS_ROW_LIMIT = 50
 
 function table(rows: Iterable<AnalyticsRow>, hasVisits: boolean): AnalyticsRow[] {
+  // Most visits first: it is the number the bars draw, so a list never looks
+  // out of order. Without visits the order is what is left: paying, trials, sign-ups.
   const sorted = [...rows].sort(
-    (a, b) => b.paying - a.paying || b.trials - a.trials || b.signups - a.signups || (b.visits ?? 0) - (a.visits ?? 0) || a.label.localeCompare(b.label),
+    (a, b) => (b.visits ?? 0) - (a.visits ?? 0) || b.paying - a.paying || b.trials - a.trials || b.signups - a.signups || a.label.localeCompare(b.label),
   )
   // "Other" is a remainder, never a row to rank: it goes last, and the cut rows join it.
   const other = sorted.find((r) => r.key === OTHER)
@@ -483,6 +485,21 @@ export interface TrafficReport {
 
 /** The most bars a chart shows; the rest are summed into "Other". */
 export const TRAFFIC_BAR_LIMIT = 8
+
+/** The first rows of a table for its bar chart, with the rest summed into "Other": the bars add up to the table's total. */
+export function topRows(rows: AnalyticsRow[], limit = TRAFFIC_BAR_LIMIT): AnalyticsRow[] {
+  const named = rows.filter((r) => r.key !== OTHER)
+  const rest = [...named.slice(limit), ...rows.filter((r) => r.key === OTHER)]
+  if (rest.length === 0) return named
+  const other: AnalyticsRow = { key: OTHER, label: 'Other', visits: rest.some((r) => r.visits !== null) ? 0 : null, signups: 0, trials: 0, paying: 0 }
+  for (const r of rest) {
+    if (other.visits !== null) other.visits += r.visits ?? 0
+    other.signups += r.signups
+    other.trials += r.trials
+    other.paying += r.paying
+  }
+  return [...named.slice(0, limit), other]
+}
 
 function countryName(code: string): string {
   try {

@@ -10,6 +10,7 @@ import {
   TRAFFIC_BAR_LIMIT,
   buildAnalyticsReport,
   buildTrafficReport,
+  topRows,
   canSeeAnalytics,
   channelOf,
   cleanCountry,
@@ -170,19 +171,22 @@ describe('the report', () => {
     }
   })
 
-  it('sorts by paying, then trials, sign-ups and visits, and names pages and sources', () => {
+  it('sorts by visits, the number the bars draw, and names pages and sources', () => {
     const r = buildAnalyticsReport({ period, pages, visits, signups })
     expect(r.byPage.map((x) => [x.label, x.path, x.visits, x.signups, x.trials, x.paying])).toEqual([
-      ['Pricing', '/pricing', 57, 3, 2, 1],
       ['Homepage', '/', 120, 5, 2, 0],
+      ['Pricing', '/pricing', 57, 3, 2, 1],
       ['Unknown', undefined, 0, 4, 1, 0],
     ])
     expect(r.bySource.map((x) => [x.label, x.visits, x.signups, x.paying])).toEqual([
-      ['ChatGPT', 7, 3, 1],
       ['Google', 120, 5, 0],
-      ['Unknown', 0, 4, 0],
       ['Direct', 50, 0, 0],
+      ['ChatGPT', 7, 3, 1],
+      ['Unknown', 0, 4, 0],
     ])
+    // Without visits, what is left decides: paying, then trials, then sign-ups.
+    const unread = buildAnalyticsReport({ period, pages, visits: null, signups })
+    expect(unread.bySource.map((x) => x.label)).toEqual(['ChatGPT', 'Google', 'Unknown'])
   })
 
   it('shows no number for visits that could not be read, and still counts the rest', () => {
@@ -661,6 +665,50 @@ describe('the pages', () => {
     expect(html).not.toContain('admin@example.test</td>')
     // No chart library and no script of the page's own.
     expect(body).not.toMatch(/<script|<canvas|chart\.js|d3\b/i)
+  })
+
+  it('every list that counts visits adds up to the Visits total, with rows from before and after the second version mixed', () => {
+    // 11 first pages, 12 countries, every channel; 40 visits are first-version rows with no country or device.
+    const firstPages = Array.from({ length: 11 }, (_, i) => `/p${i}`)
+    const sources = ['google.com', 'chatgpt.com', 'linkedin.com', 'newsletter', 'direct', 'booking-page']
+    const visits = firstPages.flatMap((page, i) => sources.map((source, j) => ({ page, source, count: 1 + ((i * 7 + j * 3) % 9) })))
+    const total = visits.reduce((n, v) => n + v.count, 0)
+    const countries = ['DE', 'US', 'GB', 'NL', 'FR', 'AT', 'CH', 'ES', 'CA', 'SE', 'PL', 'IT']
+    const visitsByPlace = [{ country: '', device: '', count: 40 }, { country: 'DE', device: '', count: 3 }, { country: '', device: 'phone', count: 2 }]
+    let left = total - 45
+    countries.forEach((country, i) => {
+      const count = i === countries.length - 1 ? left : Math.floor(left / 3)
+      left -= count
+      visitsByPlace.push({ country, device: i % 2 ? 'phone' : 'computer', count })
+    })
+    const mixed: SiteTraffic = { visitsByDay: [{ day: '2026-12-30', count: 40 }, { day: '2027-01-01', count: total - 40 }], viewsByDay: [{ day: '2027-01-01', views: 500, visitors: 90, coded: 500 }], viewsByPage: [{ page: '/p0', views: 500 }], visitsByPlace, reachesBack: false }
+    const report = buildAnalyticsReport({ period, pages, visits, signups: [] })
+    const charts = buildTrafficReport({ period, pages, traffic: mixed })
+    expect(report.totals.visits).toBe(total)
+    expect(charts.visits).toBe(total)
+    const sum = (rows: Array<{ visits?: number | null; count?: number }>) => rows.reduce((n, r) => n + (r.visits ?? r.count ?? 0), 0)
+    for (const [name, rows] of Object.entries({ channels: report.byChannel, sources: report.bySource, firstPages: report.byPage, firstPageBars: topRows(report.byPage), countries: charts.countries, devices: charts.devices, days: charts.days })) expect(sum(rows), name).toBe(total)
+    expect(topRows(report.byPage)).toHaveLength(TRAFFIC_BAR_LIMIT + 1)
+    expect(charts.countries.at(-1)).toEqual({ key: 'unknown', label: 'Unknown', count: 42 })
+    expect(charts.devices.at(-1)).toEqual({ key: 'unknown', label: 'Unknown', count: 43 })
+    // And what the page prints adds up too: the first number of every row of each bar table.
+    const html = analyticsPage({ ...chrome, report, traffic: charts })
+    const printed = (id: string): number[] => {
+      const card = html.slice(html.indexOf(`aria-labelledby="${id}"`))
+      const table = card.slice(0, card.indexOf('</table>'))
+      return [...table.matchAll(/<\/td>\s+<td class="pu-num">([\d,]+)<\/td>/g)].map((m) => Number(m[1]!.replace(/,/g, '')))
+    }
+    for (const id of ['an-channels', 'an-pages', 'an-countries']) expect(printed(id).reduce((n, v) => n + v, 0), id).toBe(total)
+    const parts = [...html.slice(html.indexOf('an-split-list')).matchAll(/<strong>([\d,]+)<\/strong>/g)].map((m) => Number(m[1]!.replace(/,/g, '')))
+    expect(parts.reduce((n, v) => n + v, 0)).toBe(total)
+    expect(html).toContain(`<span class="pu-ins-kpi-value">${total.toLocaleString('en-US')}</span><span class="pu-ins-kpi-label">Visits</span>`)
+    // Every bar list runs from most visits to fewest, with Other and Unknown after the named rows.
+    for (const id of ['an-pages', 'an-countries']) {
+      const named = printed(id).slice(0, TRAFFIC_BAR_LIMIT)
+      expect(named, id).toEqual([...named].sort((a, b) => b - a))
+    }
+    const sourceRows = [...html.slice(html.indexOf('>Sources</h3>')).matchAll(/<\/td>\s+<td class="pu-num">([\d,]+)<\/td><td/g)].slice(0, 6).map((m) => Number(m[1]))
+    expect(sourceRows).toEqual([...sourceRows].sort((a, b) => b - a))
   })
 
   it('Analytics compares with the period before only when the data reaches back, and says why when it does not', () => {
