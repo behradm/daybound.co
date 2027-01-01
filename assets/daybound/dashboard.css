@@ -411,8 +411,15 @@ body:has(.db-dock) .db-snack { bottom: 118px }
 .db-ins-rows .pu-ins-kpi { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 0 16px; padding: 14px 22px 14px 14px; border-radius: 20px; background: var(--selected) }
 /* Analytics (pt25): the totals side by side where there is room, two by two on a tablet. On a phone each table row is the name on one line and its four numbers under the four headings, so nothing scrolls sideways. */
 @media (min-width: 600px) { .an-totals { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
+/* Three across at every desktop width: the page gets no wider, and five cards leave no room for the line under a title. No word or date breaks inside. */
 @media (min-width: 1000px) { .an-totals { grid-template-columns: repeat(3, minmax(0, 1fr)) } }
-@media (min-width: 1500px) { .an-totals { grid-template-columns: repeat(5, minmax(0, 1fr)) } }
+.an-totals .pu-ins-kpi-label, .an-totals .db-ins-also { overflow-wrap: normal; word-break: normal; hyphens: manual }
+/* The line under a title runs under the number too, so a long one ("Counted since … Incomplete total: …") takes 2 lines, not 5; the title and the number stay level. */
+.an-totals .pu-ins-kpi:has(.db-ins-also) { align-content: center; row-gap: 6px }
+.an-totals .pu-ins-kpi:has(.db-ins-also) .db-orb { grid-row: 1; align-self: center }
+.an-page .an-totals .pu-ins-kpi:has(.db-ins-also) .pu-ins-kpi-label { align-self: center }
+.an-totals .pu-ins-kpi:has(.db-ins-also) .pu-ins-kpi-value { grid-row: 1; align-self: center }
+.an-totals .db-ins-also { grid-column: 2 / 4; line-height: 1.4 }
 .an-table { width: 100%; min-width: 0 }
 .an-table td:first-child { overflow-wrap: anywhere }
 .an-table th.pu-num { text-align: right }

@@ -212,11 +212,12 @@ export function analyticsPage(d: AnalyticsPageData): string {
   const missing = traffic?.visitorsMissing ?? []
   const left = missing.length === 1 ? `${date(missing[0]!)} is not counted` : `${missing.length} days are not counted`
   const incomplete = partial.length === 1 ? `${date(partial[0]!)} is incomplete` : `${partial.length} days are incomplete`
+  // One reason on the card, the weightier one; both are spelled out under the chart.
   const visitorsNote = !traffic
     ? ''
     : traffic.visitors === null
       ? 'Not counted yet in these days'
-      : [traffic.visitorsSince ? `Counted since ${date(traffic.visitorsSince)}` : 'Each day&rsquo;s visitors, added up', ...(partial.length ? [incomplete] : []), ...(missing.length ? [`Incomplete total: ${left}`] : [])].join('. ')
+      : [traffic.visitorsSince ? `Counted since ${date(traffic.visitorsSince)}` : 'Each day&rsquo;s visitors, added up', ...(missing.length ? [`Incomplete total: ${left}`] : partial.length ? [incomplete] : [])].join('. ')
   const visitsNote = !traffic || !report.hasVisits ? '' : traffic.visitsSince ? `Counted since ${date(traffic.visitsSince)}` : change(traffic.visits, traffic.before, days)
   const notCounted = 'Earlier days are not counted, which is not the same as none.'
   type Kpi = { orb: string; icon: Parameters<typeof appIcon>[0]; label: string; value: string; also?: string }

@@ -830,6 +830,11 @@ describe('the pages', () => {
     const both = analyticsPage({ ...chrome, report, traffic: two })
     expect(both).toContain('Incomplete total: 2 days are not counted')
     expect(both).toContain('2 days are not counted: no page view on them could be matched to a visitor. The total leaves them out, so it is incomplete.')
+    // A day that may be too low as well: the card keeps to one reason, the weightier one; the chart spells out both.
+    const mixed = analyticsPage({ ...chrome, report, traffic: views([{ day: '2027-01-04', views: 5, visitors: 3, coded: 4 }, { day: '2027-01-05', views: 4, visitors: 0, coded: 0 }]) })
+    expect(mixed).toContain('<span class="db-ins-also">Each day&rsquo;s visitors, added up. Incomplete total: 05.01.2027 is not counted</span>')
+    expect(mixed).toContain('04.01.2027 is incomplete: unique visitors could not be counted for the whole day, so the real number may be higher.')
+    expect(mixed).toContain('05.01.2027 is not counted: no page view on that day could be matched to a visitor.')
     // Days before counting began are not part of this: "Counted since" covers them. Whole days say nothing.
     expect(buildTrafficReport({ period: p, pages, traffic: { visitsByDay: [], viewsByDay: [{ day: '2027-01-04', views: 5, visitors: 4, coded: 5 }], viewsByPage: [], visitsByPlace: [], reachesBack: false }, countingSince: '2027-01-04' }).visitorsMissing).toEqual([])
     const whole = analyticsPage({ ...chrome, report, traffic: views([{ day: '2027-01-04', views: 5, visitors: 4, coded: 5 }]) })
