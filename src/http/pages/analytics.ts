@@ -102,7 +102,7 @@ interface Line {
   /** The day each point belongs to, when it is not the column's own. */
   days?: string[]
   context?: boolean
-  /** The points that are too low: said beside the number, never by colour alone. */
+  /** The points that may be too low: said beside the number, never by colour alone. */
   partial?: boolean[]
 }
 
@@ -209,12 +209,14 @@ export function analyticsPage(d: AnalyticsPageData): string {
   ).join('')
 
   const partial = traffic?.visitorsPartial ?? []
+  const missing = traffic?.visitorsMissing ?? []
+  const left = missing.length === 1 ? `${date(missing[0]!)} is not counted` : `${missing.length} days are not counted`
   const incomplete = partial.length === 1 ? `${date(partial[0]!)} is incomplete` : `${partial.length} days are incomplete`
   const visitorsNote = !traffic
     ? ''
     : traffic.visitors === null
       ? 'Not counted yet in these days'
-      : [traffic.visitorsSince ? `Counted since ${date(traffic.visitorsSince)}` : 'Each day&rsquo;s visitors, added up', ...(partial.length ? [incomplete] : [])].join('. ')
+      : [traffic.visitorsSince ? `Counted since ${date(traffic.visitorsSince)}` : 'Each day&rsquo;s visitors, added up', ...(partial.length ? [incomplete] : []), ...(missing.length ? [`Incomplete total: ${left}`] : [])].join('. ')
   const visitsNote = !traffic || !report.hasVisits ? '' : traffic.visitsSince ? `Counted since ${date(traffic.visitsSince)}` : change(traffic.visits, traffic.before, days)
   const notCounted = 'Earlier days are not counted, which is not the same as none.'
   type Kpi = { orb: string; icon: Parameters<typeof appIcon>[0]; label: string; value: string; also?: string }
@@ -249,7 +251,10 @@ export function analyticsPage(d: AnalyticsPageData): string {
           : lineChart(`Unique visitors per day, last ${days} days`, dayList, [{ unit: 'visitors', name: 'Unique visitors', values: traffic.days.map((day) => day.visitors), partial: traffic.days.map((day) => day.partial) }]) +
             (traffic.visitorsSince ? `<p class="pu-muted an-foot">Unique visitors are counted since ${date(traffic.visitorsSince)}. ${notCounted}</p>` : '') +
             (partial.length
-              ? `<p class="pu-muted an-foot">${incomplete}${partial.length === 1 ? '' : ', marked in the numbers below'}: unique visitors could not be counted for the whole day, so the real number is higher.</p>`
+              ? `<p class="pu-muted an-foot">${incomplete}${partial.length === 1 ? '' : ', marked in the numbers below'}: unique visitors could not be counted for the whole day, so the real number may be higher.</p>`
+              : '') +
+            (missing.length
+              ? `<p class="pu-muted an-foot">${left}: no page view on ${missing.length === 1 ? 'that day' : 'them'} could be matched to a visitor. The total leaves ${missing.length === 1 ? 'it' : 'them'} out, so it is incomplete.</p>`
               : '')
       sections.push(`<div class="an-pair">
 ${card(

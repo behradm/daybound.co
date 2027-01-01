@@ -458,7 +458,7 @@ export interface TrafficDay {
   before: number | null
   /** Null on a day from before unique visitors were counted, and on a day none of whose page views got a visitor code. */
   visitors: number | null
-  /** The day's unique visitors are too low: it is the day counting began, or some of its page views went without a visitor code. */
+  /** The day's unique visitors may be too low: it is the day counting began, or some of its page views went without a visitor code. */
   partial: boolean
 }
 
@@ -480,8 +480,10 @@ export interface TrafficReport {
   visitors: number | null
   /** The same as `visitsSince`, for unique visitors. */
   visitorsSince: string | null
-  /** The days whose unique visitors are too low (`TrafficDay.partial`). */
+  /** The days whose unique visitors may be too low (`TrafficDay.partial`). */
   visitorsPartial: string[]
+  /** The days since unique visitors are counted that have none all the same: page views, but no visitor code. The total leaves them out. */
+  visitorsMissing: string[]
   /** The same as `visitsSince`, for page views. */
   viewsSince: string | null
   /** Null when page views were not counted in the period. */
@@ -543,8 +545,10 @@ function ranked(rows: TrafficBar[], other = 0): TrafficBar[] {
  * The period before is compared only when a visit was counted before it
  * began: a period that is partly or wholly missing would read as growth.
  * A day whose page views all went without a visitor code has no unique
- * visitors (null); a day with some such page views, and the day counting
- * began, has too few (`partial`). A visit without a country or a device
+ * visitors (null), and the period's total leaves it out (`visitorsMissing`);
+ * a day with some such page views, and the day counting began, may have
+ * too few (`partial`): a page view without a code can belong to someone
+ * who was counted. A visit without a country or a device
  * class is from before they were recorded, and is shown as Unknown.
  */
 export function buildTrafficReport(input: { period: InsightsPeriod; pages: PublicPages; traffic: SiteTraffic; countingSince?: string | null }): TrafficReport {
@@ -610,6 +614,7 @@ export function buildTrafficReport(input: { period: InsightsPeriod; pages: Publi
     visitors: days.some((d) => d.visitors !== null) ? days.reduce((n, d) => n + (d.visitors ?? 0), 0) : null,
     visitorsSince: since(visitorsFrom),
     visitorsPartial: days.filter((d) => d.partial).map((d) => d.day),
+    visitorsMissing: days.filter((d) => d.visitors === null && visitorsFrom !== null && d.day >= visitorsFrom).map((d) => d.day),
     viewsSince: since(viewsFrom),
     pages:
       viewsFrom === null || viewsFrom > lastDay
