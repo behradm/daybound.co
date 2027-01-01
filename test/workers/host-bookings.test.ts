@@ -370,13 +370,13 @@ describe('bookings on the overview', () => {
     expect(second).not.toContain('rel="next"')
   })
 
-  it('the old bookings and insights addresses land on the overview, keeping the view or period', async () => {
+  it('the old bookings address lands on the overview, keeping the view; insights is a page again', async () => {
     const cookie = await seedSession(ALICE_ID)
     const bookings = await get('/dashboard/bookings?view=past', cookie)
     expect(bookings.status).toBe(302)
     expect(bookings.headers.get('location')).toBe('/dashboard?view=past#bookings')
     expect((await get('/dashboard/bookings', cookie)).headers.get('location')).toBe('/dashboard#bookings')
-    expect((await get('/dashboard/insights?days=7', cookie)).headers.get('location')).toBe('/dashboard?days=7#insights')
+    expect((await get('/dashboard/insights?days=7', cookie)).status).toBe(200)
   })
 })
 

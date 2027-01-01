@@ -85,19 +85,20 @@ import { insightsSection, type InsightsSectionData } from './insights.js'
 /** Form field carrying the double-submit token. Routes read the same name. */
 export const CSRF_FIELD = 'csrf'
 
-export type NavKey = 'events' | 'polls' | 'availability' | 'teams' | 'connections' | 'keys' | 'settings' | 'analytics' | 'admin'
+export type NavKey = 'events' | 'polls' | 'insights' | 'availability' | 'teams' | 'connections' | 'keys' | 'settings' | 'analytics' | 'admin'
 
 type NavLink = { key: NavKey; href: string; label: string }
 
-/** The dock, each page with one of the landing's prints. Bookings and insights live on the overview. */
+/** The dock, each page with one of the landing's prints. Bookings live on the overview. */
 const NAV: ReadonlyArray<NavLink & { print: Print }> = [
   { key: 'events', href: '/dashboard', label: 'Overview', print: 'page' },
   { key: 'availability', href: '/dashboard/availability', label: 'Availability', print: 'availability' },
   { key: 'polls', href: '/dashboard/polls', label: 'Polls', print: 'website' },
+  { key: 'insights', href: '/dashboard/insights', label: 'Insights', print: 'ai' },
 ]
 
 /** Under the profile menu, each with its icon: the account and how it is wired up. */
-const ACCOUNT_NAV: ReadonlyArray<NavLink & { key: Exclude<NavKey, 'events'> }> = [
+const ACCOUNT_NAV: ReadonlyArray<NavLink & { key: Exclude<NavKey, 'events' | 'insights'> }> = [
   { key: 'connections', href: '/dashboard/connections', label: 'Calendars' },
   { key: 'teams', href: '/dashboard/teams', label: 'Teams' },
   { key: 'keys', href: '/dashboard/api-keys', label: 'API keys' },
@@ -450,7 +451,7 @@ export interface DashboardHomeData extends DashboardChrome {
   now?: number
   eventTypes: EventTypeListItem[]
   bookings: OverviewBookings
-  insights: Omit<InsightsSectionData, 'href' | 'isAdmin'>
+  insights: Omit<InsightsSectionData, 'href'>
   /** Public origin, so the copyable URL is the one a guest would receive. */
   baseUrl: string
   notice?: string
@@ -504,7 +505,7 @@ export function dashboardHome(d: DashboardHomeData): string {
   ${setupChecklist(d, thumb)}
   <div class="db-split">
     ${agenda(d, href, published, thumb)}
-    ${showInsights ? insightsSection({ ...d.insights, isAdmin: d.user.role === 'admin', href: (change) => href(change, 'insights') }) : ''}
+    ${showInsights ? insightsSection({ ...d.insights, href: (change) => href(change, 'insights') }) : ''}
   </div>
   ${events}` +
     shellBottom(d.brandName)
@@ -743,13 +744,11 @@ function bookingFormatter(timeZone: string) {
   })
 }
 
-/** What the overview's address carries: the bookings view and page, the insights period, scope and event type. */
+/** What the overview's address carries: the bookings view and page, and the insights period. */
 interface OverviewState {
   view: BookingListView
   page: number
   days: number
-  scope: 'mine' | 'instance'
-  event: string | null
 }
 
 function overviewState(d: DashboardHomeData): OverviewState {
@@ -757,8 +756,6 @@ function overviewState(d: DashboardHomeData): OverviewState {
     view: d.bookings.view,
     page: d.bookings.page,
     days: d.insights.report.period.days,
-    scope: d.insights.scope,
-    event: d.insights.focus?.eventTypeId ?? null,
   }
 }
 
@@ -769,8 +766,6 @@ function overviewHref(state: OverviewState, change: Partial<OverviewState>, anch
   if (next.view !== 'upcoming') query.set('view', next.view)
   if (next.page > 1) query.set('page', String(next.page))
   if (next.days !== DEFAULT_INSIGHT_DAYS) query.set('days', String(next.days))
-  if (next.scope !== 'mine') query.set('scope', next.scope)
-  if (next.event) query.set('event', next.event)
   const search = query.toString()
   return escapeHtml(`/dashboard${search ? `?${search}` : ''}#${anchor}`)
 }
