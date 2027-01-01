@@ -1,33 +1,15 @@
 import { prices } from '../homepage/pricing.js'
-import { a, list, p, section, steps, table } from './blocks.js'
+import { a, list, p, section, steps } from './blocks.js'
 import { price } from './pages-booking.js'
-import type { Product, SiteContext, SitePage } from './types.js'
+import type { SiteContext, SitePage } from './types.js'
+import { solutionIndex } from './solution-directory.js'
+import { moments } from './solution-journey.js'
+import { timeTable, timeComparison, MINUTES, VOLUMES, duration, bookingMinutes, allMinutes,
+  oneSenderTotal, costElsewhere, toolPrices } from './solution-maths.js'
+import { meetings, appointmentList } from './solution-meetings.js'
 
-/**
- * Who Daybound is for. The 6 groups and their order were agreed on 01.01.2027
- * (pt27); every page that names a kind of customer uses this list. Each page
- * says what is missing for that group too.
- */
-export const SOLUTION_GROUPS = [
-  { title: 'Working for yourself', paths: ['/solutions/consultants', '/solutions/coaches', '/solutions/photographers'] },
-  { title: 'Working as a team', paths: ['/solutions/startups', '/solutions/agencies', '/solutions/recruiters'] },
-] as const
-
-const PRODUCT_LINKS: Record<Product, string> = {
-  booking: a('/products/booking', 'Booking'),
-  signing: a('/products/contract-signing', 'Contract signing'),
-  notes: a('/products/note-taker', 'Note taker'),
-}
-
-const status = (live: boolean) => (live ? 'Available now' : 'Upcoming')
 const allLive = (c: SiteContext) => c.live.signing && c.live.notes
 const onlyBooking = (c: SiteContext) => !c.live.signing && !c.live.notes
-
-/** A working day or a job, moment by moment, with the product behind each one. */
-function moments(c: SiteContext, caption: string, rows: Array<[moment: string, what: string, product: Product]>): string {
-  return table(caption, ['Moment', 'What happens', 'Product', 'Status'],
-    rows.map(([moment, what, product]) => [moment, what, PRODUCT_LINKS[product], status(c.live[product])]))
-}
 
 /** Words about an upcoming product that stay true before and after its launch. */
 function once(c: SiteContext, product: 'signing' | 'notes', text: string): string {
@@ -46,66 +28,6 @@ function planned(c: SiteContext): string {
   const both = onlyBooking(c)
   const waiting = both ? 'Contract signing and the note taker are' : c.live.signing ? 'The note taker is' : 'Contract signing is'
   return p(`${waiting} upcoming, so what this table says about ${both ? 'them' : 'it'} is what we’re building. Booking works today.`)
-}
-
-/** Our assumption for each task, in minutes. Every page says that it is one. */
-const MINUTES: Record<Product, number> = { booking: 10, signing: 15, notes: 15 }
-
-/** What each worked example counts in a month. `people` share the work. */
-const VOLUMES = {
-  consultants: { people: 1, bookings: 8, contracts: 3, writeUps: 8 },
-  agencies: { people: 5, bookings: 24, contracts: 5, writeUps: 24 },
-  startups: { people: 1, bookings: 10, contracts: 4, writeUps: 10 },
-  coaches: { people: 1, bookings: 24, contracts: 3, writeUps: 20 },
-  recruiters: { people: 3, bookings: 60, contracts: 4, writeUps: 60 },
-  photographers: { people: 1, bookings: 9, contracts: 5, writeUps: 6 },
-}
-type Volume = (typeof VOLUMES)[keyof typeof VOLUMES]
-
-function duration(minutes: number): string {
-  const hours = Math.floor(minutes / 60)
-  const rest = minutes % 60
-  return [hours ? `${hours} ${hours === 1 ? 'hour' : 'hours'}` : '', rest ? `${rest} minutes` : ''].filter(Boolean).join(' ')
-}
-
-const bookingMinutes = (v: Volume) => v.bookings * MINUTES.booking
-const allMinutes = (v: Volume) => bookingMinutes(v) + v.contracts * MINUTES.signing + v.writeUps * MINUTES.notes
-
-function timeTable(caption: string, rows: Array<[task: string, count: number, unit: string, product: Product]>): string {
-  return table(caption, ['Task', 'How often', 'Minutes saved each time', 'Saved a month'], [
-    ...rows.map(([task, count, unit, product]) => [task, `${count} ${unit}`, String(MINUTES[product]), duration(count * MINUTES[product])]),
-    ['Together', '', '', duration(rows.reduce((sum, [, count, , product]) => sum + count * MINUTES[product], 0))],
-  ])
-}
-
-/** 1 separate tool for each job, per person a month in US dollars, paid monthly. */
-const TOOLS = [
-  { job: 'Booking', plan: 'Calendly Standard', dollars: 12 },
-  { job: 'Contracts', plan: 'DocuSign Personal, 5 envelopes a month', dollars: 15 },
-  { job: 'Meeting notes', plan: 'Granola, paid plan', dollars: 14 },
-]
-const toolPrices: Array<[string, string]> = [
-  ['Calendly pricing', 'https://calendly.com/pricing'],
-  ['DocuSign pricing', 'https://ecom.docusign.com/en-US/plans-and-pricing/esignature'],
-  ['Granola pricing', 'https://www.granola.ai/pricing'],
-]
-const toolTotal = (tools = TOOLS) => tools.reduce((sum, tool) => sum + tool.dollars, 0)
-
-/** A team's total when 1 person sends every contract: 1 contract tool, the others for everyone. */
-const oneSenderTotal = (people: number) =>
-  TOOLS.reduce((sum, tool) => sum + tool.dollars * (tool.job === 'Contracts' ? 1 : people), 0)
-
-function costElsewhere(people = 1): string {
-  if (people === 1) {
-    return table('3 separate tools for 1 person', ['Job', 'Tool and plan', 'Price, paid monthly'], [
-      ...TOOLS.map(({ job, plan, dollars }) => [job, plan, `$${dollars} a month`]),
-      ['Together', '3 subscriptions', `$${toolTotal()} a month`],
-    ])
-  }
-  return table(`3 separate tools for ${people} people`, ['Job', 'Tool and plan', '1 person, paid monthly', `${people} people, paid monthly`], [
-    ...TOOLS.map(({ job, plan, dollars }) => [job, plan, `$${dollars} a month`, `$${dollars * people} a month`]),
-    ['Together', '3 subscriptions per person', `$${toolTotal()} a month`, `$${toolTotal() * people} a month`],
-  ])
 }
 
 /** What booking costs. The price with the other 2 products isn't published yet. */
@@ -132,32 +54,16 @@ export const solutionPages: SitePage[] = [
     ],
     closing: ['Try it with your own calendar', `The first 14 days are free, then ${price}.`],
     body: (c) => [
-      section('Find your kind of work', table('Who Daybound is for', ['Your work', 'What people book', 'What helps most'], [
-        [a('/solutions/consultants', 'Freelancers and consultants'), 'Intro calls, project reviews', 'Questions before the call, and your own design'],
-        [a('/solutions/agencies', 'Studios and agencies'), 'New client calls, project meetings', 'Times when everyone you need is free'],
-        [a('/solutions/startups', 'Early startups'), 'Demos, interviews, investor calls', '1 demo link that the whole team shares'],
-        [a('/solutions/coaches', 'Business and career coaches'), 'Free first calls, sessions', 'Separate links for new and current clients'],
-        [a('/solutions/recruiters', 'Recruiting firms'), 'First interviews, client briefings', 'Interviews shared out by round robin'],
-        [a('/solutions/photographers', 'Photographers and creatives'), 'Planning calls, studio visits', 'Your own photo or video behind the page'],
-      ])),
+      solutionIndex(),
       section('3 products for the work around a call', p(
         `Someone outside your company needs a time with you. Around that call there’s often something to sign, and something to write down. You can use a separate tool for each, or do it all by email. ${c.brand} ${allLive(c) ? 'covers' : 'is being made to cover'} the 3 steps in 1 place.`,
       ), moments(c, 'Before, during and after a call', [
         ['Before the call', 'People pick a time that’s free in your calendar and answer your questions. You both get an invite.', 'booking'],
         ['During the call', 'Your Mac records and transcribes it, and no bot joins. You read the summary afterwards.', 'notes'],
         ['Before or after', 'Your own PDF goes out for signing. It can follow a booking by itself, with the guest’s name and email filled in.', 'signing'],
-      ]), p('Each product works by itself, so you can start with booking. The first version of the note taker doesn’t link its notes to your bookings.')),
+      ], 'overview'), p('Each product works by itself, so you can start with booking. The first version of the note taker doesn’t link its notes to your bookings.')),
       section('What that could save you', p('Each page works through an example month for that kind of work. These are the totals.'),
-        table('Example months, side by side', ['Example', 'In a month', 'Saved with booking alone', 'Saved with all 3'], ([
-          ['/solutions/consultants', '1 consultant', VOLUMES.consultants],
-          ['/solutions/coaches', '1 coach', VOLUMES.coaches],
-          ['/solutions/photographers', '1 photographer', VOLUMES.photographers],
-          ['/solutions/startups', '1 founder', VOLUMES.startups],
-          ['/solutions/agencies', 'A studio of 5', VOLUMES.agencies],
-          ['/solutions/recruiters', 'A firm of 3 recruiters', VOLUMES.recruiters],
-        ] as Array<[string, string, Volume]>).map(([path, name, v]) => [
-          a(path, name), `${v.bookings} bookings, ${v.contracts} contracts, ${v.writeUps} write-ups`, duration(bookingMinutes(v)), duration(allMinutes(v)),
-        ])),
+        timeComparison(c),
         p(`We assumed ${MINUTES.booking} minutes saved per booking, ${MINUTES.signing} per contract and ${MINUTES.notes} per write-up. These are not measured results. The totals for a studio or firm are for the whole team together.${onlyBooking(c) ? ' Only the “booking alone” column is possible today.' : ''}`)),
       section('When another tool suits you better', list(
         '<strong>You take payment when people book.</strong> Salons, fitness classes and paid lessons often do. Look at a tool with payments, such as Acuity Scheduling.',
@@ -197,7 +103,7 @@ export const solutionPages: SitePage[] = [
         ['Thursday afternoon', 'The summary combines your notes with the transcript. You correct it, then copy the client’s goals into your proposal.', 'notes'],
         ['The week after: a yes', 'Your project agreement goes out from a template. The client signs first, and you sign last.', 'signing'],
         ['Halfway through the project', 'The client books a review from a second link, which only offers Tuesdays and Thursdays.', 'booking'],
-      ]), p('We made up this client to show the steps.')),
+      ], 'consultants'), p('We made up this client to show the steps.')),
       section('Know what the call is about', p(
         'Add your own questions to each meeting. Good ones for a first call are “What do you want to change?”, “When does it need to be done?” and “What budget do you have in mind?”. The answers come with the booking.')),
       section('Protect the days you do the work', list(
@@ -208,7 +114,7 @@ export const solutionPages: SitePage[] = [
       )),
       c.banner('Your next client can pick a time today', 'Connect Google Calendar or Outlook, choose a design and send your link.'),
       section('When the project changes', p('The same 3 steps come back during a project, most of all when a client asks for more than you agreed.'),
-        table('Client meetings after the first call', ['Meeting', 'Booking', 'Contract signing', 'Note taker'], [
+        meetings(c, 'Client meetings after the first call', ['Meeting', 'Booking', 'Contract signing', 'Note taker'], [
           ['Project review', '45 minutes, for current clients', 'Nothing to sign', 'What’s approved and what isn’t'],
           ['Call about extra work', '30 minutes, with a question about what’s new', 'A short change agreement, signed before you start', 'What the client asked to add'],
           ['Workshop', '60 minutes to plan it, with a week’s notice', 'Your workshop terms', 'Ideas from the room, recorded with the Mac on the table'],
@@ -221,7 +127,7 @@ export const solutionPages: SitePage[] = [
       )),
       section('The unpaid time you could get back', p(
         'Take a month with 4 intro calls, 4 project reviews and 3 documents to sign: 2 NDAs and 1 project agreement.'),
-      timeTable('Example month for 1 consultant', [
+      timeTable(c, 'Example month for 1 consultant', [
         ['Emails to agree a time', VOLUMES.consultants.bookings, 'calls', 'booking'],
         ['Getting a document ready, sent and signed', VOLUMES.consultants.contracts, 'documents', 'signing'],
         ['Typing up what was said', VOLUMES.consultants.writeUps, 'calls', 'notes'],
@@ -263,11 +169,11 @@ export const solutionPages: SitePage[] = [
         ['The client agrees', 'A partner sends the agreement from the studio’s shared template. The client signs first, and the partner signs last.', 'signing'],
         ['Planning the kick-off', 'The client only sees times when the designer and the project lead are both free.', 'booking'],
         ['The lead falls ill', 'You swap the co-host. The client keeps the same meeting.', 'booking'],
-      ]), p('This is our own example, not a customer’s project.')),
+      ], 'agencies'), p('This is our own example, not a customer’s project.')),
       section('A page that looks like your work', p(
         `Clients judge a studio by what they see. Put your own photo or video behind the page, add your logo, and set your font and colours. Look through ${a('/products/booking/page-design', 'the designs')} to find a starting point.`,
         `You can also ${a('/products/booking/website-embeds', 'put booking on your website')}, so clients never leave it.`)),
-      section('The meetings that keep a project moving', table('Example meetings for a studio', ['Meeting', 'How it’s booked', 'What gets signed', 'What’s written down'], [
+      section('The meetings that keep a project moving', meetings(c, 'Example meetings for a studio', ['Meeting', 'How it’s booked', 'What gets signed', 'What’s written down'], [
         ['Kick-off', 'When every required host is free', 'The client agreement, before the meeting', 'Who does what, and by when'],
         ['Design review', 'The designer’s calendar decides, and the lead is optional', 'Approval of the design, if you want it in writing', 'Each comment, in the client’s words'],
         ['Workshop', 'A poll for your team and the client’s', 'An NDA, if outsiders join', 'Ideas that never reached the whiteboard'],
@@ -284,7 +190,7 @@ export const solutionPages: SitePage[] = [
       ), p('The first version of the note taker has no shared notes. They stay on the Mac of the person who made them.')),
       section('A month in a studio of 5', p(
         'Say the studio has 8 new client calls, 16 project meetings and 5 agreements in a month. For each meeting, we count 1 person who arranges it and 1 who writes it up.'),
-      timeTable('Example month for the whole studio', [
+      timeTable(c, 'Example month for the whole studio', [
         ['Finding a time for a client and your team', VOLUMES.agencies.bookings, 'meetings', 'booking'],
         ['Sending an agreement and following up', VOLUMES.agencies.contracts, 'agreements', 'signing'],
         ['Writing the meeting notes', VOLUMES.agencies.writeUps, 'meetings', 'notes'],
@@ -325,8 +231,8 @@ export const solutionPages: SitePage[] = [
         ['During the call', 'You listen. Your Mac writes the transcript, and no bot joins.', 'notes'],
         ['Right after the call', 'You check the summary, and copy the next steps into your email.', 'notes'],
         ['They say yes', 'You send the agreement from a template. Reminders go out until everyone has signed.', 'signing'],
-      ]), p('This is an example written by us, not a customer story.')),
-      section('The same tools for hiring and fundraising', table('Example meetings for a startup', ['Meeting', 'Booking', 'Contract signing', 'Note taker'], [
+      ], 'startups'), p('This is an example written by us, not a customer story.')),
+      section('The same tools for hiring and fundraising', meetings(c, 'Example meetings for a startup', ['Meeting', 'Booking', 'Contract signing', 'Note taker'], [
         ['Product demo', '1 link, shared by round robin', 'NDA after they book', 'What the customer needs, in their words'],
         ['First interview', 'Set afternoons, with 1 founder', 'Nothing to sign yet', 'The candidate’s answers, so you can compare fairly'],
         ['Panel interview', 'Only times when the whole panel is free', 'Employment or contractor agreement from a template', 'What each of you asked and heard'],
@@ -341,7 +247,7 @@ export const solutionPages: SitePage[] = [
       ), c.live.notes ? '' : p('The first version of the note taker works on its own. Linking a note to its booking comes later.')),
       section('How much time could it save?', p(
         'Say 1 founder has 10 calls and sends 4 contracts a month. Swap in your own numbers to see what it means for you.'),
-      timeTable('Example: time saved in a month', [
+      timeTable(c, 'Example: time saved in a month', [
         ['Agreeing a time by email', VOLUMES.startups.bookings, 'calls', 'booking'],
         ['Preparing, sending and chasing a contract', VOLUMES.startups.contracts, 'contracts', 'signing'],
         ['Writing up a call and its next steps', VOLUMES.startups.writeUps, 'calls', 'notes'],
@@ -389,8 +295,8 @@ export const solutionPages: SitePage[] = [
         ['In the session', 'You look at your client, not at a notepad. If they said yes to recording, your Mac takes the notes.', 'notes'],
         ['In the 15 minutes after', 'You read the summary, take out what shouldn’t be there, and email the client their next steps.', 'notes'],
         ['Before the fifth session', 'You ask the app what your client planned to do, and it shows which session the answer came from.', 'notes'],
-      ]), p('This client is made up. The payment happens at Stripe or PayPal, and Daybound doesn’t track it.')),
-      section('Separate new clients from current ones', table('Example meetings for a coach', ['Meeting', 'For', 'A way to set it up'], [
+      ], 'coaches'), p('This client is made up. The payment happens at Stripe or PayPal, and Daybound doesn’t track it.')),
+      section('Separate new clients from current ones', appointmentList('Example meetings for a coach', ['Meeting', 'For', 'A way to set it up'], [
         ['First call', 'New clients', '20 minutes, free, with 2 questions and a day’s notice'],
         ['Coaching session', 'Current clients', '60 minutes, with a 15-minute break to write your notes'],
         ['Quick check-in', 'Current clients', '15 minutes by phone, on Fridays'],
@@ -400,7 +306,7 @@ export const solutionPages: SitePage[] = [
         `For example: “Pick a time for a free 20-minute call. Bring 1 thing you’d like to change.” There are more sample texts on the page about ${a('/products/booking/page-design', 'booking page design')}.`,
         'You can ask something before you meet, too. “What made you look for a coach now?” tells you more than a name and an email address.')),
       c.banner('Spend the hour coaching', 'Clients book, move and cancel sessions themselves, and you both get the updated invite.'),
-      section('Booking, agreement and notes at each stage', table('The 3 products across a coaching programme', ['Stage', 'Booking', 'Contract signing', 'Note taker'], [
+      section('Booking, agreement and notes at each stage', meetings(c, 'The 3 products across a coaching programme', ['Stage', 'Booking', 'Contract signing', 'Note taker'], [
         ['First call', 'The link on your website', 'Nothing yet', 'Why they came, if they agree to a recording'],
         ['First session', 'The link for current clients', 'The coaching agreement, signed beforehand', 'The goals they set, in their own words'],
         ['Regular sessions', 'They book the next one before you hang up', 'Nothing new', 'Next steps for you both'],
@@ -416,7 +322,7 @@ export const solutionPages: SitePage[] = [
       )),
       section('Time back in a month of 20 sessions', p(
         'This example has 4 first calls, 20 sessions and 3 new agreements. We count notes for the sessions only.'),
-      timeTable('Example month for 1 coach', [
+      timeTable(c, 'Example month for 1 coach', [
         ['Messages to plan a call or session', VOLUMES.coaches.bookings, 'bookings', 'booking'],
         ['Sending a coaching agreement and reminding people', VOLUMES.coaches.contracts, 'agreements', 'signing'],
         ['Writing session notes and next steps', VOLUMES.coaches.writeUps, 'sessions', 'notes'],
@@ -464,10 +370,10 @@ export const solutionPages: SitePage[] = [
         ['An hour before the interview', 'The candidate gets a second reminder. If something came up, they can move it themselves.', 'booking'],
         ['First interviews', 'The recruiter listens. Each summary follows the interview template, so they’re easier to compare.', 'notes'],
         ['The final round', 'You send the client and your team a poll, and book the time that suits most people.', 'booking'],
-      ]), p('We wrote this search as an example. It isn’t a customer’s.')),
+      ], 'recruiters'), p('We wrote this search as an example. It isn’t a customer’s.')),
       section('Give candidates hours that suit them', p(
         'Many candidates can’t talk during their working day. Give first interviews their own schedule, with early mornings or evenings, and keep client meetings in office hours.')),
-      section('Set up each kind of interview', table('Example meetings for a recruiting firm', ['Meeting', 'Who hosts', 'What may need signing', 'What to keep from it'], [
+      section('Set up each kind of interview', meetings(c, 'Example meetings for a recruiting firm', ['Meeting', 'Who hosts', 'What may need signing', 'What to keep from it'], [
         ['First interview', 'The next recruiter in turn, by round robin', 'The candidate’s permission to pass on their details', 'Experience, notice period and salary wishes'],
         ['Second interview', '2 recruiters, at times when both are free', 'Nothing new', 'Answers to the same questions for each candidate'],
         ['Client briefing', 'The account lead', 'Your client agreement', 'Must-haves, and what the client would give up'],
@@ -482,7 +388,7 @@ export const solutionPages: SitePage[] = [
       ), p(once(c, 'notes', 'Each recruiter’s notes stay on their own Mac. To share one, you copy it or save it as a file.'))),
       section('How many hours go into arranging interviews?', p(
         'Take a firm of 3 recruiters. In a month they hold 42 first interviews, 12 second interviews and 6 client briefings, and they send 4 client agreements.'),
-      timeTable('Example month for 3 recruiters together', [
+      timeTable(c, 'Example month for 3 recruiters together', [
         ['Finding a time with a candidate or client', VOLUMES.recruiters.bookings, 'meetings', 'booking'],
         ['Sending a client agreement and chasing it', VOLUMES.recruiters.contracts, 'agreements', 'signing'],
         ['Writing up an interview or briefing', VOLUMES.recruiters.writeUps, 'meetings', 'notes'],
@@ -527,11 +433,11 @@ export const solutionPages: SitePage[] = [
         ['You agree on a date', 'You fill in the date and place, and send your shoot agreement. After signing, they see your own payment link for the deposit.', 'signing'],
         ['At the shoot', 'People in the pictures sign a photo permission on their phone.', 'signing'],
         ['A week later', 'They book a viewing and choose their photos with you on a video call.', 'booking'],
-      ]), p('The job is invented. The payment link leads to your own Stripe or PayPal page, and you check there whether the money arrived.')),
+      ], 'photographers'), p('The job is invented. The payment link leads to your own Stripe or PayPal page, and you check there whether the money arrived.')),
       section('Your portfolio is the first thing they see', p(
         'Use a photo or a short video of your work as the background. Add your logo, and choose the font and colours that go with it. On a busy picture, pick a design with a solid card so the calendar stays easy to read.',
         `${a('/products/booking/page-design', 'See the designs you can start from')}.`)),
-      section('What clients can book', table('Example meetings for a photographer', ['Meeting', 'Place', 'A way to set it up'], [
+      section('What clients can book', appointmentList('Example meetings for a photographer', ['Meeting', 'Place', 'A way to set it up'], [
         ['Planning call', 'Video or phone', '20 minutes, with questions about the date, place and number of people'],
         ['Studio visit', 'Your studio', '45 minutes, on 2 afternoons a week'],
         ['Location check', 'On site', '60 minutes, with time to travel before and after'],
@@ -540,7 +446,7 @@ export const solutionPages: SitePage[] = [
       section('Keep travel and shoot days free', p(
         'Shoots rarely fit office hours. Block up to 4 hours before or after a meeting for travel, close the days you’re away, and ask for a few days’ notice so nobody books you for tomorrow morning.')),
       c.banner('Book clients from your own website', 'Show the calendar on your contact page, or open it from a button.'),
-      section('Different jobs, the same 3 steps', table('Examples for photographers and other creatives', ['Job', 'First they book', 'Then they sign', 'You keep a note of'], [
+      section('Different jobs, the same 3 steps', meetings(c, 'Examples for photographers and other creatives', ['Job', 'First they book', 'Then they sign', 'You keep a note of'], [
         ['Family portraits', 'A 20-minute planning call', 'A shoot agreement', 'Who is coming, and the group pictures they want'],
         ['Pictures for a brand', 'A video call with the marketing lead', 'How long and where they may use the pictures', 'The shot list, in the client’s words'],
         ['An event', 'A walk through the venue', 'Hours, overtime and delivery date', 'Who must be in the pictures'],
@@ -553,7 +459,7 @@ export const solutionPages: SitePage[] = [
       )),
       section('What you could save in a month with 5 shoots', p(
         'Here we count 6 planning calls, 3 viewings and 5 shoot agreements. Only the planning calls need a write-up.'),
-      timeTable('Example month for 1 photographer', [
+      timeTable(c, 'Example month for 1 photographer', [
         ['Messages to fix a call or viewing', VOLUMES.photographers.bookings, 'appointments', 'booking'],
         ['Filling in, sending and chasing an agreement', VOLUMES.photographers.contracts, 'agreements', 'signing'],
         ['Writing down what the client wants', VOLUMES.photographers.writeUps, 'planning calls', 'notes'],

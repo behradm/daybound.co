@@ -47,7 +47,59 @@
   width: 168px; background: url(tide.svg) center / cover; border-radius: 17px;
   min-height: 152px; display: grid; place-items: center; position: relative; isolation: isolate;
 }
-.st-menu-solutions .st-sleeve { background-image: url(grove.svg) }
+/* The six abstract marks reuse the booking page artwork. */
+.so-grove { background-image: url(grove.svg); --so-pastel: #d1f6b7 }
+.so-prism { background-image: url(prism.svg); --so-pastel: #eadcff }
+.so-solar { background-image: url(solar.svg); --so-pastel: #ffdfb6 }
+.so-ribbon { background-image: url(ribbon.svg); --so-pastel: #ffd7ed }
+.so-tide { background-image: url(tide.svg); --so-pastel: #bcefff }
+.so-daybreak { background-image: url(daybreak.svg); --so-pastel: #e3dcff }
+.so-tile {
+  display: grid; width: 100%; aspect-ratio: 1; border-radius: 14px; place-items: center;
+  background-color: var(--so-pastel); background-position: center; background-size: cover;
+}
+.so-tile .so-mark {
+  color: var(--ink); background: white; width: 62%; height: auto;
+  border-radius: 24%; padding: 12%; transform: rotate(-8deg); box-shadow: 0 3px 7px #0002;
+}
+/* Keep the audience and its example together as a single hit target. */
+.st-professions {
+  display: grid; grid-template-columns: repeat(2, minmax(0,1fr));
+  width: min(752px, 82vw); gap: 12px;
+}
+.st-professions strong {
+  display: block; font-size: 15px; color: #65635e; font-weight: 480;
+  padding: 10px 12px 16px; letter-spacing: -.02em;
+}
+.st-professions a {
+  display: grid; grid-template-columns: 62px 1fr 18px; align-items: center;
+  gap: 13px; padding: 10px; border-radius: 17px;
+}
+.st-professions a > span:nth-child(2) { font-size: 17px; line-height: 1.15; letter-spacing: -.04em; font-weight: 565 }
+.st-professions small { display: block; color: #605f59; font-size: 13px; margin-top: 5px; line-height: 1.25; letter-spacing: -.016em; font-weight: 425 }
+
+.st-professions a > svg { color: #716e69; width: 17px }
+.st-professions a:is(:hover, :focus-visible, [aria-current]) { background: #f5f3ee }
+.st-professions a:is(:hover, :focus-visible) .so-tile { transform: rotate(-5deg) scale(1.06) }
+.st-professions a:is(:hover, :focus-visible) svg { color: var(--ink) }
+@media (prefers-reduced-motion: no-preference) {
+  .st-professions :is(.so-tile, svg) { transition: transform .25s cubic-bezier(.2,.8,.2,1) }
+}
+@media (max-width: 860px) {
+  .st-professions { width: 100% }
+  .st-professions a { grid-template-columns: 42px 1fr 16px; gap: 10px; padding: 6px }
+  .st-professions .so-tile { border-radius: 9px }
+  .st-professions strong { padding: 12px 6px 6px; font-size: 14px }
+  .st-professions a > span:nth-child(2) { font-size: 16px }
+  .st-professions small { display: none }
+  .st-professions a:is(:hover, :focus-visible, [aria-current]) { background: white }
+}
+@media (max-width: 640px) {
+  .st-professions { display: block }
+  .st-professions > div + div { border-top: 1px solid var(--line); margin-top: 6px }
+  .st-professions strong { padding-top: 8px }
+  .st-professions a { padding: 5px; grid-template-columns: 38px 1fr 16px }
+}
 .st-menu-resources .st-sleeve { background-image: url(solar.svg) }
 .st-sleeve::before, .st-sleeve::after {
   content: ""; grid-area: 1/1; width: 74px; aspect-ratio: .81; background: white;

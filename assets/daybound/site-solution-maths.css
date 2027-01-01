@@ -1,0 +1,225 @@
+/* The same three colours connect the workload controls, dial and comparison bars. */
+.sx-month, .sx-compare, .sx-receipt {
+  --sx-blue: #087afe; --sx-orange: #ff7139; --sx-violet: #8346ff;
+  --sx-pad: clamp(17px, 3vw, 48px);
+  container: sx / inline-size;
+  font-size: 16px; line-height: 1.35; letter-spacing: -.027em; font-variant-numeric: tabular-nums;
+}
+.sx-month, .sx-compare {
+  background: white; border: 1px solid var(--line); border-radius: clamp(22px, 3vw, 40px);
+}
+.sx-month form {
+  display: grid; grid-template-columns: 1.2fr 1fr; gap: 2cqi; align-items: center;
+  padding: var(--sx-pad);
+}
+.sx-fields { min-width: 0 }
+.sx-edit, .sx-edit button, .sx-month summary, .sx-control, .sx-control label > span, .sx-dial output > span {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.sx-edit { margin-bottom: .75em }
+.sx-edit b { font-size: clamp(22px, 2.7cqi, 34px); letter-spacing: -.05em; font-weight: 560 }
+.sx-edit button {
+  min-height: 42px; color: var(--muted); border-radius: 99px;
+  padding: 6px 12px; font-size: 15px; margin-right: -10px;
+}
+.sx-edit button:hover { background: var(--bg); color: var(--ink) }
+.sx-control { padding-block: clamp(14px, 1.7cqi, 26px); border-top: 1px solid var(--line) }
+.sx-control label { position: relative; padding-left: 1.25em; font-size: clamp(16px, 2cqi, 25px); font-weight: 540 }
+.sx-control label > span { flex-wrap: wrap; justify-content: start; row-gap: 3px; letter-spacing: -.045em }
+.sx-control label::before {
+  content: ""; position: absolute; left: 0; top: .36em; width: .59em; height: .59em;
+  border-radius: 50%; background: var(--sx-blue);
+}
+.sx-control label[for="sx-signing"]::before { background: var(--sx-orange) }
+.sx-control label[for="sx-notes"]::before { background: var(--sx-violet) }
+.sx-month small { display: block; margin-top: 4px; font-size: clamp(13px, 1.35cqi, 16px); color: var(--muted); font-weight: 425 }
+.sx-month .st-quantity {
+  width: clamp(138px, 16cqi, 198px); flex: none; margin: 0; border-radius: 50px;
+  min-height: 46px; padding: 3px; border-color: var(--line);
+}
+.sx-month .st-quantity button { border-radius: 50%; width: 40px; height: 40px; font-weight: 415 }
+.sx-month .st-quantity input { padding-inline: 0; font-family: inherit; font-size: clamp(16px, 1.75cqi, 21px); font-weight: 540; letter-spacing: -.035em }
+.sx-month .st-quantity :focus-visible { outline-offset: 0 }
+.sx-month .st-status, .sx-compare .st-status { font-size: 11px; padding: 4px 8px; line-height: 1.2; letter-spacing: -.014em }
+
+/* A radial scale, split in proportion to the time for each job. */
+@property --sx-book { syntax: "<percentage>"; initial-value: 0%; inherits: true }
+@property --sx-sign { syntax: "<percentage>"; initial-value: 0%; inherits: true }
+.sx-dial {
+  container-type: inline-size; width: min(100%, 420px); aspect-ratio: 1; justify-self: center;
+  display: grid; place-items: center; position: relative;
+}
+.sx-dial::before, .sx-dial::after {
+  content: ""; position: absolute; border-radius: 50%; inset: 0;
+  background: conic-gradient(var(--sx-blue), #00c6ed var(--sx-book), var(--sx-orange) var(--sx-book),
+    #ffab2c var(--sx-sign), var(--sx-violet) var(--sx-sign), #db54ff);
+  mask: radial-gradient(closest-side, transparent 77%, black 77.5%), repeating-conic-gradient(black 0 2.25deg, transparent 2.4deg 3.6deg);
+  mask-composite: intersect;
+}
+.sx-dial::after {
+  inset: 13%; background: #b3b2ad;
+  mask: radial-gradient(closest-side, transparent 96%, black 96.5%), repeating-conic-gradient(black 0 .85deg, transparent .9deg 30deg);
+  mask-composite: intersect;
+}
+.sx-dial.sx-empty::before { background: #e7e6e2 }
+.sx-dial output { position: relative; width: 68%; text-align: center; line-height: 1.1 }
+.sx-dial output > span {
+  justify-content: center; flex-wrap: wrap; font-size: clamp(13px, 4.2cqi, 17px); color: var(--muted); font-weight: 480;
+}
+.sx-dial output b {
+  font-size: 14.5cqi; font-weight: 570; letter-spacing: -.075em; display: block;
+  margin: 1.6cqi auto 4cqi; white-space: nowrap;
+}
+.sx-dial output .sx-large { font-size: 11cqi }
+.sx-dial output strong { font-size: 7cqi; display: block; margin-top: 1cqi; letter-spacing: -.05em }
+.sx-month details { border-top: 1px solid var(--line); padding-inline: var(--sx-pad) }
+.sx-month form[hidden] + details { border: 0 }
+.sx-month details[open] { padding-bottom: var(--sx-pad) }
+.sx-month summary {
+  cursor: pointer; min-height: 64px; padding-block: 14px; list-style: none; font-size: clamp(16px,1.45cqi,20px); font-weight: 530;
+}
+.sx-month summary::-webkit-details-marker { display: none }
+.sx-month summary:hover { color: var(--st-accent) }
+.sx-month summary svg { flex: none }
+.sx-month [open] summary svg { transform: rotate(180deg) }
+.sx-month .st-table { margin: 0 }
+@container sx (max-width: 730px) {
+  .sx-month form { grid-template-columns: minmax(0,1fr); gap: 22px }
+  .sx-dial { width: min(100%, 295px) }
+  .sx-control { padding-block: 10px }
+  .sx-edit { margin-bottom: 10px }
+}
+@container sx (max-width: 331px) {
+  .sx-month form { padding: 14px }
+  .sx-month .st-quantity { width: 126px }
+  .sx-month .st-quantity button { width: 34px; height: 34px }
+  .sx-control label { padding-left: 1em }
+  .sx-dial output > span { gap: 3px }
+}
+@container st-table (max-width: 39rem) {
+  .sx-month tbody tr:last-child td:has(span:last-child:empty) { display: none }
+}
+
+/* A linked bar chart for the six worked examples, retaining row and column headers. */
+.sx-compare { padding: var(--sx-pad) }
+.sx-switch {
+  display: flex; width: fit-content; max-width: 100%; padding: 4px; border-radius: 28px;
+  background: #f1f1ee; margin-bottom: 24px; gap: 3px;
+}
+.sx-switch label { position: relative; display: flex; min-width: 0 }
+.sx-switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer }
+.sx-switch label > span {
+  width: 100%; min-height: 44px; text-align: center; padding: 7px clamp(9px, 2.2cqi, 28px);
+  display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; justify-content: center;
+  border-radius: 24px; font-size: clamp(14px, 1.6cqi, 18px); font-weight: 540; line-height: 1.1;
+}
+.sx-switch input:checked + span { color: white; background: var(--ink) }
+.sx-switch input:focus-visible + span { outline: 3px solid #401cd9; outline-offset: 3px }
+.sx-legend { display: flex; gap: 10px 24px; flex-wrap: wrap; margin: -5px 0 18px; font-size: 14px; font-weight: 515 }
+.sx-legend > span { display: flex; align-items: center; gap: 6px }
+.sx-legend > span::before { content: ""; width: .7em; height: .7em; border-radius: 100%; background: var(--sx-blue) }
+.sx-legend > span:nth-child(2)::before { background: var(--sx-orange) }
+.sx-legend > span:nth-child(3)::before { background: var(--sx-violet) }
+.sx-compare:has([value=book]:checked) .sx-legend { display: none }
+.sx-compare .st-table, .sx-receipt .st-table { margin: 0; container-type: normal }
+:is(.sx-compare,.sx-receipt) .st-table :is(table,tbody) {
+  display: block; border: 0; background: none; border-radius: 0; overflow: visible;
+}
+:is(.sx-compare,.sx-receipt) .st-table thead {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+:is(.sx-compare,.sx-receipt) .st-table tbody tr {
+  display: grid; align-items: center; position: relative; gap: 4px 20px;
+  border-radius: 0; border: 0; border-top: 1px solid var(--line); padding-block: 18px; margin: 0;
+}
+:is(.sx-compare,.sx-receipt) .st-table tbody tr[role] > :is(th,td):not(.st-own-cell) {
+  display: block; padding: 0; background: none; border: 0;
+}
+.sx-compare tbody tr { grid-template-columns: minmax(250px, .9fr) minmax(0,1.35fr) }
+.sx-compare .st-table tbody tr:last-child { padding-bottom: 0 }
+.sx-compare tr a { font-size: clamp(18px, 1.75cqi, 24px); letter-spacing: -.045em; font-weight: 560 }
+.sx-compare tr a::after { content: ""; position: absolute; z-index: 1; inset: 0 }
+.sx-compare .st-table tbody td:nth-child(2) { grid-area: 2 / 1; font-size: clamp(14px, 1.2cqi, 17px); color: var(--muted) }
+.sx-compare tbody td:nth-child(n+3) { grid-area: 1 / 2 / span 2 }
+.sx-compare:has([value=book]:checked) .st-table tr[role] > :nth-child(4),
+.sx-compare:has([value=all]:checked) .st-table tr[role] > :nth-child(3) { display: none !important }
+.sx-chart {
+  display: grid; grid-template-columns: minmax(0,1fr) 9em; align-items: center; gap: .75em;
+  color: var(--ink); font-weight: 540; text-align: right; font-size: clamp(14px, 1.65cqi, 21px);
+  line-height: 1.17; letter-spacing: -.04em;
+}
+.sx-chart i { display: block; height: 1.4em; background: #f5f4f1; border-radius: 9px }
+.sx-chart i::before {
+  content: ""; display: block; width: var(--sx-share); height: 100%; border-radius: inherit;
+  background: linear-gradient(105deg,var(--sx-blue),#00c6ed);
+}
+td:last-child .sx-chart i::before {
+  background: linear-gradient(90deg,var(--sx-blue),#00c6ed var(--sx-book),var(--sx-orange) var(--sx-book),#ffab2c var(--sx-sign),var(--sx-violet) var(--sx-sign),#db54ff);
+}
+@container sx (max-width: 680px) {
+  .sx-compare .st-table tbody tr { grid-template-columns: minmax(0,1fr); row-gap: 6px; padding-block: 14px }
+  .sx-compare tbody td:nth-child(n+3) { grid-area: 3 / 1 }
+  .sx-switch { margin-bottom: 15px }
+  .sx-switch .st-status { font-size: 10px; padding: 3px 6px }
+  .sx-chart { margin-top: 5px; grid-template-columns: minmax(0,1fr) 8.5em }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sx-dial { transition: --sx-book .28s ease-out, --sx-sign .28s ease-out }
+  .sx-chart i::before { animation: sx-grow .35s ease-out; transform-origin: left }
+  @keyframes sx-grow { from { transform: scaleX(.08) } }
+}
+
+/* Monthly subscriptions laid out as one receipt. Separate tools, USD only. */
+.sx-receipt {
+  padding: 0 var(--sx-pad); border-radius: clamp(17px,2.2vw,34px); background: white; border: 1px solid var(--line);
+}
+.sx-receipt .st-table tbody tr {
+  grid-template-columns: 1fr 1.55fr 1fr; padding-block: clamp(18px, 2.1cqi, 33px);
+}
+.sx-receipt .st-table tbody tr:has(> :nth-child(4)) { grid-template-columns: 1fr 1.55fr 1fr 1fr }
+.sx-receipt .st-table tbody tr:first-child { border: 0 }
+.sx-receipt .st-table tbody th { font-size: clamp(18px,2cqi,26px); letter-spacing: -.04em; font-weight: 535 }
+.sx-receipt .st-table tbody td:nth-child(2) { font-size: clamp(14px,1.35cqi,18px); color: var(--muted) }
+.sx-receipt .st-table tbody td:nth-child(n+3) {
+  text-align: right; color: var(--ink); font-size: clamp(16px,1.7cqi,23px); font-weight: 530; letter-spacing: -.045em;
+}
+.sx-receipt tr:has(> :nth-child(4)) td:nth-child(n+3) .st-cell-label {
+  display: block; color: var(--muted); font-size: clamp(13px,1.15cqi,15px); font-weight: 425; letter-spacing: -.02em; margin-bottom: .18em;
+}
+.sx-receipt .st-table tbody tr:last-child {
+  background: #191917; color: white; margin-inline: calc(-1 * var(--sx-pad)); border-radius: 0 0 clamp(17px,2.2vw,34px) clamp(17px,2.2vw,34px);
+  padding-inline: var(--sx-pad); border: none;
+}
+.sx-receipt .st-table tbody tr:last-child :is(td,th) { color: white }
+.sx-receipt .st-table tbody tr:last-child td:nth-child(2), .sx-receipt .st-table tbody tr:last-child .st-cell-label { color: #cccac5 }
+.sx-receipt .st-table tbody tr:last-child td:last-child { font-weight: 630 }
+@container sx (min-width: 721px) {
+  .sx-receipt .st-table { margin-inline: calc(-1 * var(--sx-pad)) }
+  .sx-receipt .st-table tbody { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) }
+  .sx-receipt .st-table tbody tr, .sx-receipt .st-table tbody tr:has(> :nth-child(4)) {
+    grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; align-items: start;
+    padding: clamp(16px, 2.3cqi, 34px); gap: 14px; margin: 0; border: 0;
+  }
+  .sx-receipt .st-table tbody tr:has(> :nth-child(4)) { grid-template-rows: auto 1fr auto auto }
+  .sx-receipt .st-table tbody tr + tr { border-left: 1px dashed #cfcdc6 }
+  .sx-receipt .st-table tbody tr:last-child { border-left: 0; border-radius: 0 clamp(17px,2.2vw,34px) clamp(17px,2.2vw,34px) 0 }
+  .sx-receipt .st-table tbody td:nth-child(n+3) { text-align: left }
+  .sx-receipt .st-table tbody td:last-child { font-size: clamp(18px,2cqi,27px) }
+  .sx-receipt .st-table tbody th::before {
+    content: ""; display: block; width: 1.8em; height: 1.8em; margin-bottom: 1.15em; border-radius: 50%;
+    background: url(tide.svg) center / cover;
+  }
+  .sx-receipt .st-table tr:nth-child(2) th::before { background-image: url(solar.svg) }
+  .sx-receipt .st-table tr:nth-child(3) th::before { background-image: url(prism.svg) }
+  .sx-receipt .st-table tr:last-child th::before {
+    background: linear-gradient(110deg,#00c6ed, #087afe 22%,#8346ff 42%,#db54ff 60%,#ff7139 83%,#ffab2c);
+  }
+}
+@container sx (max-width: 720px) {
+  .sx-receipt .st-table tbody tr { grid-template-columns: minmax(0,1fr) auto }
+  .sx-receipt .st-table tbody td:nth-child(2) { grid-area: 2 / 1 / auto / -1 }
+  .sx-receipt .st-table tbody tr:has(> :nth-child(4)) { grid-template-columns: 1fr 1fr; gap: 4px 10px }
+  .sx-receipt .st-table tbody tr:has(> :nth-child(4)) th { grid-column: 1 / -1 }
+  .sx-receipt .st-table tbody tr:has(> :nth-child(4)) td:nth-child(n+3) { padding-top: 7px; text-align: left }
+  .sx-receipt .st-table tbody tr:has(> :nth-child(4)) td:last-child { text-align: right }
+}

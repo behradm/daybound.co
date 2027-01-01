@@ -6,13 +6,13 @@
   const menu = rail.querySelector('details')
   const label = menu.querySelector('summary span')
   const list = menu.querySelector('div')
-  const chapters = [...document.querySelectorAll('.st-body .st-section, .st-words, #features, .st-more .st-section')]
+  const chapters = [...document.querySelectorAll('.st-body .st-section, .st-words, #features, .so-explore, .st-more .st-section')]
     .filter(el => el.querySelector('h2'))
     .map((el, i) => {
       el.id ||= 'part-' + (i + 1)
       const link = document.createElement('a')
       link.href = '#' + el.id
-      link.textContent = el.querySelector('h2').textContent.trim()
+      link.textContent = el.id === 'solutions' ? 'Solutions' : el.querySelector('h2').textContent.trim()
       list.append(link)
       return { el, link }
     })
