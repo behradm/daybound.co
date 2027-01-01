@@ -1,7 +1,7 @@
 Source: Behrad's test of signing on staging (https://staging.daybound.co) on 01.01.2027, plus a read of the code on this branch.
 Part: dev-docs/2026_12_22-PROGRESS-pt17-DBA_Signing.md (on branch `main`)
 
-# UX brief: the signer's route, from the email to the signed copy
+# UX brief: signing on staging, from the email to the signed copy, plus page transitions
 
 **Branch:** `ux-pt17-DBA_Signing`. It starts from commit `4d0bab3` of `feat/pt17-DBA_Signing`, which is exactly what runs on staging.
 
@@ -11,7 +11,7 @@ Part: dev-docs/2026_12_22-PROGRESS-pt17-DBA_Signing.md (on branch `main`)
 
 A person who gets a contract from a Daybound customer goes through 1 email and 3 to 4 pages. That whole route still has the look of Punctual, the open source project Daybound is built on: green buttons, a dark green page, a typewriter-style name with a green colon. It must look like Daybound.
 
-**Done when:** every email and page listed below uses Daybound's identity, in light and dark, on a phone and on a computer, and the 2 flow problems below are solved.
+**Done when:** every email and page listed below uses Daybound's identity, in light and dark, on a phone and on a computer, and findings 1 to 6 are solved.
 
 ## What Behrad found (01.01.2027)
 
@@ -65,6 +65,51 @@ Daybound's identity to match: ink `#181815`, paper `#faf9f6`, violet `#6943ed` f
 In `signDonePage` (`src/http/pages/signing.ts`), each requested file is its own small form. Before an upload the button says "Upload"; after it says "Replace" and nothing else is offered. The text above it reads "Received. Choose another file to replace it." A signer who has uploaded everything sees a file field and a "Replace" button as the main thing on the page, which reads as "you still have something to do".
 
 To design: what a finished signer sees. For example: the file shown as received with its name, "Replace" as a small secondary action, and a clear end state ("You are done. You can close this page.").
+
+## Second round from Behrad (01.01.2027)
+
+### 3. Double-check of the green: it is the open source project's, not the host's own colour
+
+Behrad asked to double-check, because his event type button is green too. Checked:
+
+- A host can set their own colour (`bookingAccent`). On staging no account has one set (4 of 4 accounts are empty). So every green on staging is the default.
+- The signing emails never pass a host colour to the email frame (`src/core/signing-emails.ts` has no `accent`). The button falls back to `MERIDIAN` `#0E7C4C` in `src/core/email-templates.ts`.
+- The default greens and the dark green theme come from `src/http/styles.ts`: `--pu-green-fill:#0E7C4C`, dark theme `--pu-paper:#0F1512`, `--pu-paper-dim:#17201B`, `--pu-green-800:#3ED486`.
+
+Conclusion: finding 1 stands. The overall look of the signing route belongs to the open source project.
+
+### 4. The booking page jumps instead of moving smoothly
+
+Seen by Behrad on the guest booking page (dark theme, `staging.daybound.co/<host>/<meeting>`):
+
+| Action | What happens today | Wanted |
+|---|---|---|
+| Click a meeting type on the overview | The page jumps to the meeting | A transition |
+| Pick a date | The page jumps, loads, and shows pixelation for a moment | A transition, no pixelation |
+| Click "All meetings" to go back | The page jumps | A transition |
+
+What the code shows: each of these is a plain link that loads a whole new page (`src/http/pages/booking.ts`: the day links at line 657, the time links at line 732, "All meetings" at line 515). Nothing on the booking page animates between steps. The cause of the pixelation is not found yet; the first suspect is the cover image at the top left being loaded again on every step.
+
+**Careful:** the booking page is live for paying customers, and this branch is 17 commits behind `main`. Check the same files on `main` before changing them, or the change will clash.
+
+### 5. The "Embed" button on each meeting type also needs a smooth transition
+
+Going from a meeting type to its embed page ("Choose a style": Inline, Pop-up button, Pop-up text link, Floating button, Chat-style launcher, Plain iframe) must move smoothly too, like point 4.
+
+Where: the links are in `src/http/pages/dashboard.ts` (lines 725 and 1167), the page is `src/http/pages/embed-builder.ts` with `assets/daybound/embed-builder.js`. Choosing a style reloads the whole page (`location.assign`, line 94 of that script).
+
+Also on this page: the 6 small style drawings are green, and the default button colour offered is `#0e7c4c` (lines 181 and 216 of `embed-builder.ts`). Same green as finding 1.
+
+### 6. The contract's detail page does not look like a signed contract
+
+Page: `/dashboard/contracts/:id`, function `contractPage` in `src/http/pages/signing.ts`. Today it is 5 grey boxes of text: People, Files from signers, What happened, Files, More.
+
+Behrad: "nothing looks like a sign". Wanted:
+
+- **A preview of the signed documents** on the page: the pages of the PDF, with the signatures visible. Today there is only a file name to download.
+- **A livelier page.** It should feel like a finished, signed contract, not a settings list.
+
+What exists to build on: the sealed PDF is served at `/dashboard/contracts/:id/file/:documentId`, and the page sizes of every document are already stored (`pages_json`). The contract editor (`assets/daybound/contract-editor.js`) already draws PDF pages in the browser.
 
 ## Also worth a look (found by Claude while reading the code, not raised by Behrad)
 
