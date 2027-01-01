@@ -60,7 +60,7 @@ describe('dashboard chrome', () => {
     expect(bar).toContain('href="/dashboard/availability"')
     expect(bar).toContain('href="/dashboard/polls"')
     expect(bar).not.toContain('/dashboard/bookings')
-    expect(bar).not.toContain('/dashboard/insights')
+    expect(bar).toContain('href="/dashboard/insights"')
     // Account pages sit in the menu, which shows where you are.
     const menu = html.slice(html.indexOf('<details class="db-me'), html.indexOf('</details>'))
     expect(menu).toContain('<details class="db-me db-me-here">')

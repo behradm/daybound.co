@@ -1,0 +1,205 @@
+/* The preview inherits the identity and artwork of the chosen workday. */
+.st-kind-solution .st-action { display: flex; align-items: center; gap: 10px 22px; flex-wrap: wrap }
+.so-tour-link {
+  display: inline-flex; gap: 8px; align-items: center; font-weight: 530;
+  min-height: 44px; font-size: clamp(15px,1.2vw,18px);
+}
+.so-tour-link:hover { color: var(--st-accent) }
+.so-cover {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  background-size: cover; background-color: var(--so-pastel); background-position: center;
+}
+.so-sample {
+  display: grid; justify-items: center; gap: 3.5cqi;
+  width: 80%; font-size: clamp(14px,3.1cqi,22px); letter-spacing: -.027em;
+}
+.so-sample > div:first-child {
+  display: grid; width: 100%; text-align: left; background: white;
+  border-radius: 5cqi; box-shadow: var(--lift);
+}
+/* Reserve the tallest example so the switch stays under the pointer. */
+.so-scene[hidden] { display: flex !important; visibility: hidden }
+.so-scene {
+  grid-area: 1 / 1; min-width: 0; min-height: 52cqi; padding: 5.25cqi 5.75cqi; display: flex; flex-direction: column;
+  gap: 2.65cqi; justify-content: space-between;
+}
+.so-app, .so-app small, .so-scene > div > div:first-child, .so-switch, .so-switch button {
+  display: flex; align-items: center; gap: 1.6cqi;
+}
+.so-app small { font-size: max(13px,2.9cqi); font-weight: 495; color: #504f4c }
+.so-app .so-mark { background: var(--so-pastel); width: 8.25cqi; padding: 1.9cqi; border-radius: 50% }
+.so-scene b {
+  font-size: 6.3cqi; letter-spacing: -.056em; line-height: 1.04;
+  font-weight: 560; margin-bottom: auto; text-wrap: pretty;
+}
+.so-scene > div:not(.so-app) { padding-top: 3cqi; border-top: 1px solid #e6e4df }
+.so-scene > div > div:first-child { font-weight: 510; margin-bottom: 2.55cqi }
+.so-scene > div > div:first-child svg, .so-switch svg { width: 3.8cqi; height: auto; flex: none }
+.so-switch {
+  width: fit-content; max-width: 100%; gap: .1cqi; border-radius: 60px; background: white;
+  padding: max(4px,.8cqi); box-shadow: 0 2px 4px #240a4614, 0 2cqi 5cqi #2009341c;
+}
+.so-switch button {
+  font-size: clamp(12px, 2.65cqi, 18px); font-weight: 535; gap: 1cqi;
+  min-height: max(39px, 8cqi); padding: 1.25cqi 2.4cqi; border-radius: 44px;
+  justify-content: center; line-height: 1.15; text-align: left; white-space: nowrap;
+}
+.so-switch small { display: block; font-size: clamp(10px,1.95cqi,13px); font-weight: 490; letter-spacing: -.01em; margin-top: .25em }
+.so-now { color: #01674c }
+.so-later { color: #944606 }
+.so-switch [aria-pressed=true] small { color: #e0deda }
+.so-switch [aria-pressed=true] .so-later { color: #ffcc8c }
+.so-switch [aria-pressed=true] .so-now { color: #99e8cb }
+.so-switch button:hover, .so-calendar label:hover span { background: #f2f1ec }
+.so-switch button[aria-pressed=true], .so-calendar input:checked + span { background: var(--ink); color: #fff }
+.so-calendar [role=radiogroup] { display: flex; gap: 1.2cqi; text-align: center }
+.so-calendar label { flex: 1; position: relative; cursor: pointer }
+.so-calendar label span {
+  display: grid; place-items: center; font-weight: 510; min-height: max(36px,8.6cqi);
+  box-shadow: inset 0 0 0 1px var(--line); border-radius: 50px; font-variant-numeric: tabular-nums;
+}
+.so-calendar input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer }
+.so-calendar input:focus-visible + span { outline: 3px solid #603dea; outline-offset: 1px }
+.so-signature > svg {
+  display: block; width: 100%; height: 10cqi; background: #f3eeff; border: 1px solid #7757fd;
+  border-radius: 1.6cqi; padding: .6cqi;
+}
+.so-audio > svg { width: 100%; height: 9cqi; stroke: #7443f9; display: block; margin-bottom: 2cqi }
+.so-audio { color: var(--muted); line-height: 1.25 }
+@container (max-width: 465px) {
+  .so-sample { width: 86%; gap: 3.2cqi }
+  .so-switch button { padding-inline: 3cqi; text-align: center }
+  .so-switch svg { display: none }
+}
+@container (max-width: 315px) {
+  .so-sample { width: 92%; gap: 2cqi }
+  .so-scene { padding: 4cqi }
+  .so-switch button { padding-inline: 2cqi; min-height: 36px }
+  .so-audio { font-size: 13px }
+}
+
+/* Overview with one filter group, all six destinations visible initially. */
+.so-hub .st-story .st-intro {
+  grid-column: 1/-1; display: grid; grid-template-columns: 1.4fr 1fr;
+  column-gap: 8%; align-items: center; padding-top: 1.8vw;
+}
+.so-hub .st-intro h1 { grid-row: span 2 }
+.so-hub .st-lede { margin-top: 0; align-self: end }
+.so-hub .st-action { align-self: start }
+.st-kind-solution .so-index { display: block }
+.so-index .so-heading { margin-bottom: clamp(20px, 2.5vw, 40px) }
+.so-filters {
+  display: flex; flex-wrap: wrap; gap: 6px; width: fit-content; padding: 5px;
+  background: #eeede8; border-radius: 28px;
+}
+.so-filters button {
+  font-size: clamp(14px, 1.14vw, 17px); letter-spacing: -.027em; font-weight: 495;
+  line-height: 1.25; min-height: 42px; border-radius: 99px; padding: 9px 17px;
+}
+.so-filters button:hover { background: white }
+.so-filters button[aria-pressed=true] { background: var(--ink); color: white }
+.so-grid {
+  display: grid; grid-template-columns: repeat(3, minmax(0,1fr));
+  gap: clamp(40px,4vw,68px) clamp(20px,2.2vw,36px);
+}
+.so-grid a { min-width: 0 }
+.so-print { position: relative; overflow: clip; border-radius: clamp(18px,2.1vw,34px) }
+.so-print .so-tile { aspect-ratio: 1.88; border-radius: 0 }
+.so-print .so-mark { width: 29%; padding: 6%; box-shadow: 0 2px 5px #0001, 0 12px 25px -6px #1809274d }
+.so-print > span + span {
+  display: grid; place-items: center; position: absolute; top: 12px; right: 12px;
+  width: clamp(36px,3.1vw,46px); aspect-ratio: 1; border-radius: 50%; background: white;
+}
+.so-grid a:is(:hover,:focus-visible) .so-mark { transform: rotate(5deg) scale(1.1) }
+.so-grid a:is(:hover,:focus-visible) .so-print > span + span { background: var(--ink); color: white }
+.so-grid h3 {
+  font-size: clamp(23px,2.1vw,32px); line-height: 1.1; letter-spacing: -.055em;
+  text-wrap: pretty; margin-top: .8em;
+}
+.so-grid dl { margin: 0; font-size: clamp(16px,1.25vw,19px); line-height: 1.36 }
+.so-grid dt { font-size: .82em; color: var(--muted); margin: 1.05em 0 .2em; letter-spacing: -.012em }
+.so-grid dd { margin: 0; letter-spacing: -.03em }
+
+/* Set the timeline, live worked examples and comparisons across the spread. */
+.st-kind-solution .st-section:has(.sj-journey, .sx-month, .sx-compare, .sx-receipt, .so-appointments) { display: block }
+.st-kind-solution .st-section:has(.sj-journey, .sx-month, .sx-compare, .sx-receipt, .so-appointments) h2 {
+  max-width: 35ch; margin-bottom: .58em;
+}
+.sj-journey { scroll-margin-block-start: calc(var(--st-rail,0px) + 16px) }
+.st-kind-solution :is(.sx-month, .sx-compare, .sx-receipt, .so-cases, .so-appointments) {
+  margin-block: clamp(22px, 2.25vw, 36px);
+}
+.so-triptych, .so-appointments {
+  display: grid; gap: clamp(14px, 1.75vw, 28px); grid-template-columns: repeat(3,minmax(0,1fr));
+  margin-top: clamp(18px,2vw,32px);
+}
+.st-page .st-copy .so-triptych a:not(.button) { text-decoration: none; min-width: 0 }
+.so-triptych .st-print { aspect-ratio: 2.5; border-radius: clamp(15px,1.6vw,23px); margin-bottom: 1.4em }
+.so-triptych .st-print:is(.st-booking,.st-signing,.st-notes) > svg { width: 41% }
+.so-triptych a:hover .st-print > svg { transform: rotate(0) scale(1.04) }
+.so-triptych a:hover .st-print > span { background: var(--ink); color: white }
+.so-triptych strong, .so-appointments strong {
+  display: inline-block; vertical-align: middle; font-weight: 550;
+  font-size: clamp(21px,1.7vw,27px); letter-spacing: -.04em; line-height: 1.14;
+}
+.so-triptych .st-tag { vertical-align: middle; margin: 3px }
+.so-triptych a p, .so-appointments div p {
+  font-size: clamp(16px,1.25vw,19px); color: #514f4a; letter-spacing: -.025em;
+  line-height: 1.4; margin-top: .6em; text-wrap: pretty;
+}
+.so-cases .st-reference { margin-top: 2em }
+.so-appointments { grid-template-columns: repeat(auto-fit, minmax(min(100%,235px),1fr)) }
+.so-appointments > div { padding: clamp(18px,2vw,32px); background: white; border: var(--story-rule); border-radius: 24px }
+.so-appointments > div > span {
+  background: #e0f2ff; display: grid; place-items: center; width: 44px; height: 44px;
+  border-radius: 50%; margin-bottom: 24px;
+}
+.so-appointments > div:nth-child(3n+2) > span { background: #eee3ff }
+.so-appointments > div:nth-child(3n) > span { background: #fce7dc }
+.so-appointments small { color: var(--muted); font-size: 15px; display: block; margin-top: .5em }
+.so-appointments div p { border-top: var(--story-rule); margin-top: 1em; padding-top: 1em }
+.st-kind-solution .st-copy > ul:has(strong) li { padding-left: 1.65em }
+.st-kind-solution .st-copy > ul:has(strong) li + li { padding-top: 1.2em; margin-top: 1.2em; border-top: var(--story-rule) }
+.st-kind-solution .st-copy > ul:has(strong) li::before { width: .86em; height: .86em; top: .3em }
+.st-kind-solution .st-copy > ul:has(strong) li:nth-child(3n+2)::before { background-image: url(prism.svg) }
+.st-kind-solution .st-copy > ul:has(strong) li:nth-child(3n)::before { background-image: url(solar.svg) }
+.st-kind-solution .st-copy > ul:has(strong) li + li::before { top: 1.5em }
+.st-kind-solution .st-copy > ul li > strong:first-child {
+  display: block; margin-bottom: .4em; font-weight: 550; font-size: 1.2em; line-height: 1.24; letter-spacing: -.04em;
+}
+@media (max-width: 1000px) {
+  .so-grid { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .so-hub .st-story .st-intro { grid-template-columns: 1fr 1fr; column-gap: 5vw }
+  .so-triptych .st-print > span { width: 30px; right: 10px; top: 10px }
+}
+@media (max-width: 700px) {
+  .so-hub .st-story .st-intro { display: block }
+  .so-hub .st-intro .st-lede { margin-top: 1em }
+  .so-grid { grid-template-columns: 1fr }
+  .so-heading h2 { margin-bottom: .35em }
+  .so-filters { width: 100%; border-radius: 20px; gap: 4px }
+  .so-filters button { flex: 1 1 auto; border-radius: 16px; padding: 9px }
+  .so-cases .so-filters:has(button:nth-child(4)) { display: grid; grid-template-columns: 1fr 1fr }
+  .so-heading .so-filters { flex-wrap: nowrap }
+  .so-heading .so-filters button { text-wrap: balance; padding-inline: 8px }
+  .so-triptych { display: block }
+  .so-triptych a {
+    display: grid; grid-template-columns: 64px 1fr; gap: 16px; align-items: center;
+    padding-block: 16px; border-bottom: var(--story-rule);
+  }
+  .so-triptych .st-print { aspect-ratio: 1; margin: 0; grid-row: auto }
+  .so-triptych .st-print:is(.st-booking,.st-signing,.st-notes) > svg { width: 82% }
+  .so-triptych .st-print > span { display: none }
+  .so-triptych a p { margin-top: .3em }
+  .so-triptych a strong { font-size: 18px }
+  .so-triptych .st-tag { font-size: 11px }
+  .so-cases .st-reference, .so-triptych { margin-top: .5em }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .so-sample:focus-within .so-scene:not([hidden]) { animation: so-show .26s ease-out both }
+  .so-grid .so-mark { transition: transform .38s cubic-bezier(.16,.85,.2,1.35) }
+  .so-scene:not([hidden]) .so-signature path { animation: so-sign .8s ease both; stroke-dasharray: 1 }
+  .so-filters button, .so-switch button, .so-calendar span { transition: background .2s, color .2s }
+  @keyframes so-show { from { transform: translateY(6px); opacity: 0 } }
+  @keyframes so-sign { from { stroke-dashoffset: 1 } }
+}

@@ -19,6 +19,7 @@ import { createWebCrypto } from '../../src/adapters/crypto/webcrypto.js'
 import { createSlotService } from '../../src/engine.js'
 import { SESSION_ABSOLUTE_TTL_MS, SESSION_COOKIE_NAME, SESSION_TTL_MS } from '../../src/core/domain/auth-service.js'
 import { HOME_MODE } from '../../src/core/domain/home.js'
+import { PUBLIC_PAGES } from '../../src/http/site-visits.js'
 import { createFakeEmailSender, createFakeInsights, createFakeRateLimiter, fakeConfig } from '../../src/testing/fakes.js'
 import type { BillingPort } from '../../src/adapters/billing-service.js'
 import type { BlobCache, CalendarProviders, EnginePorts, HostCoordinator, QueuePort } from '../../src/ports.js'
@@ -146,6 +147,32 @@ describe('counting visits', () => {
     }
     expect(insights.visits.map((v) => v.firstPage)).toEqual(['/', '/products/booking', '/docs', '/docs/self-hosting', '/docs/api', '/docs/mcp', '/privacy', '/terms', '/imprint', '/dpa', '/coming-soon'])
     expect(new Set(insights.visits.map((v) => v.source))).toEqual(new Set(['chatgpt.com']))
+  })
+
+  it('counts the Solutions pages as visits and page views, under their own names', async () => {
+    const solutions: Array<[string, string]> = [
+      ['/solutions', 'All solutions'],
+      ['/solutions/consultants', 'Freelancers and consultants'],
+      ['/solutions/agencies', 'Studios and agencies'],
+      ['/solutions/startups', 'Startups'],
+      ['/solutions/coaches', 'Coaches'],
+      ['/solutions/recruiters', 'Recruiting firms'],
+      ['/solutions/photographers', 'Photographers and creatives'],
+    ]
+    // The list is the site's own: a Solutions page added later is counted without a change here.
+    expect(PUBLIC_PAGES.paths.filter((path) => path.startsWith('/solutions')).sort()).toEqual(solutions.map(([path]) => path).sort())
+    for (const [path, name] of solutions) {
+      const res = await get(path, { referer: GOOGLE })
+      expect(res.status, path).toBe(200)
+      expect(await res.text(), path).toContain(`data-page="${path}" data-source="google.com"`)
+      expect(PUBLIC_PAGES.label(path)).toBe(name)
+    }
+    expect(insights.visits.map((v) => v.firstPage)).toEqual(solutions.map(([path]) => path))
+    expect(insights.views.map((v) => v.page)).toEqual(solutions.map(([path]) => path))
+    // And the report shows the name, not only the address.
+    const admin = await person('admin')
+    const html = await (await get('/dashboard/analytics?days=7', { cookie: admin.cookie })).text()
+    expect(html).toContain('<th scope="row">Freelancers and consultants <span class="pu-muted pu-time an-path">/solutions/consultants</span></th>')
   })
 
   it('does not count moving between our own pages, and gives those pages no source', async () => {

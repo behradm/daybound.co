@@ -516,6 +516,9 @@ body:has(.db-dock) .db-snack { bottom: 118px }
 .db-ins-rows .pu-ins-kpi-label { grid-column: 2; grid-row: 1 / 3; font-size: 1rem; font-weight: 520; color: var(--pu-text-primary) }
 .db-ins-rows .pu-ins-kpi:has(.db-ins-also) .pu-ins-kpi-label { grid-row: 1; align-self: end }
 .db-ins-also { grid-column: 2; grid-row: 2; align-self: start; font-size: .75rem; color: var(--pu-text-secondary) }
+.db-ins-all { margin: 14px 0 0; font-size: .875rem }
+.db-ins-all a { display: inline-flex; align-items: center; gap: 4px; font-weight: 540; text-decoration: none; color: var(--pu-text-primary) }
+.db-ins-all a:hover { text-decoration: underline }
 .db-insights .pu-card { margin-top: 8px; border: 0; border-radius: 20px; background: var(--selected) }
 .db-insights .pu-card h3 { margin: 0 0 12px; font-size: 1rem }
 

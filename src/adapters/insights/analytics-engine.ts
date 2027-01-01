@@ -44,6 +44,8 @@ export interface AnalyticsEngineInsightsOptions {
 const SQL_API = 'https://api.cloudflare.com/client/v4/accounts'
 /** For both queries together: the dashboard home waits on the views, so a slow SQL API costs only them, never the page. */
 const QUERY_TIMEOUT_MS = 3000
+/** Sources read back per query; the '' source (no referring site, no tagged link) is one of them. */
+const SOURCE_LIMIT = 50
 /** Pages times sources. Far above what a real site produces; junk campaign tags are what could reach it. */
 const SITE_VISIT_ROW_LIMIT = 5000
 /** Pages, and countries times device classes: both lists are short by nature. */
@@ -114,8 +116,8 @@ export function createAnalyticsEngineInsights(opts: AnalyticsEngineInsightsOptio
         sql<{ source: string; n: string | number }>(
           `SELECT if(blob6 != '', format('utm:{}', blob6), blob5) AS source, SUM(_sample_interval) AS n
            FROM ${table}
-           WHERE timestamp >= ${since} AND timestamp < ${until} AND index1 IN (${ids}) AND blob1 = 'page_view' AND (blob5 != '' OR blob6 != '')
-           GROUP BY source ORDER BY n DESC LIMIT 12`,
+           WHERE timestamp >= ${since} AND timestamp < ${until} AND index1 IN (${ids}) AND blob1 = 'page_view'
+           GROUP BY source ORDER BY n DESC LIMIT ${SOURCE_LIMIT}`,
           signal,
         ),
       ])

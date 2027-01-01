@@ -165,8 +165,9 @@ export const notesCapabilities: SitePage[] = [
         ['Another server you set up', 'To that server'],
       ])),
       section('Who needs this', list(
-        '<strong>Coaches and therapists,</strong> whose clients talk about private matters',
+        '<strong>Coaches,</strong> whose clients talk about private matters',
         '<strong>Consultants under an NDA,</strong> who may not pass information to other companies',
+        '<strong>Founders,</strong> who talk about plans and numbers that aren’t public',
         '<strong>Lawyers and accountants,</strong> with a duty to keep things confidential',
         '<strong>Anyone who travels,</strong> and works without a good connection',
       ), p('Keeping data on your Mac can help with rules like these. It doesn’t settle them. Check what applies to your work.')),

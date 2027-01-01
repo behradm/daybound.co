@@ -32,7 +32,7 @@ export interface InsightEvent {
 export interface InsightsViews {
   /** Per event type, per UTC day (YYYY-MM-DD), per kind. */
   daily: Array<{ eventTypeId: string; day: string; kind: InsightKind; count: number }>
-  /** Page views by source — a referer host, or `utm:<source>` — over the period. */
+  /** Page views by source over the period: a referer host, `utm:<source>`, or '' for a view with neither. */
   sources: Array<{ source: string; count: number }>
 }
 
@@ -177,6 +177,6 @@ export function buildInsightsReport(input: {
     hasViews: input.views !== null,
     totals: { views, confirms: sum('confirms'), booked, cancelled: sum('cancelled'), rescheduled: sum('rescheduled'), conversion: views > 0 ? Math.min(1, booked / views) : null },
     rows,
-    sources: [...(input.views?.sources ?? [])].sort((a, b) => b.count - a.count).slice(0, 12),
+    sources: (input.views?.sources ?? []).filter((s) => s.source !== '').sort((a, b) => b.count - a.count).slice(0, 12),
   }
 }

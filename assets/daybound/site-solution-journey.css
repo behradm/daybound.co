@@ -1,0 +1,161 @@
+/* A native radio group keeps every stop reachable without the paging script. */
+.sj-journey {
+  --sj-space: clamp(14px, 2.25vw, 36px);
+  --sj-size: clamp(30px, 2.4vw, 37px);
+  margin-block: clamp(20px, 2.4vw, 38px) 18px;
+  padding: 0 var(--sj-space) var(--sj-space);
+  background: #efeee9; border-radius: clamp(24px, 2.4vw, 38px);
+}
+.sj-toolbar, .sj-controls, .sj-step, .sj-product, .sj-product a { display: flex; align-items: center }
+.sj-toolbar {
+  justify-content: space-between; gap: 8px; padding-block: clamp(14px, 1.5vw, 24px); padding-left: 6px;
+  font-size: clamp(17px, 1.5vw, 23px); font-weight: 535; letter-spacing: -.04em; line-height: 1.22;
+}
+.sj-controls { gap: 6px }
+.sj-controls button, .sj-index { display: grid; place-items: center; flex: none; border-radius: 50%; background: white }
+.sj-controls button { width: 44px; height: 44px }
+.sj-controls button:hover { color: white; background: var(--ink) }
+.sj-deck {
+  display: grid; grid-template-columns: minmax(0, .66fr) minmax(0, 1fr);
+  grid-template-rows: repeat(var(--sj-count), auto); gap: 4px var(--sj-space);
+}
+.sj-step {
+  grid-column: 1; position: relative; padding: .68em .8em; cursor: pointer;
+  min-height: 54px; gap: clamp(10px, 1.15vw, 18px); border-radius: 18px;
+  font-size: clamp(16px, 1.32vw, 21px); line-height: 1.3; letter-spacing: -.032em;
+  font-weight: 490; color: #585752; overflow-wrap: anywhere; -webkit-tap-highlight-color: transparent;
+}
+.sj-step input {
+  position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer;
+}
+.sj-step:has(:focus-visible) { outline: 3px solid #401cd9; outline-offset: -2px }
+.sj-step:not(:last-of-type)::after {
+  content: ""; width: 1px; height: calc(100% + 4px);
+  position: absolute; top: 50%; left: calc(.8em + var(--sj-size) / 2);
+  background: #d9d8d2; pointer-events: none;
+}
+.sj-index {
+  position: relative; z-index: 1; width: var(--sj-size); height: var(--sj-size);
+  box-shadow: 0 0 0 1px #0000000c; font-size: .8em; font-weight: 550; pointer-events: none;
+}
+.sj-step > svg { flex: none; margin-left: auto; opacity: 0; pointer-events: none }
+.sj-step:hover { color: var(--ink); background: #fff8 }
+.sj-step:hover > svg, .sj-step:has(:checked) > svg { opacity: 1 }
+.sj-step:has(:checked) { color: var(--ink); background: white; font-weight: 560 }
+.sj-step:has(:checked) .sj-index { background: var(--ink); color: white }
+.sj-panel {
+  grid-area: 1 / 2 / -1 / 3; background: white; min-width: 0;
+  border-radius: 22px; display: flex; flex-direction: column;
+}
+.sj-step:not(:has(:checked)) + .sj-panel { display: none }
+.sj-detail { padding: clamp(20px, 2vw, 32px); display: grid; gap: 12px }
+.sj-detail p { font-size: clamp(17px, 1.35vw, 22px); line-height: 1.43; letter-spacing: -.03em; color: #363531 }
+.sj-mobile-title { display: none }
+.sj-product { flex-wrap: wrap; gap: 7px 12px; font-size: clamp(16px, 1.3vw, 20px) }
+.sj-journey .sj-product a:not(.button) { gap: .4em; font-weight: 590; letter-spacing: -.04em; text-decoration: none }
+.sj-product a svg:first-child { width: 1.18em; height: 1.18em }
+.sj-product .st-status { font-size: 13px }
+
+/* Layer the same three product papers behind the details of each example.
+   The unit follows the drawing area, independently of the page's font size. */
+.sj-booking { --sj-print: url(tide.svg); --sj-tint: #cff7ff; --sj-ink: #145174 }
+.sj-signing { --sj-print: url(solar.svg); --sj-tint: #ffead0; --sj-ink: #96320b }
+.sj-notes { --sj-print: url(prism.svg); --sj-tint: #eee8ff; --sj-ink: #5531e9 }
+.sj-art {
+  container-type: inline-size; position: relative; isolation: isolate; flex: 1 0 auto;
+  display: grid; place-items: center; width: 100%; aspect-ratio: 1.94; padding-block: 9% 10%;
+  overflow: clip; border-radius: 22px; background: var(--sj-print) center / cover;
+}
+.sj-art::before {
+  content: ""; position: absolute; width: 56%; height: 61%; border-radius: 22px;
+  transform: rotate(-9deg); background: #fff7; box-shadow: 0 18px 50px #2115371c;
+}
+.sj-sheet {
+  position: relative; width: 61cqi; padding: 4.2cqi 4.4cqi 6.8cqi; border-radius: 3.5cqi;
+  color: var(--ink); font-size: 3cqi; line-height: 1.2; letter-spacing: -.034em;
+  background: white; box-shadow: 0 .3cqi .8cqi #29133814, 0 3cqi 8cqi -2cqi #29133847;
+}
+.sj-emblem, .sj-chip, .sj-items span, .sj-week { display: flex; align-items: center }
+.sj-emblem {
+  justify-content: center; width: 7.5cqi; height: 7.5cqi; border-radius: 2cqi;
+  background: var(--sj-tint); color: var(--sj-ink); float: left; margin-right: 2cqi;
+}
+.sj-emblem svg { width: 4.6cqi; height: 4.6cqi }
+.sj-sheet small, .sj-sheet b { display: block; letter-spacing: -.044em; white-space: nowrap }
+.sj-sheet small { font-size: .9em; color: var(--muted); margin-bottom: .45cqi }
+.sj-sheet b { font-weight: 585; font-size: 1.32em; line-height: 1.07 }
+.sj-chip {
+  position: absolute; right: -6cqi; bottom: -3.6cqi; padding: .8em 1.25em; gap: .52em;
+  border-radius: 2em; background: var(--ink); color: white; font-weight: 485; font-size: .96em;
+  box-shadow: 0 .4cqi 1.3cqi #23193c0d, 0 2cqi 5cqi #23193c33;
+}
+.sj-chip svg { width: 1.2em; height: 1.2em; color: #caff83 }
+.sj-week { gap: 1cqi; margin-top: 3.6cqi }
+.sj-week i {
+  flex: 1; text-align: center; background: #f5f5f2; border-radius: 1.6cqi;
+  font-style: normal; font-weight: 500; font-size: .88em; padding-block: 1.9cqi;
+}
+.sj-week i:nth-child(4) { background: var(--sj-tint); color: var(--sj-ink) }
+.sj-route { display: flex; align-items: center; gap: 2.5cqi; margin-top: 3cqi }
+.sj-route > svg { width: 5cqi; height: 5cqi; color: #848487 }
+.sj-route i {
+  display: grid; place-items: center; width: 9cqi; height: 9cqi; border-radius: 50%;
+  position: relative; background: #f4f4f2; color: #81817f;
+}
+.sj-route i:last-child { background: var(--sj-tint); color: var(--sj-ink) }
+.sj-route i svg { width: 5.8cqi; height: 5.8cqi }
+.sj-route i svg + svg {
+  position: absolute; right: -.6cqi; bottom: -.6cqi; background: var(--ink); color: #caff83;
+  padding: .6cqi; width: 4.2cqi; height: 4.2cqi; border-radius: 50%; border: .32cqi solid white;
+}
+.sj-photo { height: 13cqi; border-radius: 1.5cqi; background: url(alpenglow.webp) center/cover; margin-top: 2.5cqi }
+.sj-sheet .sc-lines { margin-top: 2.5cqi; display: grid; gap: .8cqi }
+.sj-sheet .sc-lines i { background: #e9e7e4; border-radius: 1cqi; height: .85cqi }
+.sj-sheet .sc-lines i:last-child { width: 65% }
+.sj-sheet .sc-ink { color: #401cad; width: 23cqi; margin-top: 1cqi; display: block }
+.sj-blank {
+  margin-top: 2.4cqi; padding: 1.4cqi 2cqi; width: 48%; color: #4527b0; background: #f2edff;
+  border: 1px solid #966bec; border-radius: .8cqi; font-size: .88em;
+}
+.sj-signing .sj-sheet { padding-bottom: 4cqi }
+.sj-wave { display: block; width: 100%; margin-top: 2.8cqi; color: var(--sj-ink) }
+.sj-wave path { transform-origin: center }
+.sj-items { margin-top: 2.6cqi; display: grid; gap: 1cqi; font-size: .93em }
+.sj-items span { gap: .5em }
+.sj-items svg { padding: .18em; width: 1.32em; height: 1.32em; color: var(--sj-ink); background: var(--sj-tint); border-radius: 50% }
+
+.sj-announcement { position: absolute; clip-path: inset(50%); overflow: hidden; width: 1px; height: 1px }
+@media (max-width: 900px) {
+  .sj-deck { grid-template-columns: repeat(var(--sj-count), minmax(0, 1fr)); grid-template-rows: auto auto; gap: 8px 0 }
+  .sj-step { grid-column: auto; justify-content: center; padding: 0; min-height: 44px; border-radius: 14px }
+  .sj-step:has(:checked), .sj-step:hover { background: none }
+  .sj-step:not(:last-of-type)::after { width: 100%; height: 1px; left: 50% }
+  .sj-step .sj-title { position: absolute; clip-path: inset(50%); overflow: hidden; width: 1px; height: 1px }
+  .sj-step > svg { display: none }
+  .sj-panel { grid-area: 2 / 1 / 3 / -1 }
+  .sj-mobile-title { display: block; font-size: 21px; letter-spacing: -.042em; line-height: 1.18 }
+  .sj-toolbar { padding-bottom: 6px }
+  .sj-detail { gap: 10px }
+}
+@media (max-width: 520px) {
+  .sj-panel, .sj-art { border-radius: 16px }
+  .sj-art { aspect-ratio: 1.47 }
+  .sj-art::before { width: 68%; border-radius: 13px }
+  .sj-sheet { transform: scale(1.23) }
+  .sj-toolbar { padding-inline: 2px }
+  .sj-product { column-gap: 8px }
+  .sj-product .st-status { font-size: 12px }
+  .sj-detail { padding: 17px }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sj-controls button, .sj-step, .sj-index, .sj-step > svg { transition: background .2s, color .2s, opacity .2s }
+  .sj-panel .sj-art { animation: sj-appear .23s ease both }
+  .sj-panel .sj-chip { animation: sj-lift .38s .06s cubic-bezier(.2,.7,.25,1.3) both }
+  .sj-panel .sc-ink path { stroke-dasharray: 1; animation: sj-write .82s .16s ease both }
+  .sj-wave path { animation: sj-wave .45s alternate ease-in-out 3 }
+  .sj-wave path:nth-child(2n) { animation-delay: .12s }
+  @keyframes sj-appear { from { opacity: .3; translate: 0 4px } }
+  @keyframes sj-lift { from { opacity: 0; translate: 0 12px } }
+  @keyframes sj-write { from { stroke-dashoffset: 1 } to { stroke-dashoffset: 0 } }
+  @keyframes sj-wave { from { scale: 1 .55 } }
+}

@@ -301,6 +301,24 @@ export function createFakeRepositories(): FakeRepositories {
       }
       return [...out.values()]
     },
+    async outcomesForEventTypes(eventTypeIds: string[], range: Interval) {
+      const out = new Map<string, { eventTypeId: string; startUtc: number; kept: boolean; count: number }>()
+      for (const first of bookings.values()) {
+        if (!eventTypeIds.includes(first.eventTypeId) || first.rescheduleOf || first.createdAt < range.start || first.createdAt >= range.end) continue
+        let last = first
+        for (let hops = 0; hops < 50 && last.status === 'rescheduled' && last.rescheduledTo; hops++) {
+          const next = bookings.get(last.rescheduledTo)
+          if (!next) break
+          last = next
+        }
+        const kept = last.status !== 'cancelled'
+        const key = `${first.eventTypeId}|${last.startUtc}|${kept}`
+        const row = out.get(key) ?? { eventTypeId: first.eventTypeId, startUtc: last.startUtc, kept, count: 0 }
+        row.count += 1
+        out.set(key, row)
+      }
+      return [...out.values()]
+    },
     async search(opts: BookingSearchOptions) {
       // The fake keeps no event types (`eventTypes` is unimplemented), so the
       // managed-team half of visibility is exercised against D1 only.
@@ -827,8 +845,9 @@ export function createFakeInsights(): FakeInsights {
         row.count += 1
         daily.set(key, row)
         if (event.kind === 'page_view') {
+          // '' is a view with no referring site and no tagged link, as in the adapter.
           const source = event.utmSource ? `utm:${event.utmSource}` : event.referer
-          if (source) sources.set(source, (sources.get(source) ?? 0) + 1)
+          sources.set(source, (sources.get(source) ?? 0) + 1)
         }
       }
       return { daily: [...daily.values()], sources: [...sources].map(([source, count]) => ({ source, count })) }

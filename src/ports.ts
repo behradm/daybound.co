@@ -562,6 +562,13 @@ export interface BookingRepository {
    * by `cancelled_at`. One query over `bookings_event_type_idx`.
    */
   statsForEventTypes(eventTypeIds: string[], range: Interval): Promise<BookingDayStats[]>
+  /**
+   * The Insights page's "kept" and start times (core/domain/insights-page.ts):
+   * the new bookings made in `range` (`created_at`, not reschedule
+   * replacements), each followed along `rescheduled_to` to its latest
+   * version — kept unless that one is cancelled, counted at its start.
+   */
+  outcomesForEventTypes(eventTypeIds: string[], range: Interval): Promise<import('./core/domain/insights-page.js').BookingOutcome[]>
 
   /**
    * The atomic write (ADR-0002 §1). The booking row and one `slot_locks` row

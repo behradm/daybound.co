@@ -14,7 +14,7 @@ describe('the public site (pt24)', () => {
   it('has the whole sitemap, each page once', () => {
     expect(new Set(SITE_PAGES.map((page) => page.path)).size).toBe(SITE_PAGES.length)
     expect(new Set(SITE_PAGES.map((page) => page.title)).size).toBe(SITE_PAGES.length)
-    expect(SITE_PAGES).toHaveLength(24)
+    expect(SITE_PAGES).toHaveLength(31)
   })
 
   it.each(SITE_PAGES.map((page) => [page.path, page] as const))('%s: heading, description, links and files are sound', (path, page) => {

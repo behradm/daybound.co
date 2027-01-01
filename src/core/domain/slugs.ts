@@ -25,7 +25,7 @@ export const RESERVED_SLUGS = new Set([
   // (test/workers/embeds.test.ts checks the router's own route list).
   'calendly-alternative', 'features', 'dev', 'fonts', 'brand',
   // pt24: the public site's sections (pages/site/catalog.ts) and the coming German one.
-  'products', 'compare', 'guides', 'de',
+  'products', 'solutions', 'compare', 'guides', 'de',
   // pt9: the consumer-law cancel and withdraw forms (contract-routes.ts).
   'cancel-contract', 'withdraw-contract',
   // Near-misses and likely future routes

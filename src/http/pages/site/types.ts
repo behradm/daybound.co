@@ -22,7 +22,7 @@ export interface SitePage {
   lede: string
   /** The name used in menus and links. */
   label: string
-  kind: 'product' | 'capability' | 'compare' | 'guide' | 'pricing'
+  kind: 'product' | 'capability' | 'solution' | 'compare' | 'guide' | 'pricing'
   product: Product
   /** True for a page that goes out on its product's launch day. */
   withLaunch?: boolean

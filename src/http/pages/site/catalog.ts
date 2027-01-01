@@ -1,5 +1,5 @@
 /**
- * The map of the public site (pt24): every product, comparison and guide page
+ * The map of the public site (pt24): every product, solution, comparison and guide page
  * in one list. The router, the menus, the footer, "Read next" and
  * /sitemap.xml all read it, so a page added here is linked and listed.
  *
@@ -13,6 +13,7 @@ import { capabilityPages, productPages } from './products.js'
 import { bookingComparisons } from './compare-booking.js'
 import { notesComparisons } from './compare-notes.js'
 import { signingComparisons } from './compare-signing.js'
+import { solutionPages } from './pages-solutions.js'
 import { guidePages } from './guides.js'
 import type { LiveProducts, SitePage } from './types.js'
 
@@ -21,6 +22,7 @@ export const LIVE_PRODUCTS: LiveProducts = { booking: true, signing: false, note
 export const SITE_PAGES: readonly SitePage[] = [
   ...productPages,
   ...capabilityPages,
+  ...solutionPages,
   ...bookingComparisons,
   ...signingComparisons,
   ...notesComparisons,

@@ -30,7 +30,8 @@ function about(brand: string): string {
   const products = publishedPages().filter((page) => page.kind === 'product' && page.path !== '/products')
   return `<section class="db-story st-about" id="about" aria-labelledby="about-title">
     <h2 id="about-title">What is ${brand}?</h2>
-    <p>${brand} is a booking app for one-person businesses and small teams. You design your own booking page, connect Google Calendar or Outlook, and share a link or add booking to your website. Clients pick a free time and you both get an invite. Contract signing and a private note taker are ${LIVE_PRODUCTS.signing && LIVE_PRODUCTS.notes ? 'part of it too' : 'on the way'}.</p>
+    <p>${brand} is a booking app for one-person businesses and small teams. You design your own booking page, connect Google Calendar or Outlook, and share a link or add booking to your website. People pick a free time and you both get an invite. Contract signing and a private note taker are ${LIVE_PRODUCTS.signing && LIVE_PRODUCTS.notes ? 'part of it too' : 'on the way'}.</p>
+    <p class="st-for">Good for ${publishedPages().filter((page) => page.kind === 'solution' && page.path !== '/solutions').map((page) => `<a href="${page.path}">${page.label.toLowerCase()}</a>`).join(', ').replace(/, (?=[^,]*$)/, ' and ')}.</p>
     <ul>${products.map((page) => `<li>
       ${productPrint(page.product)}
       <h3><a href="${page.path}">${page.label}${productStatus(page)}</a></h3>
