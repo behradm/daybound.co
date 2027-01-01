@@ -1283,7 +1283,8 @@ export interface QueuePort {
 }
 
 export type QueueMessage =
-  | { kind: 'email'; message: EmailMessage }
+  /** `signedCopy`: attach that contract's zip at sending time; `link` is the button's address without `?download=1` (adapters/signed-attachment.ts). */
+  | { kind: 'email'; message: EmailMessage; signedCopy?: { envelopeId: string; link: string } }
   /** Seal a contract everyone has signed; one document per message. */
   | { kind: 'sign.seal'; envelopeId: string }
   | { kind: 'webhook'; webhookId: string; event: string; payload: unknown; attempt: number }

@@ -5,6 +5,7 @@
  */
 
 import type { Context, MiddlewareHandler } from 'hono'
+import { signedDownload } from './contract-download.js'
 import type { EnginePorts } from '../ports.js'
 import type { App, Vars } from './dashboard-routes.js'
 import {
@@ -17,7 +18,7 @@ import {
 import type { Booking, EventType, Team, User } from '../core/domain/types.js'
 import { MAX_CONTRACT_REQUEST_BYTES } from './abuse-limits.js'
 import { capUndeclaredBody } from './look-routes.js'
-import { pdf, signedZip } from './signing-routes.js'
+import { pdf } from './signing-routes.js'
 import { contractEditorPage, contractPage, contractsPage, sharedTemplatePage, type BookingContractData, type EventContractData } from './pages/signing.js'
 
 type Env = Record<string, unknown>
@@ -219,8 +220,10 @@ export function mountContractDashboard(app: App, deps: ContractDashboardDeps): v
       }), status)
     }
     const note = NOTES[c.req.query('note') ?? '']
+    // Read from the primary: signers and the mail queue write outside this session, so its bookmark can be older than what they did.
+    const latest = ports.repositories({ consistency: 'bookmark' }).signing
     return c.html(
-      contractPage({ ...chrome(c), full, events: await repos.signing.events(full.contract.id), uploads: await repos.signing.uploads(full.contract.id),
+      contractPage({ ...chrome(c), full: (await latest.full(full.contract.id)) ?? full, events: await latest.events(full.contract.id), uploads: await latest.uploads(full.contract.id),
         deletesAt: deletionDate(full.contract, await repos.signing.deletionRule(c.get('user').id)), download: c.req.query('download') !== undefined, ...(note && !extra.error ? { notice: note } : {}), ...extra }),
       status,
     )
@@ -245,14 +248,15 @@ export function mountContractDashboard(app: App, deps: ContractDashboardDeps): v
     const file = await ports.blobStorage.get(sealed || doc.sourceKey)
     return file ? pdf(file.bytes, c.req.query('download') ? fileName(sealed ? `${doc.name} signed` : doc.name, 'pdf') : null) : notFound(c)
   })
+  app.get('/dashboard/contracts/:id/download.zip', requireSession, async (c) => {
+    const full = await own(c)
+    return (full && await signedDownload(full, ports.blobStorage)) ?? notFound(c)
+  })
+
   app.get('/dashboard/contracts/:id/certificate', requireSession, async (c) => {
     const full = await own(c)
     const file = full?.contract.certificateKey ? await ports.blobStorage.get(full.contract.certificateKey) : null
     return full && file ? pdf(file.bytes, fileName(`${full.contract.title} certificate`, 'pdf')) : notFound(c)
-  })
-  app.get('/dashboard/contracts/:id/download', requireSession, async (c) => {
-    const full = await own(c)
-    return (full && (await signedZip(ports, full))) || notFound(c)
   })
   app.get('/dashboard/contracts/:id/uploads/:upload', requireSession, async (c) => {
     const full = await own(c)

@@ -2,7 +2,7 @@
 // code use the same validated server-side generator.
 const form = document.getElementById('pu-embed-form')
 const code = document.getElementById('pu-embed-code')
-const preview = document.getElementById('pu-embed-preview')
+let preview = document.getElementById('pu-embed-preview')
 const openPreview = document.getElementById('eb-open')
 const updateButton = document.getElementById('embed-update')
 const live = document.getElementById('embed-status')
@@ -20,13 +20,46 @@ function notify(text) {
 // Full-width inline previews need a real desktop canvas, even when the
 // editor only has half a screen. Keep launchers at their native hit size.
 const stage = preview.parentElement
-function fitPreview() {
-  const full = ['inline','iframe'].includes(form.elements.namedItem('style').value)
+let incoming
+// The old sample stays visible until the new sample (including its booking
+// iframe) has loaded. A slow preview must never block copying fresh code.
+function showPreview(url) {
+  const next = preview.cloneNode(false)
+  incoming = next
+  next.removeAttribute('id')
+  next.inert = true
+  next.dataset.incoming = ''
+  fitFrame(next, form.elements.namedItem('style').value)
+  next.src = url
+  next.addEventListener('load', () => {
+    if (incoming !== next) return
+    const old = preview
+    old.removeAttribute('id')
+    next.id = 'pu-embed-preview'
+    delete next.dataset.incoming
+    next.closest('.eb-preview').setAttribute('aria-busy', 'false')
+    next.inert = false
+    preview = next
+    incoming = null
+    fitPreview()
+    if (matchMedia('(prefers-reduced-motion: no-preference)').matches && next.animate) {
+      next.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: 'ease-out' })
+        .finished.then(() => old.remove(), () => old.remove())
+    } else old.remove()
+  }, { once: true })
+  stage.append(next)
+}
+function fitFrame(frame, style) {
+  const full = ['inline','iframe'].includes(style)
   const w = stage.clientWidth
   if (full && w && w < 1040 && stage.dataset.size !== 'phone') {
-    preview.style.cssText = 'position:absolute;inset:0;max-width:none;transform-origin:top left;transition:none;' +
+    frame.style.cssText = 'position:absolute;inset:0;max-width:none;transform-origin:top left;transition:none;' +
       'width:1040px;height:' + stage.clientHeight * 1040 / w + 'px;transform:scale(' + w / 1040 + ')'
-  } else preview.style.cssText = ''
+  } else frame.style.cssText = ''
+}
+function fitPreview() {
+  fitFrame(preview, new URL(preview.src).searchParams.get('style') || 'inline')
+  if (incoming) fitFrame(incoming, form.elements.namedItem('style').value)
 }
 if ('ResizeObserver' in window) new ResizeObserver(fitPreview).observe(stage)
 else window.addEventListener('resize', fitPreview)
@@ -48,10 +81,14 @@ function pending(updating) {
   for (const button of copyButtons) button.disabled = updating
   if (updating) code.value = ''
   code.disabled = updating
-  preview.inert = updating
-  preview.closest('.eb-preview').setAttribute('aria-busy', String(updating))
+  if (updating) {
+    incoming?.remove()
+    incoming = null
+  }
+  preview.inert = updating || !!incoming
+  preview.closest('.eb-preview').setAttribute('aria-busy', String(preview.inert))
   if (updating) openPreview.removeAttribute('href')
-  else openPreview.href = preview.src
+  else openPreview.href = (incoming ?? preview).src
 }
 
 async function refresh(query) {
@@ -65,12 +102,12 @@ async function refresh(query) {
     const snippet = await response.text()
     if (current.signal.aborted) return
     history.replaceState(null, '', base + '?' + query)
-    fitPreview()
-    preview.src = base + '/preview?' + query
+    showPreview(base + '/preview?' + query)
     code.value = snippet
     pending(false)
   } catch {
     if (current.signal.aborted) return
+    preview.closest('.eb-preview').setAttribute('aria-busy', 'false')
     updateButton.hidden = false
     code.placeholder = 'Select Update preview to retry.'
     notify('Couldn’t load your changes. Select Update preview to retry.')
@@ -84,6 +121,7 @@ function update(event) {
   pending(true)
   updateButton.hidden = true
   if (!form.checkValidity()) {
+    preview.closest('.eb-preview').setAttribute('aria-busy', 'false')
     code.placeholder = 'Check the highlighted field to update the code.'
     return
   }
@@ -111,7 +149,7 @@ for (const pair of form.querySelectorAll('.eb-colour')) {
       picker.value = '#' + value
       hex.setCustomValidity('')
     } else {
-      hex.setCustomValidity('Enter a six-digit hex colour, such as #0e7c4c.')
+      hex.setCustomValidity('Enter a six-digit hex colour, such as #181815.')
     }
   })
   hex.addEventListener('change', () => { if (hex.reportValidity()) hex.value = picker.value })

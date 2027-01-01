@@ -11,6 +11,7 @@
 
 import { Hono, type Context } from 'hono'
 import { setCookie, getCookie } from 'hono/cookie'
+import { signedDownload } from './contract-download.js'
 import type { EnginePorts } from '../ports.js'
 import { readCapped } from './look-routes.js'
 import { rateLimitIp } from './abuse-limits.js'
@@ -20,7 +21,6 @@ import {
   type FullContract, type Recipient, type SignatureMethod,
 } from '../core/domain/signing.js'
 import { newPollCode } from '../core/domain/polls.js'
-import { zipStream } from '../core/zip.js'
 import { isValidTimeZone } from '../core/time/zone.js'
 import { hostNoteEmail, signCodeEmail } from '../core/signing-emails.js'
 import { advance, contractUrl, declineContract, dropFiles, storeFile } from '../adapters/signing.js'
@@ -189,17 +189,16 @@ export function buildSigningRoutes(ports: EnginePorts): Hono<{ Bindings: Env }> 
     })
   })
 
+  app.get('/s/:token/download.zip', async (c) => {
+    const v = await allowed(c)
+    return (v && await signedDownload(v.full, ports.blobStorage)) ?? lost(c)
+  })
+
   app.get('/s/:token/certificate', async (c) => {
     const v = await allowed(c)
     const key = v?.full.contract.status === 'completed' ? v.full.contract.certificateKey : null
     const file = key ? await ports.blobStorage.get(key) : null
     return v && file ? pdf(file.bytes, fileName(`${v.full.contract.title} certificate`, 'pdf')) : lost(c)
-  })
-
-  /** Every sealed PDF and the certificate in one file. */
-  app.get('/s/:token/download', async (c) => {
-    const v = await allowed(c)
-    return (v && (await signedZip(ports, v.full))) || lost(c)
   })
 
   // ---- signing -------------------------------------------------------------
@@ -346,39 +345,6 @@ export function pdf(bytes: Uint8Array, name: string | null): Response {
       'content-type': 'application/pdf',
       'content-disposition': name ? `attachment; filename="${name}"` : 'inline',
       'content-security-policy': "default-src 'none'; sandbox",
-      'x-content-type-options': 'nosniff',
-      'cache-control': 'private, no-store',
-    },
-  })
-}
-
-/**
- * A completed contract as one zip: the sealed PDFs and the signing certificate.
- * Who may have it is the route's check. Null when it is not completed, or a
- * file is gone.
- */
-export async function signedZip(ports: EnginePorts, full: FullContract): Promise<Response | null> {
-  const { contract, documents } = full
-  if (contract.status !== 'completed' || !contract.certificateKey) return null
-  const files = [
-    ...documents.map((d) => ({ name: fileName(`${d.name} signed`, 'pdf'), key: d.sealedKey })),
-    { name: fileName(`${contract.title} certificate`, 'pdf'), key: contract.certificateKey },
-  ]
-  // Looked up before answering: once the download has begun, it can only break off.
-  const there = await Promise.all(files.map(async (f) => f.key !== null && (await ports.blobStorage.size(f.key)) !== null))
-  if (there.includes(false)) return null
-  const entries = files.map((f) => ({
-    name: f.name,
-    async read() {
-      const file = await ports.blobStorage.get(f.key!)
-      if (!file) throw new Error(`a file of contract ${contract.id} is gone`)
-      return file.bytes
-    },
-  }))
-  return new Response(zipStream(entries, contract.finishedAt ?? 0), {
-    headers: {
-      'content-type': 'application/zip',
-      'content-disposition': `attachment; filename="${fileName(contract.title, 'zip')}"`,
       'x-content-type-options': 'nosniff',
       'cache-control': 'private, no-store',
     },

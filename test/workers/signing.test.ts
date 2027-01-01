@@ -4,6 +4,7 @@
  */
 
 import { env } from 'cloudflare:test'
+import { unzipSync } from 'fflate'
 import { PDF } from '@libpdf/core'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
@@ -19,7 +20,7 @@ import { SESSION_COOKIE_NAME } from '../../src/core/domain/auth-service.js'
 import type { FullContract } from '../../src/core/domain/signing.js'
 import { createFakeEmailSender, createFakeRateLimiter, fakeConfig } from '../../src/testing/fakes.js'
 import type { EnginePorts, EmailMessage, QueueMessage, RequestScope } from '../../src/ports.js'
-import { TEST_SEAL, png, unzip } from '../core/signing-kit.js'
+import { TEST_SEAL, png } from '../core/signing-kit.js'
 
 const db = env.DB
 const BASE = 'https://punctual.test'
@@ -148,7 +149,12 @@ describe('from PDF to sealed copy', () => {
     const page = await get(ada)
     expect(page.headers.get('cache-control')).toContain('no-store')
     expect(page.headers.get('referrer-policy')).toBe('no-referrer')
-    expect(await page.text()).toContain('data-sign')
+    const reader = await page.text()
+    expect(reader).toContain('data-sign')
+    expect(reader).toContain('/daybound/signer.css')
+    expect(reader).toContain('class="sg-brand"')
+    expect(reader).toContain('data-meter')
+    expect(reader).not.toContain('download.zip')
     expect((await get(`${ada}/file/${full.documents[0]!.id}`)).status).toBe(200)
 
     expect((await finish(ada, full, 'ada@example.test', '', { consent: false })).status).toBe(400)
@@ -157,6 +163,7 @@ describe('from PDF to sealed copy', () => {
     expect((await finish(ada, full, 'ada@example.test')).status).toBe(409)
     expect(await (await get(ada)).text()).toContain('https://buy.stripe.com/test')
 
+    expect((await get(`${ada}/download.zip`)).status).toBe(404)
     const next = await drain()
     expect(next.map((m) => m.to)).toEqual(['juergen@example.test'])
     expect((await finish(linkIn(next[0]!), full, 'juergen@example.test')).body).toEqual({ ok: true })
@@ -172,7 +179,22 @@ describe('from PDF to sealed copy', () => {
     expect(await sha(theirs)).toBe(await sha(bytes))
     expect(await sha(bytes)).toBe(done.documents[0]!.sealedSha)
     expect(new TextDecoder('latin1').decode(bytes)).toContain('ETSI.CAdES.detached')
-    expect((await get(`${ada}/certificate`)).status).toBe(200)
+    const cert = await get(`${ada}/certificate`)
+    expect(cert.status).toBe(200)
+    const certificate = new Uint8Array(await cert.arrayBuffer())
+    const hostZip = `/dashboard/contracts/${id}/download.zip`
+    expect((await get(hostZip, sessions[OTHER]!.cookie)).status).toBe(404)
+    expect((await get(`${ada}x/download.zip`)).status).toBe(404)
+    for (const res of [await get(`${ada}/download.zip`), await get(hostZip, sessions[HOST]!.cookie)]) {
+      expect(res.status).toBe(200)
+      expect(res.headers.get('content-type')).toBe('application/zip')
+      expect(res.headers.get('content-disposition')).toMatch(/^attachment; filename="Mutual NDA signed.zip"/)
+      expect(res.headers.get('cache-control')).toContain('no-store')
+      const entries = unzipSync(new Uint8Array(await res.arrayBuffer()))
+      expect(Object.keys(entries)).toEqual(['1 - My NDA signed.pdf', 'Signing certificate.pdf'])
+      expect(await sha(entries['1 - My NDA signed.pdf']!)).toBe(await sha(bytes))
+      expect(await sha(entries['Signing certificate.pdf']!)).toBe(await sha(certificate))
+    }
 
     const check = async (hash: string) => (await app.fetch(new Request(`${BASE}/s/check`, { method: 'POST', body: hash }))).json<Record<string, unknown>>()
     const found = await check(await sha(bytes))
@@ -271,7 +293,7 @@ describe('from PDF to sealed copy', () => {
 })
 
 describe('everything in one zip', () => {
-  const zipOf = async (res: Response) => unzip(new Uint8Array(await res.arrayBuffer()))
+  const zipOf = async (res: Response) => Object.entries(unzipSync(new Uint8Array(await res.arrayBuffer()))).map(([name, bytes]) => ({ name, bytes }))
   /** The link of the "signed by everyone" email to this address, as it is written there. */
   const copyLink = (mails: EmailMessage[], to: string) => /https:\/\/punctual\.test\/\S+\?download=1/.exec(mails.find((m) => m.to === to)!.text)![0]
   const START = '/daybound/contract-download.js'
@@ -286,8 +308,8 @@ describe('everything in one zip', () => {
     const link = linkIn((await drain())[0]!)
 
     // Not completed: as for the single files.
-    expect((await get(`${link}/download`)).status).toBe(404)
-    expect((await get(`${path}/download`, sessions[HOST]!.cookie)).status).toBe(404)
+    expect((await get(`${link}/download.zip`)).status).toBe(404)
+    expect((await get(`${path}/download.zip`, sessions[HOST]!.cookie)).status).toBe(404)
     expect(await (await get(`${link}?download=1`)).text()).not.toContain(START)
 
     await finish(link, full, 'zip@example.test')
@@ -296,39 +318,40 @@ describe('everything in one zip', () => {
     expect(copyLink(mails, `${HOST}@sign.test`)).toBe(`${BASE}${path}?download=1`)
 
     const done = (await signing().full(id))!
-    const res = await get(`${link}/download`)
+    const res = await get(`${link}/download.zip`)
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toBe('application/zip')
-    expect(res.headers.get('content-disposition')).toBe('attachment; filename="Mutual NDA.zip"')
+    expect(res.headers.get('content-disposition')).toBe('attachment; filename="Mutual NDA signed.zip"')
     expect(res.headers.get('cache-control')).toContain('no-store')
     const files = await zipOf(res)
-    expect(files.map((f) => f.name)).toEqual(['My NDA signed.pdf', 'My NDA signed (2).pdf', 'Mutual NDA certificate.pdf'])
+    expect(files.map((f) => f.name)).toEqual(['1 - My NDA signed.pdf', '2 - My NDA signed.pdf', 'Signing certificate.pdf'])
     expect(await sha(files[0]!.bytes)).toBe(done.documents[0]!.sealedSha)
     expect(await sha(files[1]!.bytes)).toBe(done.documents[1]!.sealedSha)
     expect(await sha(files[2]!.bytes)).toBe(done.contract.certificateSha)
 
-    const mine = await get(`${path}/download`, sessions[HOST]!.cookie)
+    const mine = await get(`${path}/download.zip`, sessions[HOST]!.cookie)
     expect(mine.headers.get('content-type')).toBe('application/zip')
     expect((await zipOf(mine)).map((f) => f.name)).toEqual(files.map((f) => f.name))
 
     // Only from the email does it start by itself; the button is always there.
-    for (const [page, cookie, button] of [[link, '', `${link.slice(BASE.length)}/download`], [path, sessions[HOST]!.cookie, `${path}/download`]] as const) {
+    for (const [page, cookie, button] of [[link, '', `${link.slice(BASE.length)}/download.zip`], [path, sessions[HOST]!.cookie, `${path}/download.zip`]] as const) {
       const plain = await (await get(page, cookie)).text()
-      expect(plain).toContain(`href="${button}" data-download-all>Download all (zip)</a>`)
+      expect(plain).toContain(`href="${button}" download data-download-all`)
+      expect(plain).toContain('Download all (.zip)')
       expect(plain).not.toContain(START)
       expect(await (await get(`${page}?download=1`, cookie)).text()).toContain(START)
     }
 
     // A wrong token, another account, nobody signed in.
-    expect((await get(`${link.slice(0, -4)}AAAA/download`)).status).toBe(404)
-    expect((await get(`${BASE}/s/nonsense/download`)).status).toBe(404)
-    expect((await get(`${path}/download`, sessions[OTHER]!.cookie)).status).toBe(404)
-    expect((await get(`${path}/download`)).headers.get('location')).toBe('/login')
+    expect((await get(`${link.slice(0, -4)}AAAA/download.zip`)).status).toBe(404)
+    expect((await get(`${BASE}/s/nonsense/download.zip`)).status).toBe(404)
+    expect((await get(`${path}/download.zip`, sessions[OTHER]!.cookie)).status).toBe(404)
+    expect((await get(`${path}/download.zip`)).headers.get('location')).toBe('/login')
 
     // A file that is gone: no half a zip.
     await storage.delete(done.documents[1]!.sealedKey!)
-    expect((await get(`${link}/download`)).status).toBe(404)
-    expect((await get(`${path}/download`, sessions[HOST]!.cookie)).status).toBe(404)
+    expect((await get(`${link}/download.zip`)).status).toBe(404)
+    expect((await get(`${path}/download.zip`, sessions[HOST]!.cookie)).status).toBe(404)
   })
 
   it('brings a signed-out sender back to the download after the email sign-in', async () => {
@@ -391,8 +414,8 @@ describe('everything in one zip', () => {
     await finish(link, full, 'gate@example.test', first.headers.get('set-cookie')!.split(';')[0]!)
     const url = copyLink(await drain(), 'gate@example.test')
 
-    expect((await get(`${link}/download`)).status).toBe(404)
-    expect((await get(`${link}/download`, `db_sign_${full.recipients[0]!.id}=forged`)).status).toBe(404)
+    expect((await get(`${link}/download.zip`)).status).toBe(404)
+    expect((await get(`${link}/download.zip`, `db_sign_${full.recipients[0]!.id}=forged`)).status).toBe(404)
     const page = await (await get(url)).text()
     expect(page).toContain(`action="${link.slice(BASE.length)}/code?download=1"`)
     expect(page).not.toContain(START)
@@ -400,7 +423,88 @@ describe('everything in one zip', () => {
     expect(ok.headers.get('location')).toBe(`${link.slice(BASE.length)}?download=1`)
     const cookie = ok.headers.get('set-cookie')!.split(';')[0]!
     expect(await (await get(url, cookie)).text()).toContain(START)
-    expect((await get(`${link}/download`, cookie)).status).toBe(200)
+    expect((await get(`${link}/download.zip`, cookie)).status).toBe(200)
+  })
+})
+
+describe('the signed copy attached to the email', () => {
+  type Queued = Extract<QueueMessage, { kind: 'email' }>
+  /** A completed contract, and its "signed by everyone" emails as they wait in the queue. */
+  const completed = async (people: Setup['people']) => {
+    const full = await make({ people })
+    await send(full.contract.id)
+    for (const m of await drain()) {
+      const cookie = full.recipients.find((r) => r.email === m.to)!.auth === 'code'
+        ? (await app.fetch(new Request(`${linkIn(m)}/code`, { method: 'POST', body: new URLSearchParams({ code: 'blue-42' }), redirect: 'manual' }))).headers.get('set-cookie')!.split(';')[0]!
+        : ''
+      await finish(linkIn(m), full, m.to, cookie)
+    }
+    let waiting: Queued[] = []
+    while (queued.length) {
+      const m = queued.shift()!
+      if (m.kind === 'email') waiting.push(m)
+      else await handleOne(m, ports)
+    }
+    waiting = waiting.filter((m) => m.message.subject.startsWith('Signed'))
+    return { id: full.contract.id, to: (address: string) => waiting.find((m) => m.message.to === address)!, waiting }
+  }
+  /** What the provider is handed for one queued email. */
+  const delivered = async (m: Queued, through: EnginePorts = ports, attempt = 1) => {
+    await handleOne(m, through, attempt)
+    return email.sent.at(-1)!
+  }
+
+  it('goes to the sender and everyone signing or getting a copy, and the button no longer downloads again', async () => {
+    const { id, to, waiting } = await completed([{ name: 'A', email: 'att@example.test' }, { name: 'C', email: 'copy@example.test', role: 'copy' }])
+    // A queue message holds 128 KB: the file is not in it.
+    for (const m of waiting) expect(JSON.stringify(m).length).toBeLessThan(40_000)
+    const done = (await signing().full(id))!
+    for (const address of ['att@example.test', 'copy@example.test', `${HOST}@sign.test`]) {
+      const queuedMail = to(address)
+      const mail = await delivered(queuedMail)
+      expect(mail.attachments).toHaveLength(1)
+      expect(mail.attachments![0]).toMatchObject({ filename: 'Mutual NDA signed.zip', contentType: 'application/zip' })
+      const files = unzipSync(Uint8Array.from(atob(mail.attachments![0]!.content), (ch) => ch.charCodeAt(0)))
+      expect(Object.keys(files)).toEqual(['1 - My NDA signed.pdf', 'Signing certificate.pdf'])
+      expect(await sha(files['1 - My NDA signed.pdf']!)).toBe(done.documents[0]!.sealedSha)
+      const button = queuedMail.signedCopy!.link
+      expect(queuedMail.message.text).toContain(`${button}?download=1`)
+      expect(mail.text).toContain(button)
+      expect(mail.html).toContain(`href="${button}"`)
+      expect(mail.text + mail.html).not.toContain('download=1')
+    }
+  })
+
+  it('leaves it off, with the download from the page, when it is too large, a file is gone, or sending keeps failing', async () => {
+    const { id, to } = await completed([{ name: 'A', email: 'big@example.test' }])
+    const m = to('big@example.test')
+    const asQueued = async (through?: EnginePorts, attempt?: number) => {
+      const mail = await delivered(m, through, attempt)
+      expect(mail.attachments).toBeUndefined()
+      expect(mail).toEqual(m.message)
+      expect(mail.text).toContain('?download=1')
+    }
+    const withStorage = (more: Partial<typeof storage>) => ({ ...ports, blobStorage: { ...storage, ...more } }) as unknown as EnginePorts
+
+    // Over the limit: not even read.
+    await asQueued(withStorage({ size: async () => 11 * 1024 * 1024, getRange: async () => { throw new Error('read') } }))
+    // Brevo takes less than the others.
+    const four = { size: async () => 2 * 1024 * 1024 }
+    await asQueued({ ...withStorage(four), config: { ...ports.config, emailDelivery: 'brevo' } } as EnginePorts)
+    // Building it breaks off half way.
+    await asQueued(withStorage({ getRange: async () => null }))
+    // Third try: the email matters more than the file.
+    expect((await delivered(m, ports, 2)).attachments).toHaveLength(1)
+    await asQueued(ports, 3)
+    // A file is gone.
+    await storage.delete((await signing().full(id))!.contract.certificateKey!)
+    await asQueued()
+  })
+
+  it('is not put in the mailbox of someone who needs an access code', async () => {
+    const { to } = await completed([{ name: 'A', email: 'locked@example.test', auth: 'code', accessCode: 'blue-42' }])
+    expect(to('locked@example.test').signedCopy).toBeUndefined()
+    expect(to(`${HOST}@sign.test`).signedCopy).toBeDefined()
   })
 })
 
@@ -496,6 +600,7 @@ describe('extra checks', () => {
     const [m] = await drain()
     const link = linkIn(m!)
     expect(await (await get(link)).text()).not.toContain('sg-data')
+    expect((await get(`${link}/download.zip`)).status).toBe(404)
     expect((await get(`${link}/file/${full.documents[0]!.id}`)).status).toBe(404)
     expect((await finish(link, full, 'a@example.test')).status).toBe(403)
     const enter = (code: string) => app.fetch(new Request(`${link}/code`, { method: 'POST', body: new URLSearchParams({ code }), redirect: 'manual' }))
@@ -544,14 +649,24 @@ describe('files from the signer', () => {
     await finish(link, full, 'files@example.test')
     await drain()
     expect(await status(id)).toBe('completed')
-    expect(await (await get(link)).text()).toContain('Photo of your ID')
+    const pendingFiles = await (await get(link)).text()
+    expect(pendingFiles).toContain('Photo of your ID')
+    expect(pendingFiles).toContain('Upload 1 required file')
+    expect(pendingFiles).not.toContain('You can close this page.')
     shift = 3 * DAY + 60_000
     await runSigningTasks(ports, now())
     expect((await drain()).map((x) => x.to)).toContain('files@example.test')
 
     expect((await give(new File(['<html>'], 'id.png'))).status).toBe(400)
     expect((await give(new File([png() as unknown as ArrayBuffer], 'id"x.png'))).status).toBe(303)
+    const receipt = await (await get(link)).text()
+    expect(receipt).toContain('You can close this page.')
     const [upload] = await signing().uploads(id)
+    expect(receipt).toContain(`Received · ${upload!.fileName}`)
+    expect(receipt).toContain('Download all (.zip)')
+    expect(receipt).toContain('>Replace</summary>')
+    const bundle = await get(`${link}/download.zip`)
+    expect(Object.keys(unzipSync(new Uint8Array(await bundle.arrayBuffer())))).toEqual(['1 - My NDA signed.pdf', 'Signing certificate.pdf'])
     expect((await get(`/dashboard/contracts/${id}/uploads/${upload!.id}`, sessions[OTHER]!.cookie)).status).toBe(404)
     const file = await get(`/dashboard/contracts/${id}/uploads/${upload!.id}`, sessions[HOST]!.cookie)
     expect(file.status).toBe(200)

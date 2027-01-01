@@ -15,13 +15,14 @@ import { hostSettings } from '../../core/domain/hosts.js'
 import { channelAad, chatMessage, type ChannelConfig } from '../../core/domain/chat-notify.js'
 import { postChatMessage } from '../chat.js'
 import { sealNext } from '../signing.js'
+import { withSignedCopy } from '../signed-attachment.js'
 import { needsReconnect } from '../oauth.js'
 import { notifyBookingCreated, notifyBookingRescheduled } from '../notify.js'
 
 export async function handleQueueBatch(batch: MessageBatch, ports: EnginePorts): Promise<void> {
   for (const message of batch.messages) {
     try {
-      await handleOne(message.body as QueueMessage, ports)
+      await handleOne(message.body as QueueMessage, ports, message.attempts)
       message.ack()
     } catch (err) {
       // Retry individually: one bad webhook endpoint must not hold up
@@ -32,10 +33,10 @@ export async function handleQueueBatch(batch: MessageBatch, ports: EnginePorts):
   }
 }
 
-export async function handleOne(msg: QueueMessage, ports: EnginePorts): Promise<void> {
+export async function handleOne(msg: QueueMessage, ports: EnginePorts, attempt = 1): Promise<void> {
   switch (msg.kind) {
     case 'email':
-      await ports.email.send(msg.message)
+      await ports.email.send(msg.signedCopy ? await withSignedCopy(ports, msg.message, msg.signedCopy, attempt) : msg.message)
       return
 
     case 'sign.seal':

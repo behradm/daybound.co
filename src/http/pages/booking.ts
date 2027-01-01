@@ -113,6 +113,10 @@ export function shellHead(chrome: PageChrome): string {
   // The browser's own bar takes the accent, when the page has one.
   const themeColor = chrome.themeColor ?? lookThemeColor(chrome.look) ?? '#0E7C4C'
   const scheme = lookThemeScheme(chrome.look)
+  // Leave preview and embedded pages on native navigation: frames report
+  // each page load to the parent site and previews have their own controls.
+  const publicCalendar = chrome.welcome && chrome.canonical
+  const cover = publicCalendar && (lookMedia(chrome.look?.media)?.poster ?? backgroundImageUrl(chrome.look?.backgroundImageKey))
   return `<!doctype html>
 <html lang="en"${chrome.dashboard ? ' data-theme="light"' : chrome.embed?.theme ? ` data-theme="${chrome.embed.theme}"` : scheme ? ` data-theme="${scheme}"` : ''}>
 <head>
@@ -153,8 +157,9 @@ ${chrome.description ? `<meta name="twitter:description" content="${escapeHtml(c
 <link rel="preload" href="/fonts/ibmplexmono-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/ibmplexmono-600.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/ibmplexmono-700.woff2" as="font" type="font/woff2" crossorigin>
-${look.preloads}<style>${pageCss()}</style>${lookCss ? `\n<style>${lookCss}</style>` : ''}${embedCss(chrome.embed ?? null) ? `\n<style>${embedCss(chrome.embed ?? null)}</style>` : ''}
+${cover ? `<link rel="preload" as="image" href="${escapeHtml(cover)}">` : ''}${look.preloads}<style>${pageCss()}</style>${lookCss ? `\n<style>${lookCss}</style>` : ''}${embedCss(chrome.embed ?? null) ? `\n<style>${embedCss(chrome.embed ?? null)}</style>` : ''}
 ${chrome.welcome ? businessCardStyle(chrome.look) + '<link rel="stylesheet" href="/daybound/booking.css">' : ''}
+${publicCalendar ? '<script type="module" src="/daybound/booking.js"></script>' : ''}
 ${chrome.dashboard ? `<script>try{if(localStorage.getItem('daybound.theme')==='dark')document.documentElement.dataset.theme='dark'}catch{}</script>
 <link rel="stylesheet" href="/daybound/fields.css">
 <link rel="stylesheet" href="/daybound/dashboard.css">

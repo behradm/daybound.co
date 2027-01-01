@@ -61,7 +61,7 @@ export interface SnippetOptions {
   theme: 'auto' | 'light' | 'dark'
   /** Button, link or badge text; the launcher's spoken label. */
   text: string
-  /** Button fill; null = Daybound green. */
+  /** Button fill; null = Daybound ink. */
   color: string | null
   /** Button text; 'auto' picks white or black from the fill, as Calendly does. */
   textColor: TextColorChoice
@@ -74,6 +74,7 @@ export interface SnippetOptions {
   height: number
 }
 
+export const EMBED_INK = '#181815'
 export const DEFAULT_TEXT = 'Book a meeting'
 export const TEXT_MAX = 60
 export const DEFAULT_HEIGHT = 700
@@ -163,7 +164,9 @@ export function embedSnippet(baseUrl: string, bookingPath: string, o: SnippetOpt
   ]
   if (uses.includes('text')) data.push(['text', o.text])
   if (uses.includes('color')) {
-    if (o.color) data.push(['color', o.color])
+    // Pin ink in new snippets, including the very first preview. Existing
+    // embeds that rely on embed.js's historic default keep their colour.
+    data.push(['color', o.color ?? EMBED_INK])
     if (o.textColor !== 'auto') data.push(['text-color', o.textColor])
   }
   if (uses.includes('position') && o.position === 'left') data.push(['position', 'left'])

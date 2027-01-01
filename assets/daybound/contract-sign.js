@@ -5,6 +5,15 @@ const data = JSON.parse(document.getElementById('sg-data').textContent)
 const root = document.querySelector('[data-sign]')
 const $ = (name) => root.querySelector(`[data-${name}]`)
 const layers = showDocuments($('docs'), data.documents)
+const docs = $('docs')
+const zoom = $('zoom')
+for (const [i, section] of docs.querySelectorAll('.cp-doc').entries()) section.id = `sg-doc-${i}`
+zoom.onclick = () => {
+  const large = docs.classList.toggle('is-large')
+  zoom.setAttribute('aria-pressed', String(large))
+  zoom.querySelector('span').textContent = large ? 'Fit to width' : 'Enlarge'
+  docs.scrollLeft = 0
+}
 const pages = new Map(data.documents.map((d) => [d.id, d.pages]))
 const order = new Map(data.documents.map((d, i) => [d.id, i]))
 const marks = { signature: null, initials: null }
@@ -87,9 +96,13 @@ const todo = fields.filter((f) => nodes.has(f.id) && together(f).some((g) => g.r
 
 function update() {
   const done = todo.filter(complete).length
+  const meter = $('meter')
+  meter.hidden = !todo.length
+  meter.max = todo.length || 1
+  meter.value = done
   $('progress').textContent = todo.length ? `${done} of ${todo.length} done` : ''
   for (const f of fields) nodes.get(f.id)?.parentElement.classList.toggle('is-done', !!valueOf(f))
-  $('next').textContent = done === todo.length ? 'Go to the end' : done ? 'Next' : 'Start'
+  $('next').textContent = done === todo.length ? 'Review' : done ? 'Next' : 'Start'
 }
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
@@ -234,6 +247,7 @@ async function openPad(which) {
   kind = which
   const initials = which === 'initials'
   pad.querySelector('h2').textContent = initials ? 'Your initials' : 'Your signature'
+  $('use').textContent = initials ? 'Use initials' : 'Use signature'
   $('typed-label').textContent = initials ? 'Your initials' : 'Your name'
   typed.value = initials ? data.name.split(/\s+/).map((w) => [...w][0] ?? '').join('') : data.name
   picture.value = ''

@@ -3,7 +3,7 @@
 @font-face { font-family: "Caveat Variable"; font-weight: 400 700; font-display: swap; src: url(./vendor/caveat/latin-ext.woff2) format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+1E00-1E9F, U+1EF2-1EFF }
 @font-face { font-family: "Caveat Variable"; font-weight: 400 700; font-display: swap; src: url(./vendor/caveat/cyrillic.woff2) format("woff2"); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116 }
 
-:is(.sg, .sg-done, .sg-small, .ce, .ct-home, .ct-one, .ev-row) { --soft: var(--side, var(--pu-paper-dim)) }
+:is(.ce, .ct-home, .ct-one, .ev-row) { --soft: var(--side, var(--pu-paper-dim)) }
 .sg-link { border: 0; background: none; padding: 6px 0; font: inherit; font-size: .875rem; color: var(--pu-text-secondary); text-decoration: underline; text-underline-offset: .2em; cursor: pointer }
 .sg-link:hover { color: var(--pu-text-primary) }
 .sg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px }
@@ -17,24 +17,7 @@
 .cp-layer > * { --pt: calc(100cqw / var(--w)); position: absolute; box-sizing: border-box; font: calc(var(--size) * var(--pt)) / 1.2 "Noto Sans", system-ui, sans-serif; letter-spacing: 0 }
 .cp-fail { position: absolute; inset: 0; margin: auto; width: fit-content; height: fit-content }
 
-/* Signer. */
-.pu-wrap:has(.sg) { max-width: 940px }
-.sg-from { display: flex; align-items: center; gap: 11px; min-width: 0 }
-.sg-from p { margin: 0; line-height: 1.3; min-width: 0 }
-.sg-from strong, .sg-from span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.sg-from p span { font-size: .875rem; color: var(--pu-text-secondary) }
-.sg-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 16px; padding: 12px 0; background: var(--pu-paper); border-bottom: 1px solid var(--pu-line) }
-.sg-bar .sg-progress { margin: 0 0 0 auto; font-size: .875rem; color: var(--pu-text-secondary); white-space: nowrap; font-variant-numeric: tabular-nums }
-.sg-bar .pu-btn { width: auto; margin: 0; white-space: nowrap }
-.sg-intro { padding: 28px 0 20px }
-.sg-intro h1 { margin: 0 0 8px; text-wrap: balance }
-.sg-message { white-space: pre-line; max-width: 62ch }
-.sg-end { margin-top: 24px }
-.sg-end > .pu-btn { margin-top: 12px }
-.sg-decline { margin-top: 20px; font-size: .9375rem }
-.sg-decline summary { cursor: pointer; color: var(--pu-text-secondary); width: fit-content }
-.sg-small { max-width: 480px; margin-inline: auto }
-.sg-small h1 { font-size: 1.5rem; margin-top: 20px }
+/* Signer fields on the PDF surface. */
 .sf { display: flex; align-items: center; padding: 0 1px }
 .sf > :is(input:not([type=checkbox], [type=radio]), textarea, select, button) {
   width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0 3px; border: 1px solid #6943ed; border-radius: 3px; background: #efedffcc; color: inherit; font: inherit; letter-spacing: 0; box-shadow: none; resize: none;
@@ -50,13 +33,9 @@
 .sf-other img { width: 100%; height: 100%; object-fit: contain }
 .sf-other.is-open { border: 1px dashed #77758c; border-radius: 3px; background: #f1f0f4; color: #55536b; justify-content: center; white-space: nowrap }
 .sf > :focus-visible { outline: 3px solid #6943ed; outline-offset: 2px }
-.sg-pad, .ce-dialog { border: 0; border-radius: 18px; padding: 24px; width: min(560px, calc(100vw - 24px)); background: var(--pu-paper); color: var(--pu-text-primary) }
-.sg-pad::backdrop, .ce-dialog::backdrop { background: #0b0b0a80 }
-.sg-pad h2, .ce-dialog h2 { margin: 0 0 14px; font-size: 1.25rem }
-.sg-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: 11px; background: var(--pu-paper-dim); margin-bottom: 14px }
-.sg-tabs button { border: 0; border-radius: 8px; background: none; padding: 9px; font: inherit; font-size: .9375rem; color: var(--pu-text-secondary); cursor: pointer }
-.sg-tabs button[aria-pressed=true] { background: var(--pu-paper); color: var(--pu-text-primary); box-shadow: 0 1px 3px #0000001f }
-.sg-pad canvas { display: block; width: 100%; aspect-ratio: 3; border-radius: 10px; background: linear-gradient(#0000 calc(74% - 1px), #c9c8d3 0 74%, #0000 0) #fff; border: 1px solid var(--pu-line); margin-top: 12px; touch-action: none; cursor: crosshair }
+.ce-dialog { border: 0; border-radius: 18px; padding: 24px; width: min(560px, calc(100vw - 24px)); background: var(--pu-paper); color: var(--pu-text-primary) }
+.ce-dialog::backdrop { background: #0b0b0a80 }
+.ce-dialog h2 { margin: 0 0 14px; font-size: 1.25rem }
 .sg-files { list-style: none; margin: 12px 0 0; padding: 0 }
 .sg-files li { border-top: 1px solid var(--pu-line) }
 .sg-files li > :is(a, div) { display: flex; align-items: center; gap: 12px; padding: 13px 2px; color: inherit; text-decoration: none }
@@ -64,11 +43,6 @@
 .sg-files span { min-width: 0; margin-right: auto }
 .sg-files span small { display: block }
 .sg-files small { color: var(--pu-text-secondary); font-size: .875rem }
-.sg-done { display: grid; gap: 16px }
-.sg-done h1 { margin: 22px 0 8px }
-.sg-ask { border-top: 1px solid var(--pu-line); padding: 14px 0 }
-.sg-ask label { display: flex; gap: 8px; align-items: center }
-.sg-ask .pu-btn { margin-top: 10px; width: auto }
 
 /* List and one contract. */
 .ct-home > header, .ct-one > header { display: flex; align-items: center; gap: 18px; margin-bottom: 22px }
@@ -178,8 +152,6 @@
   .ce-saved { display: none }
 }
 @media (max-width: 560px) {
-  .sg-bar .sg-from p span, .sg-bar .sg-from .pu-avatar { display: none }
-  .sg-bar { gap: 10px }
   .ct-list a { padding-inline: 0 }
   .ct-list .ct-row-icon { display: none }
   .ct-trail li { grid-template-columns: 1fr; gap: 0 }
@@ -235,8 +207,6 @@
 .ct-prepare { display:grid; gap:14px; justify-items:start }
 .ct-prepare label { width:100% }
 .ct-prepare .pu-help { margin:0 }
-.sg-from { position:relative }
-.sg-from::before { content:''; height:28px; width:4px; background:var(--sender-ink, transparent); border-radius:999px }
 @media(max-width:720px) {
   .ct-library li:not([hidden]) { display:block }
   .ct-library .ct-use { padding-bottom:16px; flex-wrap:wrap }

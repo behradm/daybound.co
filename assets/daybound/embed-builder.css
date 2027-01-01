@@ -46,7 +46,7 @@
   padding: clamp(8px, .94cqi, 12px); border: 1px solid transparent;
   transition: background .2s, border-color .2s, box-shadow .2s;
 }
-.eb-mini { width: 100%; height: auto; color: #0e7c4c; transition: transform .2s ease-out }
+.eb-mini { width: 100%; height: auto; color: #181815; transition: transform .2s ease-out }
 .eb-mini-frame > span {
   position: absolute; right: -5px; top: -5px; width: 21px; height: 21px; border-radius: 50%;
   display: grid; place-items: center; background: var(--pu-green-fill); color: var(--pu-text-on-accent);
@@ -56,7 +56,11 @@
 .eb-choice input:focus-visible + .eb-mini-frame { outline: 2px solid var(--focus-ring); outline-offset: 3px }
 .eb-choice:hover .eb-mini-frame { background: var(--hover) }
 .eb-choice:hover .eb-mini { transform: translateY(-2px) }
-.eb-choice input:checked + .eb-mini-frame { border-color: var(--pu-ink-950); box-shadow: inset 0 0 0 1px var(--pu-ink-950) }
+.eb-choice input:checked + .eb-mini-frame {
+  background: #6943ed url(./ribbon.svg) center / cover; border-color: transparent;
+  box-shadow: 0 3px 7px #3f236012;
+}
+.eb-choice input:checked + .eb-mini-frame .eb-mini { filter: drop-shadow(0 3px 4px #16142540) }
 .eb-choice input:checked + .eb-mini-frame > span { opacity: 1; transform: scale(1) }
 .eb-choice input:checked ~ strong { color: var(--pu-text-primary); font-weight: 570 }
 .eb .eb-advice { margin-top: 14px; color: var(--pu-text-secondary); font-size: .875rem; line-height: 1.52 }
@@ -79,20 +83,26 @@
 #eb-open:hover { background: var(--hover) }
 .eb-stage {
   position: relative; display: grid; place-items: center; border-radius: 18px; border: 1px solid var(--pu-line);
-  background: var(--pu-paper-dim); overflow: clip; isolation: isolate;
+  background: var(--pu-paper-dim); overflow: clip; isolation: isolate; grid-template: minmax(0,1fr) / minmax(0,1fr);
   height: clamp(450px, calc(100svh - 270px), 790px);
 }
-#pu-embed-preview {
+.eb-stage > iframe {
+  grid-area: 1 / 1;
   display: block; width: 100%; max-width: 100%; border: 0; height: 100%; background: #fff;
   transition: max-width .3s ease, height .3s ease, border-radius .3s, box-shadow .3s;
 }
-.eb-stage[data-size=phone] iframe#pu-embed-preview {
+.eb-stage > iframe[data-incoming] { visibility: hidden }
+.eb-stage[data-size=phone] iframe {
   width: 100%; max-width: min(390px, 100% - 24px); height: calc(100% - 24px);
   border-radius: 16px; box-shadow: 0 4px 25px #17171414, 0 0 0 1px var(--pu-line);
 }
 .eb .eb-caution { align-items: flex-start; gap: 7px; color: var(--pu-text-secondary); font-size: .75rem; margin-top: 11px }
 .eb-caution svg { margin-top: 2px }
-.eb-preview[aria-busy=true] .eb-stage { opacity: .7; pointer-events: none }
+.eb-preview[aria-busy=true] .eb-stage { pointer-events: none }
+.eb-preview[aria-busy=true] .eb-stage::after {
+  content: ""; position: absolute; z-index: 1; inset: 0 auto auto 0;
+  background: #6943ed url(./ribbon.svg) center / cover; height: 3px; width: 100%;
+}
 
 .eb-options { grid-area: settings }
 .eb-options legend, #embed-install { padding-top: 22px; border-top: 1px solid var(--pu-line) }
@@ -153,3 +163,22 @@
 }
 @container embed-builder (max-width: 430px) { .eb-sizes { display: none } }
 @container embed-builder (max-width: 320px) { .eb-pair > div { flex-basis: 100% } }
+
+/* Entrance for the actual builder. Keep the dashboard chrome still and
+   avoid page snapshots, which left a blank workspace in Chrome (pt20). */
+@media (prefers-reduced-motion: no-preference) {
+  #workspace:has(> .eb) { animation: none }
+  .eb { animation: eb-enter .32s cubic-bezier(.2,.75,.25,1) }
+  .eb .eb-preview, .eb .eb-options { animation: eb-enter .38s .045s cubic-bezier(.2,.75,.25,1) backwards }
+  .eb-placement .eb-advice > span:not([hidden]) { display: block }
+  .eb-placement .eb-advice > span:not([hidden]), .eb-fields div[data-for]:not([hidden]) {
+    animation: eb-enter .24s ease-out;
+  }
+  .eb-preview[aria-busy=true] .eb-stage::after { animation: eb-load 1s .16s ease-in-out infinite backwards }
+}
+@keyframes eb-enter { from { opacity: .28; translate: 0 10px } }
+@keyframes eb-load { from { translate: -100% 0 } to { translate: 100% 0 } }
+@media (prefers-reduced-motion: reduce) {
+  .eb .eb-mini, .eb .eb-mini-frame, .eb .eb-mini-frame > span, .eb .eb-stage > iframe { transition: none }
+  .eb-choice:hover .eb-mini { transform: none }
+}

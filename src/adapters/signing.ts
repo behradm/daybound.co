@@ -32,7 +32,7 @@ const repoOf = (ports: EnginePorts): Repositories => ports.repositories({ consis
 const senderName = (u: User) => u.name.trim() || u.email
 const brand = (ports: EnginePorts) => ({ brandName: ports.config.brandName, ...(ports.config.supportEmail ? { supportEmail: ports.config.supportEmail } : {}) })
 
-const letter = (to: { email: string; name: string }, content: EmailContent, replyTo?: string): QueueMessage => ({
+const letter = (to: { email: string; name: string }, content: EmailContent, replyTo?: string): Extract<QueueMessage, { kind: 'email' }> => ({
   kind: 'email',
   message: { to: to.email, toName: to.name, subject: content.subject, html: content.html, text: content.text, ...(replyTo ? { replyTo } : {}) },
 })
@@ -232,11 +232,15 @@ async function tellCompleted(ports: EnginePorts, id: string): Promise<void> {
       const uploads = await repos.signing.uploads(id)
       const rule = await repos.signing.deletionRule(c.userId)
       const common = { ...brand(ports), deleteAfterDays: rule?.days ?? null, title: c.title, people: recipients.filter((r) => r.role === 'signer').map((r) => r.name) }
-      const letters = [letter(sender, completedEmail({ ...common, url: `${contractUrl(ports, id)}?download=1`, host: true, files: missingUploads(c, uploads), paymentUrl: '' }))]
+      const link = contractUrl(ports, id)
+      const letters: QueueMessage[] = [{ ...letter(sender, completedEmail({ ...common, url: `${link}?download=1`, host: true, files: missingUploads(c, uploads), paymentUrl: '' })), signedCopy: { envelopeId: id, link } }]
       for (const r of recipients) {
-        letters.push(letter(r, completedEmail({
-          ...common, url: `${await signingUrl(ports, r)}?download=1`, host: false, files: missingUploads(c, uploads, r.id), paymentUrl: r.role === 'signer' ? c.paymentUrl : '',
-        }), sender.email))
+        const theirs = await signingUrl(ports, r)
+        const email = letter(r, completedEmail({
+          ...common, url: `${theirs}?download=1`, host: false, files: missingUploads(c, uploads, r.id), paymentUrl: r.role === 'signer' ? c.paymentUrl : '',
+        }), sender.email)
+        // An access code the sender gave them in another way guards the files: they are not put in the mailbox without it.
+        letters.push(r.auth === 'code' ? email : { ...email, signedCopy: { envelopeId: id, link: theirs } })
       }
       // A batch goes in whole or not at all; five emails stay well under its size limit.
       for (let i = 0; i < letters.length; i += 5) await ports.queue.sendBatch(letters.slice(i, i + 5))
