@@ -35,6 +35,11 @@ function once(c: SiteContext, product: 'signing' | 'notes', text: string): strin
   return `Once ${product === 'signing' ? 'contract signing' : 'the note taker'} is live, ${text.charAt(0).toLowerCase()}${text.slice(1)}`
 }
 
+/** The same for a gain that needs all 3 products. */
+function onceAll(c: SiteContext, text: string): string {
+  return allLive(c) ? text : `Once all 3 products are live, ${text.charAt(0).toLowerCase()}${text.slice(1)}`
+}
+
 /** Goes under a table that mentions all 3 products without a status for each. */
 function planned(c: SiteContext): string {
   if (allLive(c)) return ''
@@ -212,7 +217,7 @@ export const solutionPages: SitePage[] = [
         `<strong>Clients type their details once.</strong> ${once(c, 'signing', 'The name and email from the booking fill in the NDA.')}`,
         `<strong>You can look up what was said.</strong> ${once(c, 'notes', 'You can search your transcripts when a client remembers the scope differently.')}`,
         `<strong>Confidential calls stay with you.</strong> ${once(c, 'notes', 'The audio is transcribed on your Mac and never uploaded.')}`,
-        '<strong>There’s less to run.</strong> With all 3 products from us, you have 1 company to ask for help.',
+        `<strong>There’s less to run.</strong> ${onceAll(c, 'You have 1 company to ask for help.')}`,
       )),
       section('The unpaid time you could get back', p(
         'Take a month with 4 intro calls, 4 project reviews and 3 documents to sign: 2 NDAs and 1 project agreement.'),
@@ -275,7 +280,7 @@ export const solutionPages: SitePage[] = [
         `<strong>Everyone sends the same agreement.</strong> ${once(c, 'signing', 'Teammates can send a shared template, and only its owner can change the text.')}`,
         `<strong>The brief survives the handover.</strong> ${once(c, 'notes', 'The person on the call can copy the summary for the people who weren’t there.')}`,
         `<strong>You see what’s holding up a kick-off.</strong> ${once(c, 'signing', 'You can check who still has to sign, and reminders go out by themselves.')}`,
-        '<strong>New colleagues have less to learn.</strong> They get used to 1 tool.',
+        `<strong>New colleagues have less to learn.</strong> ${onceAll(c, 'They only get used to 1 tool.')}`,
       ), p('The first version of the note taker has no shared notes. They stay on the Mac of the person who made them.')),
       section('A month in a studio of 5', p(
         'Say the studio has 8 new client calls, 16 project meetings and 5 agreements in a month. For each meeting, we count 1 person who arranges it and 1 who writes it up.'),
@@ -330,9 +335,9 @@ export const solutionPages: SitePage[] = [
       c.banner('Start with the demo link', 'Booking works today. Put it on your website and let the next lead choose a time.'),
       section('What you gain from 1 product', list(
         `<strong>A faster first reply.</strong> ${c.live.signing ? 'A lead books and gets your NDA without waiting for you.' : 'A lead books without waiting for you. Once contract signing is live, your NDA can follow by itself.'}`,
-        '<strong>Less to copy.</strong> The name and email someone enters when booking go straight into the contract.',
-        '<strong>Fewer suppliers.</strong> You deal with 1 company for 3 jobs, instead of 3.',
-        '<strong>Calls stay private.</strong> Recordings and transcripts are made on your Mac. Nobody has to let a bot into an investor call.',
+        `<strong>Less to copy.</strong> ${once(c, 'signing', 'The name and email someone enters when booking go straight into the contract.')}`,
+        `<strong>Fewer suppliers.</strong> ${onceAll(c, 'You deal with 1 company for 3 jobs, instead of 3.')}`,
+        `<strong>Calls stay private.</strong> ${once(c, 'notes', 'Recordings and transcripts are made on your Mac, and nobody has to let a bot into an investor call.')}`,
       ), c.live.notes ? '' : p('The first version of the note taker works on its own. Linking a note to its booking comes later.')),
       section('How much time could it save?', p(
         'Say 1 founder has 10 calls and sends 4 contracts a month. Swap in your own numbers to see what it means for you.'),
@@ -343,6 +348,7 @@ export const solutionPages: SitePage[] = [
       ]), p(`The minutes are our assumptions, not measured results.${onlyBooking(c) ? ' Booking, the part you can use today, is 1 hour 40 minutes of it.' : ''}`)),
       section('What the same 3 jobs cost elsewhere', costElsewhere(), p(
         ownPrice(c),
+        'To share demos by round robin in Calendly you need its Teams plan, at $20 per person a month instead of $12.',
         'These tools also do things Daybound doesn’t, and some have free plans. Compare what you need before you switch.')),
       section('Start alone, then add your team', steps(
         '<strong>Share your own link.</strong> Put it in your emails and on your website.',
