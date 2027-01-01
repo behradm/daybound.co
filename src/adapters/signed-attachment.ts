@@ -1,5 +1,6 @@
 /**
- * The signed copy as an attachment of the "Signed by everyone" email.
+ * The sealed PDFs and the signing certificate as attachments of the "Signed by
+ * everyone" email. Each PDF on its own: a zip gets email put in spam.
  *
  * Built when the email is sent, not when it is queued: a queue message holds
  * 128 KB at most. Whatever goes wrong here, the email goes out as queued, with
@@ -7,15 +8,15 @@
  */
 
 import { fileName, type FullContract } from '../core/domain/signing.js'
-import { signedDownload } from '../http/contract-download.js'
 import type { EmailDelivery, EmailMessage, EnginePorts } from '../ports.js'
 
 const MB = 1024 * 1024
 
 /**
- * The largest zip attached, before base64 adds a third. Providers' limits for a
- * whole email: Resend 40 MB after base64, Cloudflare 25 MiB. Brevo: 4 MB per
- * attachment. Kept well under, also because many mailboxes refuse big email.
+ * The most attached to one email, all files together, before base64 adds a
+ * third. Providers' limits: Resend 40 MB per email after base64, Cloudflare
+ * 25 MiB, Brevo 4 MB per attachment. Kept well under, also because many
+ * mailboxes refuse big email.
  */
 export const ATTACHMENT_LIMITS: Record<EmailDelivery, number> = { resend: 10 * MB, cloudflare: 10 * MB, console: 10 * MB, brevo: 3 * MB }
 
@@ -31,31 +32,42 @@ export async function withSignedCopy(
   if (attempt > LAST_TRY_WITH_IT) return message
   try {
     const full = await ports.repositories({ consistency: 'bookmark' }).signing.full(copy.envelopeId)
-    const limit = ATTACHMENT_LIMITS[ports.config.emailDelivery]
-    if (!full || !(await fits(ports, full, limit))) return message
-    const zip = await signedDownload(full, ports.blobStorage)
-    if (!zip) return message
-    const bytes = new Uint8Array(await zip.arrayBuffer())
-    if (bytes.length > limit) return message
-    // The file is in the inbox: the button must not download it a second time.
+    const attachments = full && (await signedFiles(ports, full, ATTACHMENT_LIMITS[ports.config.emailDelivery]))
+    if (!attachments) return message
+    // The files are in the inbox: the button must not download them a second time.
     const plain = (body: string) => body.replaceAll(`${copy.link}?download=1`, copy.link)
-    return {
-      ...message,
-      html: plain(message.html),
-      text: plain(message.text),
-      attachments: [{ filename: fileName(`${full.contract.title} signed`, 'zip'), content: base64(bytes), contentType: 'application/zip' }],
-    }
+    return { ...message, html: plain(message.html), text: plain(message.text), attachments }
   } catch (err) {
     console.error('[daybound] the signed copy could not be attached', err)
     return message
   }
 }
 
-/** Looked at before reading anything: the files' sizes already say whether they can fit. */
-async function fits(ports: EnginePorts, full: FullContract, limit: number): Promise<boolean> {
-  const keys = [...full.documents.map((d) => d.sealedKey), full.contract.certificateKey]
-  const sizes = await Promise.all(keys.map(async (key) => (key ? ports.blobStorage.size(key) : null)))
-  return sizes.every((s) => s !== null) && sizes.reduce<number>((a, s) => a + s!, 0) <= limit
+/** Every file, named as its single download is, or nothing: never part of a contract. */
+async function signedFiles(ports: EnginePorts, full: FullContract, limit: number): Promise<NonNullable<EmailMessage['attachments']> | null> {
+  const { contract, documents } = full
+  if (contract.status !== 'completed') return null
+  const files = [
+    ...documents.map((d) => ({ key: d.sealedKey, name: `${d.name} signed` })),
+    { key: contract.certificateKey, name: `${contract.title} certificate` },
+  ]
+  // The sizes first: too much is not read at all.
+  const sizes = await Promise.all(files.map(async (f) => (f.key ? ports.blobStorage.size(f.key) : null)))
+  if (sizes.some((s) => s === null) || sizes.reduce<number>((sum, s) => sum + s!, 0) > limit) return null
+
+  const taken = new Set<string>()
+  const attachments = []
+  let total = 0
+  for (const f of files) {
+    const file = await ports.blobStorage.get(f.key!)
+    if (!file || (total += file.bytes.length) > limit) return null
+    // Two documents of the same name stay apart in the inbox.
+    let filename = fileName(f.name, 'pdf')
+    for (let n = 2; taken.has(filename.toLowerCase()); n++) filename = fileName(f.name, 'pdf').replace(/\.pdf$/, ` (${n}).pdf`)
+    taken.add(filename.toLowerCase())
+    attachments.push({ filename, content: base64(file.bytes), contentType: 'application/pdf' })
+  }
+  return attachments
 }
 
 /** In pieces: one call with a whole file's bytes as arguments overflows the stack. */

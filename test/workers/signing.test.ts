@@ -427,7 +427,7 @@ describe('everything in one zip', () => {
   })
 })
 
-describe('the signed copy attached to the email', () => {
+describe('the signed PDFs attached to the email', () => {
   type Queued = Extract<QueueMessage, { kind: 'email' }>
   /** A completed contract, and its "signed by everyone" emails as they wait in the queue. */
   const completed = async (people: Setup['people']) => {
@@ -462,11 +462,10 @@ describe('the signed copy attached to the email', () => {
     for (const address of ['att@example.test', 'copy@example.test', `${HOST}@sign.test`]) {
       const queuedMail = to(address)
       const mail = await delivered(queuedMail)
-      expect(mail.attachments).toHaveLength(1)
-      expect(mail.attachments![0]).toMatchObject({ filename: 'Mutual NDA signed.zip', contentType: 'application/zip' })
-      const files = unzipSync(Uint8Array.from(atob(mail.attachments![0]!.content), (ch) => ch.charCodeAt(0)))
-      expect(Object.keys(files)).toEqual(['1 - My NDA signed.pdf', 'Signing certificate.pdf'])
-      expect(await sha(files['1 - My NDA signed.pdf']!)).toBe(done.documents[0]!.sealedSha)
+      expect(mail.attachments!.map((f) => [f.filename, f.contentType])).toEqual([['My NDA signed.pdf', 'application/pdf'], ['Mutual NDA certificate.pdf', 'application/pdf']])
+      const [signed, certificate] = mail.attachments!.map((f) => Uint8Array.from(atob(f.content), (ch) => ch.charCodeAt(0)))
+      expect(await sha(signed!)).toBe(done.documents[0]!.sealedSha)
+      expect(await sha(certificate!)).toBe(done.contract.certificateSha)
       const button = queuedMail.signedCopy!.link
       expect(queuedMail.message.text).toContain(`${button}?download=1`)
       expect(mail.text).toContain(button)
@@ -475,7 +474,25 @@ describe('the signed copy attached to the email', () => {
     }
   })
 
-  it('leaves it off, with the download from the page, when it is too large, a file is gone, or sending keeps failing', async () => {
+  it('keeps two documents of one name apart, and counts them together', async () => {
+    const full = await make({ people: [{ name: 'A', email: 'two@example.test' }] })
+    const path = `/dashboard/contracts/${full.contract.id}`
+    await post(`${path}/documents`, { file: samplePdf, revision: String(full.contract.revision) })
+    await send(full.contract.id)
+    await finish(linkIn((await drain())[0]!), full, 'two@example.test')
+    let m: Queued | undefined
+    while (queued.length) {
+      const next = queued.shift()!
+      if (next.kind !== 'email') await handleOne(next, ports)
+      else if (next.message.to === 'two@example.test' && next.message.subject.startsWith('Signed')) m = next
+    }
+    expect((await delivered(m!)).attachments!.map((f) => f.filename)).toEqual(['My NDA signed.pdf', 'My NDA signed (2).pdf', 'Mutual NDA certificate.pdf'])
+    // Each file fits; the three together do not: none is attached.
+    const big = { ...ports, blobStorage: { ...storage, size: async () => 4 * 1024 * 1024 } } as unknown as EnginePorts
+    expect((await delivered(m!, big)).attachments).toBeUndefined()
+  })
+
+  it('leaves them off, with the download from the page, when they are too large, a file is gone, or sending keeps failing', async () => {
     const { id, to } = await completed([{ name: 'A', email: 'big@example.test' }])
     const m = to('big@example.test')
     const asQueued = async (through?: EnginePorts, attempt?: number) => {
@@ -487,14 +504,14 @@ describe('the signed copy attached to the email', () => {
     const withStorage = (more: Partial<typeof storage>) => ({ ...ports, blobStorage: { ...storage, ...more } }) as unknown as EnginePorts
 
     // Over the limit: not even read.
-    await asQueued(withStorage({ size: async () => 11 * 1024 * 1024, getRange: async () => { throw new Error('read') } }))
+    await asQueued(withStorage({ size: async () => 11 * 1024 * 1024, get: async () => { throw new Error('read') } }))
     // Brevo takes less than the others.
     const four = { size: async () => 2 * 1024 * 1024 }
     await asQueued({ ...withStorage(four), config: { ...ports.config, emailDelivery: 'brevo' } } as EnginePorts)
     // Building it breaks off half way.
-    await asQueued(withStorage({ getRange: async () => null }))
+    await asQueued(withStorage({ get: async () => { throw new Error('storage down') } }))
     // Third try: the email matters more than the file.
-    expect((await delivered(m, ports, 2)).attachments).toHaveLength(1)
+    expect((await delivered(m, ports, 2)).attachments).toHaveLength(2)
     await asQueued(ports, 3)
     // A file is gone.
     await storage.delete((await signing().full(id))!.contract.certificateKey!)
