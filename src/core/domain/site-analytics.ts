@@ -1,0 +1,292 @@
+/**
+ * Visitor analytics for the public pages (pt25): which page, and which
+ * source, brings visits, sign-ups, trials and paying customers.
+ *
+ * Three parts meet here. A VISIT is one arrival on a public page from
+ * outside, counted in the same stream as booking page views
+ * (adapters/insights). The visit's first page and source then travel in the
+ * address of the links the visitor clicks (two parameters, added by a script
+ * at the moment of the click) up to the sign-up form, and are kept with the
+ * new account (`signup_sources`). The Analytics page joins the two.
+ *
+ * No cookie, no browser storage, no IP address, no identifier: a visit is a
+ * page and a source, nothing about the person.
+ */
+
+import { periodStart, type InsightsPeriod } from './insights.js'
+
+/** The stream's kind and index for a visit. Booking views use their event type's id as the index, so their queries never see these rows. */
+export const SITE_VISIT_KIND = 'site_visit'
+export const SITE_VISIT_INDEX = 'site'
+
+/** The two address parameters that carry the first page and the source between public pages. */
+export const FIRST_PAGE_PARAM = 'fp'
+export const SOURCE_PARAM = 'fs'
+
+export const UNKNOWN = 'unknown'
+export const DIRECT = 'direct'
+/** A visitor who came from one of this deployment's own booking pages. The page's address is never kept. */
+export const BOOKING_PAGE = 'booking-page'
+/** Rows left out of a cut list, added back so the totals still add up. */
+export const OTHER = 'other'
+
+const FIXED_PAGES: ReadonlyArray<readonly [path: string, label: string]> = [
+  ['/', 'Homepage'],
+  ['/docs', 'Docs'],
+  ['/docs/self-hosting', 'Docs: self-hosting'],
+  ['/docs/api', 'Docs: API'],
+  ['/docs/mcp', 'Docs: MCP'],
+  ['/privacy', 'Privacy'],
+  ['/terms', 'Terms'],
+  ['/imprint', 'Imprint'],
+  ['/dpa', 'Data processing agreement'],
+  ['/coming-soon', 'Coming soon'],
+  ['/signup', 'Sign-up'],
+]
+
+/** Own pages a visitor moves between: coming from one of them is not an arrival. */
+const OWN_AREAS = /^\/(?:login|signup|dashboard|auth|oauth|logout|cancel-contract|withdraw-contract|dev)(?:\/|$)/
+
+/** The one list of public pages: what is counted, what a first page may be, and what the report names. */
+export interface PublicPages {
+  /** Every public page's path. */
+  readonly paths: readonly string[]
+  has(path: string): boolean
+  /** The page's name for the report; the path itself for one that is no longer listed. */
+  label(path: string): string
+}
+
+/** `sitePages` are the product, comparison and guide pages (http/pages/site/catalog.ts). */
+export function publicPages(sitePages: ReadonlyArray<{ path: string; label: string }>): PublicPages {
+  const labels = new Map<string, string>(FIXED_PAGES)
+  for (const page of sitePages) if (!labels.has(page.path)) labels.set(page.path, page.label)
+  return {
+    paths: [...labels.keys()],
+    has: (path) => labels.has(path),
+    label: (path) => labels.get(path) ?? path,
+  }
+}
+
+/** A source as it is stored: lowercase letters, digits, `.`, `-`, `_`, at most 80. Anything else is null. */
+export function cleanSource(raw: string | null | undefined): string | null {
+  const value = (raw ?? '').trim().toLowerCase().replace(/^www\./, '')
+  return /^[a-z0-9._-]{1,80}$/.test(value) ? value : null
+}
+
+export interface SignupSource {
+  firstPage: string
+  source: string
+}
+
+/** What a sign-up form sent, made safe to store: a first page only from the list, a clean source, otherwise Unknown. */
+export function signupSourceFrom(pages: PublicPages, firstPage: string | null | undefined, source: string | null | undefined): SignupSource {
+  return {
+    firstPage: firstPage != null && pages.has(firstPage) ? firstPage : UNKNOWN,
+    source: cleanSource(source) ?? UNKNOWN,
+  }
+}
+
+function hostOf(url: string): string {
+  return new URL(url).hostname.toLowerCase().replace(/^www\./, '')
+}
+
+/**
+ * The arrival this request is, or null when it is not one.
+ *
+ * Not an arrival: a page outside the list, an address that already carries
+ * the first page and source (the visitor clicked a link on one of our
+ * pages), or a referrer that is one of this deployment's own public pages,
+ * its dashboard, sign-in or sign-up. Any other page of this deployment is a
+ * booking page, and counts as the source `booking-page`.
+ *
+ * The source is the `utm_source` on the link when it has one, else the
+ * referring site, else `direct`.
+ */
+export function siteArrival(
+  pages: PublicPages,
+  request: { url: URL; referer: string | null | undefined },
+  baseUrl: string,
+): SignupSource | null {
+  const path = request.url.pathname
+  if (!pages.has(path)) return null
+  const q = request.url.searchParams
+  if (q.has(FIRST_PAGE_PARAM) || q.has(SOURCE_PARAM)) return null
+
+  let from: string | null = null
+  if (request.referer) {
+    try {
+      const referer = new URL(request.referer)
+      const host = hostOf(request.referer)
+      if (host === hostOf(baseUrl) || host === request.url.hostname.toLowerCase().replace(/^www\./, '')) {
+        if (pages.has(referer.pathname) || OWN_AREAS.test(referer.pathname)) return null
+        from = BOOKING_PAGE
+      } else {
+        from = cleanSource(host)
+      }
+    } catch {
+      from = null
+    }
+  }
+  return { firstPage: path, source: cleanSource(q.get('utm_source')) ?? from ?? DIRECT }
+}
+
+/**
+ * Whether an arrival is counted as a visit: a person's page load, signed
+ * out. `hasSession` is the cookie's presence only; nothing is looked up.
+ */
+export function countsAsVisit(request: { method: string; userAgent: string | null; purpose: string | null; secPurpose: string | null; hasSession: boolean }, isBot: (agent: string | null) => boolean): boolean {
+  if (request.method !== 'GET') return false
+  if (isBot(request.userAgent)) return false
+  if (/prefetch|prerender/i.test(`${request.purpose ?? ''} ${request.secPurpose ?? ''}`)) return false
+  return !request.hasSession
+}
+
+/** Who may open the Analytics page: an admin, or someone an admin switched it on for. */
+export function canSeeAnalytics(user: { role: 'admin' | 'member'; canViewAnalytics?: boolean }): boolean {
+  return user.role === 'admin' || user.canViewAnalytics === true
+}
+
+// ---------------------------------------------------------------------------
+// The report
+// ---------------------------------------------------------------------------
+
+/** Visits read back from the stream, per first page and source. */
+export interface SiteVisitCount {
+  page: string
+  source: string
+  count: number
+}
+
+/** New accounts of a period, per first page and source, with how many started a subscription and how many pay now. */
+export interface SignupCount {
+  firstPage: string
+  source: string
+  signups: number
+  trials: number
+  paying: number
+}
+
+export interface AnalyticsRow {
+  key: string
+  label: string
+  /** The page's address, on the first-page table only. */
+  path?: string
+  /** Null when visits could not be read. */
+  visits: number | null
+  signups: number
+  trials: number
+  paying: number
+}
+
+export interface AnalyticsReport {
+  period: InsightsPeriod
+  /** False when visits could not be read: no binding, no token, or the read failed. */
+  hasVisits: boolean
+  totals: Omit<AnalyticsRow, 'key' | 'label' | 'path'>
+  byPage: AnalyticsRow[]
+  bySource: AnalyticsRow[]
+}
+
+/** Known sites under one name. Whole hosts only: `notgoogle.com` is not Google, and Gemini is not Google. */
+const SOURCE_GROUPS: ReadonlyArray<readonly [label: string, match: RegExp]> = [
+  ['Gemini', /^gemini(\.google\.com)?$/],
+  ['Google', /^(?:(?:[a-z0-9-]+\.)*google\.(?:[a-z]{2,3}|com?\.[a-z]{2})|google)$/],
+  ['Bing', /^(?:(?:[a-z0-9-]+\.)*bing\.com|bing)$/],
+  ['DuckDuckGo', /^(?:(?:[a-z0-9-]+\.)*duckduckgo\.com|duckduckgo)$/],
+  ['ChatGPT', /^(?:chatgpt\.com|chat\.openai\.com|chatgpt)$/],
+  ['Claude', /^(?:claude\.ai|claude)$/],
+  ['Perplexity', /^(?:perplexity\.ai|perplexity)$/],
+  ['Copilot', /^(?:copilot\.microsoft\.com|copilot\.com|copilot)$/],
+  ['LinkedIn', /^(?:(?:[a-z0-9-]+\.)*linkedin\.com|lnkd\.in|linkedin)$/],
+  ['Reddit', /^(?:(?:[a-z0-9-]+\.)*reddit\.com|reddit)$/],
+  ['X', /^(?:(?:[a-z0-9-]+\.)*twitter\.com|(?:[a-z0-9-]+\.)*x\.com|t\.co|twitter|x)$/],
+  ['YouTube', /^(?:(?:[a-z0-9-]+\.)*youtube\.com|youtu\.be|youtube)$/],
+]
+
+/** The name a stored source is shown under, and the key its rows are grouped by. */
+export function sourceGroup(source: string): { key: string; label: string } {
+  if (source === UNKNOWN) return { key: UNKNOWN, label: 'Unknown' }
+  if (source === DIRECT) return { key: DIRECT, label: 'Direct' }
+  if (source === BOOKING_PAGE) return { key: BOOKING_PAGE, label: 'Booking page' }
+  if (source === OTHER) return { key: OTHER, label: 'Other' }
+  for (const [label, match] of SOURCE_GROUPS) if (match.test(source)) return { key: `group:${label}`, label }
+  return { key: source, label: source }
+}
+
+/** The most rows a table shows; the rest are summed into "Other". */
+export const ANALYTICS_ROW_LIMIT = 50
+
+function table(rows: Iterable<AnalyticsRow>, hasVisits: boolean): AnalyticsRow[] {
+  const sorted = [...rows].sort(
+    (a, b) => b.paying - a.paying || b.trials - a.trials || b.signups - a.signups || (b.visits ?? 0) - (a.visits ?? 0) || a.label.localeCompare(b.label),
+  )
+  // "Other" is a remainder, never a row to rank: it goes last, and the cut rows join it.
+  const other = sorted.find((r) => r.key === OTHER)
+  const named = sorted.filter((r) => r.key !== OTHER)
+  const kept = named.slice(0, ANALYTICS_ROW_LIMIT)
+  const cut = named.slice(ANALYTICS_ROW_LIMIT)
+  if (!other && cut.length === 0) return kept
+  const rest: AnalyticsRow = other ?? { key: OTHER, label: 'Other', visits: hasVisits ? 0 : null, signups: 0, trials: 0, paying: 0 }
+  for (const r of cut) {
+    if (rest.visits !== null) rest.visits += r.visits ?? 0
+    rest.signups += r.signups
+    rest.trials += r.trials
+    rest.paying += r.paying
+  }
+  return [...kept, rest]
+}
+
+/**
+ * Visits and sign-ups of one period, by first page and by source. Trials and
+ * paying belong to the period's sign-ups. Each table's rows add up to the
+ * totals: both are built from the same counts.
+ */
+export function buildAnalyticsReport(input: {
+  period: InsightsPeriod
+  pages: PublicPages
+  visits: SiteVisitCount[] | null
+  signups: SignupCount[]
+}): AnalyticsReport {
+  const hasVisits = input.visits !== null
+  const byPage = new Map<string, AnalyticsRow>()
+  const bySource = new Map<string, AnalyticsRow>()
+  const totals = { visits: hasVisits ? 0 : null, signups: 0, trials: 0, paying: 0 } as AnalyticsReport['totals']
+
+  const pageRow = (path: string): AnalyticsRow => {
+    let row = byPage.get(path)
+    if (!row) {
+      const named = path === UNKNOWN ? 'Unknown' : path === OTHER ? 'Other' : null
+      row = { key: path, label: named ?? input.pages.label(path), ...(named ? {} : { path }), visits: hasVisits ? 0 : null, signups: 0, trials: 0, paying: 0 }
+      byPage.set(path, row)
+    }
+    return row
+  }
+  const sourceRow = (source: string): AnalyticsRow => {
+    const { key, label } = sourceGroup(source)
+    let row = bySource.get(key)
+    if (!row) {
+      row = { key, label, visits: hasVisits ? 0 : null, signups: 0, trials: 0, paying: 0 }
+      bySource.set(key, row)
+    }
+    return row
+  }
+
+  for (const v of input.visits ?? []) {
+    if (!(v.count > 0)) continue
+    for (const row of [pageRow(v.page || UNKNOWN), sourceRow(v.source || UNKNOWN)]) row.visits = (row.visits ?? 0) + v.count
+    totals.visits = (totals.visits ?? 0) + v.count
+  }
+  for (const s of input.signups) {
+    for (const row of [pageRow(s.firstPage || UNKNOWN), sourceRow(s.source || UNKNOWN), totals]) {
+      row.signups += s.signups
+      row.trials += s.trials
+      row.paying += s.paying
+    }
+  }
+  return { period: input.period, hasVisits, totals, byPage: table(byPage.values(), hasVisits), bySource: table(bySource.values(), hasVisits) }
+}
+
+/** The period's bounds for the sign-up query: the same days the visits cover. */
+export function analyticsRange(period: InsightsPeriod): { since: number; until: number } {
+  return { since: periodStart(period), until: period.until }
+}

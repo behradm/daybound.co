@@ -152,6 +152,7 @@ export function mountAccountRoutes(app: App, deps: AccountRouteDeps): void {
     const body = buildAccountExport({
       user, schedules, eventTypes, bookings, eventTypeTitles, teams, connections, apiKeys, passkeys, webhooks, channels,
       polls: pollsWithPeople, invitations: { received, sent }, teamNames, now,
+      signupSource: await repos.signupSources.forUser(user.id),
     })
     return new Response(JSON.stringify(body, null, 2), {
       headers: {

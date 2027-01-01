@@ -55,6 +55,8 @@ export interface User extends ProfileCardFields {
   digestSentOn?: string | null
   /** When onboarding was finished or skipped (migration 0030); null sends the next sign-in there. */
   onboardedAt?: number | null
+  /** May open the Analytics page without being an admin (migration 0034). Admins always may. */
+  canViewAnalytics?: boolean
   /**
    * The host's own look on their personal booking pages
    * (core/domain/booking-look.ts): accent and background colour as
@@ -425,6 +427,14 @@ export interface MagicLinkToken {
    * self-hosted host on UTC.
    */
   timezone?: string | null
+  /**
+   * The first public page and the source of the visit that led to the
+   * sign-in form (core/domain/site-analytics.ts), already validated. They
+   * travel on the token for the same reason as the zone. Null when the form
+   * carried none.
+   */
+  firstPage?: string | null
+  source?: string | null
 }
 
 export interface ApiKey {

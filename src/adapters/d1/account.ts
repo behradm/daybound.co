@@ -27,6 +27,7 @@
  *                          naming them on someone else's schedule set to NULL
  *   availability_schedules the legacy one-per-user row, deleted
  *   holiday_settings       the user's public-holiday choices (0031), deleted
+ *   signup_sources         the page and source the account came from (0034), deleted
  *   event_types            personal ones deleted, and those of teams where
  *                          the user is the only member
  *   event_type_hosts       the user's rows deleted, and every row of a deleted event type
@@ -181,6 +182,7 @@ export function createAccountRepository(session: D1DatabaseSession): AccountRepo
         ),
         q(`DELETE FROM availability_schedules WHERE user_id = ?1`, userId),
         q(`DELETE FROM holiday_settings WHERE user_id = ?1`, userId),
+        q(`DELETE FROM signup_sources WHERE user_id = ?1`, userId),
         q(`DELETE FROM calendar_connections WHERE user_id = ?1`, userId),
         q(`DELETE FROM api_keys WHERE user_id = ?1`, userId),
         q(`DELETE FROM oauth_spent_refresh_tokens WHERE grant_id IN (SELECT id FROM oauth_grants WHERE user_id = ?1)`, userId),

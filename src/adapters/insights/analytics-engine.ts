@@ -12,9 +12,16 @@
  *   blob1 kind · blob2 eventTypeId · blob3 ownerUserId · blob4 ownerTeamId
  *   blob5 referer host · blob6 utm_source · blob7 utm_medium · blob8 utm_campaign
  *   blob9 embed ('1' | '0') · double1 1 · index1 eventTypeId
+ *
+ * A visit to a public page (pt25, core/domain/site-analytics.ts) is a row in
+ * the same dataset with the same columns: blob1 'site_visit' · blob2 the
+ * page's path · blob5 the source · the rest empty · index1 'site'. Every
+ * booking query filters on `index1 IN (<event type ids>)`, so it can never
+ * pick one up.
  */
 
 import { periodStart, type InsightEvent, type InsightKind, type InsightsViews } from '../../core/domain/insights.js'
+import { OTHER, SITE_VISIT_INDEX, SITE_VISIT_KIND, type SiteVisitCount } from '../../core/domain/site-analytics.js'
 import type { InsightsPort } from '../../ports.js'
 
 export interface AnalyticsEngineInsightsOptions {
@@ -28,6 +35,8 @@ export interface AnalyticsEngineInsightsOptions {
 const SQL_API = 'https://api.cloudflare.com/client/v4/accounts'
 /** For both queries together: the dashboard home waits on the views, so a slow SQL API costs only them, never the page. */
 const QUERY_TIMEOUT_MS = 3000
+/** Pages times sources. Far above what a real site produces; junk campaign tags are what could reach it. */
+const SITE_VISIT_ROW_LIMIT = 5000
 
 /** AE's SQL dialect has no parameters; the ids are ours (`et_…`), but quoted defensively all the same. */
 function sqlString(value: string): string {
@@ -105,6 +114,41 @@ export function createAnalyticsEngineInsights(opts: AnalyticsEngineInsightsOptio
         sources: (sources ?? []).map((r) => ({ source: r.source, count: Number(r.n) })),
       }
       return views
+    },
+    recordSiteVisit(visit) {
+      if (!opts.dataset) return
+      try {
+        opts.dataset.writeDataPoint({
+          blobs: [SITE_VISIT_KIND, visit.firstPage, '', '', visit.source, '', '', '', '0'],
+          doubles: [1],
+          indexes: [SITE_VISIT_INDEX],
+        })
+      } catch (err) {
+        console.error('[punctual] insights write failed', err)
+      }
+    },
+    async siteVisits(period) {
+      if (!canRead) return null
+      const where = `timestamp >= toDateTime(${Math.floor(periodStart(period) / 1000)}) AND timestamp < toDateTime(${Math.floor(period.until / 1000)})
+           AND index1 = ${sqlString(SITE_VISIT_INDEX)} AND blob1 = ${sqlString(SITE_VISIT_KIND)}`
+      const signal = AbortSignal.timeout(QUERY_TIMEOUT_MS)
+      // The total is asked for separately: if the grouped rows are ever cut
+      // at the limit, the remainder is reported as "other" instead of lost.
+      const [rows, total] = await Promise.all([
+        sql<{ page: string; source: string; n: string | number }>(
+          `SELECT blob2 AS page, blob5 AS source, SUM(_sample_interval) AS n
+           FROM ${opts.datasetName}
+           WHERE ${where}
+           GROUP BY page, source ORDER BY n DESC LIMIT ${SITE_VISIT_ROW_LIMIT}`,
+          signal,
+        ),
+        sql<{ n: string | number }>(`SELECT SUM(_sample_interval) AS n FROM ${opts.datasetName} WHERE ${where}`, signal),
+      ])
+      if (rows === null || total === null) return null
+      const visits: SiteVisitCount[] = rows.map((r) => ({ page: String(r.page), source: String(r.source), count: Number(r.n) }))
+      const rest = Number(total[0]?.n ?? 0) - visits.reduce((n, v) => n + v.count, 0)
+      if (rest > 0) visits.push({ page: OTHER, source: OTHER, count: rest })
+      return visits
     },
   }
 }

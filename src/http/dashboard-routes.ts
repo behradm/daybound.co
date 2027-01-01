@@ -111,6 +111,9 @@ import { CHANNEL_EVENTS, channelAad, parseChannelEvents, parseDestination, type 
 import { postChatMessage } from '../adapters/chat.js'
 import { parseDigestHour } from '../core/domain/digest.js'
 import { buildInsightsReport, periodFrom, periodStart, type InsightsReport } from '../core/domain/insights.js'
+import { analyticsRange, buildAnalyticsReport, canSeeAnalytics } from '../core/domain/site-analytics.js'
+import { PUBLIC_PAGES, carriedSource } from './site-visits.js'
+import { analyticsPage } from './pages/analytics.js'
 import { BOOKINGS_PER_PAGE, pageNumber, pageWindow } from '../core/domain/paging.js'
 import { HOME_CONTACT, HOME_EVENT_TYPES, HOME_FEATURED, HOME_INTRO, HOME_INTRO_MAX, HOME_KEYS, HOME_MODE, HOME_TITLE, HOME_TITLE_MAX, HOME_WEBSITE, isEmailAddress, parseHomeSettings } from '../core/domain/home.js'
 import { notifyNewHosts as notifyNewHostsShared } from './host-notifications.js'
@@ -417,6 +420,9 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     // already, on to onboarding (if not done) or the plan page; signed out,
     // the page says the link leads to the trial. The chosen plan waits in its cookie (set at
     // /signup) through the email sign-in and any onboarding.
+    // pt25: the visit's first page and source, carried in the address up to
+    // here, wait in the form's hidden fields.
+    const signupSource = carriedSource((name) => c.req.query(name))
     if (!again && c.req.query('trial') === '1') {
       const auth = await currentSession(c)
       if (auth) {
@@ -425,9 +431,9 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         const plan = c.req.query('plan')
         return c.redirect(`/dashboard/billing/plan${plan === 'monthly' || plan === 'yearly' ? `?plan=${plan}` : ''}`, 302)
       }
-      return c.html(loginPage({ ...(await loginChrome()), trial: true }))
+      return c.html(loginPage({ ...(await loginChrome()), trial: true, ...(signupSource ? { signupSource } : {}) }))
     }
-    if (!again) return c.html(loginPage(await loginChrome()))
+    if (!again) return c.html(loginPage({ ...(await loginChrome()), ...(signupSource ? { signupSource } : {}) }))
     // Pre-fill the address of the account that is signed in here, so the
     // link goes to the owner and not to whatever was typed last.
     const auth = await currentSession(c)
@@ -445,6 +451,9 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   app.post('/login', async (c) => {
     const form = await c.req.formData()
     const email = String(form.get('email') ?? '').trim()
+    // Validated here, stored with the link for every address alike (pt25).
+    const field = (name: string) => (typeof form.get(name) === 'string' ? String(form.get(name)) : undefined)
+    const signupSource = carriedSource(field)
 
     const loginRepos = ports.repositories({ consistency: 'bookmark' })
     const result = await requestMagicLink(
@@ -464,10 +473,11 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         // Empty without script — the flow then falls back to the redeeming
         // request's network location, and after that to UTC.
         timezone: String(form.get('tz') ?? '').trim(),
+        ...(signupSource ? { signupSource } : {}),
       },
     )
 
-    const chrome = await loginChrome()
+    const chrome = { ...(await loginChrome()), ...(signupSource ? { signupSource } : {}) }
     if (result.status === 'malformed') {
       // Safe to distinguish: address SYNTAX is something the sender can compute
       // themselves. Account existence is not, and is never revealed.
@@ -3483,6 +3493,51 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     await c.get('repos').settings.set('signups', value, ports.clock.now())
     await advanceBookmark(c)
     return renderAdmin(c, { notice: 'Sign-up policy saved.' })
+  })
+
+  /**
+   * "Can see analytics" (pt25): lets a member open the Analytics page
+   * without making them an admin. Sets the value the form sent, so a double
+   * submit from a stale page changes nothing. This route is the only thing
+   * that writes the right.
+   */
+  app.post('/dashboard/admin/users/:id/analytics', requireSession, requireAdmin, async (c) => {
+    const form = await c.req.formData()
+    if (!(await csrfOk(c, form))) return csrfRejected(c)
+    const repos = c.get('repos')
+    const target = await repos.users.byId(c.req.param('id'))
+    if (!target) return c.redirect('/dashboard/admin', 302)
+    const allowed = String(form.get('analytics') ?? '') === '1'
+    await repos.users.setAnalyticsAccess(target.id, allowed)
+    await advanceBookmark(c)
+    return renderAdmin(c, { notice: allowed ? `${target.email} can now see Analytics.` : `${target.email} can no longer see Analytics.` })
+  })
+
+  /**
+   * Analytics (pt25): which public page and which source bring visits,
+   * sign-ups, trials and paying customers. Totals only. For admins and for
+   * people an admin switched it on for; anyone else goes to their own
+   * dashboard, as on the admin page.
+   */
+  app.get('/dashboard/analytics', requireSession, async (c) => {
+    const user = c.get('user')
+    if (!canSeeAnalytics(user)) return c.redirect('/dashboard', 302)
+    const period = periodFrom(c.req.query('days'), ports.clock.now())
+    const { since, until } = analyticsRange(period)
+    const [visits, signups] = await Promise.all([
+      ports.insights?.canRead ? ports.insights.siteVisits(period).catch(() => null) : Promise.resolve(null),
+      c.get('repos').signupSources.counts(since, until),
+    ])
+    return c.html(
+      analyticsPage({
+        brandName,
+        user,
+        csrf: c.get('csrf'),
+        emailDelivery,
+        ...(emailProblem ? { emailProblem } : {}),
+        report: buildAnalyticsReport({ period, pages: PUBLIC_PAGES, visits, signups }),
+      }),
+    )
   })
 
   app.post('/dashboard/admin/users/:id/role', requireSession, requireAdmin, async (c) => {

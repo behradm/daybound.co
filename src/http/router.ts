@@ -30,6 +30,7 @@ import { hostGate } from '../adapters/billing-service.js'
 import { buildContractRoutes, consumerLinks } from './contract-routes.js'
 import { landingPage } from './pages/landing.js'
 import { SITE_PAGES, sitemapXml } from './pages/site/catalog.js'
+import { VISIT_SCRIPT_PATH, noteVisit, visitScript, withVisitScript } from './site-visits.js'
 import { renderSitePage, type SitePageOptions } from './pages/site/layout.js'
 import { parseSignupPolicy } from '../core/domain/auth-flows.js'
 import { instanceHomePage } from './pages/home.js'
@@ -173,8 +174,19 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
       ...(ports.billing?.settings.enabled ? { trialPath: '/signup' } : {}),
     }
   }
+  // A public page (pt25, site-visits.ts): an arrival from outside is counted
+  // as a visit, and the page gets the script that carries its first page and
+  // source on to the sign-up form. `private`, because an arrival's page
+  // names its source: it must never sit in a shared cache.
+  const publicPage = (c: Context, html: string): Response => {
+    const arrival = noteVisit(ports, c.req.raw)
+    return c.html(withVisitScript(html, arrival), 200, { 'cache-control': 'private, no-cache' })
+  }
+  app.get(VISIT_SCRIPT_PATH, (c) =>
+    c.body(visitScript(), 200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=3600' }),
+  )
   for (const page of SITE_PAGES) {
-    app.get(page.path, async (c) => c.html(renderSitePage(page, await siteOptions())))
+    app.get(page.path, async (c) => publicPage(c, renderSitePage(page, await siteOptions())))
   }
   app.get('/sitemap.xml', (c) =>
     c.body(sitemapXml(ports.config.baseUrl), 200, {
@@ -208,10 +220,11 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
         }),
       )
     }
-    return c.html(landingPage(await siteOptions(repos, values.signups)))
+    return publicPage(c, landingPage(await siteOptions(repos, values.signups)))
   })
   app.get('/docs', (c) =>
-    c.html(
+    publicPage(
+      c,
       docsIndexPage({
         brandName: ports.config.brandName,
         baseUrl: ports.config.baseUrl,
@@ -221,7 +234,8 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     ),
   )
   app.get('/docs/self-hosting', (c) =>
-    c.html(
+    publicPage(
+      c,
       docsSelfHostingPage({
         brandName: ports.config.brandName,
         baseUrl: ports.config.baseUrl,
@@ -231,7 +245,8 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     ),
   )
   app.get('/docs/api', (c) =>
-    c.html(
+    publicPage(
+      c,
       docsApiPage({
         brandName: ports.config.brandName,
         baseUrl: ports.config.baseUrl,
@@ -241,7 +256,8 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     ),
   )
   app.get('/docs/mcp', (c) =>
-    c.html(
+    publicPage(
+      c,
       docsMcpPage({
         brandName: ports.config.brandName,
         baseUrl: ports.config.baseUrl,
@@ -293,7 +309,8 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
   // privacy policy regardless of who actually operates it.
   const legal = () => legalOptionsFrom(ports.config)
   app.get('/privacy', (c) =>
-    c.html(
+    publicPage(
+      c,
       shellHead({
         title: `Privacy · ${ports.config.brandName}`,
         brandName: ports.config.brandName,
@@ -304,7 +321,8 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     ),
   )
   app.get('/imprint', (c) =>
-    c.html(
+    publicPage(
+      c,
       shellHead({
         title: `Imprint · ${ports.config.brandName}`,
         brandName: ports.config.brandName,
@@ -317,7 +335,8 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
   app.get('/coming-soon', (c) => {
     // 302, not 301: it is the fallback again if payments are switched off.
     if (ports.billing?.settings.enabled) return c.redirect('/pricing', 302)
-    return c.html(
+    return publicPage(
+      c,
       shellHead({
         title: `Sign-up opens soon · ${ports.config.brandName}`,
         brandName: ports.config.brandName,
@@ -328,7 +347,8 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     )
   })
   app.get('/dpa', (c) =>
-    c.html(
+    publicPage(
+      c,
       shellHead({
         title: `Data processing agreement · ${ports.config.brandName}`,
         brandName: ports.config.brandName,
@@ -339,7 +359,8 @@ export function buildRouter(ports: EnginePorts, slots: SlotService): Hono<{ Bind
     ),
   )
   app.get('/terms', (c) =>
-    c.html(
+    publicPage(
+      c,
       shellHead({
         title: `Terms · ${ports.config.brandName}`,
         brandName: ports.config.brandName,

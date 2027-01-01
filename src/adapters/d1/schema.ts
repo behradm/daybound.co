@@ -64,6 +64,8 @@ export const users = sqliteTable(
     bookingNote: text('booking_note'),
     // When onboarding was finished or skipped (migration 0030).
     onboardedAt: integer('onboarded_at'),
+    // May open the Analytics page without being an admin (migration 0034).
+    canViewAnalytics: integer('can_view_analytics').notNull().default(0),
     createdAt: integer('created_at').notNull(),
   },
   (t) => [uniqueIndex('users_email_idx').on(t.email), uniqueIndex('users_slug_idx').on(t.slug)],
@@ -383,8 +385,23 @@ export const magicLinkTokens = sqliteTable(
     expiresAt: integer('expires_at').notNull(),
     createdAt: integer('created_at').notNull(),
     timezone: text('timezone'),
+    // The visit that led to the sign-in form (migration 0034).
+    firstPage: text('first_page'),
+    source: text('source'),
   },
   (t) => [index('magic_link_expiry_idx').on(t.expiresAt)],
+)
+
+// Where each new account came from (migration 0034): one row per account.
+export const signupSources = sqliteTable(
+  'signup_sources',
+  {
+    userId: text('user_id').primaryKey(),
+    firstPage: text('first_page').notNull(),
+    source: text('source').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('signup_sources_created_idx').on(t.createdAt)],
 )
 
 // Passkeys (migration 0023). Only the public key is stored.
@@ -515,6 +532,7 @@ export const schema = {
   slotHolds,
   sessions,
   magicLinkTokens,
+  signupSources,
   passkeys,
   webauthnChallenges,
   apiKeys,
