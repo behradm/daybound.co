@@ -940,13 +940,29 @@ export interface SigningRepository {
 
   /** False when a contract with this id exists already; nothing is written then. */
   create(full: FullContract, actor: string): Promise<boolean>
-  /** False when the draft is no longer at `revision`, or no longer a draft. */
-  saveDraft(id: string, revision: number, draft: DraftContent, now: number): Promise<boolean>
-  addDocument(id: string, document: ContractDocument, max: number, now: number, revision: number): Promise<boolean>
-  removeDocument(id: string, documentId: string, now: number, revision: number): Promise<boolean>
+  /**
+   * False when the contract is no longer at `revision`, or has gone out. A
+   * scheduled contract stays scheduled. With `editor`, a change to one is
+   * written to its trail: once per edit session, not once per save.
+   */
+  saveDraft(id: string, revision: number, draft: DraftContent, now: number, editor?: string): Promise<boolean>
+  addDocument(id: string, document: ContractDocument, max: number, now: number, revision: number, editor?: string): Promise<boolean>
+  removeDocument(id: string, documentId: string, now: number, revision: number, editor?: string): Promise<boolean>
+  /**
+   * One PDF for another, in one step: no moment holds both, or neither. The
+   * new one takes the old one's place, and its fields where it has that page.
+   */
+  replaceDocument(id: string, documentId: string, document: ContractDocument, now: number, revision: number, editor?: string): Promise<boolean>
 
   schedule(id: string, revision: number, sendAt: number, e: NewEvent): Promise<boolean>
-  unschedule(id: string, now: number, reason: string): Promise<boolean>
+  /** A scheduled contract gets another time and is no longer held. False when it is not scheduled, changed, or has that time already. */
+  reschedule(id: string, revision: number, sendAt: number, e: NewEvent): Promise<boolean>
+  /** Its time came and it cannot go out: it stays scheduled and unsent, with the reason. False when it changed, went out or is held already. */
+  hold(id: string, revision: number, reason: string, e: NewEvent): Promise<boolean>
+  /** Undo a hold made at `at` whose email could not be queued, with its trail line: the next run holds it again and tells the sender. */
+  unhold(id: string, revision: number, at: number): Promise<void>
+  /** True while a scheduled contract is due now: not held, its time reached, and its sender not in the middle of changing it. */
+  dueNow(id: string, now: number): Promise<boolean>
   markSent(id: string, from: 'draft' | 'scheduled', revision: number, expiresAt: number | null, e: NewEvent): Promise<boolean>
   /** Only one caller at a time may email a person their link; one that never finished is replaced after ten minutes. */
   claimNotify(r: Recipient, e: NewEvent): Promise<boolean>

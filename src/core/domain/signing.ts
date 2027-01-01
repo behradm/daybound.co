@@ -134,6 +134,8 @@ export interface SignerUpload {
 export type ContractEventKind =
   | 'created' | 'scheduled' | 'sent' | 'notified' | 'viewed' | 'code_sent' | 'code_ok' | 'signed' | 'approved' | 'declined' | 'corrected'
   | 'reminded' | 'uploaded' | 'upload_opened' | 'upload_deleted' | 'completed' | 'voided' | 'expired'
+  // A scheduled contract: changed before it went out, given a new time, or kept back at its time.
+  | 'edited' | 'rescheduled' | 'held'
 
 export interface ContractEvent {
   at: number
@@ -211,7 +213,25 @@ export const consentText = (full: FullContract, me: Recipient): string =>
 
 const OPEN: ReadonlySet<ContractStatus> = new Set(['sent'])
 export const isOpen = (c: Contract): boolean => OPEN.has(c.status)
-export const isEditable = (c: Contract): boolean => c.status === 'draft'
+/** Nothing has gone out yet: a draft, or a contract waiting for its time. */
+export const isEditable = (c: Pick<Contract, 'status'>): boolean => c.status === 'draft' || c.status === 'scheduled'
+/** Its time came and it could not go out. It waits, with the reason, for the sender. */
+export const isHeld = (c: Pick<Contract, 'status' | 'reason'>): boolean => c.status === 'scheduled' && c.reason !== ''
+/** A scheduled contract does not go out this soon after its sender's last change: they may be in the middle of one. */
+export const EDIT_QUIET_MS = 600_000
+/** Longest edit session that counts as one line in the trail. */
+export const EDIT_SESSION_MS = 3_600_000
+
+/** A send time as the trail keeps it: plain in the certificate, a time again for the page. */
+export const sendTimeText = (at: number): string => `${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC`
+export function sendTimeOf(detail: string): number | null {
+  const m = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d) UTC$/.exec(detail)
+  const at = m ? Date.parse(`${m[1]}T${m[2]}:00Z`) : NaN
+  return Number.isFinite(at) ? at : null
+}
+/** Why a contract cannot be sent at this time, or null. */
+export const sendTimeProblem = (sendAt: number, now: number): string | null =>
+  !(sendAt > now) || sendAt > now + 366 * 86_400_000 ? 'Choose a time in the next 12 months.' : null
 export const acts = (r: Pick<Recipient, 'role'>): boolean => r.role !== 'copy'
 
 export const newId = (): string => crypto.randomUUID().replace(/-/g, '').slice(0, 24)
@@ -409,6 +429,15 @@ export function readDraft(raw: unknown, current: FullContract): DraftResult {
       uploads,
     },
   }
+}
+
+/** True when saving `draft` would change nothing: the editor also saves on its way to Review. */
+export function sameDraft(current: FullContract, draft: DraftContent): boolean {
+  const c = current.contract
+  const settings = (x: Pick<Contract, 'title' | 'message' | 'ordered' | 'remindDays' | 'deadlineDays' | 'paymentUrl' | 'uploadKeepDays' | 'fields' | 'uploads'>) =>
+    [x.title, x.message, x.ordered, x.remindDays, x.deadlineDays, x.paymentUrl, x.uploadKeepDays, x.fields, x.uploads]
+  const people = (list: DraftRecipient[]) => list.map((r) => [r.id, r.role, r.name, r.email, r.auth, r.accessHash])
+  return JSON.stringify([settings(c), people(current.recipients)]) === JSON.stringify([settings(draft), people(draft.recipients)])
 }
 
 /** Why this cannot go out yet; empty when it can. A template may leave names and emails open. */

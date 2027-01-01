@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { dashboardReturnPath } from '../../src/core/domain/auth-service.js'
 import {
-  cleanLine, currentTurn, fileName, linkToken, maxChars, paymentLink, problems, readDraft, readSubmission, signerFileType, tokenRecipientId, tokenValid,
+  cleanLine, currentTurn, fileName, isEditable, isHeld, linkToken, maxChars, paymentLink, problems, readDraft, readSubmission, sameDraft, sendTimeOf, sendTimeProblem, sendTimeText, signerFileType,
+  tokenRecipientId, tokenValid,
   type ContractField, type FullContract, type Recipient,
 } from '../../src/core/domain/signing.js'
 import { ruleProblem } from '../../src/adapters/signing.js'
@@ -146,5 +147,44 @@ describe('the address kept through a sign-in', () => {
       '/dashboard/../login', '/dashboard/%2e%2e/login', '/dashboard/a/..', `${good}\n`, '/dashboard/a b', '/dashboard/\t/x', `${good}#x`, `${good}&to=//evil.test`,
       encodeURIComponent(good), `/dashboard/${'a'.repeat(5000)}`,
     ]) expect(dashboardReturnPath(bad), String(bad)).toBeNull()
+  })
+})
+
+describe('a contract waiting for its time', () => {
+  it('can still be edited, and is held only with a reason', () => {
+    const of = (more: Partial<FullContract['contract']>) => contract([person(2)], [], more).contract
+    expect(['draft', 'scheduled', 'sent', 'sealing', 'completed', 'voided'].map((status) => isEditable(of({ status: status as FullContract['contract']['status'] })))).toEqual([true, true, false, false, false, false])
+    expect(isHeld(of({ status: 'scheduled' }))).toBe(false)
+    expect(isHeld(of({ status: 'scheduled', reason: 'No plan.' }))).toBe(true)
+    expect(isHeld(of({ status: 'draft', reason: 'Not sent as planned.' }))).toBe(false)
+  })
+
+  it('keeps its send time readable in the trail and reads it back', () => {
+    const at = Date.UTC(2027, 0, 4, 19, 0)
+    expect(sendTimeText(at + 59_000)).toBe('2027-01-04 19:00 UTC')
+    expect(sendTimeOf('2027-01-04 19:00 UTC')).toBe(at)
+    for (const other of ['', 'Wrong file', '2027-01-04 19:00', '2027-13-40 19:00 UTC']) expect(sendTimeOf(other), other).toBeNull()
+    expect(sendTimeProblem(1001, 1000)).toBeNull()
+    for (const bad of [1000, 999, NaN, 1000 + 367 * 86_400_000]) expect(sendTimeProblem(bad, 1000), String(bad)).toBe('Choose a time in the next 12 months.')
+  })
+
+  it('tells a save that changes something from one that does not', () => {
+    const full = contract([person(2)], [field(10, ID(2), 'signature')])
+    const sent = (more: Record<string, unknown> = {}) => {
+      const r = full.recipients[0]!
+      const read = readDraft({
+        title: 'NDA', message: '', ordered: false, remindDays: '3', deadlineDays: '30', paymentUrl: '', uploadKeepDays: '30', uploads: [],
+        recipients: [{ id: r.id, role: r.role, name: r.name, email: r.email, auth: r.auth }], fields: full.contract.fields, ...more,
+      }, full)
+      if (!read.ok) throw new Error(read.message)
+      return read.draft
+    }
+    expect(sameDraft(full, sent())).toBe(true)
+    expect(sameDraft(full, sent({ title: 'NDA 2' }))).toBe(false)
+    expect(sameDraft(full, sent({ deadlineDays: '' }))).toBe(false)
+    expect(sameDraft(full, sent({ fields: [] }))).toBe(false)
+    expect(sameDraft(full, sent({ fields: [{ ...full.contract.fields[0]!, x: 0.2 }] }))).toBe(false)
+    expect(sameDraft(full, sent({ recipients: [{ id: ID(2), role: 'signer', name: 'Someone Else', email: 'p2@example.test', auth: 'none' }] }))).toBe(false)
+    expect(sameDraft(full, sent({ recipients: [{ id: ID(2), role: 'signer', name: 'Person 2', email: 'p2@example.test', auth: 'none' }, { id: 'new', role: 'copy', name: 'C', email: 'c@example.test', auth: 'none' }] }))).toBe(false)
   })
 })

@@ -47,7 +47,8 @@
 .ce-docs li span { font-weight: 525; line-height: 1.4 }
 .ce-docs li small { grid-column: 2; font-size: .8125rem }
 .ce-docs .ce-pdf { grid-row: 1 / 3 }
-.ce-docs .sg-link { grid-area: 1 / 3 / 3; min-height: 44px }
+.ce-doc-actions { grid-area: 1 / 3 / 3; display: flex; align-items: center; gap: 16px }
+.ce-docs .sg-link { display: inline-flex; align-items: center; min-height: 44px }
 .ce-pdf { background: var(--side); color: var(--muted); font-size: .6875rem; letter-spacing: .01em; padding: 8px 6px; border-radius: 7px }
 .ce-recipient { min-width: 0; margin: 0 0 8px; padding: 14px 18px 9px; border: 1px solid var(--pu-line); border-left: 4px solid var(--ink); border-radius: 18px; box-shadow: var(--pu-shadow-sm) }
 .ce-recipient-row, .ce-actions, .ce [data-undo] { display: flex; align-items: center; gap: 10px }

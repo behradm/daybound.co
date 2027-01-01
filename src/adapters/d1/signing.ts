@@ -6,7 +6,7 @@
  */
 
 import type { BookingSend, Contract, ContractDocument, ContractEvent, ContractRule, DeletionRule, FullContract, Recipient, SignerUpload } from '../../core/domain/signing.js'
-import { DELETION_GRACE_MS } from '../../core/domain/signing.js'
+import { DELETION_GRACE_MS, EDIT_QUIET_MS, EDIT_SESSION_MS } from '../../core/domain/signing.js'
 import type { NewEvent, SigningRepository } from '../../ports.js'
 
 type Row = Record<string, unknown>
@@ -141,6 +141,15 @@ const MISSING = `EXISTS (SELECT 1 FROM json_each(e.uploads_json) f WHERE json_ex
     AND u.recipient_id=json_extract(f.value,'$.recipientId')))`
 const PEOPLE = `(SELECT json_group_array(json_object('name',name,'email',email,'role',role,'status',status)) FROM (SELECT * FROM sign_recipients WHERE envelope_id = e.id ORDER BY position)) AS people`
 
+/**
+ * Scheduled contracts (`e`) to send at ?1. Not a held one: it has its reason
+ * and waits for the sender. Not one whose newest change is an edit of the last
+ * minutes either (saving moves `updated_at` past the line that set its time):
+ * the sender may be halfway through it, so it goes out once they have stopped.
+ */
+const DUE = `e.status='scheduled' AND e.reason='' AND e.send_at <= ?1 AND NOT (e.updated_at > ?1 - ${EDIT_QUIET_MS}
+  AND e.updated_at > COALESCE((SELECT MAX(at) FROM sign_events v WHERE v.envelope_id=e.id AND v.kind IN ('scheduled','rescheduled')), 0))`
+
 /** Finished contracts (`e`) their owner's rule deletes at the time in `now`. */
 const outdated = (now: string) =>
   `(e.kind = 'contract' AND e.status IN ('completed','declined','voided','expired') AND (e.status <> 'completed' OR e.told_at IS NOT NULL)
@@ -159,6 +168,17 @@ export function createSigningRepository(session: D1DatabaseSession): SigningRepo
     q(
       `INSERT INTO sign_events (envelope_id,at,kind,actor,detail,ip) SELECT ?,?,?,?,?,? WHERE changes() > 0`,
       envelopeId, e.at, e.kind, e.actor ?? '', e.detail ?? '', e.ip ?? '',
+    )
+  /**
+   * "Edited", for a scheduled contract the statement just before it changed.
+   * One line per edit session: none while the newest line is a recent "Edited".
+   */
+  const edited = (envelopeId: string, at: number, editor: string) =>
+    q(
+      `INSERT INTO sign_events (envelope_id,at,kind,actor,detail,ip) SELECT ?1,?2,'edited',?3,'','' WHERE changes() > 0
+         AND EXISTS (SELECT 1 FROM sign_envelopes WHERE id=?1 AND status='scheduled')
+         AND NOT EXISTS (SELECT 1 FROM sign_events WHERE id=(SELECT MAX(id) FROM sign_events WHERE envelope_id=?1) AND kind='edited' AND at > ?2 - ${EDIT_SESSION_MS})`,
+      envelopeId, at, editor,
     )
   /** One state change and its trail line, together or not at all. */
   const step = async (statement: D1PreparedStatement, envelopeId: string, e: NewEvent): Promise<boolean> => {
@@ -200,7 +220,7 @@ export function createSigningRepository(session: D1DatabaseSession): SigningRepo
         q(`SELECT e.*, ${PEOPLE}, ${MISSING} AS missing FROM sign_envelopes e
           WHERE e.user_id = ?1 AND e.kind = 'contract'
           ORDER BY CASE
-            WHEN e.status='draft' AND e.reason<>'' THEN 0
+            WHEN e.status IN ('draft','scheduled') AND e.reason<>'' THEN 0
             WHEN e.status='sent' AND EXISTS (
               SELECT 1 FROM sign_recipients r WHERE r.envelope_id=e.id AND r.email=?2 AND r.role<>'copy'
               AND r.status NOT IN ('done','declined') AND (e.ordered=0 OR NOT EXISTS (
@@ -211,7 +231,7 @@ export function createSigningRepository(session: D1DatabaseSession): SigningRepo
               WHEN e.status='completed' AND ${MISSING} THEN 'Signed · Files due'
               WHEN e.status='completed' THEN 'Signed' WHEN e.status='sent' THEN 'Awaiting signatures'
               WHEN e.status='draft' THEN CASE WHEN e.reason<>'' THEN 'Not sent' ELSE 'Draft' END
-              WHEN e.status='scheduled' THEN 'Scheduled' WHEN e.status='voided' THEN 'Cancelled'
+              WHEN e.status='scheduled' THEN CASE WHEN e.reason<>'' THEN 'Not sent' ELSE 'Scheduled' END WHEN e.status='voided' THEN 'Cancelled'
               WHEN e.status='expired' THEN 'Expired' WHEN e.status='declined' THEN 'Declined'
               WHEN e.status='sealing' THEN 'Finishing'
               WHEN s.status='failed' THEN 'Not sent' WHEN s.status='sending' THEN 'Sending'
@@ -332,16 +352,18 @@ export function createSigningRepository(session: D1DatabaseSession): SigningRepo
       }
     },
 
-    async saveDraft(id, revision, d, now) {
+    async saveDraft(id, revision, d, now, editor) {
       const key = crypto.randomUUID()
       const [saved] = await session.batch([
         q(
           `UPDATE sign_envelopes SET title=?, message=?, ordered=?, remind_days=?, deadline_days=?, payment_url=?, fields_json=?, uploads_json=?, upload_keep_days=?,
              revision = revision + 1, edit_key = ?, updated_at = ?
-           WHERE id = ? AND status = 'draft' AND revision = ? AND NOT ${LIVE}`,
+           WHERE id = ? AND status IN ('draft','scheduled') AND revision = ? AND NOT ${LIVE}`,
           d.title, d.message, d.ordered ? 1 : 0, d.remindDays, d.deadlineDays, d.paymentUrl, JSON.stringify(d.fields), JSON.stringify(d.uploads), d.uploadKeepDays,
           key, now, id, revision,
         ),
+        // Straight after the save, whose row count it reads.
+        ...(editor ? [edited(id, now, editor)] : []),
         // Both depend on the save above having happened: its key is on the row only then.
         q(`DELETE FROM sign_recipients WHERE envelope_id = ?1 AND EXISTS (SELECT 1 FROM sign_envelopes WHERE id = ?1 AND edit_key = ?2)`, id, key),
         q(
@@ -353,34 +375,70 @@ export function createSigningRepository(session: D1DatabaseSession): SigningRepo
       ])
       return (saved!.meta.changes ?? 0) > 0
     },
-    async addDocument(id, d, max, now, revision) {
+    async addDocument(id, d, max, now, revision, editor) {
       const [made] = await session.batch([
         q(
           `INSERT INTO sign_documents (id,envelope_id,position,name,pages_json,size,source_key,source_sha)
            SELECT ?2, ?1, COALESCE((SELECT MAX(position) + 1 FROM sign_documents WHERE envelope_id = ?1), 0), ?3, ?4, ?5, ?6, ?7
-           WHERE EXISTS (SELECT 1 FROM sign_envelopes WHERE id = ?1 AND status = 'draft' AND revision=?9 AND NOT ${LIVE}) AND (SELECT COUNT(*) FROM sign_documents WHERE envelope_id = ?1) < ?8`,
+           WHERE EXISTS (SELECT 1 FROM sign_envelopes WHERE id = ?1 AND status IN ('draft','scheduled') AND revision=?9 AND NOT ${LIVE}) AND (SELECT COUNT(*) FROM sign_documents WHERE envelope_id = ?1) < ?8`,
           id, d.id, d.name, JSON.stringify(d.pages), d.size, d.sourceKey, d.sourceSha, max, revision,
         ),
         q(`UPDATE sign_envelopes SET revision = revision + 1, updated_at = ? WHERE id = ? AND changes() > 0`, now, id),
+        ...(editor ? [edited(id, now, editor)] : []),
       ])
       return (made!.meta.changes ?? 0) > 0
     },
-    async removeDocument(id, documentId, now, revision) {
+    async removeDocument(id, documentId, now, revision, editor) {
       const [gone] = await session.batch([
-        q(`DELETE FROM sign_documents WHERE id = ?2 AND envelope_id = ?1 AND EXISTS (SELECT 1 FROM sign_envelopes WHERE id = ?1 AND status = 'draft' AND revision=?3 AND NOT ${LIVE})`, id, documentId, revision),
+        q(`DELETE FROM sign_documents WHERE id = ?2 AND envelope_id = ?1 AND EXISTS (SELECT 1 FROM sign_envelopes WHERE id = ?1 AND status IN ('draft','scheduled') AND revision=?3 AND NOT ${LIVE})`, id, documentId, revision),
         q(
           `UPDATE sign_envelopes SET revision = revision + 1, updated_at = ?3,
              fields_json = (SELECT json_group_array(json(value)) FROM json_each(sign_envelopes.fields_json) WHERE json_extract(value,'$.documentId') <> ?2)
            WHERE id = ?1 AND changes() > 0`,
           id, documentId, now,
         ),
+        ...(editor ? [edited(id, now, editor)] : []),
       ])
       return (gone!.meta.changes ?? 0) > 0
     },
 
+    async replaceDocument(id, documentId, d, now, revision, editor) {
+      const [made] = await session.batch([
+        q(
+          `INSERT INTO sign_documents (id,envelope_id,position,name,pages_json,size,source_key,source_sha)
+           SELECT ?2, ?1, position, ?3, ?4, ?5, ?6, ?7 FROM sign_documents WHERE id = ?8 AND envelope_id = ?1
+             AND EXISTS (SELECT 1 FROM sign_envelopes WHERE id = ?1 AND status IN ('draft','scheduled') AND revision=?9 AND NOT ${LIVE})`,
+          id, d.id, d.name, JSON.stringify(d.pages), d.size, d.sourceKey, d.sourceSha, documentId, revision,
+        ),
+        // Fields move to the same page of the new PDF; those on a page it does not have go.
+        q(
+          `UPDATE sign_envelopes SET revision = revision + 1, updated_at = ?4,
+             fields_json = (SELECT json_group_array(json(CASE WHEN json_extract(value,'$.documentId') = ?2 THEN json_set(value,'$.documentId',?3) ELSE value END))
+               FROM json_each(sign_envelopes.fields_json) WHERE json_extract(value,'$.documentId') <> ?2 OR json_extract(value,'$.page') < ?5)
+           WHERE id = ?1 AND changes() > 0`,
+          id, documentId, d.id, now, d.pages.length,
+        ),
+        ...(editor ? [edited(id, now, editor)] : []),
+        q(`DELETE FROM sign_documents WHERE id = ?2 AND envelope_id = ?1 AND EXISTS (SELECT 1 FROM sign_documents WHERE id = ?3 AND envelope_id = ?1)`, id, documentId, d.id),
+      ])
+      return (made!.meta.changes ?? 0) > 0
+    },
+
     schedule: (id, revision, sendAt, e) =>
-      step(q(`UPDATE sign_envelopes SET status='scheduled', send_at=?, updated_at=? WHERE id=? AND kind='contract' AND status='draft' AND revision=?`, sendAt, e.at, id, revision), id, e),
-    unschedule: (id, now, reason) => changed(`UPDATE sign_envelopes SET status='draft', send_at=NULL, reason=?, updated_at=? WHERE id=? AND status='scheduled'`, reason, now, id),
+      step(q(`UPDATE sign_envelopes SET status='scheduled', send_at=?, reason='', updated_at=? WHERE id=? AND kind='contract' AND status='draft' AND revision=?`, sendAt, e.at, id, revision), id, e),
+    reschedule: (id, revision, sendAt, e) =>
+      // A new revision: a run that read the contract under its old time can no longer send or hold it.
+      step(q(`UPDATE sign_envelopes SET send_at=?1, reason='', revision = revision + 1, updated_at=?2 WHERE id=?3 AND status='scheduled' AND revision=?4 AND (send_at<>?1 OR reason<>'')`, sendAt, e.at, id, revision), id, e),
+    hold: (id, revision, reason, e) =>
+      // `updated_at` stays: it says when the sender last changed it, and a hold taken back must leave no trace.
+      step(q(`UPDATE sign_envelopes SET reason=? WHERE id=? AND status='scheduled' AND revision=? AND reason=''`, reason, id, revision), id, e),
+    async unhold(id, revision, at) {
+      await session.batch([
+        q(`UPDATE sign_envelopes SET reason='' WHERE id=? AND status='scheduled' AND revision=? AND reason<>''`, id, revision),
+        q(`DELETE FROM sign_events WHERE envelope_id=? AND kind='held' AND at=? AND changes() > 0`, id, at),
+      ])
+    },
+    dueNow: async (id, now) => (await rows(`SELECT 1 FROM sign_envelopes e WHERE ${DUE} AND e.id = ?2`, now, id)).length > 0,
     markSent: (id, from, revision, expiresAt, e) =>
       step(
         q(
@@ -517,7 +575,7 @@ export function createSigningRepository(session: D1DatabaseSession): SigningRepo
 
     async dueIds(what, now) {
       const sql = {
-        scheduled: `SELECT id FROM sign_envelopes WHERE status='scheduled' AND send_at <= ? ORDER BY send_at LIMIT 50`,
+        scheduled: `SELECT e.id FROM sign_envelopes e WHERE ${DUE} ORDER BY e.send_at LIMIT 50`,
         expired: `SELECT id FROM sign_envelopes WHERE status='sent' AND expires_at <= ? LIMIT 50`,
         stuck: `SELECT id FROM sign_envelopes WHERE status='sealing' AND sealing_at <= ? - 600000 LIMIT 20`,
         untold: `SELECT id FROM sign_envelopes WHERE status='completed' AND told_at IS NULL AND COALESCE(sealing_at, finished_at) <= ? - 600000 LIMIT 20`,

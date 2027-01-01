@@ -187,6 +187,7 @@ const EVENT_WORDS: Record<ContractEvent['kind'], string> = {
   created: 'Created', scheduled: 'Scheduled', sent: 'Sent', notified: 'Signing link emailed', viewed: 'Documents opened', code_sent: 'One-time code emailed',
   code_ok: 'Code entered correctly', signed: 'Signed', approved: 'Approved', declined: 'Declined', corrected: 'Contact details corrected', reminded: 'Reminder emailed',
   uploaded: 'File uploaded', upload_opened: 'Uploaded file opened', upload_deleted: 'Uploaded file deleted', completed: 'Completed', voided: 'Cancelled', expired: 'Deadline passed',
+  edited: 'Edited before sending', rescheduled: 'Send time changed', held: 'Not sent at the planned time',
 }
 export const eventWords = (kind: ContractEvent['kind']): string => EVENT_WORDS[kind] ?? kind
 

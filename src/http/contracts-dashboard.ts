@@ -9,13 +9,15 @@ import { signedDownload } from './contract-download.js'
 import type { EnginePorts } from '../ports.js'
 import type { App, Vars } from './dashboard-routes.js'
 import {
-  DELETE_AFTER_CHOICES, DELETION_GRACE_MS, MAX_DOCUMENTS, MAX_DOCUMENT_BYTES, accessCodeHash, blobKey, cleanLine, currentTurn, deletionDate, fileName, newId, problems, readDraft, sha256Hex, unprintable,
+  DELETE_AFTER_CHOICES, DELETION_GRACE_MS, MAX_DOCUMENTS, MAX_DOCUMENT_BYTES, accessCodeHash, blobKey, cleanLine, currentTurn, deletionDate, fileName, isEditable, newId, problems, readDraft, sameDraft,
+  sha256Hex, unprintable,
   type ContractDocument, type FullContract,
 } from '../core/domain/signing.js'
 import {
-  copyContract, correctRecipient, deleteContract, dropFiles, remind, resumeBooking, ruleProblem, scheduleContract, sendContract, signingUrl, stopBooking, storeFile, voidContract,
+  copyContract, correctRecipient, deleteContract, dropFiles, remind, rescheduleContract, resumeBooking, ruleProblem, scheduleContract, sendContract, signingUrl, stopBooking, storeFile, voidContract,
 } from '../adapters/signing.js'
 import type { Booking, EventType, Team, User } from '../core/domain/types.js'
+import { localTimeToInstant } from '../core/time/zone.js'
 import { MAX_CONTRACT_REQUEST_BYTES } from './abuse-limits.js'
 import { capUndeclaredBody } from './look-routes.js'
 import { pdf } from './signing-routes.js'
@@ -39,7 +41,7 @@ export interface ContractDashboardDeps {
 
 export const PDF_TOO_LARGE = 'That PDF is larger than 10 MB. Make a smaller copy and try again.'
 /** The upload forms the dashboard's general size limit must let through. */
-export const isContractUpload = (path: string): boolean => /^\/dashboard\/contracts(?:\/[a-z0-9]+\/documents)?$/.test(path)
+export const isContractUpload = (path: string): boolean => /^\/dashboard\/contracts(?:\/[a-z0-9]+\/documents(?:\/replace)?)?$/.test(path)
 
 /** The event editor only receives availability, never a shared template's recipient data. */
 export async function templateChoices(c: Ctx, userId: string) {
@@ -181,6 +183,17 @@ export function mountContractDashboard(app: App, deps: ContractDashboardDeps): v
   const NOTES: Record<string, string> = {
     sent: 'Sent. Everyone gets an email when it is their turn.', scheduled: 'Scheduled.', reminded: 'Reminder sent.', nobody: 'There is nobody to remind right now.',
     corrected: 'Saved, and a new link was emailed.', voided: 'Cancelled. The people who had the link were told.',
+    retimed: 'New time saved.', unsent: 'Cancelled. Nothing was sent.',
+  }
+  /** A date and time typed in the sender's own time zone, as `<input type="datetime-local">` sends it. */
+  const localTime = (value: unknown, tz: string): number | null => {
+    const m = /^(\d{4}-\d\d-\d\d)T(\d\d):(\d\d)/.exec(String(value ?? ''))
+    if (!m || Number(m[2]) > 23 || Number(m[3]) > 59) return null
+    try {
+      return localTimeToInstant(m[1]!, Number(m[2]) * 60 + Number(m[3]), tz)
+    } catch {
+      return null
+    }
   }
 
   // A template stays editable until the last click in Review. The opaque
@@ -193,10 +206,10 @@ export function mountContractDashboard(app: App, deps: ContractDashboardDeps): v
     return { event, rule, revision }
   }
 
-  async function show(c: Ctx, full: FullContract, extra: { error?: string } = {}, status: 200 | 400 = 200): Promise<Response> {
+  async function show(c: Ctx, full: FullContract, extra: { error?: string; edit?: boolean } = {}, status: 200 | 400 = 200): Promise<Response> {
     const repos = c.get('repos')
     c.header('cache-control', 'private, no-store')
-    if (full.contract.status === 'draft') {
+    if (full.contract.status === 'draft' || extra.edit) {
       const rules = full.contract.kind === 'template' ? await repos.signing.rulesForTemplate(full.contract.id) : []
       const teams = full.contract.kind === 'template' ? await teamsOf(c) : []
       if (rules.length) {
@@ -228,6 +241,15 @@ export function mountContractDashboard(app: App, deps: ContractDashboardDeps): v
       status,
     )
   }
+
+  /** A scheduled contract in the editor. It stays scheduled. */
+  app.get('/dashboard/contracts/:id/edit', requireSession, async (c) => {
+    const full = await own(c)
+    if (!full) return notFound(c)
+    // Read from the primary: the scheduled job may have sent it a moment ago.
+    const latest = (await ports.repositories({ consistency: 'bookmark' }).signing.full(full.contract.id)) ?? full
+    return latest.contract.status === 'scheduled' ? show(c, latest, { edit: true }) : to(c, full)
+  })
 
   app.get('/dashboard/contracts/:id', requireSession, async (c) => {
     const full = await usable(c)
@@ -290,15 +312,38 @@ export function mountContractDashboard(app: App, deps: ContractDashboardDeps): v
     if (!(await csrfOk(c, form))) return csrfRejected(c)
     const full = await own(c)
     if (!full) return notFound(c)
-    if (full.contract.status !== 'draft') return json(c, { ok: false, message: 'This contract was already sent.' }, 409)
+    if (!isEditable(full.contract)) return json(c, { ok: false, message: 'This contract was already sent.' }, 409)
     if (Number(form.get('revision')) !== full.contract.revision) return json(c, { ok: false, message: CHANGED }, 409)
     if (full.documents.length >= MAX_DOCUMENTS) return json(c, { ok: false, message: `A contract holds up to ${MAX_DOCUMENTS} PDFs.` }, 400)
     const doc = await storePdf(c, form, full.contract.id)
     if (typeof doc === 'string') return json(c, { ok: false, message: doc }, 400)
-    if (!(await c.get('repos').signing.addDocument(full.contract.id, doc, MAX_DOCUMENTS, ports.clock.now(), full.contract.revision))) {
+    if (!(await c.get('repos').signing.addDocument(full.contract.id, doc, MAX_DOCUMENTS, ports.clock.now(), full.contract.revision, c.get('user').email))) {
       await dropFiles(ports, [doc.sourceKey])
       return json(c, { ok: false, message: 'This contract changed. Reload the page.' }, 409)
     }
+    await advanceBookmark(c)
+    return json(c, { ok: true })
+  })
+
+  /** A new PDF in place of one already there, in one step: the contract never holds both, so it can never go out with both. */
+  app.post('/dashboard/contracts/:id/documents/replace', requireSession, async (c) => {
+    const tooBig = await capUndeclaredBody(c, MAX_CONTRACT_REQUEST_BYTES, PDF_TOO_LARGE, ports.config.brandName)
+    if (tooBig) return tooBig
+    const form = await c.req.formData()
+    if (!(await csrfOk(c, form))) return csrfRejected(c)
+    const full = await own(c)
+    if (!full) return notFound(c)
+    if (!isEditable(full.contract)) return json(c, { ok: false, message: 'This contract was already sent.' }, 409)
+    if (Number(form.get('revision')) !== full.contract.revision) return json(c, { ok: false, message: CHANGED }, 409)
+    const old = full.documents.find((d) => d.id === form.get('document'))
+    if (!old) return json(c, { ok: false, message: 'That file is gone already.' }, 409)
+    const doc = await storePdf(c, form, full.contract.id)
+    if (typeof doc === 'string') return json(c, { ok: false, message: doc }, 400)
+    if (!(await c.get('repos').signing.replaceDocument(full.contract.id, old.id, doc, ports.clock.now(), full.contract.revision, c.get('user').email))) {
+      await dropFiles(ports, [doc.sourceKey])
+      return json(c, { ok: false, message: 'This contract changed. Reload the page.' }, 409)
+    }
+    await dropFiles(ports, [old.sourceKey])
     await advanceBookmark(c)
     return json(c, { ok: true })
   })
@@ -307,8 +352,8 @@ export function mountContractDashboard(app: App, deps: ContractDashboardDeps): v
     if (Number(form.get('revision')) !== full.contract.revision) return json(c, { ok: false, message: CHANGED }, 409)
     const doc = full.documents.find((d) => d.id === form.get('document'))
     if (!doc) return json(c, { ok: false, message: 'That file is gone already.' }, 409)
-    if (full.documents.length === 1) return json(c, { ok: false, message: 'A contract needs at least 1 PDF. Add the new one first.' }, 400)
-    if (!(await c.get('repos').signing.removeDocument(full.contract.id, doc.id, ports.clock.now(), full.contract.revision))) return json(c, { ok: false, message: 'This contract changed. Reload the page.' }, 409)
+    if (full.documents.length === 1) return json(c, { ok: false, message: 'A contract needs at least 1 PDF. Replace it instead.' }, 400)
+    if (!(await c.get('repos').signing.removeDocument(full.contract.id, doc.id, ports.clock.now(), full.contract.revision, c.get('user').email))) return json(c, { ok: false, message: 'This contract changed. Reload the page.' }, 409)
     await dropFiles(ports, [doc.sourceKey])
     return json(c, { ok: true })
   })
@@ -324,7 +369,7 @@ export function mountContractDashboard(app: App, deps: ContractDashboardDeps): v
     } catch {
       return json(c, { ok: false, message: 'The page sent something unreadable. Reload it.' }, 400)
     }
-    if (full.contract.status !== 'draft' || Number(form.get('revision')) !== full.contract.revision) return json(c, { ok: false, message: CHANGED }, 409)
+    if (!isEditable(full.contract) || Number(form.get('revision')) !== full.contract.revision) return json(c, { ok: false, message: CHANGED }, 409)
     const read = readDraft(raw, full)
     if (!read.ok) return json(c, { ok: false, message: read.message }, 400)
     for (const r of read.draft.recipients) {
@@ -335,7 +380,9 @@ export function mountContractDashboard(app: App, deps: ContractDashboardDeps): v
     // A template that a meeting type sends must stay sendable: it goes out with nobody watching.
     const rules = full.contract.kind === 'template' ? await repos.signing.rulesForTemplate(full.contract.id) : []
     if (rules.length) return json(c, { ok: false, message: 'This template now sends automatically. Reload and edit a copy to keep the live version intact.' }, 409)
-    if (!(await repos.signing.saveDraft(full.contract.id, full.contract.revision, read.draft, ports.clock.now()))) return json(c, { ok: false, message: CHANGED }, 409)
+    // The editor also saves on its way to Review: only a real change is an edit.
+    const editor = sameDraft(full, read.draft) ? undefined : c.get('user').email
+    if (!(await repos.signing.saveDraft(full.contract.id, full.contract.revision, read.draft, ports.clock.now(), editor))) return json(c, { ok: false, message: CHANGED }, 409)
     const saved = await repos.signing.full(full.contract.id)
     if (!saved || saved.contract.revision !== full.contract.revision + 1) return json(c, { ok: false, message: CHANGED }, 409)
     return json(c, { ok: true, revision: saved.contract.revision, ids: read.ids, problems: problems(saved, { template: saved.contract.kind === 'template' }), inUse: false })
@@ -370,9 +417,16 @@ export function mountContractDashboard(app: App, deps: ContractDashboardDeps): v
 
   // ---- one contract --------------------------------------------------------
 
-  post('unschedule', async (c, full) => {
-    await c.get('repos').signing.unschedule(full.contract.id, ports.clock.now(), '')
-    return to(c, full)
+  // A scheduled contract: another time, or out at once. Neither makes it a draft again.
+  post('reschedule', async (c, full, form) => {
+    const at = localTime(form.get('when'), c.get('user').tz)
+    if (at === null) return show(c, full, { error: 'Choose a date and time.' }, 400)
+    const res = await rescheduleContract(ports, full, at, c.get('user'), Number(form.get('revision')))
+    return res.ok ? to(c, full, res.changed ? 'retimed' : '') : show(c, full, { error: res.message }, 400)
+  })
+  post('send-now', async (c, full, form) => {
+    const res = await sendContract(ports, full.contract.id, 'scheduled', Number(form.get('revision')))
+    return res.ok ? to(c, full, 'sent') : show(c, full, { error: res.message }, 400)
   })
   post('remind', async (c, full) => {
     const limit = await ports.rateLimiter.check('sign_remind:contract', full.contract.id, 5, 86_400)
@@ -381,8 +435,10 @@ export function mountContractDashboard(app: App, deps: ContractDashboardDeps): v
     return to(c, full, count ? 'reminded' : 'nobody')
   })
   post('void', async (c, full, form) => {
-    const res = await voidContract(ports, full, c.get('user'), cleanLine(form.get('reason'), 500))
-    return res.ok ? to(c, full, 'voided') : show(c, full, { error: res.message }, 400)
+    // Nothing of a scheduled contract has gone out: nobody is told, so there is no reason to give them.
+    const unsent = full.contract.status === 'scheduled'
+    const res = await voidContract(ports, full, c.get('user'), unsent ? '' : cleanLine(form.get('reason'), 500))
+    return res.ok ? to(c, full, unsent ? 'unsent' : 'voided') : show(c, full, { error: res.message }, 400)
   })
   post('correct', async (c, full, form) => {
     const res = await correctRecipient(ports, full, String(form.get('person') ?? ''), cleanLine(form.get('name'), 100), cleanLine(form.get('email'), 254).toLowerCase(), c.get('user'))

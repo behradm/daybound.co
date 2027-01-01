@@ -104,6 +104,25 @@ a.cd-file:hover span::first-line, .cd-check:hover, .cd-people [data-mark]:hover 
 .cd-manage { padding-block: 12px; border-top: 1px solid var(--pu-line); border-bottom: 1px solid var(--pu-line) }
 .cd-manage > details > summary { color: inherit; justify-content: space-between; font-weight: 540; font-size: 1rem }
 .cd-manage details details summary { margin-top: 12px; color: var(--pu-status-danger) }
+/* A scheduled contract: its time, and what the sender can still do. An opened action drops a panel; the buttons stay put. */
+.cd-send { display: flex; align-items: center; justify-content: space-between; gap: 12px 18px; flex-wrap: wrap }
+.cd-send > div:first-child { flex: 1 1 250px; min-width: 0 }
+.cd-send strong { font-weight: 560 }
+.cd-send small { display: block; margin-top: 4px; font-size: .8125rem; color: var(--pu-text-secondary) }
+.cd-send-actions { display: flex; align-items: flex-start; justify-content: flex-end; gap: 8px; flex-wrap: wrap }
+.cd-send-actions .pu-btn { width: auto; margin: 0; padding: 9px 16px; font-size: .875rem; min-height: 40px }
+.cd-send-actions details { position: relative }
+.cd-send-actions summary.pu-btn { display: inline-flex; align-items: center; list-style: none }
+.cd-send-actions summary.pu-btn, .cd-send-actions summary.pu-btn:hover { color: var(--pu-text-on-accent) }
+.cd-send-actions summary.pu-btn-ghost, .cd-send-actions summary.pu-btn-ghost:hover { color: var(--pu-text-primary) }
+.cd-send-actions summary::-webkit-details-marker { display: none }
+.cd-send-actions form {
+  position: absolute; z-index: 5; right: 0; top: calc(100% + 8px); width: min(320px, 84vw); margin: 0; padding: 16px; display: grid; gap: 12px; justify-items: start;
+  border: 1px solid var(--pu-line); border-radius: 18px; background: var(--pu-paper); box-shadow: 0 1px 2px #16102f14, 0 14px 30px -10px #2911443d
+}
+.cd-send-actions label { display: grid; gap: 6px; font-size: .875rem; width: 100% }
+.cd-send-actions input { margin: 0 }
+.cd-send-actions .pu-help { margin: 0 }
 @media (max-height: 596px), (max-width: 800px) {
   .cd-reader { position: static }
 }
@@ -113,6 +132,9 @@ a.cd-file:hover span::first-line, .cd-check:hover, .cd-people [data-mark]:hover 
 }
 @media (max-width: 520px) {
   .cd-detail > header { margin: 10px 0 22px }
+  .cd-send-actions { justify-content: flex-start; flex-basis: 100% }
+  .cd-send-actions details[open] { flex-basis: 100%; order: 1 }
+  .cd-send-actions form { position: static; width: auto; margin-top: 8px }
   .cd-bundle { width: 100%; text-align: center }
   .cd-bar { flex-wrap: wrap; gap: 4px; padding: 8px 9px 8px 14px; min-height: 56px }
   .cd-bar:has(.cd-pager:not([hidden])) .cd-name { flex-basis: 100% }

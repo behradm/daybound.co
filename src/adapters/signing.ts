@@ -10,20 +10,24 @@
 import type { EnginePorts, QueueMessage, Repositories } from '../ports.js'
 import type { ContractWebhookEvent, User } from '../core/domain/types.js'
 import {
-  LETTERS_MESSAGE, MAX_REMINDERS, acts, blobKey, cleanLine, currentTurn, linkToken, newId, openPlaces, problems, sha256Hex, unprintable,
+  LETTERS_MESSAGE, MAX_REMINDERS, acts, blobKey, cleanLine, currentTurn, linkToken, newId, openPlaces, problems, sendTimeProblem, sendTimeText, sha256Hex, unprintable,
   type Contract, type ContractKind, type FullContract, type Recipient, type SignerUpload,
 } from '../core/domain/signing.js'
 import { isValidEmail } from '../core/domain/booking-service.js'
 import { closedEmail, completedEmail, filesReminderEmail, hostNoteEmail, signRequestEmail } from '../core/signing-emails.js'
 import type { EmailContent } from '../core/email-templates.js'
+import { formatInZone } from '../core/time/zone.js'
 import { hasPlan } from './billing-service.js'
 
 const DAY = 86_400_000
 /** Contracts one account may send per hour: enough for any small team, not for spam. */
 const SENDS_PER_HOUR = 60
 
-export type Outcome = { ok: true } | { ok: false; message: string }
+/** `stale`: someone else changed or sent it in the same moment, so this attempt says nothing about the contract itself. */
+export type Outcome = { ok: true } | { ok: false; message: string; stale?: true }
 const fail = (message: string): { ok: false; message: string } => ({ ok: false, message })
+const STALE = 'This contract was already sent or changed. Reload the page.'
+const stale = (): { ok: false; message: string; stale: true } => ({ ok: false, message: STALE, stale: true })
 
 const base = (ports: EnginePorts) => ports.config.baseUrl.replace(/\/$/, '')
 export const signingUrl = async (ports: EnginePorts, r: Recipient): Promise<string> => `${base(ports)}/s/${await linkToken(ports.crypto, r)}`
@@ -87,10 +91,10 @@ export const missingUploads = (c: Contract, uploads: SignerUpload[], recipientId
 export async function sendContract(ports: EnginePorts, id: string, from: 'draft' | 'scheduled' = 'draft', expectedRevision?: number): Promise<Outcome> {
   const repos = repoOf(ports)
   const full = await repos.signing.full(id)
-  if (!full || full.contract.kind !== 'contract' || full.contract.status !== from) return fail('This contract was already sent or changed. Reload the page.')
+  if (!full || full.contract.kind !== 'contract' || full.contract.status !== from) return stale()
   const user = await repos.users.byId(full.contract.userId)
   if (!user) return fail('The sender no longer exists.')
-  if (expectedRevision !== undefined && expectedRevision !== full.contract.revision) return fail('This draft changed. Reload and review it again.')
+  if (expectedRevision !== undefined && expectedRevision !== full.contract.revision) return { ...stale(), message: 'This draft changed. Reload and review it again.' }
   const ready = await mayBeSent(ports, user, full)
   if (!ready.ok) return ready
   const limit = await ports.rateLimiter.check('sign_send:user', user.id, SENDS_PER_HOUR, 3600)
@@ -99,7 +103,7 @@ export async function sendContract(ports: EnginePorts, id: string, from: 'draft'
   const now = ports.clock.now()
   const { contract: c } = full
   const sent = await repos.signing.markSent(id, from, c.revision, c.deadlineDays ? now + c.deadlineDays * DAY : null, { at: now, kind: 'sent', actor: user.email })
-  if (!sent) return fail('This contract was already sent or changed. Reload the page.')
+  if (!sent) return stale()
   await advance(ports, id)
   const after = await repos.signing.full(id)
   if (after) await webhooks(ports, 'contract.sent', after)
@@ -117,16 +121,64 @@ async function mayBeSent(ports: EnginePorts, user: User, full: FullContract): Pr
 export async function scheduleContract(ports: EnginePorts, id: string, sendAt: number, user: User, expectedRevision?: number): Promise<Outcome> {
   const repos = repoOf(ports)
   const now = ports.clock.now()
-  if (!(sendAt > now) || sendAt > now + 366 * DAY) return fail('Choose a time in the next 12 months.')
+  const late = sendTimeProblem(sendAt, now)
+  if (late) return fail(late)
   const full = await repos.signing.full(id)
-  if (!full || full.contract.status !== 'draft') return fail('This contract was already sent or changed. Reload the page.')
-  if (expectedRevision !== undefined && expectedRevision !== full.contract.revision) return fail('This draft changed. Reload and review it again.')
+  if (!full || full.contract.status !== 'draft') return stale()
+  if (expectedRevision !== undefined && expectedRevision !== full.contract.revision) return { ...stale(), message: 'This draft changed. Reload and review it again.' }
   const ready = await mayBeSent(ports, user, full)
   if (!ready.ok) return ready
-  const at = `${new Date(sendAt).toISOString().slice(0, 16).replace('T', ' ')} UTC`
-  return (await repos.signing.schedule(id, full.contract.revision, sendAt, { at: now, kind: 'scheduled', actor: user.email, detail: at }))
+  return (await repos.signing.schedule(id, full.contract.revision, sendAt, { at: now, kind: 'scheduled', actor: user.email, detail: sendTimeText(sendAt) }))
     ? { ok: true }
-    : fail('This contract was already sent or changed. Reload the page.')
+    : stale()
+}
+
+/**
+ * Another time for a scheduled contract, and nothing else: what it says is not
+ * checked here but when its time comes. `changed` is false when it has that time already.
+ */
+export async function rescheduleContract(ports: EnginePorts, full: FullContract, sendAt: number, user: User, expectedRevision: number): Promise<Outcome & { changed?: boolean }> {
+  const now = ports.clock.now()
+  const { contract: c } = full
+  if (c.status !== 'scheduled' || expectedRevision !== c.revision) return stale()
+  const late = sendTimeProblem(sendAt, now)
+  if (late) return fail(late)
+  if (c.sendAt === sendAt && !c.reason) return { ok: true, changed: false }
+  return (await repoOf(ports).signing.reschedule(c.id, c.revision, sendAt, { at: now, kind: 'rescheduled', actor: user.email, detail: sendTimeText(sendAt) }))
+    ? { ok: true, changed: true }
+    : stale()
+}
+
+/**
+ * A scheduled contract whose time has come. One that cannot go out stays
+ * scheduled and unsent, with the reason, and its sender is told once: the next
+ * run leaves it alone until they send it or give it another time.
+ */
+async function sendScheduled(ports: EnginePorts, id: string, now: number): Promise<void> {
+  const repos = repoOf(ports)
+  const before = await repos.signing.full(id)
+  if (!before) return
+  // Asked again, after reading it: since this run listed it, it may have got another time, or its sender may have started changing it.
+  if (!(await repos.signing.dueNow(id, now))) return
+  // At the revision that was read: a change in this very moment makes this attempt void, and the next run looks again.
+  const res = await sendContract(ports, id, 'scheduled', before.contract.revision)
+  if (res.ok || res.stale) return
+  const { contract: c } = before
+  if (!(await repos.signing.hold(id, c.revision, res.message, { at: now, kind: 'held', detail: res.message }))) return
+  const sender = await repos.users.byId(c.userId)
+  if (!sender) return
+  const due = formatInZone(c.sendAt ?? now, sender.tz, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
+  try {
+    await mail(ports, sender, hostNoteEmail({
+      ...brand(ports), title: c.title, heading: 'Not sent',
+      intro: `"${c.title}" was due to go out on ${due}. It was not sent, and nobody got an email. It stays scheduled and unsent until you fix it, then send it or choose a new time.`,
+      rows: [{ label: 'Reason', value: res.message }], url: contractUrl(ports, id), subject: `Not sent: "${c.title}"`,
+    }))
+  } catch (err) {
+    // A hold nobody hears of is worse than none: taken back, so the next run holds it again and tells them.
+    await repos.signing.unhold(id, c.revision, now)
+    throw err
+  }
 }
 
 /** Email everyone whose turn it is, or start sealing when nobody is left. Safe to run at any time. */
@@ -580,20 +632,7 @@ export async function runSigningTasks(ports: EnginePorts, now: number): Promise<
     await tellClosed(ports, full, sender, 'The deadline passed.')
   })
 
-  await each(await repos.signing.dueIds('scheduled', now), async (id) => {
-    const res = await sendContract(ports, id, 'scheduled')
-    if (res.ok) return
-    // Back to a draft, with the reason: a contract that cannot go out must not try forever.
-    if (!(await repos.signing.unschedule(id, now, `Not sent as planned. ${res.message}`))) return
-    const full = await repos.signing.full(id)
-    const sender = full && (await repos.users.byId(full.contract.userId))
-    if (sender) {
-      await tell(ports, sender, hostNoteEmail({
-        ...brand(ports), title: full.contract.title, heading: 'Not sent', intro: `"${full.contract.title}" could not be sent as planned. It is a draft again.`,
-        rows: [{ label: 'Reason', value: res.message }], url: contractUrl(ports, id), subject: `Not sent: "${full.contract.title}"`,
-      }))
-    }
-  })
+  await each(await repos.signing.dueIds('scheduled', now), (id) => sendScheduled(ports, id, now))
 
   await bookingTasks(ports, now).catch((err) => console.error('[daybound] contracts after bookings failed', err))
   await each(await repos.signing.dueIds('stalled', now), (id) => advance(ports, id))

@@ -13,11 +13,12 @@ import { createD1Repositories } from '../../src/adapters/d1/repositories.js'
 import { createWebCrypto } from '../../src/adapters/crypto/webcrypto.js'
 import { handleOne } from '../../src/adapters/queue/consumer.js'
 import { createR2BlobStorage } from '../../src/adapters/storage/r2-blob.js'
-import { closeAccountContracts, copyContract, runSigningTasks, signingUrl, storeFile } from '../../src/adapters/signing.js'
+import { closeAccountContracts, copyContract, runSigningTasks, sendContract, signingUrl, storeFile } from '../../src/adapters/signing.js'
 import { createApiKey } from '../../src/core/domain/auth-flows.js'
 import { createSlotService } from '../../src/engine.js'
 import { SESSION_COOKIE_NAME } from '../../src/core/domain/auth-service.js'
-import type { FullContract } from '../../src/core/domain/signing.js'
+import { sendTimeText, type FullContract } from '../../src/core/domain/signing.js'
+import { formatInZone, toWallClock } from '../../src/core/time/zone.js'
 import { createFakeEmailSender, createFakeRateLimiter, fakeConfig } from '../../src/testing/fakes.js'
 import type { EnginePorts, EmailMessage, QueueMessage, RequestScope } from '../../src/ports.js'
 import { TEST_SEAL, png } from '../core/signing-kit.js'
@@ -605,6 +606,332 @@ describe('sending later, reminding, closing', () => {
     expect(n!.to).toBe('right@example.test')
     expect((await get(linkIn(m!))).status).toBe(404)
     expect((await get(linkIn(n!))).status).toBe(200)
+  })
+})
+
+describe('a scheduled contract', () => {
+  const TZ = 'Europe/Berlin'
+  /** Scheduled for in 2 days. The shared test account may upload 60 PDFs an hour, so some of these belong to the other one. */
+  const later = async (to = 'planned@example.test', who = HOST) => {
+    const full = await make({ people: [{ name: 'A', email: to }] }, who)
+    const path = `/dashboard/contracts/${full.contract.id}`
+    const at = Math.floor((now() + 2 * DAY) / 60_000) * 60_000
+    expect(await (await post(`${path}/send`, { revision: String(full.contract.revision), at: String(at) }, who)).json()).toMatchObject({ ok: true })
+    return { id: full.contract.id, path, at }
+  }
+  const stored = async (id: string) => (await signing().full(id))!
+  const trail = async (id: string) => (await signing().events(id)).map((e) => e.kind)
+  const page = async (path: string, who = HOST) => (await get(path, sessions[who]!.cookie)).text()
+  /** What the editor sends: the whole contract, with one thing changed. */
+  const edit = async (id: string, change: (data: Record<string, unknown>) => void = () => {}, who = HOST) => {
+    const { contract: c, recipients } = await stored(id)
+    const data: Record<string, unknown> = {
+      title: c.title, message: c.message, ordered: c.ordered, remindDays: c.remindDays ?? '', deadlineDays: c.deadlineDays ?? '', paymentUrl: c.paymentUrl, uploadKeepDays: c.uploadKeepDays,
+      recipients: recipients.map((r) => ({ id: r.id, role: r.role, name: r.name, email: r.email, auth: r.auth })), fields: c.fields, uploads: c.uploads,
+    }
+    change(data)
+    return post(`/dashboard/contracts/${id}/save`, { revision: String(c.revision), data: JSON.stringify(data) }, who)
+  }
+  const act = async (id: string, action: string, body: Record<string, string> = {}, who = HOST) =>
+    post(`/dashboard/contracts/${id}/${action}`, { revision: String((await stored(id)).contract.revision), ...body }, who)
+  const local = (t: number) => {
+    const w = toWallClock(t, TZ)
+    const two = (n: number) => String(n).padStart(2, '0')
+    return `${w.year}-${two(w.month)}-${two(w.day)}T${two(w.hour)}:${two(w.minute)}`
+  }
+  const shown = (t: number) => formatInZone(t, TZ, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+
+  it('is edited in place: still scheduled, same time, and the trail says so once', async () => {
+    const { id, path, at } = await later()
+    const html = await page(path)
+    expect(html).toContain(`Goes out ${shown(at)}`)
+    for (const action of [`href="${path}/edit"`, `action="${path}/reschedule"`, `action="${path}/send-now"`, 'Change time', 'Send now']) expect(html).toContain(action)
+    expect(html).not.toMatch(/Back to draft|\/unschedule|Cancel this contract/)
+
+    const editor = await get(`${path}/edit`, sessions[HOST]!.cookie)
+    expect(editor.status).toBe(200)
+    const form = await editor.text()
+    expect(form).toContain(`Scheduled. Goes out ${shown(at)}.`)
+    expect(form).toContain('data-done')
+    expect(form).not.toMatch(/data-send[ >]|data-later[ >]|data-delete[ >]/)
+
+    // The editor saves on its way to Review too: that is no edit.
+    expect(await (await edit(id)).json()).toMatchObject({ ok: true })
+    expect(await trail(id)).toEqual(['created', 'scheduled'])
+    for (const title of ['Mutual NDA v2', 'Mutual NDA v3']) expect(await (await edit(id, (d) => { d['title'] = title })).json()).toMatchObject({ ok: true, problems: [] })
+    const before = await stored(id)
+    expect(await (await post(`${path}/documents`, { file: samplePdf, revision: String(before.contract.revision) })).json()).toEqual({ ok: true })
+    const after = await stored(id)
+    expect(after.contract).toMatchObject({ status: 'scheduled', sendAt: at, title: 'Mutual NDA v3', reason: '' })
+    expect(after.documents).toHaveLength(2)
+    expect(await trail(id)).toEqual(['created', 'scheduled', 'edited'])
+
+    // A later sitting is a new line; so is an edit after something else happened.
+    shift = 2 * 3_600_000
+    await edit(id, (d) => { d['message'] = 'See clause 4' })
+    expect(await trail(id)).toEqual(['created', 'scheduled', 'edited', 'edited'])
+    const activity = (await page(path)).split('cd-activity')[1]!
+    expect(activity.match(/data-event="scheduled"/g)).toHaveLength(1)
+    expect(activity).toContain(`<small>${shown(at)}</small>`)
+    expect(activity).not.toContain('UTC')
+
+    // It still goes out by itself, as edited.
+    shift = 2 * DAY + 120_000
+    await runSigningTasks(ports, now())
+    const [mail] = await drain()
+    expect(mail).toMatchObject({ to: 'planned@example.test' })
+    expect(mail!.subject).toContain('Mutual NDA v3')
+    expect(await status(id)).toBe('sent')
+    expect((await get(`${path}/edit`, sessions[HOST]!.cookie)).headers.get('location')).toBe(path)
+    expect((await edit(id, (d) => { d['title'] = 'Too late' })).status).toBe(409)
+  })
+
+  it('gets another time and nothing else, read in the sender\u2019s time zone', async () => {
+    const { id, path, at } = await later('moved@example.test')
+    const next = at + 3 * DAY + 90 * 60_000
+    const moved = await act(id, 'reschedule', { when: local(next) })
+    expect(moved.headers.get('location')).toBe(`${path}?note=retimed`)
+    expect((await stored(id)).contract).toMatchObject({ status: 'scheduled', sendAt: next })
+    expect((await signing().events(id)).at(-1)).toMatchObject({ kind: 'rescheduled', detail: sendTimeText(next) })
+
+    // The same time again is not a change.
+    expect((await act(id, 'reschedule', { when: local(next) })).headers.get('location')).toBe(path)
+    expect(await trail(id)).toEqual(['created', 'scheduled', 'rescheduled'])
+    const html = await page(path)
+    expect(html).toContain(`Goes out ${shown(next)}`)
+    expect(html).toContain(`value="${local(next)}"`)
+    expect(html.split('cd-activity')[1]).toContain(`Time changed to </span>\n      <small>${shown(next)}</small>`)
+
+    for (const when of [local(now() - DAY), local(now() + 400 * DAY), 'soon', '']) expect((await act(id, 'reschedule', { when })).status, when).toBe(400)
+    expect((await post(`${path}/reschedule`, { revision: '1', when: local(next + DAY) })).status).toBe(400)
+    expect((await stored(id)).contract.sendAt).toBe(next)
+
+    // Its first time passes: nothing goes out.
+    const { recipients } = await stored(id)
+    await runSigningTasks(ports, now() + 2 * DAY + 120_000)
+    await drain()
+    expect(await status(id)).toBe('scheduled')
+    expect((await stored(id)).recipients).toEqual(recipients)
+  })
+
+  it('goes out at once with Send now, through the usual send', async () => {
+    const { id, path } = await later()
+    expect((await post(`${path}/send-now`, { revision: '1' })).status).toBe(400)
+    expect(await status(id)).toBe('scheduled')
+    const res = await act(id, 'send-now')
+    expect(res.headers.get('location')).toBe(`${path}?note=sent`)
+    expect((await stored(id)).contract).toMatchObject({ status: 'sent', sendAt: null })
+    expect((await drain()).map((m) => m.to)).toEqual(['planned@example.test'])
+    expect(await trail(id)).toEqual(['created', 'scheduled', 'sent', 'notified'])
+    // Sent once: its old time means nothing now.
+    expect((await act(id, 'send-now')).status).toBe(400)
+    await runSigningTasks(ports, now() + 2 * DAY + 120_000)
+    expect((await trail(id)).filter((k) => k === 'sent' || k === 'notified')).toEqual(['sent', 'notified'])
+  })
+
+  it('is held at its time when it cannot go out, says why once, and waits for the sender', async () => {
+    const { id, path, at } = await later('held@example.test')
+    // Edited into something the editor would flag: a signer with no signature field.
+    expect(await (await edit(id, (d) => { d['fields'] = [] })).json()).toMatchObject({ ok: true, problems: ['A: place a signature field.'] })
+    expect(await page(path)).toContain('It will not go out until this is fixed: A: place a signature field.')
+
+    shift = 2 * DAY + 120_000
+    await runSigningTasks(ports, now())
+    const mails = (await drain()).filter((m) => m.subject.startsWith('Not sent') || m.to === 'held@example.test')
+    expect(mails.map((m) => m.to)).toEqual([`${HOST}@sign.test`])
+    expect(mails[0]!.subject).toBe('Not sent: "Mutual NDA"')
+    expect(mails[0]!.text).toContain('A: place a signature field.')
+    expect(mails[0]!.text).toContain('nobody got an email')
+    expect(mails[0]!.text).toContain(`${BASE}${path}`)
+    expect((await stored(id)).contract).toMatchObject({ status: 'scheduled', sendAt: at, reason: 'A: place a signature field.' })
+    expect((await signing().events(id)).at(-1)).toMatchObject({ kind: 'held', detail: 'A: place a signature field.' })
+
+    // Not tried again, and no second email.
+    shift += 600_000
+    await Promise.all([runSigningTasks(ports, now()), runSigningTasks(ports, now())])
+    expect((await drain()).filter((m) => m.subject.startsWith('Not sent') || m.to === 'held@example.test')).toEqual([])
+    expect((await trail(id)).filter((k) => k === 'held')).toHaveLength(1)
+
+    const html = await page(path)
+    expect(html).toContain(`Not sent on ${shown(at)}`)
+    expect(html).toContain('data-state="failed">Not sent')
+    expect(html).not.toContain('Goes out')
+    expect(await page('/dashboard/contracts')).toContain('data-state="failed">Not sent')
+    expect(await (await get(`${path}/edit`, sessions[HOST]!.cookie)).text()).toContain(`Not sent on ${shown(at)}.`)
+
+    // Still broken: Send now refuses, and it stays where it is.
+    const refused = await act(id, 'send-now')
+    expect(refused.status).toBe(400)
+    expect(await refused.text()).toContain('A: place a signature field.')
+    expect(await drain()).toEqual([])
+
+    // Fixed in the editor, it stays held until the sender decides.
+    const { documents, recipients } = await stored(id)
+    const mark = { id: 'fixedsignature1', documentId: documents[0]!.id, recipientId: recipients[0]!.id, kind: 'signature', page: 0, x: 0.1, y: 0.1, w: 0.3, h: 0.05, label: '', group: '', options: [], required: true }
+    expect(await (await edit(id, (d) => { d['fields'] = [mark] })).json()).toMatchObject({ ok: true, problems: [] })
+    await runSigningTasks(ports, now())
+    expect((await drain()).filter((m) => m.subject.startsWith('Not sent') || m.to === 'held@example.test')).toEqual([])
+    expect(await status(id)).toBe('scheduled')
+    expect((await act(id, 'send-now')).headers.get('location')).toBe(`${path}?note=sent`)
+    expect((await drain()).map((m) => m.to)).toEqual(['held@example.test'])
+    expect((await stored(id)).contract).toMatchObject({ status: 'sent', reason: '' })
+  })
+
+  it('a new time ends the hold, and it goes out then', async () => {
+    const { id, path } = await later('retimed@example.test')
+    const { fields } = (await stored(id)).contract
+    await edit(id, (d) => { d['fields'] = [] })
+    shift = 2 * DAY + 120_000
+    await runSigningTasks(ports, now())
+    expect((await drain()).filter((m) => m.subject.startsWith('Not sent')).map((m) => m.to)).toEqual([`${HOST}@sign.test`])
+    await edit(id, (d) => { d['fields'] = fields })
+    const next = Math.floor((now() + DAY) / 60_000) * 60_000
+    expect((await act(id, 'reschedule', { when: local(next) })).headers.get('location')).toBe(`${path}?note=retimed`)
+    expect((await stored(id)).contract).toMatchObject({ status: 'scheduled', sendAt: next, reason: '' })
+    expect(await page(path)).toContain(`Goes out ${shown(next)}`)
+    expect(await trail(id)).toEqual(['created', 'scheduled', 'edited', 'held', 'edited', 'rescheduled'])
+    shift += DAY + 120_000
+    await runSigningTasks(ports, now())
+    expect((await drain()).filter((m) => m.to === 'retimed@example.test')).toHaveLength(1)
+    expect(await status(id)).toBe('sent')
+  })
+
+  it('is held, not sent, when the server cannot send at its time', async () => {
+    const { id } = await later('unsealed@example.test', OTHER)
+    await runSigningTasks({ ...ports, seal: undefined } as unknown as EnginePorts, now() + 2 * DAY + 120_000)
+    const mine = (await drain()).filter((m) => m.to === `${OTHER}@sign.test` || m.to === 'unsealed@example.test')
+    expect(mine.map((m) => m.to)).toEqual([`${OTHER}@sign.test`])
+    expect(mine[0]!.text).toContain('seal certificate is missing')
+    expect((await stored(id)).contract).toMatchObject({ status: 'scheduled' })
+    expect((await stored(id)).contract.reason).toContain('seal certificate is missing')
+  })
+
+  it('is not sent with Don\u2019t send: nobody is told, and it is closed', async () => {
+    const { id, path } = await later('never@example.test', OTHER)
+    const html = await page(path, OTHER)
+    expect(html).toContain('<summary>Don’t send</summary>')
+    expect(html).not.toContain('for the people you sent it to')
+    const res = await act(id, 'void', { reason: 'ignored' }, OTHER)
+    expect(res.headers.get('location')).toBe(`${path}?note=unsent`)
+    expect((await stored(id)).contract).toMatchObject({ status: 'voided', reason: '' })
+    expect(await drain()).toEqual([])
+    expect(await page(`${path}?note=unsent`, OTHER)).toContain('Cancelled. Nothing was sent.')
+    await runSigningTasks(ports, now() + 3 * DAY)
+    expect((await drain()).filter((m) => m.to === 'never@example.test')).toEqual([])
+  })
+
+  it('keeps its new time against a run that picked it up under the old one', async () => {
+    const { id, path, at } = await later('raced@example.test', OTHER)
+    // Not sendable either: a run on the old time must not hold it for that.
+    await edit(id, (d) => { d['fields'] = [] }, OTHER)
+    const old = (await stored(id)).contract.revision
+    const next = at + 3 * DAY
+    expect((await act(id, 'reschedule', { when: local(next) }, OTHER)).headers.get('location')).toBe(`${path}?note=retimed`)
+    expect((await stored(id)).contract.revision).toBe(old + 1)
+
+    // The run listed it as due just before the time changed.
+    const listed = {
+      ...ports,
+      repositories: (scope: RequestScope) => {
+        const repos = ports.repositories(scope)
+        return { ...repos, signing: { ...repos.signing, dueIds: async (what: 'scheduled', t: number) => (what === 'scheduled' ? [id] : repos.signing.dueIds(what, t)) } }
+      },
+    } as unknown as EnginePorts
+    await runSigningTasks(listed, at + 120_000)
+    // Or had read it already: what it read is no longer the contract.
+    expect(await sendContract(ports, id, 'scheduled', old)).toMatchObject({ ok: false, stale: true })
+    expect(await signing().hold(id, old, 'Old time', { at: now(), kind: 'held' })).toBe(false)
+    expect((await drain()).filter((m) => m.to === 'raced@example.test' || m.subject.startsWith('Not sent'))).toEqual([])
+    expect((await stored(id)).contract).toMatchObject({ status: 'scheduled', sendAt: next, reason: '' })
+    expect(await trail(id)).toEqual(['created', 'scheduled', 'edited', 'rescheduled'])
+  })
+
+  it('waits while its sender is changing it, and goes out once they have stopped', async () => {
+    const { id, at } = await later('midway@example.test', OTHER)
+    const { fields } = (await stored(id)).contract
+    const mine = async () => (await drain()).filter((m) => m.to === 'midway@example.test' || m.subject.startsWith('Not sent'))
+    // A minute before its time the sender is halfway through a change: as it stands it could not go out.
+    shift = 2 * DAY - 60_000
+    await edit(id, (d) => { d['fields'] = [] }, OTHER)
+    shift = at - Date.now() + 120_000
+    await runSigningTasks(ports, now())
+    expect(await mine()).toEqual([])
+    expect((await stored(id)).contract).toMatchObject({ status: 'scheduled', reason: '' })
+    // Still at it, 9 minutes on. Even a save that changes nothing says the editor is open.
+    shift += 9 * 60_000
+    await edit(id, (d) => { d['fields'] = fields }, OTHER)
+    await edit(id, () => {}, OTHER)
+    shift += 9 * 60_000
+    await runSigningTasks(ports, now())
+    expect(await mine()).toEqual([])
+    expect(await status(id)).toBe('scheduled')
+    // 10 quiet minutes later it goes out, as they left it.
+    shift += 2 * 60_000
+    await runSigningTasks(ports, now())
+    expect((await mine()).map((m) => m.to)).toEqual(['midway@example.test'])
+    expect((await stored(id)).contract).toMatchObject({ status: 'sent', fields })
+    expect((await trail(id)).filter((k) => k === 'held')).toEqual([])
+  })
+
+  it('swaps a PDF in one step: it never holds both, and the fields move over', async () => {
+    const { id, path } = await later('swap@example.test', OTHER)
+    const before = await stored(id)
+    const old = before.documents[0]!
+    const file = new File([await samplePdf.arrayBuffer()], 'Final NDA.pdf', { type: 'application/pdf' })
+    expect((await post(`${path}/documents/replace`, { file, document: old.id, revision: String(before.contract.revision) }, HOST)).status).toBe(404)
+    expect((await post(`${path}/documents/replace`, { file, document: old.id, revision: '1' }, OTHER)).status).toBe(409)
+    expect((await post(`${path}/documents/replace`, { file: new File(['no'], 'x.pdf'), document: old.id, revision: String(before.contract.revision) }, OTHER)).status).toBe(400)
+    expect(await stored(id)).toEqual(before)
+    expect(await (await post(`${path}/documents/replace`, { file, document: old.id, revision: String(before.contract.revision) }, OTHER)).json()).toEqual({ ok: true })
+    const after = await stored(id)
+    expect(after.documents).toHaveLength(1)
+    expect(after.documents[0]).toMatchObject({ name: 'Final NDA', position: old.position })
+    expect(after.documents[0]!.id).not.toBe(old.id)
+    expect(after.contract).toMatchObject({ status: 'scheduled', sendAt: before.contract.sendAt, revision: before.contract.revision + 1 })
+    expect(after.contract.fields).toEqual(before.contract.fields.map((f) => ({ ...f, documentId: after.documents[0]!.id })))
+    expect(await storage.get(old.sourceKey)).toBeNull()
+    expect(await storage.get(after.documents[0]!.sourceKey)).not.toBeNull()
+    expect(await trail(id)).toEqual(['created', 'scheduled', 'edited'])
+    // The only PDF can be replaced, not removed.
+    expect((await post(`${path}/documents/remove`, { document: after.documents[0]!.id, revision: String(after.contract.revision) }, OTHER)).status).toBe(400)
+    expect(await page(`${path}/edit`, OTHER)).toContain('10 minutes after your last change')
+  })
+
+  it('tells the sender of a hold even when the email could not be queued at first', async () => {
+    const { id } = await later('untold@example.test', OTHER)
+    await edit(id, (d) => { d['fields'] = [] }, OTHER)
+    shift = 2 * DAY + 120_000
+    const down = { ...ports, queue: { async send() { throw new Error('queue down') }, async sendBatch() { throw new Error('queue down') } } } as unknown as EnginePorts
+    await runSigningTasks(down, now())
+    expect((await stored(id)).contract).toMatchObject({ status: 'scheduled', reason: '' })
+    expect(await trail(id)).toEqual(['created', 'scheduled', 'edited'])
+    shift += 300_000
+    await runSigningTasks(ports, now())
+    const told = (await drain()).filter((m) => m.subject.startsWith('Not sent'))
+    expect(told.map((m) => m.to)).toEqual([`${OTHER}@sign.test`])
+    expect((await stored(id)).contract.reason).toBe('A: place a signature field.')
+    expect(await trail(id)).toEqual(['created', 'scheduled', 'edited', 'held'])
+  })
+
+  it('is closed to every other account', async () => {
+    const { id, path, at } = await later()
+    const before = await stored(id)
+    expect((await get(`${path}/edit`, sessions[OTHER]!.cookie)).status).toBe(404)
+    expect((await get(`${path}/edit`)).status).not.toBe(200)
+    const revision = String(before.contract.revision)
+    for (const [action, body] of [['reschedule', { when: local(at + DAY) }], ['send-now', {}], ['void', {}], ['documents/remove', { document: before.documents[0]!.id }]] as const) {
+      expect((await post(`${path}/${action}`, { revision, ...body }, OTHER)).status, action).toBe(404)
+    }
+    expect((await edit(id, (d) => { d['title'] = 'Theirs now' }, OTHER)).status).toBe(404)
+    expect((await post(`${path}/documents`, { file: samplePdf, revision }, OTHER)).status).toBe(404)
+    // Without the session's token, even the owner's request is refused.
+    const form = new FormData()
+    form.append('revision', revision)
+    const forged = await app.fetch(new Request(`${BASE}${path}/send-now`, { method: 'POST', body: form, headers: { cookie: sessions[HOST]!.cookie }, redirect: 'manual' }))
+    expect(forged.status).toBe(403)
+    expect(await stored(id)).toEqual(before)
+    expect(await trail(id)).toEqual(['created', 'scheduled'])
+    expect(await drain()).toEqual([])
   })
 })
 

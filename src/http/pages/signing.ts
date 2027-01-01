@@ -10,9 +10,10 @@ import type { TemplateLink } from '../../ports.js'
 import { csrfField, dashboardShell as frame } from './dashboard.js'
 import { avatarHtml, logoHtml, escapeHtml } from './booking.js'
 import type { Team, User } from '../../core/domain/types.js'
-import { formatInZone } from '../../core/time/zone.js'
+import { formatInZone, toWallClock } from '../../core/time/zone.js'
 import {
-  DELETE_AFTER_CHOICES, FIELD_KINDS, MAX_DOCUMENTS, MAX_FIELDS, MAX_RECIPIENTS, UPLOAD_KEEP_CHOICES, acts, consentText, currentTurn, deleteAfterText, maxChars,
+  DELETE_AFTER_CHOICES, FIELD_KINDS, MAX_DOCUMENTS, MAX_FIELDS, MAX_RECIPIENTS, UPLOAD_KEEP_CHOICES, acts, consentText, currentTurn, deleteAfterText, isHeld, maxChars,
+  problems, sendTimeOf,
   type Contract, type ContractDocument, type ContractEvent, type ContractRule, type ContractStatus, type DeletionRule, type FullContract, type Recipient, type SignerUpload,
 } from '../../core/domain/signing.js'
 
@@ -321,7 +322,8 @@ const dashboardShell = (d: DashboardChrome, title: string, body: string, layout:
 const STATUS_WORDS: Record<ContractStatus, string> = {
   draft: 'Draft', scheduled: 'Scheduled', sent: 'Waiting', sealing: 'Finishing', completed: 'Signed', declined: 'Declined', voided: 'Cancelled', expired: 'Deadline passed',
 }
-export const contractStatus = (c: Pick<Contract, 'status'>) => `<span class="ct-state" data-state="${c.status}">${STATUS_WORDS[c.status]}</span>`
+export const contractStatus = (c: Pick<Contract, 'status' | 'reason'>) =>
+  isHeld(c) ? '<span class="ct-state" data-state="failed">Not sent</span>' : `<span class="ct-state" data-state="${c.status}">${STATUS_WORDS[c.status]}</span>`
 
 export interface ContractSummary {
   contract: Contract
@@ -338,7 +340,8 @@ export function contractProgress(item: ContractSummary, user: User) {
   const turn = c.ordered ? waiting.slice(0, 1) : waiting
   const me = c.status === 'sent' && turn.find(p => p.email.toLowerCase() === user.email.toLowerCase())
   const files = c.status === 'completed' && item.missingFiles
-  const failed = c.status === 'draft' && c.reason
+  // A draft an older version put back, or a scheduled contract kept back at its time.
+  const failed = (c.status === 'draft' || c.status === 'scheduled') && c.reason
   const names = (c.status === 'sent' ? turn : people).map(p => p.name || p.email).filter(Boolean).join(', ')
   const label = me ? (me.role === 'approver' ? 'Review now' : 'Sign now') : failed ? 'Not sent' : files ? 'Files due' : STATUS_WORDS[c.status]
   const detail = me ? 'Your turn' : failed ? c.reason : files ? 'Signed · Waiting for files' :
@@ -482,7 +485,9 @@ export function contractEditorPage(d: ContractEditorData): string {
   const choice = (value: string | number, label: string, on: boolean) => `<option value="${value}"${on ? ' selected' : ''}>${label}</option>`
   const days = (options: number[], value: number | null, label: (n: number) => string) =>
     [...new Set(value ? [...options, value] : options)].sort((a, b) => a - b).map((n) => choice(n, label(n), n === value)).join('')
-  const review = template ? 'Review template' : 'Review &amp; send'
+  // A scheduled contract stays scheduled while it is edited: there is nothing to send from here.
+  const scheduled = c.status === 'scheduled'
+  const review = template ? 'Review template' : scheduled ? 'Review' : 'Review &amp; send'
   const event = d.connection
   const step = (key: string, title: string, index: number) =>
     `<button type="button" data-go="${key}"${index === 1 ? ' aria-current="step"' : ''}><span>${index}</span>${title}</button>`
@@ -493,18 +498,21 @@ export function contractEditorPage(d: ContractEditorData): string {
     `${CSS}<link rel="stylesheet" href="/daybound/contract-editor.css">
 <div class="ce" data-editor data-step="prepare">
 <header class="ce-head">
-  <a class="ce-exit" href="/dashboard/contracts${template ? '?tab=templates' : ''}" data-exit>${appIcon('back', 18)}<span>${template ? 'Templates' : 'Contracts'}</span></a>
+  <a class="ce-exit" href="${scheduled ? path : `/dashboard/contracts${template ? '?tab=templates' : ''}`}" data-exit>${appIcon('back', 18)}<span>${scheduled ? 'Back to contract' : template ? 'Templates' : 'Contracts'}</span></a>
   <nav aria-label="${template ? 'Template' : 'Contract'} steps">${step('prepare', 'Prepare', 1)}${step('place', 'Place fields', 2)}${step('review', review, 3)}</nav>
   <span class="ce-status" role="status" data-saved>Saved</span>
 </header>
 <div role="alert" data-problems class="pu-callout" hidden></div>
 <noscript><p class="pu-callout">Turn on JavaScript to edit this ${template ? 'template' : 'contract'}.</p></noscript>
+${scheduled ? `<p class="ct-note" data-scheduled>${c.reason
+    ? `<strong>Not sent on ${escapeHtml(when(c.sendAt!, d.user.tz))}.</strong> ${escapeHtml(c.reason)} Fix it here, then go back to the contract to send it or choose a new time.`
+    : `<strong>Scheduled. Goes out ${escapeHtml(when(c.sendAt!, d.user.tz))}.</strong> Your changes are saved as you make them, and the contract stays scheduled. While you are changing it, it waits: it goes out 10 minutes after your last change at the earliest.`}</p>` : ''}
 <div data-work>
 <section data-stage="prepare" class="ce-layout">
   <div>
     ${heading('prepare', template ? 'Prepare template' : 'Prepare contract')}
     ${d.bookingLabel ? `<p class="ce-sub">For ${escapeHtml(d.bookingLabel)}</p>` : ''}
-    ${c.reason ? `<p class="ct-note">${escapeHtml(c.reason)}</p>` : ''}
+    ${c.reason && !scheduled ? `<p class="ct-note">${escapeHtml(c.reason)}</p>` : ''}
     <label for="ce-title">${template ? 'Template' : 'Contract'} title</label>
     <input id="ce-title" maxlength="150" value="${escapeHtml(c.title)}" data-k="title" required>
     <div class="ce-section-title"><h2>Documents</h2>
@@ -534,9 +542,9 @@ export function contractEditorPage(d: ContractEditorData): string {
       <select aria-label="Who can use this template" data-share>${choice('', 'Only me', !d.teams.some((t) => t.id === c.teamId))}${d.teams.map((t) => choice(escapeHtml(t.id), `Everyone in ${escapeHtml(t.name)}`, t.id === c.teamId)).join('')}</select>
       <p class="pu-help">Teammates can open it, send it and connect it to event types. Only you can change it.</p>
     </details>` : ''}
-    <details class="ce-more ce-delete"><summary>Delete this ${template ? 'template' : 'draft'}${appIcon('next', 16)}</summary>
+    ${scheduled ? '' : `<details class="ce-more ce-delete"><summary>Delete this ${template ? 'template' : 'draft'}${appIcon('next', 16)}</summary>
       <form method="post" action="${path}/delete" data-delete>${csrfField(d.csrf)}${revision}<p>This permanently removes the ${template ? 'template' : 'draft'} and its PDFs.</p><button class="pu-btn pu-btn-danger" type="submit">Delete permanently</button></form>
-    </details>
+    </details>`}
   </div>
   <aside class="ce-summary">
     <h2>${template ? 'Template setup' : 'Contract setup'}</h2>
@@ -611,6 +619,8 @@ export function contractEditorPage(d: ContractEditorData): string {
     <button type="button" class="pu-btn" data-connect disabled>${event ? event.replacing ? 'Replace &amp; finish' : 'Connect &amp; finish' : 'Connect to event type'}</button>
     ${event ? '<button type="button" class="pu-btn pu-btn-ghost" data-skip-event>Finish without connecting</button>' : `<form method="post" action="${path}/copy" data-copy>${csrfField(d.csrf)}${revision}<input type="hidden" name="kind" value="contract"><button class="pu-btn pu-btn-ghost" data-flush disabled>Use template</button></form>
     <p class="pu-help">Use template creates a draft for a one-time send. No email goes out yet.</p>`}`
+      : scheduled ? `<p class="pu-help">${c.reason ? 'It is not sent until you send it or choose a new time on the contract page.' : `Goes out ${escapeHtml(when(c.sendAt!, d.user.tz))}. If anything is left to fix at that time, it is not sent and you get an email.`}</p>
+    <a class="pu-btn" href="${path}" data-done>Done</a>`
       : `<button class="pu-btn" type="button" data-send disabled>Send now</button>
     <button class="pu-btn pu-btn-ghost" type="button" data-later disabled>Send later</button>`}
   </aside>
@@ -625,7 +635,7 @@ export function contractEditorPage(d: ContractEditorData): string {
   </form>
 </dialog>
 ${island('ce-data', {
-  id: c.id, path, csrf: d.csrf, template, ready: d.ready, revision: c.revision, kinds: FIELD_KINDS, limits: { people: MAX_RECIPIENTS, fields: MAX_FIELDS, documents: MAX_DOCUMENTS },
+  id: c.id, path, csrf: d.csrf, template, scheduled, ready: d.ready, revision: c.revision, kinds: FIELD_KINDS, limits: { people: MAX_RECIPIENTS, fields: MAX_FIELDS, documents: MAX_DOCUMENTS },
   review: d.review, reviewIssues: d.reviewIssues,
   connection: event && { eventId: event.eventId, revision: event.revision },
   me: { name: d.user.name.trim(), email: d.user.email },
@@ -653,7 +663,10 @@ const DID: Record<ContractEvent['kind'], string> = {
   created: 'Created', scheduled: 'Scheduled for', sent: 'Sent', notified: 'Link emailed to', viewed: 'Opened by', code_sent: 'Code emailed to', code_ok: 'Code entered by', signed: 'Signed by',
   approved: 'Approved by', declined: 'Declined by', corrected: 'Details corrected', reminded: 'Reminder emailed', uploaded: 'File uploaded by', upload_opened: 'Uploaded file opened by',
   upload_deleted: 'Uploaded file deleted', completed: 'Completed', voided: 'Cancelled by', expired: 'Deadline passed',
+  edited: 'Edited', rescheduled: 'Time changed to', held: 'Not sent',
 }
+/** Kinds whose line names nobody: the sender's own steps, and what happened by itself. */
+const NO_ACTOR: ReadonlySet<ContractEvent['kind']> = new Set(['created', 'sent', 'scheduled', 'completed', 'expired', 'upload_deleted', 'edited', 'rescheduled', 'held'])
 
 /** Render downloads as ordinary, named links. The viewer enhances these same private files. */
 function contractDocuments(d: ContractPageData, path: string) {
@@ -711,9 +724,12 @@ function contractDocuments(d: ContractPageData, path: string) {
 
 function contractActivity(d: ContractPageData) {
   const list = (events: ContractEvent[]) => `<ol>${events.map(e => {
-    const actor = ['created', 'sent', 'scheduled', 'completed', 'expired', 'upload_deleted'].includes(e.kind) ? '' : e.actor
+    const actor = NO_ACTOR.has(e.kind) ? '' : e.actor
+    // A send time is kept in UTC. Here it reads like every other time on the page.
+    const sendAt = e.kind === 'scheduled' || e.kind === 'rescheduled' ? sendTimeOf(e.detail) : null
+    const detail = sendAt === null ? e.detail : when(sendAt, d.user.tz)
     return `<li data-event="${escapeHtml(e.kind)}"><span>${escapeHtml(DID[e.kind] ?? e.kind)} ${escapeHtml(actor)}</span>
-      ${e.detail ? `<small>${escapeHtml(e.detail)}</small>` : ''}
+      ${detail ? `<small>${escapeHtml(detail)}</small>` : ''}
       <time datetime="${new Date(e.at).toISOString()}">${escapeHtml(when(e.at, d.user.tz))}</time></li>`
   }).join('')}</ol>`
   const recent = [...d.events].reverse()
@@ -736,6 +752,22 @@ export function contractPage(d: ContractPageData): string {
       : c.status === 'scheduled' ? 'Scheduled' : c.status !== 'sent' ? 'Did not act' : !turn.has(r.id) ? 'Waits for the others' : r.viewedAt ? `Opened ${when(r.viewedAt, tz)}` : r.notifiedAt ? `Emailed ${when(r.notifiedAt, tz)}` : 'Email on its way'
   const mine = recipients.find(r => turn.has(r.id) && r.email === d.user.email.toLowerCase())
   const completed = c.status === 'completed'
+  const scheduled = c.status === 'scheduled'
+  const held = isHeld(c)
+  // What would keep it back at its time. The plan and the server's seal are checked only then.
+  const toFix = scheduled && !held ? problems(d.full) : []
+  const at = scheduled && !held && c.sendAt ? toWallClock(c.sendAt, tz) : null
+  const two = (n: number) => String(n).padStart(2, '0')
+  const sendBar = scheduled ? `<div class="ct-note cd-send" data-scheduled="${held ? 'held' : 'waiting'}">
+    <div>${held
+      ? `<strong>Not sent on ${escapeHtml(when(c.sendAt!, tz))}</strong><small>${escapeHtml(c.reason)}</small><small>Nobody got an email. Fix it, then send it now or choose a new time.</small>`
+      : `<strong>Goes out ${escapeHtml(when(c.sendAt!, tz))}</strong>${toFix.length ? `<small>It will not go out until this is fixed: ${escapeHtml(toFix.join(' '))}</small>` : ''}`}</div>
+    <div class="cd-send-actions">
+      <a class="pu-btn pu-btn-ghost" href="${path}/edit">Edit</a>
+      <details name="cd-send"><summary class="pu-btn pu-btn-ghost">Change time</summary>${post('reschedule', `<label><span>New date and time (${escapeHtml(tz.replace(/_/g, ' '))})</span><input type="datetime-local" name="when" required value="${at ? `${at.year}-${two(at.month)}-${two(at.day)}T${two(at.hour)}:${two(at.minute)}` : ''}"></label><button class="pu-btn">Save time</button>`)}</details>
+      <details name="cd-send"><summary class="pu-btn">Send now</summary>${post('send-now', '<p class="pu-help">Everyone whose turn it is gets the email right away. This cannot be undone.</p><button class="pu-btn">Send now</button>')}</details>
+    </div>
+  </div>` : ''
   const missing = completed && c.uploads.some(u => u.required && !d.uploads.some(s => s.requestId === u.id && s.recipientId === u.recipientId))
   const { reader, downloads, uploads, signatures } = contractDocuments(d, path)
   const hasBundle = completed && c.certificateKey && documents.length > 0 && documents.every(doc => doc.sealedKey)
@@ -781,8 +813,8 @@ export function contractPage(d: ContractPageData): string {
   </header>
   ${d.notice ? `<p class="pu-notice" role="status">${escapeHtml(d.notice)}</p>` : ''}${d.error ? `<p class="pu-err" role="alert">${escapeHtml(d.error)}</p>` : ''}
   ${missing ? '<p class="ct-note">Required files are still outstanding.</p>' : ''}
-  ${c.reason ? `<p class="ct-note">${escapeHtml(c.reason)}</p>` : ''}
-  ${c.status === 'scheduled' ? `<div class="ct-note ct-line"><span>Goes out ${escapeHtml(when(c.sendAt!, tz))}</span>${post('unschedule', '<button class="pu-btn pu-btn-ghost">Back to draft</button>')}</div>` : ''}
+  ${c.reason && !scheduled ? `<p class="ct-note">${escapeHtml(c.reason)}</p>` : ''}
+  ${sendBar}
   ${mine ? `<div class="ct-note ct-line"><span>It is your turn to ${mine.role === 'approver' ? 'approve' : 'sign'}.</span><a class="pu-btn" href="${path}/mine">Open</a></div>` : ''}
   <div class="cd-layout">
     ${reader}
@@ -798,7 +830,8 @@ export function contractPage(d: ContractPageData): string {
         <details><summary>Manage contract ${appIcon('next')}</summary>
           ${post('copy', '<input type="hidden" name="kind" value="contract"><button class="pu-btn pu-btn-ghost">Copy to a new draft</button>')}
           ${post('copy', '<input type="hidden" name="kind" value="template"><button class="pu-btn pu-btn-ghost">Save as a template</button>')}
-          ${c.status === 'sent' || c.status === 'scheduled' ? `<details><summary>Cancel this contract</summary>${post('void', '<label><span>Reason, for the people you sent it to</span><textarea name="reason" rows="2" maxlength="500"></textarea></label><button class="pu-btn pu-btn-danger">Cancel contract</button>')}</details>` : ''}
+          ${c.status === 'sent' ? `<details><summary>Cancel this contract</summary>${post('void', '<label><span>Reason, for the people you sent it to</span><textarea name="reason" rows="2" maxlength="500"></textarea></label><button class="pu-btn pu-btn-danger">Cancel contract</button>')}</details>` : ''}
+          ${scheduled ? `<details><summary>Don’t send</summary>${post('void', '<p class="pu-help">Nothing has gone out, so nobody is told. The contract is closed and shows as Cancelled. To send it after all, copy it to a new draft.</p><button class="pu-btn pu-btn-danger">Don’t send</button>')}</details>` : ''}
           ${!['sent', 'sealing'].includes(c.status) ? `<details><summary>Delete</summary>${post('delete', `<p class="pu-help">This deletes the files too${completed ? ', for everyone. Download the sealed copy and certificate first' : ''}. It cannot be undone.</p><button class="pu-btn pu-btn-danger">Delete</button>`)}</details>` : ''}
         </details>
       </section>

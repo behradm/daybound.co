@@ -9,7 +9,7 @@ import { contractEditorPage, type ContractEditorData } from '../../src/http/page
 const script = readFileSync(new URL('../../assets/daybound/contract-editor.js', import.meta.url), 'utf8')
   .replace(/^import .* from '\.\/contract-pdf\.js'$/m, '')
 
-function render(template: boolean, extra: Partial<ContractEditorData> = {}) {
+function render(template: boolean, extra: Partial<ContractEditorData> = {}, contract: Partial<ContractEditorData['full']['contract']> = {}) {
   const d: ContractEditorData = {
     brandName: 'Daybound', csrf: 'token', emailDelivery: 'resend', ready: true, usedBy: 0, teams: [], bookingLabel: 'A & B',
     user: { id: 'me', name: 'Sam', email: 'sam@example.test', tz: 'UTC', slug: 'sam', avatarKey: null, company: null, jobTitle: null, companyUrl: null, role: 'member', createdAt: 0 },
@@ -27,6 +27,7 @@ function render(template: boolean, extra: Partial<ContractEditorData> = {}) {
       documents: [{ id: 'pdf', envelopeId: 'draft', name: 'NDA', pages: [[600, 800]], size: 100, sourceKey: 'key', sourceSha: 'hash', position: 0, sealedKey: null, sealedSha: null }],
     },
   }
+  Object.assign(d.full.contract, contract)
   return contractEditorPage({ ...d, ...extra })
 }
 
@@ -70,8 +71,8 @@ class ElementStub {
   showModal() {}
 }
 
-async function setup(template = false, extra: Partial<ContractEditorData> = {}, volumes?: number[]) {
-  const html = render(template, extra)
+async function setup(template = false, extra: Partial<ContractEditorData> = {}, volumes?: number[], contract: Partial<ContractEditorData['full']['contract']> = {}) {
+  const html = render(template, extra, contract)
   const island = html.match(/id="ce-data">([^<]+)<\/script>/)![1]
   const data = JSON.parse(island!)
   const root = new ElementStub()
@@ -158,6 +159,35 @@ describe('contract editor', () => {
     expect(template).toContain('data-connect disabled')
     expect(template).toContain('data-flush disabled')
     expect(template).not.toContain('data-send disabled')
+  })
+
+  it('edits a scheduled contract in place: no way to send from here, and the last change is saved before leaving', async () => {
+    const waiting = { status: 'scheduled' as const, sendAt: Date.UTC(2027, 0, 4, 19, 0) }
+    const html = render(false, {}, waiting)
+    expect(html).toContain('<strong>Scheduled. Goes out Jan 4, 2027, 7:00 PM.</strong>')
+    expect(html).toContain('the contract stays scheduled')
+    expect(html).toContain('href="/dashboard/contracts/draft" data-exit')
+    expect(html).toContain('<span>Back to contract</span>')
+    expect(html).toContain('<a class="pu-btn" href="/dashboard/contracts/draft" data-done>Done</a>')
+    expect(html).toContain('If anything is left to fix at that time, it is not sent and you get an email.')
+    expect(html).not.toMatch(/data-send disabled|data-later disabled|data-delete>|Review &amp; send|Delete this draft/)
+    const held = render(false, {}, { ...waiting, reason: 'Ada: place a <signature> field.' })
+    expect(held).toContain('<strong>Not sent on Jan 4, 2027, 7:00 PM.</strong> Ada: place a &lt;signature&gt; field.')
+    expect(held).not.toContain('Goes out')
+
+    const { api, layer, get, fetch, assign } = await setup(false, {}, undefined, waiting)
+    const done = Object.assign(get('done'), { href: '/dashboard/contracts/draft' })
+    api.add('signature', layer, 0.5, 0.5)
+    fetch.mockResolvedValueOnce(saved(5)).mockResolvedValueOnce(saved(6))
+    await done.listeners.click!({ preventDefault() {} })
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(fetch.mock.calls[0]![0]).toBe('/dashboard/contracts/draft/save')
+    expect(assign).toHaveBeenCalledWith('/dashboard/contracts/draft')
+    api.go('review')
+    await api.flush()
+    expect(get('ready').textContent).toBe('Ready to go out')
+    expect(get('send').disabled).toBe(false)
+    expect(fetch.mock.calls.every(([url]) => url === '/dashboard/contracts/draft/save')).toBe(true)
   })
 
   it('shows three template-only recipient cards and confirms before clearing saved details', async () => {

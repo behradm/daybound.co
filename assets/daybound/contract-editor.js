@@ -669,8 +669,20 @@ const updateDocument = (path, entries) => commit(async () => {
 $('doc-list').replaceChildren(...data.documents.map((d) => {
   const row = make('li')
   row.append(make('strong', 'ce-pdf', 'PDF'), make('span', '', d.name), make('small', '', count(d.pages.length, 'page')))
+  // One step, so the contract never holds the old and the new PDF together.
+  const swap = make('label', 'sg-link', 'Replace')
+  const picker = Object.assign(make('input'), { type: 'file', accept: 'application/pdf', className: 'pu-sr' })
+  picker.addEventListener('change', async () => {
+    const file = picker.files[0]
+    if (file) await updateDocument('documents/replace', { file, document: d.id })
+    picker.value = ''
+  })
+  swap.append(picker)
+  const actions = make('div', 'ce-doc-actions')
+  actions.append(swap)
+  row.append(actions)
   if (data.documents.length > 1) {
-    row.append(button('Remove', () => {
+    actions.append(button('Remove', () => {
       const n = state.fields.filter((f) => f.documentId === d.id).length
       confirmChange(`Remove ${d.name}?`, n ? `This also removes ${count(n, 'field')} from the PDF.` : 'This cannot be undone.', 'Remove PDF', [], () => updateDocument('documents/remove', { document: d.id }))
     }))
@@ -739,11 +751,14 @@ function go(stage, initial = false) {
   root.scrollIntoView({ block: 'start' })
 }
 for (const n of root.querySelectorAll('[data-go]')) n.onclick = () => go(n.dataset.go)
-$('exit').addEventListener('click', (e) => {
-  if (stopped || e.metaKey || e.ctrlKey || e.shiftKey) return
-  e.preventDefault()
-  commit(() => location.assign($('exit').href))
-})
+// Leaving waits for the last save. A scheduled contract has a second way out: Done.
+for (const link of [$('exit'), $('done')]) {
+  link?.addEventListener('click', (e) => {
+    if (stopped || e.metaKey || e.ctrlKey || e.shiftKey) return
+    e.preventDefault()
+    return commit(() => location.assign(link.href))
+  })
+}
 
 function issues() {
   const list = []
@@ -816,7 +831,7 @@ function refresh() {
       row.append(badge(r), name, make('span', '', roleOf(r) + (r.role === 'copy' ? '' : ` · ${fieldCount(r)}`)))
       return row
     }))
-    $('ready').textContent = saveError ? 'Changes not saved' : list.length ? `${count(list.length, 'item')} to fix` : data.template ? 'Template ready' : data.ready ? 'Ready to send' : 'Draft prepared'
+    $('ready').textContent = saveError ? 'Changes not saved' : list.length ? `${count(list.length, 'item')} to fix` : data.template ? 'Template ready' : data.scheduled ? 'Ready to go out' : data.ready ? 'Ready to send' : 'Draft prepared'
     $('issues').replaceChildren(...list.map((i) => {
       const li = make('li')
       li.append(button(i.text, () => fix(i)))
@@ -830,7 +845,7 @@ function refresh() {
       $('connect-info').textContent = canConnect()
         ? `${guestInfo} ${data.connection ? 'Once connected, edit a copy to change this template.' : returnToEvent ? 'Return to your event to confirm when to send.' : 'Choose an event type and when to send.'}`
         : 'To connect an event, choose one booking guest and set all other recipients to fixed.'
-    } else $('send').disabled = $('later').disabled = saveError || !!list.length || !data.ready
+    } else if (!data.scheduled) $('send').disabled = $('later').disabled = saveError || !!list.length || !data.ready
   }
 }
 

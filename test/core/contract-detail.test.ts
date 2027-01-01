@@ -105,6 +105,57 @@ describe('contract detail', () => {
     expect(d.events[0]!.at).toBe(0)
   })
 
+  it('offers Edit, Change time and Send now on a scheduled contract, and one way of writing its time', () => {
+    const d = fixture()
+    const at = Date.UTC(2027, 0, 4, 19, 0)
+    d.user.tz = 'America/New_York'
+    Object.assign(d.full.contract, { status: 'scheduled', sendAt: at, sentAt: null, finishedAt: null, certificateKey: null })
+    Object.assign(d.full.recipients[0]!, { status: 'waiting', doneAt: null, viewedAt: null, notifiedAt: null })
+    d.events = [
+      { kind: 'created', actor: d.user.email, detail: '', at: 1, ip: '' },
+      { kind: 'scheduled', actor: d.user.email, detail: '2027-01-03 19:00 UTC', at: 2, ip: '' },
+      { kind: 'edited', actor: d.user.email, detail: '', at: 3, ip: '' },
+      { kind: 'rescheduled', actor: d.user.email, detail: '2027-01-04 19:00 UTC', at: 4, ip: '' },
+    ]
+    const html = contractPage(d)
+    expect(html).toContain('data-scheduled="waiting"')
+    expect(html).toContain('<strong>Goes out Jan 4, 2027, 2:00 PM</strong>')
+    expect(html).toContain(`<a class="pu-btn pu-btn-ghost" href="${path}/edit">Edit</a>`)
+    expect(html).toContain('<summary class="pu-btn pu-btn-ghost">Change time</summary>')
+    expect(html).toContain('<summary class="pu-btn">Send now</summary>')
+    expect(html).toContain('New date and time (America/New York)')
+    expect(html).toContain('name="when" required value="2027-01-04T14:00"')
+    for (const action of ['reschedule', 'send-now', 'void', 'copy', 'delete']) expect(html).toContain(`action="${path}/${action}"`)
+    expect(html).not.toMatch(/Back to draft|unschedule|Cancel this contract|for the people you sent it to|It will not go out/)
+    expect(html).toContain('<summary>Don’t send</summary>')
+
+    const activity = html.split('cd-activity')[1]!.split('cd-manage')[0]!
+    expect(activity).not.toContain('UTC')
+    expect(activity).not.toContain(d.user.email)
+    expect(activity).toMatch(/Scheduled for <\/span>\s*<small>Jan 3, 2027, 2:00 PM<\/small>/)
+    expect(activity).toMatch(/Time changed to <\/span>\s*<small>Jan 4, 2027, 2:00 PM<\/small>/)
+    expect(activity).toMatch(/data-event="edited"><span>Edited <\/span>\s*<time/)
+
+    // Edited into something that cannot go out: said before its time, not only after.
+    d.full.contract.fields = []
+    expect(contractPage(d)).toContain('It will not go out until this is fixed: Sample: place a signature field.')
+  })
+
+  it('shows a contract held at its time as not sent, with the reason and the same three actions', () => {
+    const d = fixture()
+    Object.assign(d.full.contract, { status: 'scheduled', sendAt: Date.UTC(2027, 0, 4, 19, 0), sentAt: null, finishedAt: null, certificateKey: null, reason: 'Sample: place a <signature> field.' })
+    d.events = [{ kind: 'held', actor: '', detail: 'Sample: place a <signature> field.', at: 5, ip: '' }]
+    const html = contractPage(d)
+    expect(html).toContain('data-scheduled="held"')
+    expect(html).toContain('<strong>Not sent on Jan 4, 2027, 7:00 PM</strong><small>Sample: place a &lt;signature&gt; field.</small>')
+    expect(html).toContain('<span class="ct-state" data-state="failed">Not sent</span>')
+    expect(html).not.toContain('Goes out')
+    expect(html).toContain('name="when" required value=""')
+    expect(html.match(/place a &lt;signature&gt; field/g)).toHaveLength(2)
+    expect(html).toMatch(/data-event="held"><span>Not sent <\/span>/)
+    for (const action of ['edit"', 'reschedule"', 'send-now"']) expect(html).toContain(`${path}/${action}`)
+  })
+
   it('says who signs, approves and gets a copy, with the place in line when they go in order', () => {
     const d = fixture()
     Object.assign(d.full.contract, { status: 'sent', finishedAt: null, certificateKey: null, ordered: true })
