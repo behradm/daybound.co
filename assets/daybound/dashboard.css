@@ -409,6 +409,20 @@ body:has(.db-dock) .db-snack { bottom: 118px }
 .db-pick > div a[aria-current] { background: var(--hover); font-weight: 560 }
 .db-ins-rows { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none }
 .db-ins-rows .pu-ins-kpi { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 0 16px; padding: 14px 22px 14px 14px; border-radius: 20px; background: var(--selected) }
+/* Analytics (pt25): four totals side by side where there is room, two by two on a tablet. On a phone each table row is the name on one line and its four numbers under the four headings, so nothing scrolls sideways. */
+@media (min-width: 600px) { .an-totals { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
+@media (min-width: 1000px) { .an-totals { grid-template-columns: repeat(4, minmax(0, 1fr)) } }
+.an-table { width: 100%; min-width: 0 }
+.an-table td:first-child { overflow-wrap: anywhere }
+.an-table th.pu-num { text-align: right }
+@media (max-width: 560px) {
+  .an-table, .an-table thead, .an-table tbody { display: block }
+  .an-table tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 8px 0 }
+  .an-table tbody tr { border-top: 1px solid var(--pu-border-subtle) }
+  .an-table th, .an-table td { padding: 1px 0; border: 0 }
+  .an-table th:first-child, .an-table td:first-child { grid-column: 1 / -1 }
+  .an-table th.pu-num { font-size: .8125rem }
+}
 .db-orb { grid-row: 1 / 3; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: #fff }
 .db-orb-views { background: linear-gradient(45deg, #08ddea, #3374ff 48%, #4121d9) }
 .db-orb-booked { background: linear-gradient(45deg, #adf347, #00d89a 48%, #008999) }

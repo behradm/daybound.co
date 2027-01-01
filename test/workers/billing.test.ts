@@ -247,7 +247,8 @@ describe('the homepage and /signup with billing on', () => {
   it('/signup remembers the plan and goes to the plan page (sign-in first when needed)', async () => {
     const res = await get(on, '/signup?plan=yearly')
     expect(res.status).toBe(302)
-    expect(res.headers.get('location')).toBe('/login?trial=1&plan=yearly')
+    // pt25: someone who opens /signup directly starts a visit there, and the note goes on to the form.
+    expect(res.headers.get('location')).toBe('/login?trial=1&plan=yearly&fp=%2Fsignup&fs=direct')
     expect(res.headers.get('set-cookie')).toContain('daybound_plan=yearly')
     expect((await get(on, '/dashboard/billing/plan?plan=yearly')).headers.get('location')).toBe('/login')
   })
@@ -288,7 +289,7 @@ describe('a new account: design the page, then pick the plan, then in (pt14, Beh
     const signup = await get(on, '/signup?plan=yearly')
     const planCookie = (signup.headers.get('set-cookie') ?? '').split(';')[0]!
     expect(planCookie).toBe('daybound_plan=yearly')
-    expect(signup.headers.get('location')).toBe('/login?trial=1&plan=yearly')
+    expect(signup.headers.get('location')).toBe('/login?trial=1&plan=yearly&fp=%2Fsignup&fs=direct')
     expect(await (await post(on, '/login', { email: address, tz: 'Europe/Berlin' }, planCookie)).text()).toContain('Check your inbox')
     const mail = emails.sent.filter((m) => m.to === address).at(-1)!
     const token = decodeURIComponent(/\/auth\/callback\?token=([^"\s<&]+)/.exec(mail.text ?? mail.html)![1]!)

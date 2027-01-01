@@ -16,6 +16,7 @@
 
 import { suggestSlug, validateSlug } from './slugs.js'
 import { isValidTimeZone } from '../time/zone.js'
+import { UNKNOWN, type SignupSource } from './site-analytics.js'
 import type { ApiKey, Availability, Booking, MagicLinkToken, Schedule, Session, User, WeeklySchedule } from './types.js'
 import type {
   Crypto,
@@ -102,6 +103,12 @@ export interface MagicLinkRequest {
    * never rejected, because a bad hint must not cost anyone a login.
    */
   timezone?: string
+  /**
+   * The visit that led to the form: its first public page and source,
+   * already validated by the caller (`signupSourceFrom`). Stored with the
+   * link for every address alike, known or not.
+   */
+  signupSource?: SignupSource
 }
 
 /**
@@ -173,6 +180,8 @@ export async function requestMagicLink(
     expiresAt: req.now + MAGIC_LINK_TTL_MS,
     createdAt: req.now,
     timezone: validTimeZoneOrNull(req.timezone),
+    firstPage: req.signupSource?.firstPage ?? null,
+    source: req.signupSource?.source ?? null,
   }
   await deps.repos.sessions.createMagicLink(record)
 
@@ -252,6 +261,8 @@ export async function consumeMagicLink(
   // falls through rather than failing the login.
   const timezone = validTimeZoneOrNull(record.timezone) ?? validTimeZoneOrNull(input.timezone) ?? 'UTC'
   let user = existing
+  /** True only when THIS request's insert made the account; false when it lost the race for the same email. */
+  let createdHere = false
   if (!user) {
     // The single authoritative signup gate: the email link is the only
     // account-creating flow (a passkey signs in to an account that already
@@ -291,6 +302,7 @@ export async function consumeMagicLink(
         companyUrl: null,
         role: makeAdmin ? 'admin' : 'member',
       })
+      if (user) createdHere = true
       // A concurrent request for this exact email won in between — use the
       // account it created rather than looping on a slug retry that could
       // never succeed (the email, not the slug, is what's now taken).
@@ -328,6 +340,17 @@ export async function consumeMagicLink(
     user.id,
     defaultSchedule(user, `sch_${deps.crypto.randomToken(12)}`),
   )
+
+  // Where the new account came from (pt25): one row, only from the request
+  // that created it. An existing customer signing in writes nothing; a
+  // failure here must not cost anyone their sign-in.
+  if (createdHere) {
+    try {
+      await deps.repos.signupSources.record(user.id, { firstPage: record.firstPage ?? UNKNOWN, source: record.source ?? UNKNOWN }, input.now)
+    } catch (err) {
+      console.error('[punctual] signup source not saved', err)
+    }
+  }
 
   const created = await createSession(deps, user.id, input.now)
   return { ok: true, sessionToken: created.token, session: created.session, user, createdUser: !existing }

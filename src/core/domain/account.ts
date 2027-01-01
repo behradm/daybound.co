@@ -11,6 +11,7 @@
 import type { Poll, PollParticipant } from './polls.js'
 import type { NotificationChannel } from './chat-notify.js'
 import { PROFILE_DEFAULTS } from './profile-card.js'
+import type { SignupSource } from './site-analytics.js'
 import type {
   ApiKey,
   Booking,
@@ -49,6 +50,8 @@ export interface AccountExportInput {
   invitations: { received: TeamInvite[]; sent: TeamInvite[] }
   /** Team names for the invitations' team ids. */
   teamNames: Record<string, string>
+  /** The public page and source the account came from (pt25); null for an account from before that was kept. */
+  signupSource?: SignupSource | null
   now: number
 }
 
@@ -73,6 +76,9 @@ export function buildAccountExport(d: AccountExportInput): Record<string, unknow
       profileCard: u.profileCard ?? PROFILE_DEFAULTS.profileCard,
       avatarShape: u.avatarShape ?? PROFILE_DEFAULTS.avatarShape,
       role: u.role,
+      canSeeAnalytics: u.canViewAnalytics === true,
+      // Where the visit that led to this account started, and where it came from.
+      signedUpFrom: d.signupSource ? { firstPage: d.signupSource.firstPage, source: d.signupSource.source } : null,
       morningDigestHour: u.digestHour ?? null,
       hasPhoto: u.avatarKey !== null,
       bookingPageLook: {
