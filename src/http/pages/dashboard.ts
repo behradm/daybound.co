@@ -382,6 +382,8 @@ export interface ConfirmSignInPageData {
   nonce: string
   /** The path the link was opened at, so the form posts back to the same one. */
   action: '/auth/callback' | '/auth/verify'
+  /** The dashboard page the link leads on to. */
+  to?: string | null
 }
 
 /**
@@ -398,6 +400,7 @@ export function confirmSignInPage(d: ConfirmSignInPageData): string {
   <form method="post" action="${d.action}">
     <input type="hidden" name="token" value="${escapeHtml(d.token)}">
     <input type="hidden" name="nonce" value="${escapeHtml(d.nonce)}">
+    ${d.to ? `<input type="hidden" name="to" value="${escapeHtml(d.to)}">` : ''}
     <button class="primary" type="submit">Continue</button>
   </form>`)
 }

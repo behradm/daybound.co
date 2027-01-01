@@ -55,6 +55,8 @@ import type { WebhookEvent, CompanyLogo,
   User,
 } from '../core/domain/types.js'
 import {
+  DASHBOARD_RETURN_COOKIE,
+  dashboardReturnPath,
   REAUTH_RETURN_COOKIE,
   REAUTH_TARGETS,
   constantTimeEqual,
@@ -242,6 +244,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
   const signinCookie = flowCookieName('daybound_signin', secureCookies)
   const oauthReturnCookie = flowCookieName(OAUTH_RETURN_COOKIE, secureCookies)
   const reauthReturnCookie = flowCookieName(REAUTH_RETURN_COOKIE, secureCookies)
+  const dashboardReturnCookie = flowCookieName(DASHBOARD_RETURN_COOKIE, secureCookies)
 
   /** This request's session cookie, under whichever name this deployment reads (`sessionCookieNamesToRead`). */
   function readSessionCookie(c: Ctx): string | null {
@@ -274,7 +277,15 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
       cookie,
       ports.clock.now(),
     )
-    if (!auth) return c.redirect('/login', 302)
+    if (!auth) {
+      // Remember the page asked for through the sign-in (startSession). Only a
+      // visit: a script or image of a page whose session ran out is not one.
+      const url = new URL(c.req.url)
+      const visit = c.req.method === 'GET' && (c.req.header('sec-fetch-dest') ?? 'document') === 'document'
+      const wanted = visit ? dashboardReturnPath(url.pathname + url.search) : null
+      if (wanted) c.header('set-cookie', flowCookie(dashboardReturnCookie, encodeURIComponent(wanted), REAUTH_RETURN_TTL_S, secureCookies))
+      return c.redirect('/login', 302)
+    }
 
     c.set('session', auth.session)
     c.set('user', auth.user)
@@ -470,6 +481,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         // Empty without script — the flow then falls back to the redeeming
         // request's network location, and after that to UTC.
         timezone: String(form.get('tz') ?? '').trim(),
+        returnTo: rememberedPage(c),
       },
     )
 
@@ -527,6 +539,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
         email: peek.email,
         token,
         nonce,
+        to: dashboardReturnPath(c.req.query('to')),
         action: c.req.path === '/auth/verify' ? '/auth/verify' : '/auth/callback',
       }),
     )
@@ -560,7 +573,7 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     )
     if (!result.ok) return magicLinkFailed(c, result.reason)
     c.header('set-cookie', flowCookie(signinCookie, '', 0, secureCookies), { append: true })
-    return startSession(c, result.sessionToken, result.user)
+    return startSession(c, result.sessionToken, result.user, dashboardReturnPath(String(form.get('to') ?? '')))
   }
 
   async function magicLinkFailed(c: Ctx, reason: 'invalid_or_expired' | 'signups_closed'): Promise<Response> {
@@ -603,7 +616,18 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     return c.redirect('/login', 302)
   })
 
-  function startSession(c: Ctx, sessionToken: string, user: User): Response {
+  /** The dashboard page this browser asked for while signed out, if any. */
+  function rememberedPage(c: Ctx): string | null {
+    const raw = readCookie(c.req.header('cookie'), dashboardReturnCookie)
+    try {
+      return dashboardReturnPath(raw && decodeURIComponent(raw))
+    } catch {
+      return null
+    }
+  }
+
+  /** `fromLink` is the page the emailed sign-in link carried; the cookie covers passkeys. */
+  function startSession(c: Ctx, sessionToken: string, user: User, fromLink: string | null = null): Response {
     c.header('set-cookie', serializeSessionCookie(sessionToken, sessionCookieOptions(secureCookies)), { append: true })
     const cookies = c.req.header('cookie')
     // Sign-in started by an app's "Connect" (/oauth/authorize): back to its
@@ -612,12 +636,15 @@ export function buildDashboardRoutes(ports: EnginePorts, slots: SlotService): Ap
     // Sign-in started by a sensitive action that needed a recent sign-in:
     // back to the page where it is confirmed again (REAUTH_TARGETS).
     const target = reauthTarget(readCookie(cookies, reauthReturnCookie))
+    // Signed out when they asked for a dashboard page: back to it.
+    const remembered = rememberedPage(c)
+    if (readCookie(cookies, dashboardReturnCookie)) c.header('set-cookie', flowCookie(dashboardReturnCookie, '', 0, secureCookies), { append: true })
     if (back) c.header('set-cookie', flowCookie(oauthReturnCookie, '', 0, secureCookies), { append: true })
     if (target) c.header('set-cookie', flowCookie(reauthReturnCookie, '', 0, secureCookies), { append: true })
     if (back) return c.redirect(back, 302)
     if (target) return c.redirect(REAUTH_TARGETS[target], 302)
     // Until it is finished or skipped, onboarding comes first (onboarding-routes.ts).
-    return c.redirect(user.onboardedAt == null ? '/dashboard/welcome' : '/dashboard', 302)
+    return c.redirect(user.onboardedAt == null ? '/dashboard/welcome' : (fromLink ?? remembered ?? '/dashboard'), 302)
   }
 
   /**

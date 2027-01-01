@@ -43,6 +43,7 @@ import {
   rateLimitMailbox,
   shouldSlideSession,
   type ManageTokenPurpose,
+  dashboardReturnPath,
 } from './auth-service.js'
 
 // ---------------------------------------------------------------------------
@@ -102,6 +103,8 @@ export interface MagicLinkRequest {
    * never rejected, because a bad hint must not cost anyone a login.
    */
   timezone?: string
+  /** A dashboard page to open after signing in; carried in the link, so it works on another device too. */
+  returnTo?: string | null
 }
 
 /**
@@ -176,7 +179,8 @@ export async function requestMagicLink(
   }
   await deps.repos.sessions.createMagicLink(record)
 
-  const link = `${trimTrailingSlash(deps.config.baseUrl)}/auth/callback?token=${encodeURIComponent(token)}`
+  const to = dashboardReturnPath(req.returnTo)
+  const link = `${trimTrailingSlash(deps.config.baseUrl)}/auth/callback?token=${encodeURIComponent(token)}${to ? `&to=${encodeURIComponent(to)}` : ''}`
   await deps.email.send({
     to: email,
     subject: `Sign in to ${deps.config.brandName}`,

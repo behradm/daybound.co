@@ -169,6 +169,22 @@ export function reauthTarget(raw: string | null | undefined): ReauthTarget | nul
   return typeof raw === 'string' && Object.prototype.hasOwnProperty.call(REAUTH_TARGETS, raw) ? (raw as ReauthTarget) : null
 }
 
+/** The cookie remembering the dashboard address a signed-out visitor asked for. */
+export const DASHBOARD_RETURN_COOKIE = 'daybound_return'
+
+/**
+ * An address to go back to after signing in, carried by that cookie and by the
+ * emailed sign-in link. Both are the browser's word, so only a path on this
+ * site under `/dashboard/`, written exactly as a browser would request it:
+ * no other host, no backslash, no `..` leading elsewhere, nothing unprintable.
+ */
+export function dashboardReturnPath(raw: string | null | undefined): string | null {
+  if (typeof raw !== 'string' || raw.length > 500 || !raw.startsWith('/dashboard/')) return null
+  if (!/^[\x21-\x7e]+$/.test(raw) || raw.includes('\\') || raw.includes('//')) return null
+  const url = new URL(raw, 'https://same.invalid')
+  return url.origin === 'https://same.invalid' && url.pathname + url.search === raw ? raw : null
+}
+
 // ---------------------------------------------------------------------------
 // Magic links
 // ---------------------------------------------------------------------------

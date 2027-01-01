@@ -17,7 +17,7 @@ import {
 import type { Booking, EventType, Team, User } from '../core/domain/types.js'
 import { MAX_CONTRACT_REQUEST_BYTES } from './abuse-limits.js'
 import { capUndeclaredBody } from './look-routes.js'
-import { pdf } from './signing-routes.js'
+import { pdf, signedZip } from './signing-routes.js'
 import { contractEditorPage, contractPage, contractsPage, sharedTemplatePage, type BookingContractData, type EventContractData } from './pages/signing.js'
 
 type Env = Record<string, unknown>
@@ -221,7 +221,7 @@ export function mountContractDashboard(app: App, deps: ContractDashboardDeps): v
     const note = NOTES[c.req.query('note') ?? '']
     return c.html(
       contractPage({ ...chrome(c), full, events: await repos.signing.events(full.contract.id), uploads: await repos.signing.uploads(full.contract.id),
-        deletesAt: deletionDate(full.contract, await repos.signing.deletionRule(c.get('user').id)), ...(note && !extra.error ? { notice: note } : {}), ...extra }),
+        deletesAt: deletionDate(full.contract, await repos.signing.deletionRule(c.get('user').id)), download: c.req.query('download') !== undefined, ...(note && !extra.error ? { notice: note } : {}), ...extra }),
       status,
     )
   }
@@ -249,6 +249,10 @@ export function mountContractDashboard(app: App, deps: ContractDashboardDeps): v
     const full = await own(c)
     const file = full?.contract.certificateKey ? await ports.blobStorage.get(full.contract.certificateKey) : null
     return full && file ? pdf(file.bytes, fileName(`${full.contract.title} certificate`, 'pdf')) : notFound(c)
+  })
+  app.get('/dashboard/contracts/:id/download', requireSession, async (c) => {
+    const full = await own(c)
+    return (full && (await signedZip(ports, full))) || notFound(c)
   })
   app.get('/dashboard/contracts/:id/uploads/:upload', requireSession, async (c) => {
     const full = await own(c)

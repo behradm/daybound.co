@@ -36,9 +36,15 @@ export interface SignPageData {
   uploads: SignerUpload[]
   /** When a finished contract deletes itself. */
   deletesAt?: number | null
+  /** Opened from the "signed by everyone" email. */
+  download?: boolean
   notice?: string
   error?: string
 }
+
+/** The zip button; with `start`, it presses itself once. */
+const downloadAll = (href: string, start?: boolean) =>
+  `<p><a class="pu-btn" href="${href}" data-download-all>Download all (zip)</a></p>${start ? '<script type="module" src="/daybound/contract-download.js"></script>' : ''}`
 
 const guestHead = (title: string, brandName: string) => shellHead({ title, brandName }) + CSS
 
@@ -55,7 +61,7 @@ const from = (d: SignPageData) => {
 }
 
 export function signCodePage(d: SignPageData & { sent: boolean }): string {
-  const path = `/s/${d.token}/code`
+  const path = `/s/${d.token}/code${d.download ? '?download=1' : ''}`
   const byEmail = d.me.auth === 'email'
   const input = byEmail
     ? '<input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required autofocus>'
@@ -173,7 +179,8 @@ export function signDonePage(d: SignPageData): string {
   <p>${escapeHtml(contract.title)}. ${status}</p>
   ${complete
     ? `<ul class="sg-files">${documents.map((x) => `<li><a href="/s/${d.token}/file/${x.id}">${appIcon('contracts', 20)}<span>${escapeHtml(x.name)}</span><small>PDF</small></a></li>`).join('')}
-    <li><a href="/s/${d.token}/certificate">${appIcon('admin', 20)}<span>Signing certificate</span><small>PDF</small></a></li></ul>`
+    <li><a href="/s/${d.token}/certificate">${appIcon('admin', 20)}<span>Signing certificate</span><small>PDF</small></a></li></ul>
+    ${downloadAll(`/s/${d.token}/download`, d.download)}`
     : ''}
 </section>
 ${asked.length
@@ -550,6 +557,7 @@ export interface ContractPageData extends DashboardChrome {
   events: ContractEvent[]
   uploads: SignerUpload[]
   deletesAt: number | null
+  download?: boolean
   notice?: string
   error?: string
 }
@@ -602,6 +610,7 @@ ${mine ? `<div class="ct-note ct-line"><span>It is your turn to ${mine.role === 
 </div><div>
   <section class="pu-card"><h2>Files</h2><ul class="sg-files">${documents.map((x) => `<li><a href="${path}/file/${x.id}?download=1">${appIcon('contracts', 20)}<span>${escapeHtml(x.name)}<small>${c.status === 'completed' ? 'Sealed copy' : c.status === 'sealing' ? 'The sealed copy is being made' : 'As sent, not signed yet'}, ${pageCount(x)}</small></span></a></li>`).join('')}
     ${c.certificateKey ? `<li><a href="${path}/certificate">${appIcon('admin', 20)}<span>Signing certificate<small>Who signed, when and how</small></span></a></li>` : ''}</ul>
+    ${c.status === 'completed' ? downloadAll(`${path}/download`, d.download) : ''}
     ${c.status === 'completed' ? '<p class="pu-help">Anyone can check a sealed file at <a href="/s/check">the check page</a>.</p>' : ''}
   </section>
   <section class="pu-card ct-actions"><h2>More</h2>

@@ -232,10 +232,10 @@ async function tellCompleted(ports: EnginePorts, id: string): Promise<void> {
       const uploads = await repos.signing.uploads(id)
       const rule = await repos.signing.deletionRule(c.userId)
       const common = { ...brand(ports), deleteAfterDays: rule?.days ?? null, title: c.title, people: recipients.filter((r) => r.role === 'signer').map((r) => r.name) }
-      const letters = [letter(sender, completedEmail({ ...common, url: contractUrl(ports, id), host: true, files: missingUploads(c, uploads), paymentUrl: '' }))]
+      const letters = [letter(sender, completedEmail({ ...common, url: `${contractUrl(ports, id)}?download=1`, host: true, files: missingUploads(c, uploads), paymentUrl: '' }))]
       for (const r of recipients) {
         letters.push(letter(r, completedEmail({
-          ...common, url: await signingUrl(ports, r), host: false, files: missingUploads(c, uploads, r.id), paymentUrl: r.role === 'signer' ? c.paymentUrl : '',
+          ...common, url: `${await signingUrl(ports, r)}?download=1`, host: false, files: missingUploads(c, uploads, r.id), paymentUrl: r.role === 'signer' ? c.paymentUrl : '',
         }), sender.email))
       }
       // A batch goes in whole or not at all; five emails stay well under its size limit.

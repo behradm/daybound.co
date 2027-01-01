@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { dashboardReturnPath } from '../../src/core/domain/auth-service.js'
 import {
   cleanLine, currentTurn, fileName, linkToken, maxChars, paymentLink, problems, readDraft, readSubmission, signerFileType, tokenRecipientId, tokenValid,
   type ContractField, type FullContract, type Recipient,
@@ -133,5 +134,17 @@ describe('links and files', () => {
   it('makes names safe for a header', () => {
     expect(fileName('a"\r\nx: y/../é', 'pdf')).toMatch(/^[A-Za-z0-9 ._()-]+\.pdf$/)
     expect(cleanLine(' a\u0000\n b ', 10)).toBe('a b')
+  })
+})
+
+describe('the address kept through a sign-in', () => {
+  const good = `/dashboard/contracts/${'a1'.repeat(12)}?download=1`
+  it('is a page under /dashboard/ on this site, and nothing else', () => {
+    for (const ok of [good, '/dashboard/settings', '/dashboard/bookings/bk_1?moved=1']) expect(dashboardReturnPath(ok)).toBe(ok)
+    for (const bad of [
+      null, '', '/dashboard', '/login', `https://evil.test${good}`, `//evil.test${good}`, `/${good}`, '/dashboardx/a', '/dashboard//evil.test', '/dashboard/\\evil.test', '/\\evil.test/dashboard/',
+      '/dashboard/../login', '/dashboard/%2e%2e/login', '/dashboard/a/..', `${good}\n`, '/dashboard/a b', '/dashboard/\t/x', `${good}#x`, `${good}&to=//evil.test`,
+      encodeURIComponent(good), `/dashboard/${'a'.repeat(5000)}`,
+    ]) expect(dashboardReturnPath(bad), String(bad)).toBeNull()
   })
 })

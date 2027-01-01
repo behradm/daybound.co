@@ -236,6 +236,33 @@ describe('adding a passkey and signing in with it', () => {
     expect(startedSession(res)).toBe(true)
   })
 
+  it('a passkey sign-in returns to the page a signed-out visitor asked for, and nowhere else', async () => {
+    const user = await seedUser()
+    await db.prepare('UPDATE users SET onboarded_at = ? WHERE id = ?').bind(Date.now(), user.id).run()
+    const key = await softPasskey(BASE)
+    await addPasskey(await signedIn(user.id), key)
+    const signInTo = async (returnCookie: string) => {
+      const { options, cookie } = await signInOptions()
+      const body = form({ response: JSON.stringify(await key.authenticate(options)) })
+      return post('/auth/passkey', body, returnCookie ? `${cookie}; ${returnCookie}` : cookie)
+    }
+
+    const path = `/dashboard/contracts/${'a1'.repeat(12)}?download=1`
+    const sent = await app.fetch(new Request(`${BASE}${path}`))
+    expect(sent.headers.get('location')).toBe('/login')
+    const remembered = sent.headers.getSetCookie()[0]!
+    expect(remembered).toContain('HttpOnly')
+    const res = await signInTo(remembered.split(';')[0]!)
+    expect(res.headers.get('location')).toBe(path)
+    expect(startedSession(res)).toBe(true)
+    // Used up.
+    expect(res.headers.getSetCookie().some((c) => c.startsWith('__Host-daybound_return=;') && c.includes('Max-Age=0'))).toBe(true)
+
+    expect((await signInTo('')).headers.get('location')).toBe('/dashboard')
+    expect((await signInTo('__Host-daybound_return=https://evil.test/')).headers.get('location')).toBe('/dashboard')
+    expect((await signInTo('__Host-daybound_return=%2F%2Fevil.test%2Fdashboard%2F')).headers.get('location')).toBe('/dashboard')
+  })
+
   it('excludes the account\'s existing passkeys from a new registration', async () => {
     const user = await seedUser()
     const key = await softPasskey(BASE)

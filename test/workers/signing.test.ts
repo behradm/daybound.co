@@ -19,7 +19,7 @@ import { SESSION_COOKIE_NAME } from '../../src/core/domain/auth-service.js'
 import type { FullContract } from '../../src/core/domain/signing.js'
 import { createFakeEmailSender, createFakeRateLimiter, fakeConfig } from '../../src/testing/fakes.js'
 import type { EnginePorts, EmailMessage, QueueMessage, RequestScope } from '../../src/ports.js'
-import { TEST_SEAL, png } from '../core/signing-kit.js'
+import { TEST_SEAL, png, unzip } from '../core/signing-kit.js'
 
 const db = env.DB
 const BASE = 'https://punctual.test'
@@ -267,6 +267,140 @@ describe('from PDF to sealed copy', () => {
     expect((await finish(linkIn(m!), full, 'boss@example.test', '', { signature: null })).body).toEqual({ ok: true })
     const [n] = await drain()
     expect(n!.to).toBe('a@example.test')
+  })
+})
+
+describe('everything in one zip', () => {
+  const zipOf = async (res: Response) => unzip(new Uint8Array(await res.arrayBuffer()))
+  /** The link of the "signed by everyone" email to this address, as it is written there. */
+  const copyLink = (mails: EmailMessage[], to: string) => /https:\/\/punctual\.test\/\S+\?download=1/.exec(mails.find((m) => m.to === to)!.text)![0]
+  const START = '/daybound/contract-download.js'
+
+  it('gives the signer and the sender every sealed PDF and the certificate', async () => {
+    const full = await make({ people: [{ name: 'A', email: 'zip@example.test' }] })
+    const id = full.contract.id
+    const path = `/dashboard/contracts/${id}`
+    // A second PDF with the same name as the first.
+    expect(await (await post(`${path}/documents`, { file: samplePdf, revision: String(full.contract.revision) })).json()).toEqual({ ok: true })
+    await send(id)
+    const link = linkIn((await drain())[0]!)
+
+    // Not completed: as for the single files.
+    expect((await get(`${link}/download`)).status).toBe(404)
+    expect((await get(`${path}/download`, sessions[HOST]!.cookie)).status).toBe(404)
+    expect(await (await get(`${link}?download=1`)).text()).not.toContain(START)
+
+    await finish(link, full, 'zip@example.test')
+    const mails = await drain()
+    expect(copyLink(mails, 'zip@example.test')).toBe(`${link}?download=1`)
+    expect(copyLink(mails, `${HOST}@sign.test`)).toBe(`${BASE}${path}?download=1`)
+
+    const done = (await signing().full(id))!
+    const res = await get(`${link}/download`)
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toBe('application/zip')
+    expect(res.headers.get('content-disposition')).toBe('attachment; filename="Mutual NDA.zip"')
+    expect(res.headers.get('cache-control')).toContain('no-store')
+    const files = await zipOf(res)
+    expect(files.map((f) => f.name)).toEqual(['My NDA signed.pdf', 'My NDA signed (2).pdf', 'Mutual NDA certificate.pdf'])
+    expect(await sha(files[0]!.bytes)).toBe(done.documents[0]!.sealedSha)
+    expect(await sha(files[1]!.bytes)).toBe(done.documents[1]!.sealedSha)
+    expect(await sha(files[2]!.bytes)).toBe(done.contract.certificateSha)
+
+    const mine = await get(`${path}/download`, sessions[HOST]!.cookie)
+    expect(mine.headers.get('content-type')).toBe('application/zip')
+    expect((await zipOf(mine)).map((f) => f.name)).toEqual(files.map((f) => f.name))
+
+    // Only from the email does it start by itself; the button is always there.
+    for (const [page, cookie, button] of [[link, '', `${link.slice(BASE.length)}/download`], [path, sessions[HOST]!.cookie, `${path}/download`]] as const) {
+      const plain = await (await get(page, cookie)).text()
+      expect(plain).toContain(`href="${button}" data-download-all>Download all (zip)</a>`)
+      expect(plain).not.toContain(START)
+      expect(await (await get(`${page}?download=1`, cookie)).text()).toContain(START)
+    }
+
+    // A wrong token, another account, nobody signed in.
+    expect((await get(`${link.slice(0, -4)}AAAA/download`)).status).toBe(404)
+    expect((await get(`${BASE}/s/nonsense/download`)).status).toBe(404)
+    expect((await get(`${path}/download`, sessions[OTHER]!.cookie)).status).toBe(404)
+    expect((await get(`${path}/download`)).headers.get('location')).toBe('/login')
+
+    // A file that is gone: no half a zip.
+    await storage.delete(done.documents[1]!.sealedKey!)
+    expect((await get(`${link}/download`)).status).toBe(404)
+    expect((await get(`${path}/download`, sessions[HOST]!.cookie)).status).toBe(404)
+  })
+
+  it('brings a signed-out sender back to the download after the email sign-in', async () => {
+    const path = `/dashboard/contracts/${'b2'.repeat(12)}?download=1`
+    await db.prepare('UPDATE users SET onboarded_at = ? WHERE id = ?').bind(now(), HOST).run()
+    /** `other`: the link is opened in a browser that never saw the dashboard page. */
+    const signInByEmail = async (returnCookie: string, other = false) => {
+      const asked = await app.fetch(new Request(`${BASE}/login`, { method: 'POST', body: new URLSearchParams({ email: `${HOST}@sign.test` }), headers: { cookie: returnCookie } }))
+      expect(asked.status).toBe(200)
+      const link = new URL(/https:\/\/punctual\.test\/auth\/callback\?\S+/.exec(email.sent.at(-1)!.text)![0])
+      const kept = other ? '' : returnCookie
+      // The emailed link shows "Sign in as …?", then its button.
+      const page = await get(link.href, kept)
+      const html = await page.text()
+      const nonce = /name="nonce" value="([^"]*)"/.exec(html)![1]!
+      const to = /name="to" value="([^"]*)"/.exec(html)?.[1]
+      const body = new URLSearchParams({ token: link.searchParams.get('token')!, nonce, ...(to ? { to } : {}) })
+      return app.fetch(new Request(`${BASE}/auth/callback`, { method: 'POST', body, headers: { cookie: [page.headers.get('set-cookie')!.split(';')[0], kept].filter(Boolean).join('; ') }, redirect: 'manual' }))
+    }
+
+    const sent = await get(path)
+    expect(sent.headers.get('location')).toBe('/login')
+    const returnCookie = sent.headers.get('set-cookie')!.split(';')[0]!
+    // The sign-in page itself must not forget it.
+    expect((await get('/login', returnCookie)).headers.get('set-cookie')).not.toContain('daybound_return')
+    expect((await signInByEmail(returnCookie)).headers.get('location')).toBe(path)
+    // Opened on another device: the link itself carries the page.
+    expect((await signInByEmail(returnCookie, true)).headers.get('location')).toBe(path)
+    expect((await signInByEmail('')).headers.get('location')).toBe('/dashboard')
+
+    // Unfinished onboarding still comes first.
+    await db.prepare('UPDATE users SET onboarded_at = NULL WHERE id = ?').bind(HOST).run()
+    expect((await signInByEmail(returnCookie)).headers.get('location')).toBe('/dashboard/welcome')
+
+    // Not a visit, or not a page under /dashboard/: nothing is remembered.
+    expect((await get('/dashboard')).headers.get('set-cookie')).toBeNull()
+    const image = await app.fetch(new Request(`${BASE}${path}`, { headers: { 'sec-fetch-dest': 'image' }, redirect: 'manual' }))
+    expect(image.headers.get('set-cookie')).toBeNull()
+
+    // A link someone tampered with leads nowhere else.
+    const forged = await get('/auth/callback?token=x&to=https://evil.test/')
+    expect(await forged.text()).not.toContain('evil.test')
+    await db.prepare('UPDATE users SET onboarded_at = ? WHERE id = ?').bind(now(), HOST).run()
+    await app.fetch(new Request(`${BASE}/login`, { method: 'POST', body: new URLSearchParams({ email: `${HOST}@sign.test` }) }))
+    const link = new URL(/https:\/\/punctual\.test\/auth\/callback\?\S+/.exec(email.sent.at(-1)!.text)![0])
+    const page = await get(`${link.href}&to=//evil.test`)
+    const html = await page.text()
+    expect(html).not.toContain('evil.test')
+    const body = new URLSearchParams({ token: link.searchParams.get('token')!, nonce: /name="nonce" value="([^"]*)"/.exec(html)![1]!, to: '//evil.test/dashboard/' })
+    const done = await app.fetch(new Request(`${BASE}/auth/callback`, { method: 'POST', body, headers: { cookie: page.headers.get('set-cookie')!.split(';')[0]! }, redirect: 'manual' }))
+    expect(done.headers.get('location')).toBe('/dashboard')
+  })
+
+  it('asks for the code first, and starts the download after it', async () => {
+    const full = await make({ people: [{ name: 'A', email: 'gate@example.test', auth: 'code', accessCode: 'blue-42' }] })
+    await send(full.contract.id)
+    const link = linkIn((await drain())[0]!)
+    const enter = (path: string, body: Record<string, string>) => app.fetch(new Request(path, { method: 'POST', body: new URLSearchParams(body), redirect: 'manual' }))
+    const first = await enter(`${link}/code`, { code: 'blue-42' })
+    await finish(link, full, 'gate@example.test', first.headers.get('set-cookie')!.split(';')[0]!)
+    const url = copyLink(await drain(), 'gate@example.test')
+
+    expect((await get(`${link}/download`)).status).toBe(404)
+    expect((await get(`${link}/download`, `db_sign_${full.recipients[0]!.id}=forged`)).status).toBe(404)
+    const page = await (await get(url)).text()
+    expect(page).toContain(`action="${link.slice(BASE.length)}/code?download=1"`)
+    expect(page).not.toContain(START)
+    const ok = await enter(`${link}/code?download=1`, { code: 'blue-42' })
+    expect(ok.headers.get('location')).toBe(`${link.slice(BASE.length)}?download=1`)
+    const cookie = ok.headers.get('set-cookie')!.split(';')[0]!
+    expect(await (await get(url, cookie)).text()).toContain(START)
+    expect((await get(`${link}/download`, cookie)).status).toBe(200)
   })
 })
 

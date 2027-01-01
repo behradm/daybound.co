@@ -39,3 +39,20 @@ export function png(w = 240, h = 80): Uint8Array {
   const parts = [new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', head), chunk('IDAT', new Uint8Array(deflateSync(raw))), chunk('IEND', new Uint8Array())]
   return new Uint8Array(parts.flatMap((p) => [...p]))
 }
+
+/** What a zip holds, read through its table of contents as an unzip program does. */
+export function unzip(zip: Uint8Array): Array<{ name: string; bytes: Uint8Array }> {
+  const v = new DataView(zip.buffer, zip.byteOffset, zip.byteLength)
+  const end = zip.length - 22
+  if (v.getUint32(end, true) !== 0x06054b50) throw new Error('not a zip')
+  let at = v.getUint32(end + 16, true)
+  return Array.from({ length: v.getUint16(end + 10, true) }, () => {
+    const size = v.getUint32(at + 20, true)
+    const length = v.getUint16(at + 28, true)
+    const local = v.getUint32(at + 42, true)
+    const name = new TextDecoder().decode(zip.subarray(at + 46, at + 46 + length))
+    const start = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true)
+    at += 46 + length
+    return { name, bytes: zip.slice(start, start + size) }
+  })
+}
