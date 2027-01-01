@@ -331,7 +331,7 @@ export const solutionPages: SitePage[] = [
         ['First interview', 'Set afternoons, with 1 founder', 'Nothing to sign yet', 'The candidate’s answers, so you can compare fairly'],
         ['Panel interview', 'Only times when the whole panel is free', 'Employment or contractor agreement from a template', 'What each of you asked and heard'],
         ['Investor call', 'Its own hours, which you open while raising', 'NDA, if the investor agrees to one', 'Their questions, ready for the next version of your deck'],
-      ]), p('Ask a lawyer which terms your agreements need, and ask people before you record them.')),
+      ]), planned(c), p('Ask a lawyer which terms your agreements need, and ask people before you record them.')),
       c.banner('Start with the demo link', 'Booking works today. Put it on your website and let the next lead choose a time.'),
       section('What you gain from 1 product', list(
         `<strong>A faster first reply.</strong> ${c.live.signing ? 'A lead books and gets your NDA without waiting for you.' : 'A lead books without waiting for you. Once contract signing is live, your NDA can follow by itself.'}`,
