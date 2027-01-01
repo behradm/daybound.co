@@ -16,6 +16,24 @@ const SIZE = { signature: [170, 46], initials: [60, 36], date: [110, 18], name: 
 let forId = null
 let armed = null
 let selected = null
+let placing = null
+
+// Older drafts used the displayed name to link radio buttons. Give each set
+// its own identity once, so renaming or reassigning it never merges two sets.
+const legacyGroups = new Map()
+for (const f of state.fields) {
+  if (f.kind !== 'radio' || f.choiceId) continue
+  const key = JSON.stringify([f.recipientId, f.group || null])
+  if (!f.group || !legacyGroups.has(key)) legacyGroups.set(key, id())
+  f.choiceId = legacyGroups.get(key)
+}
+
+const choiceHelp = 'Choose one, like ○\u00a0Single or ○\u00a0Married.'
+const optionsFor = (f) => state.fields.filter(g => g.kind === 'radio' && g.choiceId === f.choiceId && g.recipientId === f.recipientId)
+const activeField = () => state.fields.find(f => f.id === selected)
+const choiceTitle = (f) => f.group.trim() || 'Single choice'
+const optionTitle = (f) => f.label.trim() || `Option ${optionsFor(f).indexOf(f) + 1}`
+const fieldTotal = (fields) => new Set(fields.map(f => f.kind === 'radio' ? `${f.recipientId}/${f.choiceId}` : f.id)).size
 
 // ---- saving -----------------------------------------------------------------
 
@@ -24,15 +42,28 @@ const roleOf = (r) => roles.find(([v]) => v === r.role)[1]
 const mark = (f) => ['signature', 'initials'].includes(f.kind)
 const acting = () => state.recipients.filter((r) => r.role !== 'copy')
 const dynamic = () => state.recipients.filter((r) => r.mode !== 'fixed')
+const inOrder = () => $('sequential').checked && acting().length > 1
+const turn = (r) => inOrder() ? acting().indexOf(r) + 1 : 0
 function titleOf(r) {
-  const num = state.recipients.indexOf(r) + 1
-  if (r.mode === 'guest') return dynamic().length > 1 ? `Guest ${num}` : 'Booking guest'
-  return r.name.trim() || r.email.trim() || `Recipient ${num}`
+  const letter = String.fromCharCode(65 + state.recipients.indexOf(r))
+  if (r.mode === 'guest') return dynamic().length > 1 ? `Guest ${letter}` : 'Booking guest'
+  return r.name.trim() || r.email.trim() || (state.recipients.length > 1 ? `Recipient ${letter}` : 'Recipient')
 }
-const assignment = (r) => `${state.recipients.indexOf(r) + 1} · ${titleOf(r)}`
+function assignment(r) {
+  const position = turn(r)
+  const title = titleOf(r)
+  if (position) return `${position} · ${title}`
+  if (!acting().some(other => other !== r && titleOf(other) === title)) return title
+  return `${title} · ${r.email.trim() || String.fromCharCode(65 + state.recipients.indexOf(r))}`
+}
+function deliveryHint() {
+  const copy = state.recipients.some(r => r.role === 'copy') ? ' Copy recipients only get the finished document.' : ''
+  const all = copy ? 'Signers and approvers get their invitations at the same time.' : 'Everyone gets their invitation at the same time.'
+  return (inOrder() ? 'Each person gets an invitation when the previous person finishes.' : all) + copy
+}
 const count = (n, item) => `${n} ${item}${n === 1 ? '' : 's'}`
 const signature = (r) => state.fields.some((f) => f.recipientId === r.id && f.kind === 'signature')
-const fieldCount = (r) => count(state.fields.filter((f) => f.recipientId === r.id).length, 'field')
+const fieldCount = (r) => count(fieldTotal(state.fields.filter(f => f.recipientId === r.id)), 'field')
 const setting = (key) => {
   const n = root.querySelector(`[data-k="${key}"]`)
   return n.type === 'checkbox' ? n.checked : n.value
@@ -106,7 +137,7 @@ function touch() {
 function snapshot() {
   const assigned = (x) => ({ ...x, recipientId: real(x.recipientId) })
   return {
-    title: setting('title'), message: setting('message'), ordered: setting('ordered'), remindDays: setting('remindDays'), deadlineDays: setting('deadlineDays'),
+    title: setting('title'), message: setting('message'), ordered: $('sequential').checked, remindDays: setting('remindDays'), deadlineDays: setting('deadlineDays'),
     paymentUrl: setting('paymentUrl'), uploadKeepDays: setting('uploadKeepDays'),
     recipients: state.recipients.map(({ id, role, name, email, auth, accessCode }) => ({ id: real(id), role, name, email, auth, accessCode })),
     fields: state.fields.map(assigned), uploads: state.uploads.map(assigned),
@@ -206,8 +237,15 @@ function button(text, on, className = 'sg-link') {
   n.onclick = on
   return n
 }
+function initials(r) {
+  const name = r.name.trim() || r.email.split('@')[0]
+  return name.split(/\s+/).slice(0, 2).map(word => word.match(/\p{L}/u)?.[0]).join('').toUpperCase()
+}
 function badge(r) {
-  const n = make('span', 'ce-badge', String(state.recipients.indexOf(r) + 1))
+  const position = turn(r)
+  const n = make('span', 'ce-badge', position ? String(position) : initials(r))
+  if (position) n.classList.toggle('is-turn', true)
+  else n.setAttribute('aria-hidden', 'true')
   n.style.setProperty('--ink', inkOf(r.id))
   return n
 }
@@ -271,7 +309,7 @@ const recipientModes = [
 function recipientPicker(r, index) {
   const group = make('div', 'ce-modes')
   group.setAttribute('role', 'radiogroup')
-  group.setAttribute('aria-label', `Recipient type for recipient ${index + 1}`)
+  group.setAttribute('aria-label', `Recipient type for ${assignment(r)}`)
   for (const [value, title, description] of recipientModes) {
     const card = make('label', 'ce-mode')
     const radio = Object.assign(make('input'), { type: 'radio', name: `recipient-type-${r.id}`, value, checked: r.mode === value })
@@ -296,27 +334,53 @@ function recipientPicker(r, index) {
   return group
 }
 
+$('order').addEventListener('change', changePeople)
+function moveRecipient(r, direction) {
+  const other = acting()[turn(r) - 1 + direction]
+  if (!other) return
+  // Copies have no turn. Leave them in place when swapping two signers or approvers.
+  const list = state.recipients
+  const from = list.indexOf(r)
+  const to = list.indexOf(other)
+  list[from] = other
+  list[to] = r
+  changePeople()
+  const card = $('people').children[to]
+  card.querySelector('.ce-shift button:not(:disabled)').focus({ preventScroll: true })
+  card.scrollIntoView({ block: 'nearest' })
+}
 function people() {
   const host = $('people')
-  $('order').hidden = acting().length < 2 && !setting('ordered')
+  $('order').hidden = acting().length < 2
+  $('order-hint').hidden = $('order').hidden
+  $('order-hint').textContent = deliveryHint()
   $('add-person').disabled = state.recipients.length >= data.limits.people
   host.replaceChildren(...state.recipients.map((r, i) => {
     const card = make('fieldset', 'ce-recipient')
     card.style.setProperty('--ink', inkOf(r.id))
     card.dataset.recipient = r.id
-    card.append(make('legend', 'pu-sr', `Recipient ${i + 1}`))
+    const legend = make('legend', 'pu-sr', assignment(r))
+    card.append(legend)
     const row = make('div', 'ce-recipient-row')
     const recipientName = () => data.template && r.mode === 'guest' ? 'Who receives this?' : titleOf(r)
     const who = make('strong', '', recipientName())
     const role = select(roles, r.role, (value) => { role.value = r.role; changeRole(r, value) }, false)
-    role.setAttribute('aria-label', `Role for recipient ${i + 1}`)
+    role.setAttribute('aria-label', `Role for ${assignment(r)}`)
     const action = make('div', 'ce-role')
     action.append(role)
-    row.append(badge(r), who, action)
+    const avatar = badge(r)
+    row.append(avatar, who, action)
     card.append(row)
     if (data.template) card.append(recipientPicker(r, i))
     const pair = make('div', 'ce-pair')
-    const names = () => { who.textContent = recipientName(); choices(); uploads() }
+    const names = () => {
+      who.textContent = recipientName()
+      if (!turn(r)) avatar.textContent = initials(r)
+      legend.textContent = assignment(r)
+      role.setAttribute('aria-label', `Role for ${legend.textContent}`)
+      choices()
+      uploads()
+    }
     if (r.mode !== 'fixed' && dynamic().length > 1) {
       card.append(make('p', 'pu-help', 'To connect an event, keep one guest and set all other recipients to fixed.'))
     } else if (r.mode === 'placeholder') {
@@ -329,7 +393,18 @@ function people() {
     }
     const actions = make('div', 'ce-actions')
     if (r.mode === 'fixed' && data.me.email && !state.recipients.some((x) => x.email === data.me.email)) actions.append(button('This is me', () => { Object.assign(r, data.me); changePeople() }))
-    if (i > 0) actions.append(button('Move up', () => { state.recipients.splice(i - 1, 0, ...state.recipients.splice(i, 1)); changePeople() }))
+    const position = turn(r)
+    if (position) {
+      const shift = make('div', 'ce-shift')
+      for (const direction of [-1, 1]) {
+        const move = button(direction < 0 ? '↑' : '↓', () => moveRecipient(r, direction), '')
+        move.title = direction < 0 ? 'Move up' : 'Move down'
+        move.setAttribute('aria-label', move.title)
+        move.disabled = direction < 0 ? position === 1 : position === acting().length
+        shift.append(move)
+      }
+      actions.append(shift)
+    }
     if (state.recipients.length > 1) actions.append(button('Remove', () => changeRole(r, null)))
     if (r.role !== 'copy') {
       const opts = make('details', 'ce-options')
@@ -379,11 +454,9 @@ function add(kind, layer, cx, cy) {
   const page = pages.get(sheet.dataset.doc)[sheet.dataset.page]
   const w = Math.min(0.9, SIZE[kind][0] / page[0])
   const h = Math.min(0.9, SIZE[kind][1] / page[1])
-  // A new button joins the last group, so three clicks make one question.
-  const last = state.fields.findLast((f) => f.kind === 'radio' && f.recipientId === forId)
   const f = {
     id: id(), documentId: sheet.dataset.doc, recipientId: forId, kind, page: Number(sheet.dataset.page), x: clamp(cx - w / 2, 1 - w), y: clamp(cy - h / 2, 1 - h), w, h,
-    required: kind !== 'checkbox', label: '', group: kind === 'radio' ? last?.group || 'Choice 1' : '', options: kind === 'dropdown' ? ['Option 1', 'Option 2'] : [],
+    required: kind !== 'checkbox', label: '', group: '', ...(kind === 'radio' ? { choiceId: id() } : {}), options: kind === 'dropdown' ? ['Option 1', 'Option 2'] : [],
   }
   state.fields.push(f)
   selected = f.id
@@ -392,19 +465,28 @@ function add(kind, layer, cx, cy) {
   layers.get(`${f.documentId}/${f.page}`).querySelector(`[data-id="${f.id}"]`)?.focus({ preventScroll: true })
 }
 
+function describeField(node, f) {
+  const who = state.recipients.find(r => r.id === f.recipientId)
+  const name = f.kind === 'radio' ? `${choiceTitle(f)} · ${optionTitle(f)}` : LABEL[f.kind]
+  node.title = `${name} · ${who ? titleOf(who) : ''}`
+  node.setAttribute('aria-label', `${name} for ${who ? titleOf(who) : ''}, page ${f.page + 1}. Arrow keys move it, Delete removes it.`)
+}
+
 function draw() {
   for (const layer of layers.values()) layer.replaceChildren()
-  if (!state.fields.some((f) => f.id === selected)) selected = null
+  const active = activeField()
+  if (!active) selected = null
+  const group = active?.kind === 'radio' ? optionsFor(active) : []
   for (const f of state.fields) {
+    if (f.unplaced) continue
     const layer = layers.get(`${f.documentId}/${f.page}`)
     if (!layer) continue
-    const who = state.recipients.find((r) => r.id === f.recipientId)
     const node = make('div', `cf cf-${f.kind}${f.id === selected ? ' is-on' : ''}`)
     node.dataset.id = f.id
-    node.title = `${LABEL[f.kind]} · ${who ? titleOf(who) : ''}`
+    node.classList.toggle('is-related', group.includes(f))
+    describeField(node, f)
     node.tabIndex = 0
     node.setAttribute('role', 'button')
-    node.setAttribute('aria-label', `${LABEL[f.kind]} for ${who ? titleOf(who) : ''}, page ${f.page + 1}. Arrow keys move it, Delete removes it.`)
     node.style.setProperty('--ink', inkOf(f.recipientId))
     node.append(make('span', '', f.label || LABEL[f.kind]), make('i'))
     place(node, f, pages.get(f.documentId)[f.page])
@@ -429,15 +511,30 @@ function draw() {
   panel()
 }
 function remove(f) {
+  if (f.kind === 'radio') {
+    arm(null)
+    const options = optionsFor(f)
+    const index = options.indexOf(f)
+    selected = (options[index + 1] ?? options[index - 1])?.id ?? null
+  }
   state.fields = state.fields.filter((x) => x !== f)
   draw()
   touch()
 }
 function pick(fieldId) {
   if (selected === fieldId) return
+  if (placing) arm(null)
   selected = fieldId
-  for (const n of root.querySelectorAll('.cf')) n.classList.toggle('is-on', n.dataset.id === selected)
+  highlightFields()
   panel()
+}
+function highlightFields() {
+  const f = activeField()
+  const related = new Set(f?.kind === 'radio' ? optionsFor(f).map(o => o.id) : [])
+  for (const n of root.querySelectorAll('.cf')) {
+    n.classList.toggle('is-on', n.dataset.id === selected)
+    n.classList.toggle('is-related', related.has(n.dataset.id))
+  }
 }
 function move(e, f, node, layer) {
   if (e.button) return
@@ -473,7 +570,8 @@ function move(e, f, node, layer) {
 /** What the selected field can be set to. */
 function panel() {
   const host = $('field')
-  const f = state.fields.find((x) => x.id === selected)
+  const f = activeField()
+  host.className = f?.kind === 'radio' ? 'ce-choice' : ''
   host.hidden = !f
   if (!f) { host.replaceChildren(); return }
   const redraw = () => {
@@ -482,10 +580,11 @@ function panel() {
   }
   const heading = make('div', 'ce-section-title')
   heading.append(make('h3', '', LABEL[f.kind]), button('Done', () => pick(null)))
+  if (f.kind === 'radio') return choicePanel(host, heading, f)
   const parts = [heading]
   if (['name', 'email', 'date'].includes(f.kind)) parts.push(make('p', 'pu-help', 'Daybound fills this in automatically.'))
   parts.push(field('Assigned to', select(acting().filter((r) => r.role === 'signer' || !['signature', 'initials'].includes(f.kind)).map((r) => [r.id, assignment(r)]), f.recipientId, (v) => { f.recipientId = v; forId = v; choices(); draw() })))
-  if (['text', 'number', 'checkbox', 'radio', 'dropdown'].includes(f.kind)) {
+  if (['text', 'number', 'checkbox', 'dropdown'].includes(f.kind)) {
     parts.push(field('Label', input(f.label, (v) => { f.label = v; redraw() }, { maxLength: 80, placeholder: 'For example: Company' })))
     const need = make('label', 'pu-check')
     const box = Object.assign(make('input'), { type: 'checkbox', checked: f.required })
@@ -493,7 +592,7 @@ function panel() {
     need.append(box, f.kind === 'checkbox' && f.group ? ' At least 1 of the group is needed' : ' Must be filled in')
     parts.push(need)
   }
-  if (f.kind === 'checkbox' || f.kind === 'radio') parts.push(field(f.kind === 'radio' ? 'Question (buttons with the same name belong together)' : 'Group (optional)', input(f.group, (v) => { f.group = v }, { maxLength: 40 })))
+  if (f.kind === 'checkbox') parts.push(field('Group (optional)', input(f.group, (v) => { f.group = v }, { maxLength: 40 })))
   if (f.kind === 'dropdown') {
     const area = Object.assign(make('textarea'), { rows: 4, value: f.options.join('\n') })
     area.addEventListener('input', () => { f.options = area.value.split('\n').map((v) => v.trim()).filter(Boolean); touch() })
@@ -502,6 +601,134 @@ function panel() {
   parts.push(button('Remove field', () => remove(f)))
   host.replaceChildren(...parts)
   host.scrollTop = 0
+}
+
+// A choice is edited as one field, but each option has its own position on a PDF.
+function addOption(f) {
+  if (busy || stopped) return
+  if (state.fields.length >= data.limits.fields) return problems([`Place up to ${data.limits.fields} fields.`], true)
+  const options = optionsFor(f)
+  const next = { ...f, id: id(), label: '', required: options.some(o => o.required), unplaced: true }
+  state.fields.push(next)
+  arm(null)
+  pick(next.id)
+  touch()
+  const control = $('field').querySelector(`[data-option="${next.id}"] input`)
+  control.focus({ preventScroll: true })
+  control.scrollIntoView({ block: 'nearest' })
+}
+
+function placeOption(f, layer, cx, cy) {
+  if (busy || stopped || !state.fields.includes(f)) return
+  const { doc, page } = layer.parentElement.dataset
+  const before = pages.get(f.documentId)[f.page]
+  const after = pages.get(doc)[page]
+  f.w = Math.min(.9, f.w * before[0] / after[0])
+  f.h = Math.min(.9, f.h * before[1] / after[1])
+  f.documentId = doc
+  f.page = Number(page)
+  f.x = clamp(cx - f.w / 2, 1 - f.w)
+  f.y = clamp(cy - f.h / 2, 1 - f.h)
+  delete f.unplaced
+  selected = f.id
+  arm(null)
+  draw()
+  touch()
+  layer.querySelector(`[data-id="${f.id}"]`)?.focus({ preventScroll: true })
+}
+
+function showOption(f) {
+  arm(null)
+  pick(f.id)
+  const node = root.querySelector(`.cf[data-id="${f.id}"]`)
+  node?.scrollIntoView({ block: 'center' })
+  node?.focus({ preventScroll: true })
+}
+
+function choicePanel(host, heading, f) {
+  const options = optionsFor(f)
+  const name = input(f.group, v => {
+    for (const o of options) o.group = v
+    syncNames()
+  }, { maxLength: 40, placeholder: 'Marital status' })
+  const rows = make('div', 'ce-options')
+  const placed = options.filter(o => !o.unplaced)
+  const caption = make('div', 'ce-option-caption')
+  caption.append(make('strong', '', 'Options'), make('span', '', options.length < 2 ? 'Add one more' : `${placed.length} of ${options.length} placed`))
+  const addButton = button('+ Add option', () => addOption(activeField()), 'ce-option-add')
+  const labels = []
+  function syncNames() {
+    for (const o of options) {
+      const node = root.querySelector(`.cf[data-id="${o.id}"]`)
+      if (node) describeField(node, o)
+    }
+  }
+  name.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); labels[0].focus() }
+  })
+  for (const [i, o] of options.entries()) {
+    const row = make('div', 'ce-option')
+    row.dataset.option = o.id
+    const label = input(o.label, v => { o.label = v; syncNames() }, {
+      maxLength: 80, placeholder: `Option ${i + 1}`,
+    })
+    labels.push(label)
+    label.setAttribute('aria-label', `Option ${i + 1}`)
+    label.addEventListener('focus', () => {
+      arm(null)
+      selected = o.id
+      highlightFields()
+    })
+    label.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' || e.isComposing) return
+      e.preventDefault()
+      if (labels[i + 1]) labels[i + 1].focus()
+      else addOption(o)
+    })
+    const action = make('button', 'ce-option-position', o.unplaced ? 'Place' : 'Placed')
+    action.type = 'button'
+    action.title = o.unplaced ? 'Drag onto the PDF or select where to place it' : `Show on page ${o.page + 1}`
+    action.setAttribute('aria-label', o.unplaced ? `Place option ${i + 1}` : `Show option ${i + 1} on page ${o.page + 1}`)
+    if (o.unplaced) {
+      row.classList.toggle('is-pending', true)
+      enablePlacement(action, 'radio', o)
+    } else action.onclick = () => showOption(o)
+    const removeButton = button('×', () => remove(o), 'ce-option-remove')
+    removeButton.setAttribute('aria-label', `Remove option ${i + 1}`)
+    removeButton.title = 'Remove option'
+    row.append(label, action, removeButton)
+    rows.append(row)
+  }
+  const recipient = select(acting().map(r => [r.id, assignment(r)]), f.recipientId, v => {
+    for (const o of options) o.recipientId = v
+    forId = v
+    choices()
+    draw()
+  })
+  const need = make('label', 'pu-check')
+  const box = Object.assign(make('input'), { type: 'checkbox', checked: options.some(o => o.required) })
+  box.addEventListener('change', () => {
+    for (const o of options) o.required = box.checked
+    touch()
+  })
+  need.append(box, ' Required')
+  const clear = button('Remove group', () => {
+    if (options.length === 1) return remove(f)
+    confirmChange(`Remove ${choiceTitle(f)}?`, `All ${options.length} options will be removed.`, 'Remove group', [], () => {
+      state.fields = state.fields.filter(o => !options.includes(o))
+      arm(null)
+      draw()
+      touch()
+    })
+  })
+  const footer = make('div', 'ce-choice-footer')
+  footer.append(need, clear)
+  const help = make('p', 'ce-option-help', 'Drag “Place” onto the PDF or tap it to start.')
+  help.hidden = placed.length === options.length
+  const prevScroll = host.scrollTop
+  host.replaceChildren(heading, make('p', 'ce-choice-help', choiceHelp), field('Group name', name),
+    caption, rows, addButton, help, field('Assigned to', recipient), footer)
+  host.scrollTop = prevScroll
 }
 
 /** The layer under a point on screen, and where on it. */
@@ -539,8 +766,7 @@ if (data.documents.length > 1) {
   }
   data.documents.forEach((doc, index) => {
     const link = button('', () => {
-      arm(null)
-      pick(null)
+      if (activeField()?.kind !== 'radio') { arm(null); pick(null) }
       const section = sections[index]
       // The dashboard already reserves scroll padding above all targets.
       section.style.scrollMarginTop = Math.max(0, paperTop() - (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0)) + 'px'
@@ -570,12 +796,21 @@ if (data.documents.length > 1) {
   highlight(0)
 }
 
-function arm(kind) {
-  if (kind) pick(null)
-  $('hint').textContent = !forId ? 'Add a signer in Prepare to place fields.' : kind ? `Tap the PDF to place ${LABEL[kind]} for ${titleOf(state.recipients.find((r) => r.id === forId))}.` : 'Drag a field onto the PDF, or choose one and tap the page.'
+function arm(kind, option = null) {
+  if (kind && !option) pick(null)
   armed = kind
+  placing = option
   root.classList.toggle('is-armed', !!kind)
-  for (const b of $('kinds').children) b.setAttribute('aria-pressed', String(b.dataset.kind === kind))
+  root.classList.toggle('is-placing', !!option)
+  const hint = $('hint')
+  if (option) {
+    hint.replaceChildren(make('span', '', `Tap the PDF to place “${optionTitle(option)}”.`), button('Cancel', () => arm(null)))
+  } else {
+    hint.textContent = !forId ? 'Add a signer in Prepare to place fields.' : kind
+      ? `Tap the PDF to place ${LABEL[kind]} for ${titleOf(state.recipients.find(r => r.id === forId))}.`
+      : 'Drag a field onto the PDF, or choose one and tap the page.'
+  }
+  for (const b of $('kinds').children) b.setAttribute('aria-pressed', String(!option && b.dataset.kind === kind))
 }
 const paths = {
   signature: 'M3 17Q10 1 11 6C12 10 4 22 12 14S11 19 17 14Q20 11 21 14M3 20H21',
@@ -601,6 +836,26 @@ for (const kind of data.kinds) {
   svg.append(path)
   b.prepend(svg)
   b.setAttribute('aria-pressed', 'false')
+  if (kind === 'radio') {
+    b.title = choiceHelp
+    b.setAttribute('aria-description', choiceHelp)
+    const explain = () => { if (!armed) $('hint').textContent = choiceHelp }
+    const reset = () => { if (!armed) arm(null) }
+    b.addEventListener('mouseenter', explain)
+    b.addEventListener('mouseleave', reset)
+    b.addEventListener('focus', explain)
+    b.addEventListener('blur', reset)
+  }
+  enablePlacement(b, kind)
+  $('kinds').append(b)
+}
+
+function enablePlacement(b, kind, option = null) {
+  const drop = (layer, x, y) => {
+    if (option) return placeOption(option, layer, x, y)
+    arm(null)
+    add(kind, layer, x, y)
+  }
   let dragged = false
   b.addEventListener('pointerdown', (e) => {
     if (e.button || b.disabled) return
@@ -610,7 +865,7 @@ for (const kind of data.kinds) {
     let ghost = null
     const go = (m) => {
       if (!ghost && Math.hypot(m.clientX - from[0], m.clientY - from[1]) > 6) {
-        ghost = make('div', 'ce-ghost', LABEL[kind])
+        ghost = make('div', 'ce-ghost', option ? optionTitle(option) : LABEL[kind])
         root.append(ghost)
         dragged = true
       }
@@ -622,28 +877,39 @@ for (const kind of data.kinds) {
       removeEventListener('pointercancel', end)
       ghost?.remove()
       const at = dragged && m.type === 'pointerup' ? under(m.clientX, m.clientY) : null
-      if (at) { arm(null); add(kind, at.layer, at.x, at.y) }
+      if (at) drop(at.layer, at.x, at.y)
     }
     addEventListener('pointermove', go)
     addEventListener('pointerup', end)
     addEventListener('pointercancel', end)
   })
   b.addEventListener('click', (e) => {
-    if (dragged) return void (dragged = false)
+    if (dragged && e.detail) return void (dragged = false)
     // From the keyboard there is no pointer to click with: it goes on the page in view.
     if (e.detail === 0 && layers.size) {
-      arm(null)
+      // A keyboard placement starts beside the last option. Arrow keys fine-tune it.
+      const prev = option && optionsFor(option).findLast(o => !o.unplaced)
+      if (prev) {
+        const offset = prev.y + 2.5 * prev.h < 1 ? 2 : -1
+        const layer = layers.get(`${prev.documentId}/${prev.page}`)
+        drop(layer, prev.x + prev.w / 2, prev.y + prev.h * offset)
+        layer.querySelector(`[data-id="${option.id}"]`)?.scrollIntoView({ block: 'center' })
+        return
+      }
       const middle = paperMiddle()
       const near = [...layers.values()].sort((p, q) => {
         const gap = (l) => { const r = l.getBoundingClientRect(); return Math.max(r.top - middle, middle - r.bottom, 0) }
         return gap(p) - gap(q)
       })[0]
       const r = near.getBoundingClientRect()
-      return add(kind, near, 0.5, clamp((middle - r.top) / r.height, 0.95))
+      return drop(near, 0.5, clamp((middle - r.top) / r.height, 0.95))
     }
-    arm(armed === kind ? null : kind)
+    if (option) {
+      selected = option.id
+      highlightFields()
+      arm('radio', option)
+    } else arm(armed === kind ? null : kind)
   })
-  $('kinds').append(b)
 }
 // A touch scroll must never plant a field.
 $('docs').addEventListener('click', (e) => {
@@ -652,8 +918,10 @@ $('docs').addEventListener('click', (e) => {
   const at = under(e.clientX, e.clientY)
   if (!at) return
   e.preventDefault()
-  add(armed, at.layer, at.x, at.y)
+  if (placing) return placeOption(placing, at.layer, at.x, at.y)
+  const kind = armed
   arm(null)
+  add(kind, at.layer, at.x, at.y)
 })
 addEventListener('keydown', (e) => { if (e.key === 'Escape') { arm(null); pick(null) } })
 
@@ -766,9 +1034,15 @@ function issues() {
     if (r.role === 'signer' && !signature(r)) issue(`Place a signature for ${titleOf(r)}.`, 'place', r)
   }
   if (state.uploads.some((u) => !u.label.trim())) issue('Name each requested file.', 'prepare')
+  const checked = new Set()
   for (const f of state.fields) {
     if (f.kind === 'dropdown' && new Set(f.options).size < 2) issue(`Add two dropdown choices on page ${f.page + 1}.`, 'place', null, f)
-    if (f.kind === 'radio' && (!f.group.trim() || !state.fields.some((g) => g !== f && g.kind === f.kind && g.recipientId === f.recipientId && g.group === f.group))) issue(`Group at least two single-choice buttons on page ${f.page + 1}.`, 'place', null, f)
+    if (f.kind !== 'radio' || checked.has(f)) continue
+    const options = optionsFor(f)
+    for (const o of options) checked.add(o)
+    const pending = options.find(o => o.unplaced)
+    if (pending) issue(`Place “${optionTitle(pending)}” in ${choiceTitle(f)}.`, 'place', null, pending)
+    else if (options.length < 2) issue(`Add another option to ${choiceTitle(f)}.`, 'place', null, f)
   }
   if (!list.length) for (const text of open) issue(text, 'prepare')
   return list
@@ -783,6 +1057,10 @@ function fix({ stage, person, f }) {
       $('uploads').children[missing].querySelector('input').focus()
     } else if (person) root.querySelector(`[data-recipient="${person.id}"]`)?.scrollIntoView({ block: 'center' })
     else root.querySelector('#ce-title').focus()
+  } else if (f?.unplaced) {
+    pick(f.id)
+    arm('radio', f)
+    layers.get(`${f.documentId}/${f.page}`)?.scrollIntoView({ block: 'center' })
   } else if (f) {
     const n = root.querySelector(`.cf[data-id="${f.id}"]`)
     n?.focus({ preventScroll: true })
@@ -802,10 +1080,14 @@ function refresh() {
     const checks = [
       [true, count(data.documents.length, 'PDF')],
       [!missing, missing?.text || count(state.recipients.length, 'recipient')],
-      [!list.some((x) => x.stage === 'place'), list.find((x) => x.stage === 'place')?.text || count(state.fields.length, 'field')],
+      [!list.some((x) => x.stage === 'place'), list.find((x) => x.stage === 'place')?.text || count(fieldTotal(state.fields), 'field')],
     ]
     $('checks').replaceChildren(...checks.map(([ok, text]) => make('li', ok ? 'is-ready' : '', text)))
   } else if (step === 'place') {
+    // A saved draft may have pending options without any circle on the page.
+    const pending = list.filter(i => i.f?.kind === 'radio')
+    $('unfinished').hidden = !pending.length
+    $('unfinished').replaceChildren(...pending.map(i => button(i.text, () => fix(i))))
     $('progress').replaceChildren(...acting().map((r) => {
       const row = make('li')
       const pickPerson = button('', () => { pick(null); forId = r.id; choices() }, 'ce-pick')
@@ -815,7 +1097,8 @@ function refresh() {
     }))
   } else {
     $('summary').textContent = setting('title')
-    $('sequence').textContent = setting('ordered') ? 'Sent in the order shown.' : 'Sent to everyone at once.'
+    $('sequence').hidden = state.recipients.length < 2
+    $('sequence').textContent = deliveryHint()
     $('reviewed').replaceChildren(...state.recipients.map((r) => {
       const row = make('li')
       const name = make('div')

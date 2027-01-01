@@ -226,7 +226,7 @@ function fileSteps(approver: boolean, stage: 'sign' | 'upload' | 'sent', count: 
   const tick = appIcon('tick', 15)
   return `<ol class="sg-steps" aria-label="Your progress">
     <li${stage === 'sign' ? ' aria-current="step"' : ' class="is-saved"'}><span>${stage === 'sign' ? '1' : tick}</span>${stage === 'sign' ? first : approver ? 'Approval saved' : 'Signature saved'}</li>
-    <li${stage === 'upload' ? ' aria-current="step"' : stage === 'sent' ? ' class="is-saved"' : ''}><span>${stage === 'sent' ? tick : '2'}</span>${stage === 'sent' ? count === 1 ? 'File sent' : 'Files sent' : `Send ${noun}`}</li>
+    <li${stage === 'upload' ? ' aria-current="step"' : stage === 'sent' ? ' class="is-saved"' : ''}><span>${stage === 'sent' ? tick : '2'}</span>${stage === 'sent' ? count === 1 ? 'File uploaded' : 'Files uploaded' : `Upload ${noun}`}</li>
   </ol>`
 }
 
@@ -275,7 +275,7 @@ function fileHandoff(d: SignPageData, requests: UploadRequest[], copies: string,
     : `Your ${d.me.role === 'approver' ? 'approval' : 'signature'} is saved. The ${optional.length === 1 ? 'file below is' : 'files below are'} optional.`
   return `<main class="sg-handoff">
     <div class="sg-task">
-      ${total ? fileSteps(d.me.role === 'approver', missing ? 'upload' : 'sent', total) : ''}
+      ${total ? fileSteps(d.me.role === 'approver', missing ? 'upload' : 'sent', missing ? total : sent.length) : ''}
       <h1>${heading}</h1>
       ${!d.error ? `<p class="sg-instruction" role="status">${summary}</p>` : !d.uploadErrorId ? `<p role="alert" class="pu-err">${escapeHtml(d.error)}</p>` : ''}
       ${required.map(u => requestRow(d, u, undefined, missing === 1)).join('')}
@@ -558,8 +558,13 @@ export function contractEditorPage(d: ContractEditorData): string {
     </div>
     <ul class="ce-docs" data-doc-list></ul>
     <div class="ce-section-title"><h2>Recipients</h2>
-      <label class="pu-check" data-order><input type="checkbox" data-k="ordered"${c.ordered ? ' checked' : ''}> Set signing order</label>
+      <fieldset class="ce-order" data-order hidden>
+        <legend class="pu-sr">Signing order</legend>
+        <label><input class="pu-sr" type="radio" name="signing-order" value="all" data-parallel${c.ordered ? '' : ' checked'}><span>${appIcon('teams', 16)}All at once</span></label>
+        <label><input class="pu-sr" type="radio" name="signing-order" value="ordered" data-sequential${c.ordered ? ' checked' : ''}><span><svg width="18" height="16" viewBox="0 0 20 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="3" cy="8" r="2"/><path d="M5 8h8m-3-3 3 3-3 3"/><circle cx="17" cy="8" r="2"/></svg>In order</span></label>
+      </fieldset>
     </div>
+    <p class="ce-order-hint" data-order-hint aria-live="polite" hidden></p>
     <div data-people></div>
     <div data-undo role="status" hidden></div>
     <button class="ct-add" type="button" data-add-person>${appIcon('plus', 16)}Add recipient</button>
@@ -607,6 +612,7 @@ export function contractEditorPage(d: ContractEditorData): string {
     <div class="ce-kinds" data-kinds></div>
     <p class="pu-help" role="status" data-hint>Choose a field, then tap the PDF to place it.</p>
     <div data-field hidden></div>
+    <div data-unfinished class="ce-unfinished" hidden></div>
     <div class="ce-by-person"><h2>Fields by recipient</h2><ul data-progress></ul></div>
   </div>
   <div class="ce-paper">

@@ -34,8 +34,12 @@ export interface ContractField {
   h: number
   required: boolean
   label: string
-  /** Checkboxes or radio buttons that belong together. */
+  /** Display name. Checkboxes and legacy single choices also use it for grouping. */
   group: string
+  /** Stable across renames, including independent choices with the same display name. */
+  choiceId?: string
+  /** A draft option still waiting for its position on the PDF. */
+  unplaced?: boolean
   options: string[]
 }
 
@@ -370,12 +374,18 @@ export function readDraft(raw: unknown, current: FullContract): DraftResult {
     const givenId = String(f['id'] ?? '')
     const id = /^[a-z0-9]{8,32}$/.test(givenId) && !fieldIds.has(givenId) ? givenId : newId()
     fieldIds.add(id)
+    const choiceId = kind === 'radio' ? f['choiceId'] : undefined
+    if (choiceId !== undefined && (typeof choiceId !== 'string' || !/^[a-z0-9]{8,32}$/.test(choiceId))) {
+      return no('This single choice could not be saved. Reload the page and try again.')
+    }
     fields.push({
       id, documentId: doc.id, recipientId, kind, page,
       x: Math.min(n('x'), 1 - w), y: Math.min(n('y'), 1 - h), w, h,
       required: AUTO_KINDS.has(kind) || kind === 'signature' || kind === 'initials' || f['required'] !== false,
       label,
       group: kind === 'checkbox' || kind === 'radio' ? cleanLine(f['group'], 40) : '',
+      ...(choiceId ? { choiceId } : {}),
+      ...(kind === 'radio' && f['unplaced'] === true ? { unplaced: true } : {}),
       options: kind === 'dropdown' ? [...new Set(options)] : [],
     })
   }
@@ -437,7 +447,13 @@ export function problems(full: FullContract, opts: { template?: boolean } = {}):
   })
   for (const f of c.fields) {
     if (f.kind === 'dropdown' && f.options.length < 2) out.push(`Page ${f.page + 1}: a dropdown needs at least 2 choices.`)
-    if (f.kind === 'radio' && c.fields.filter((g) => sameGroup(f, g)).length < 2) out.push(`Page ${f.page + 1}: a single-choice group needs at least 2 buttons.`)
+    if (f.kind === 'radio') {
+      const options = groupFor(f, c.fields)
+      if (options[0] !== f) continue
+      const name = f.group ? `“${f.group}”` : `the single choice on page ${f.page + 1}`
+      if (options.length < 2) out.push(`Add and place at least two options for ${name}.`)
+      else if (options.some(o => o.unplaced)) out.push(`Place every option for ${name} on the document.`)
+    }
   }
   return [...new Set(out)]
 }
@@ -445,8 +461,11 @@ export function problems(full: FullContract, opts: { template?: boolean } = {}):
 /** People a template leaves open: they are filled in when it is used. */
 export const openPlaces = (recipients: Recipient[]): Recipient[] => recipients.filter((r) => !isValidEmail(r.email))
 
-const sameGroup = (a: ContractField, b: ContractField): boolean =>
-  a.kind === b.kind && a.recipientId === b.recipientId && a.group !== '' && a.group === b.group
+function groupFor(f: ContractField, fields: ContractField[]): ContractField[] {
+  if (!f.choiceId && !f.group) return [f]
+  return fields.filter(g => g.kind === f.kind && g.recipientId === f.recipientId &&
+    (f.choiceId ? g.choiceId === f.choiceId : !g.choiceId && g.group === f.group))
+}
 
 /** The people whose turn it is: everyone who acts, or with an order only the first still to act. */
 export function currentTurn(c: Contract, recipients: Recipient[]): Recipient[] {
@@ -517,10 +536,14 @@ export function readSubmission(full: FullContract, me: Recipient, raw: unknown, 
   }
   for (const f of mine) {
     if (f.kind !== 'checkbox' && f.kind !== 'radio') continue
-    const group = f.group ? mine.filter((g) => sameGroup(f, g)) : [f]
+    const group = groupFor(f, mine)
+    if (group[0] !== f) continue
     const on = group.filter((g) => values[g.id] === 'on').length
     if (f.kind === 'radio' && on > 1) return { ok: false, message: `Choose only 1 option on page ${f.page + 1}.`, fieldId: f.id }
-    if (group.some((g) => g.required) && on === 0) return missing(f)
+    if (group.some((g) => g.required) && on === 0) {
+      if (f.kind === 'radio') return { ok: false, message: `Choose one option${f.group ? ` for “${f.group}”` : ''} on page ${f.page + 1}.`, fieldId: f.id }
+      return missing(f)
+    }
   }
   return {
     ok: true,

@@ -722,6 +722,7 @@ describe('files from the signer', () => {
     const [upload] = await signing().uploads(id)
     expect(receipt).toContain(`Received · ${upload!.fileName}`)
     expect(receipt).toContain('Download all (.zip)')
+    expect(receipt).toContain('File uploaded')
     expect(receipt).toContain('>Replace</summary>')
     const retry = await give(new File(['invalid'], 'id.png'))
     expect(retry.status).toBe(400)
@@ -757,6 +758,29 @@ describe('design workflow safeguards', () => {
     expect(await retry.text()).toContain('data-event-cancel')
     const success = await post('/dashboard/contracts', { kind: 'template', eventDraft, file: samplePdf })
     expect(success.headers.get('location')).toContain('?eventDraft=' + eventDraft)
+  })
+
+  it('keeps unfinished single choices in copied drafts and blocks dispatch until placed', async () => {
+    const { contract, recipients } = await make({ kind: 'template', people: [{ name: 'Dana', email: 'dana@example.test' }] })
+    const path = `/dashboard/contracts/${contract.id}`
+    const option = { ...contract.fields[1]!, kind: 'radio', choiceId: 'status01', group: 'Status' }
+    const fields = [contract.fields[0], { ...option, label: 'Single' }, { ...option, id: 'status02', label: 'Married', unplaced: true }]
+    const saved = await post(path + '/save', { revision: String(contract.revision), data: JSON.stringify({ ...contract, recipients, fields }) })
+    expect(await saved.json()).toMatchObject({ ok: true, problems: [expect.stringContaining('Place every option')] })
+    const copy = await post(path + '/copy', { kind: 'contract', revision: String(contract.revision + 1) })
+    const draft = (await signing().full(copy.headers.get('location')!.split('/').pop()!))!
+    const id = draft.contract.id
+    expect(draft.contract.fields[2]).toMatchObject({ recipientId: draft.recipients[0]!.id, choiceId: 'status01', unplaced: true })
+    const blocked = { ok: false, message: expect.stringContaining('Place every option') }
+    expect(await send(id)).toMatchObject(blocked)
+    expect(await send(id, { at: String(now() + DAY) })).toMatchObject(blocked)
+    expect(await status(id)).toBe('draft')
+    const placed = draft.contract.fields.map(f => f.unplaced ? { ...f, unplaced: false, y: 0.4 } : f)
+    const ready = await post(`/dashboard/contracts/${id}/save`, {
+      revision: String(draft.contract.revision), data: JSON.stringify({ ...draft.contract, recipients: draft.recipients, fields: placed }),
+    })
+    expect(await ready.json()).toMatchObject({ ok: true, problems: [] })
+    expect(await send(id)).toMatchObject({ ok: true })
   })
 
   it('refuses to send or schedule a different revision and sanitises copied template identities', async () => {

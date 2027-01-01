@@ -24,6 +24,17 @@ const fields = [...data.fields].sort((a, b) => order.get(a.documentId) - order.g
 const KIND = { signature: 'Signature', initials: 'Initials', text: 'Text', number: 'Number', checkbox: 'Checkbox', radio: 'Choice', dropdown: 'Choose' }
 const nodes = new Map()
 
+// These are only this recipient’s fields. Older documents grouped options by
+// their shared name. Keep that namespace separate from the new choice IDs.
+const groupKey = (f) => f.kind === 'radio' && f.choiceId ? `choice-${f.choiceId}` : f.group ? `${f.kind}-${f.group}` : `field-${f.id}`
+const groups = new Map()
+for (const f of fields) {
+  const key = groupKey(f)
+  if (!groups.has(key)) groups.set(key, [])
+  groups.get(key).push(f)
+}
+const together = (f) => groups.get(groupKey(f))
+
 // What others filled in, exactly as it ends up in the sealed copy; or whose field it is while that is open.
 for (const f of data.others) {
   const open = !f.image && f.value === undefined
@@ -51,7 +62,7 @@ for (const f of data.others) {
 for (const f of fields) {
   const page = pages.get(f.documentId)[f.page]
   const box = make('div', `sf sf-${f.kind}`)
-  const name = f.label || KIND[f.kind] || ''
+  let name = f.label || KIND[f.kind] || ''
   let input = null
   if (f.kind === 'signature' || f.kind === 'initials') {
     input = make('button', '', f.kind === 'signature' ? 'Sign' : 'Initials')
@@ -65,7 +76,12 @@ for (const f of fields) {
   } else if (f.kind === 'checkbox' || f.kind === 'radio') {
     input = make('input')
     input.type = f.kind
-    if (f.kind === 'radio') input.name = `g-${f.group || f.id}`
+    if (f.kind === 'radio') {
+      const options = together(f)
+      input.name = groupKey(f)
+      name = [f.group, f.label || `Option ${options.indexOf(f) + 1}`].filter(Boolean).join(', ')
+      input.title = name
+    }
   } else {
     input = make(f.h * page[1] > 30 && f.kind === 'text' ? 'textarea' : 'input')
     input.maxLength = f.max
@@ -73,7 +89,8 @@ for (const f of fields) {
     if (f.kind === 'number') input.inputMode = 'decimal'
   }
   if (input) {
-    input.setAttribute('aria-label', `${name}${f.required ? ', required' : ''}, page ${f.page + 1}`)
+    const required = f.kind === 'radio' ? together(f).some((g) => g.required) : f.required
+    input.setAttribute('aria-label', `${name}${required ? ', required' : ''}, page ${f.page + 1}`)
     input.addEventListener('input', update)
     input.addEventListener('change', update)
     box.append(input)
@@ -89,10 +106,9 @@ const valueOf = (f) => {
   if (f.kind === 'signature' || f.kind === 'initials') return marks[f.kind] ? 'on' : ''
   return n.type === 'checkbox' || n.type === 'radio' ? (n.checked ? 'on' : '') : n.value.trim()
 }
-const together = (f) => (f.group ? fields.filter((g) => g.kind === f.kind && g.group === f.group) : [f])
-const complete = (f) => !nodes.has(f.id) || together(f).some((g) => valueOf(g)) || !together(f).some((g) => g.required)
-// One entry per thing to do: a group counts once.
-const todo = fields.filter((f) => nodes.has(f.id) && together(f).some((g) => g.required) && together(f)[0] === f)
+// A required group counts once, even when its options span pages.
+const todo = [...groups.values()].filter((group) => nodes.has(group[0].id) && group.some((g) => g.required)).map((group) => group[0])
+const complete = (f) => together(f).some((g) => valueOf(g))
 
 function update() {
   const done = todo.filter(complete).length

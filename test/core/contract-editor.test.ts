@@ -50,6 +50,14 @@ class ElementStub {
   submit = vi.fn()
   addEventListener(name: string, handler: (e: unknown) => void) { this.listeners[name] = handler }
   get lastElementChild() { return this.children.at(-1) }
+  find(match: (node: ElementStub) => boolean): ElementStub | undefined {
+    if (match(this)) return this
+    for (const child of this.children) {
+      if (!(child instanceof ElementStub)) continue
+      const found = child.find(match)
+      if (found) return found
+    }
+  }
   querySelector(key: string) {
     if (!this.selectors.has(key)) this.selectors.set(key, new ElementStub())
     return this.selectors.get(key)!
@@ -83,14 +91,17 @@ async function setup(template = false, extra: Partial<ContractEditorData> = {}, 
   }
   root.dataset.step = 'prepare'
   root.querySelector('[data-k="title"]').value = 'NDA'
-  const layer = Object.assign(new ElementStub(), { parentElement: { dataset: { doc: 'pdf', page: '0' } } })
+  const layer = Object.assign(new ElementStub(), {
+    parentElement: { dataset: { doc: 'pdf', page: '0' } },
+    getBoundingClientRect: () => ({ top: 0, bottom: 800, left: 0, right: 600, width: 600, height: 800 }),
+  })
   const fetch = vi.fn()
   const make = (_tag: string, className = '', textContent = '') => Object.assign(new ElementStub(), { className, textContent })
   const context = {
     FormData, URLSearchParams, crypto, structuredClone, fetch, location: { search: '', assign: vi.fn() },
     document: { getElementById: () => ({ textContent: JSON.stringify(data) }), querySelector: () => root, createElementNS: make },
     getComputedStyle: () => ({ top: '86px', scrollPaddingTop: '24px' }), matchMedia: () => ({ matches: false }),
-    make, showDocuments: () => new Map([['pdf/0', layer]]), place() {}, Option: class {}, IntersectionObserver: class { observe() {} },
+    make, showDocuments: () => new Map([['pdf/0', layer]]), place() {}, Option: class { constructor(public text: string) {} }, IntersectionObserver: class { observe() {} },
     addEventListener() {}, setTimeout() {}, clearTimeout() {},
   }
   const api = await vm.runInNewContext(`(async () => {
@@ -100,6 +111,10 @@ async function setup(template = false, extra: Partial<ContractEditorData> = {}, 
   return { api, root, layer, fetch, assign: context.location.assign, get: (name: string) => root.querySelector(`[data-${name}]`) }
 }
 const saved = (revision: number, ids = {}) => Response.json({ ok: true, revision, ids: { person: 'person', ...ids }, problems: [] })
+function enterText(node: ElementStub, value: string) {
+  node.value = value
+  node.listeners.input!({})
+}
 
 describe('contract editor', () => {
   it('jumps by document, with no page picker or redundant single-PDF control', async () => {
@@ -228,6 +243,108 @@ describe('contract editor', () => {
     undo.onclick()
     expect(api.state.fields).toHaveLength(1)
     expect(api.state.recipients[0].role).toBe('signer')
+  })
+
+  it('reserves numbers and movement for people with a signing turn, skipping copies', async () => {
+    const { api, get } = await setup()
+    expect(get('order').hidden).toBe(true)
+    const first = api.state.recipients[0]
+    api.state.recipients.push({ ...first, id: 'copy', role: 'copy', name: 'Lee', email: 'lee@example.test' })
+    api.state.recipients.push({ ...first, id: 'other', role: 'approver', name: 'Sam Doe', email: 'sam@example.test' })
+    const order = (value: boolean) => {
+      get('sequential').checked = value
+      get('order').listeners.change!({})
+    }
+    const badges = (name: string) => get(name).children.map(row => row.find(n => n.className === 'ce-badge')!.textContent)
+    const moves = () => get('people').children.map(row => row.find(n => n.className === 'ce-shift'))
+    order(false)
+    expect(get('order').hidden).toBe(false)
+    expect(badges('people')).toEqual(['A', 'L', 'SD'])
+    expect(moves().every(m => !m)).toBe(true)
+    expect(get('for').children[0]).toMatchObject({ text: 'Ada · Signs' })
+    order(true)
+    expect(badges('people')).toEqual(['1', 'L', '2'])
+    expect(moves()[1]).toBeUndefined()
+    expect(get('for').children[1]).toMatchObject({ text: '2 · Sam Doe · Approves' })
+    moves()[2]!.children[0]!.onclick()
+    expect(api.snapshot()).toMatchObject({ ordered: true, recipients: [{ name: 'Sam Doe' }, { name: 'Lee' }, { name: 'Ada' }] })
+    api.go('place')
+    expect(badges('progress')).toEqual(['1', '2'])
+    api.go('review', true)
+    expect(badges('reviewed')).toEqual(['1', 'L', '2'])
+    expect(get('sequence').textContent).toContain('previous person')
+    api.go('prepare')
+    order(false)
+    expect(api.snapshot().ordered).toBe(false)
+    expect(badges('people')).toEqual(['SD', 'L', 'A'])
+    expect(get('for').children[0]).toMatchObject({ text: 'Sam Doe · Approves' })
+    api.go('review', true)
+    expect(badges('reviewed')).toEqual(['SD', 'L', 'A'])
+    expect(get('sequence').textContent).toContain('same time')
+  })
+
+  it('adds options with Enter, keeps pending options off the PDF, and checks every placement', async () => {
+    const { api, get, layer } = await setup()
+    api.go('place')
+    api.add('signature', layer, 0.2, 0.7)
+    api.add('radio', layer, 0.2, 0.3)
+    const first = api.state.fields[1]
+    expect(first.choiceId).toMatch(/^[a-z0-9]{8,32}$/)
+    expect(api.issues()).toHaveLength(1)
+
+    const panel = get('field')
+    expect(panel.find(n => n.className === 'ce-choice-help')!.textContent).toMatch(/Single.*Married/)
+    enterText(panel.find(n => n.textContent === 'Group name')!.children[0]!, 'Marital status')
+    const option = panel.find(n => n.attributes['aria-label'] === 'Option 1')!
+    enterText(option, 'Single')
+    option.listeners.keydown!({ key: 'Enter', preventDefault() {} })
+    const second = api.state.fields[2]
+    enterText(panel.find(n => n.attributes['aria-label'] === 'Option 2')!, 'Married')
+    expect(api.snapshot().fields[2]).toMatchObject({
+      kind: 'radio', group: 'Marital status', label: 'Married', choiceId: first.choiceId, unplaced: true,
+    })
+    expect(layer.children.map(node => node.dataset.id)).toEqual([api.state.fields[0].id, first.id])
+    expect(api.issues()).toMatchObject([{ stage: 'place', f: { id: second.id } }])
+    panel.find(n => n.attributes['aria-label'] === 'Place option 2')!.listeners.click!({ detail: 1 })
+    get('docs').listeners.click!({ target: { closest: () => null }, clientX: 360, clientY: 240, preventDefault() {} })
+    expect(api.snapshot().fields[2].unplaced).toBeFalsy()
+    expect(second.x + second.w / 2).toBeCloseTo(0.6)
+    expect(layer.children.map(node => node.dataset.id)).toContain(second.id)
+    expect(api.issues()).toEqual([])
+    panel.find(n => n.textContent === '+ Add option')!.onclick()
+    expect(api.issues()).toHaveLength(1)
+    panel.find(n => n.attributes['aria-label'] === 'Remove option 3')!.onclick()
+    expect(api.issues()).toEqual([])
+    panel.find(n => n.attributes['aria-label'] === 'Remove option 1')!.onclick()
+    expect(api.issues()).toHaveLength(1)
+  })
+
+  it('edits one whole choice independently of another with the same name', async () => {
+    const { api, get, layer } = await setup(true)
+    api.state.recipients.push({ ...api.state.recipients[0], id: 'second', name: 'Sam' })
+    api.choices()
+    api.go('place')
+    const panel = get('field')
+    for (const y of [0.2, 0.5]) {
+      api.add('radio', layer, 0.2, y)
+      enterText(panel.find(n => n.textContent === 'Group name')!.children[0]!, 'Confirm')
+      panel.find(n => n.textContent === '+ Add option')!.onclick()
+      panel.find(n => n.attributes['aria-label'] === 'Place option 2')!.listeners.click!({ detail: 0 })
+    }
+    const [a, b, c, d] = api.state.fields
+    expect(a.choiceId).not.toBe(c.choiceId)
+    expect(b.y).toBeGreaterThan(a.y)
+    layer.children.find(n => n.dataset.id === b.id)!.listeners.focus!({})
+    const required = panel.find(n => n.className === 'pu-check')!.children[0]!
+    required.checked = false
+    required.listeners.change!({})
+    enterText(panel.find(n => n.textContent === 'Group name')!.children[0]!, 'Accept')
+    const who = panel.find(n => n.textContent === 'Assigned to')!.children[0]!
+    who.value = 'second'
+    who.listeners.change!({})
+    expect([a.choiceId, c.choiceId]).toEqual([b.choiceId, d.choiceId])
+    for (const f of [a, b]) expect(f).toMatchObject({ recipientId: 'second', required: false, group: 'Accept' })
+    for (const f of [c, d]) expect(f).toMatchObject({ recipientId: 'person', required: true, group: 'Confirm' })
   })
 
   it('can reassign signatures and file requests together before removing a signer', async () => {

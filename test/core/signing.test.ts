@@ -75,6 +75,14 @@ describe('what a draft may hold', () => {
     expect(result.draft.uploads[0]?.description).toBe('Include the front page.')
     expect(problems(contract(full.recipients, result.draft.fields, { uploads: result.draft.uploads }))).toEqual(['Name each requested file.'])
   })
+  it('keeps single-choice identities and unfinished placements only for radio options', () => {
+    const choice = { choiceId: ID(42), unplaced: true }
+    const radio = field(6, ID(2), 'radio', { ...choice, label: 'Single' })
+    const result = readDraft(draft({ fields: [radio, field(5, ID(2), 'checkbox', choice)] }), full)
+    if (!result.ok) throw new Error(result.message)
+    expect(result.draft.fields).toEqual([radio, field(5, ID(2), 'checkbox')])
+    expect(readDraft(draft({ fields: [{ ...radio, choiceId: 'bad id' }] }), full).ok).toBe(false)
+  })
   it('refuses fields for nobody, on no page, or outside it', () => {
     const inside = (r: ReturnType<typeof readDraft>) => !r.ok || r.draft.fields.every((f) => f.page === 0 && f.x >= 0 && f.x + f.w <= 1.0001 && f.y + f.h <= 1.0001 && f.recipientId === ID(2) && f.documentId === DOC)
     for (const bad of [{ page: 7 }, { x: 5 }, { x: -1 }, { w: 9 }, { recipientId: 'x' }, { documentId: 'x' }, { x: 'NaN' }]) {
@@ -92,6 +100,17 @@ describe('ready to send', () => {
     expect(problems(contract([person(2)], []))).not.toEqual([])
     expect(problems(contract([person(2, { email: '' })], [field(5, ID(2), 'signature')]))).not.toEqual([])
     expect(problems(contract([person(2, { role: 'copy' })], []))).not.toEqual([])
+  })
+  it('needs two placed options per recipient and rejects unfinished choices in booking templates', () => {
+    const choice = { choiceId: ID(20), group: 'Marital status' }
+    const guest = person(2, { email: '' })
+    const options = [field(6, guest.id, 'radio', choice), field(7, guest.id, 'radio', choice)]
+    const template = (...fields: ContractField[]) => contract([guest, person(3, { role: 'approver' })], [
+      field(5, guest.id, 'signature'), ...fields,
+    ], { kind: 'template' })
+    expect(ruleProblem(template(...options))).toBeNull()
+    expect(ruleProblem(template(options[0]!, field(8, ID(3), 'radio', choice)))).toContain('at least two options')
+    expect(ruleProblem(template(...options, field(8, guest.id, 'radio', { ...choice, unplaced: true })))).toContain('Place every option')
   })
   it('lets a template follow a booking only with exactly 1 open place', () => {
     const f = [field(5, ID(2), 'signature'), field(6, ID(3), 'signature')]
@@ -134,6 +153,16 @@ describe('what a signer sends', () => {
     expect(submit(radios, {}).ok).toBe(false)
     expect(submit(radios, { [ID(5)]: 'on' }).ok).toBe(true)
     expect(submit(radios, { [ID(5)]: 'on', [ID(6)]: 'on' }).ok).toBe(false)
+  })
+  it('keeps repeated names, unnamed choices and legacy groups independent', () => {
+    const pair = (n: number, group: string, choiceId?: string) => [n, n + 1].map(i =>
+      field(i, me.id, 'radio', { group, ...(choiceId ? { choiceId } : {}) }))
+    const fields = [...pair(5, 'Status', ID(20)), ...pair(7, 'Status', ID(21)), ...pair(9, '', ID(22)), ...pair(11, 'Status')]
+    const values = { [ID(6)]: 'on', [ID(7)]: 'on', [ID(9)]: 'on' }
+    expect(submit(fields, values)).toMatchObject({ ok: false, fieldId: ID(11) })
+    expect(submit(fields, { ...values, [ID(12)]: 'on' }).ok).toBe(true)
+    expect(submit(fields, { ...values, [ID(10)]: 'on', [ID(12)]: 'on' })).toMatchObject({ ok: false, fieldId: ID(9) })
+    expect(submit(fields.map(f => ({ ...f, required: false })), {}).ok).toBe(true)
   })
   it('limits text to what fits its box', () => {
     const f = field(5, me.id, 'text')
